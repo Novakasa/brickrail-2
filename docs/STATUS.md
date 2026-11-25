@@ -21,7 +21,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Tech stack reset | active | 2026-11-24 | The core crate is seeded with the carried modules; the simulation, hosts and UI are rebuilt from the design next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
+| Tech stack reset | active | 2026-11-25 | The core's simulation, state mirror, planner, strategies and virtual driver exist with tests; the hosts and the UI are rebuilt from the design next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
 
 ### Core
 
@@ -29,12 +29,12 @@ Full rules: the `driftless:conventions` skill.
 |---|---|---|---|---|
 | Layout model and layout commands | deferred | 2026-11-24 | Layout commands, validation and undo go on top of the seeded primitives and graphs. | [layout](design/layout.md), [architecture](design/architecture.md) |
 | Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
-| Simulation (leg queue, position, state events) | deferred | 2026-11-24 | Reimplement as a pure component with the two-input, two-output boundary; leg construction and position are seeded. | [train simulation](design/train-simulation.md) |
-| Locking and planner | deferred | 2026-11-24 | Per-track lock table owned by the planner; footprints released on leg completion. | [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | deferred | 2026-11-24 | Leg-graph subgraph plans with schedule and random strategies. | [train simulation](design/train-simulation.md) |
-| Virtual driver | deferred | 2026-11-24 | A host-ticked component producing marker hits from layout distances. | [train simulation](design/train-simulation.md) |
+| Simulation (leg queue, position, state events) | active | 2026-11-25 | A pure component takes control commands and marker hits and emits state events and driver instructions; the in-crate harness replays the events into a mirror and checks it. | [train simulation](design/train-simulation.md) |
+| Locking and planner | active | 2026-11-25 | The planner acquires a leg's whole footprint before committing it, keeps one leg committed beyond the front, and releases on completion. | [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-11-25 | Plans are remaining-cost maps over the leg graph; schedule and random strategies assign the next destination after a dwell via the wake deadline. | [train simulation](design/train-simulation.md) |
+| Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | deferred | 2026-11-24 | Versioned JSON layout file with a sibling state file, owned by the simulation's host. | [architecture](design/architecture.md) |
-| Property-based testing | deferred | 2026-11-24 | Generators and invariants run directly against core components. | [property-testing](property-testing.md) |
+| Property-based testing | deferred | 2026-11-25 | Hand-built fixtures and an in-memory harness with invariant checks exist; proptest generators go on top of them. | [property-testing](property-testing.md) |
 
 ### Hosts and UI
 
@@ -58,3 +58,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-24 | Ordered maps or a fixed hasher in the core so replays are deterministic | Simulation (leg queue, position, state events) |
 | 2026-11-24 | Native app as a remote client of a daemon | Desktop app |
 | 2026-11-24 | Daemon discovery by mDNS, or a printed URL and QR code at startup | Host library and daemon |
+| 2026-11-25 | Reversal inside a block is modelled as a one-marker leg from a logical block to its reversed twin that completes on becoming the front leg; the design does not describe in-block reversal | Simulation (leg queue, position, state events) |
+| 2026-11-25 | The planner commits any free leg that reduces the remaining cost, so it may reverse in place rather than wait for a held direct route; a cost bound for alternatives and the fixed reversal cost of ten tracks are open | Plans, destinations, strategies |
+| 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
+| 2026-11-25 | Destinations, plans and strategies are planner state outside the mirror, so clients cannot see them; state events or a snapshot extension | Simulation (leg queue, position, state events) |
+| 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
+| 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |

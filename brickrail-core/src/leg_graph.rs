@@ -1,0 +1,163 @@
+//! The leg graph: every possible leg of a layout, with logical blocks as
+//! nodes and legs as edges. Planning operates on it and never on the track
+//! graph directly. See "Leg Graph" in `docs/design/train-simulation.md`.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+
+use petgraph::Direction;
+use serde::{Deserialize, Serialize};
+
+use crate::layout::Layout;
+use crate::primitives::{LogicalBlockID, LogicalTrackID};
+use crate::route::RouteLeg;
+
+/// Index of a leg in the leg graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct LegIndex(pub u32);
+
+/// All possible legs of a layout. Derived purely from the layout; rebuilt
+/// when the layout changes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LegGraph {
+    legs: Vec<RouteLeg>,
+    outgoing: BTreeMap<LogicalBlockID, Vec<LegIndex>>,
+    incoming: BTreeMap<LogicalBlockID, Vec<LegIndex>>,
+}
+
+impl LegGraph {
+    /// Enumerates every leg of the layout: from each logical block's enter
+    /// marker, every simple path through the logical graph that ends at the
+    /// next enter marker it meets. Parallel paths between two blocks yield
+    /// parallel edges. Enumeration order is deterministic.
+    pub fn build(layout: &Layout) -> Self {
+        let logical_graph = layout.logical_graph();
+        let enter_marker_map = layout.enter_marker_map();
+
+        let mut graph = LegGraph::default();
+        for logical_block in layout.logical_blocks() {
+            graph.outgoing.entry(logical_block).or_default();
+            graph.incoming.entry(logical_block).or_default();
+        }
+
+        for (&start, &start_block) in &enter_marker_map {
+            let mut trajectories: Vec<Vec<LogicalTrackID>> = Vec::new();
+            let mut path = vec![start];
+            let mut visited: BTreeSet<LogicalTrackID> = BTreeSet::from([start]);
+            walk(
+                &logical_graph,
+                &enter_marker_map,
+                &mut path,
+                &mut visited,
+                &mut trajectories,
+            );
+
+            for trajectory in trajectories {
+                let Ok(leg) = RouteLeg::build(&trajectory, &enter_marker_map, layout) else {
+                    continue;
+                };
+                let target_block = leg.target_logical_block_id();
+                let index = LegIndex(graph.legs.len() as u32);
+                graph.legs.push(leg);
+                graph.outgoing.entry(start_block).or_default().push(index);
+                graph.incoming.entry(target_block).or_default().push(index);
+            }
+        }
+        graph
+    }
+
+    pub fn leg(&self, index: LegIndex) -> &RouteLeg {
+        &self.legs[index.0 as usize]
+    }
+
+    pub fn legs(&self) -> impl Iterator<Item = (LegIndex, &RouteLeg)> {
+        self.legs
+            .iter()
+            .enumerate()
+            .map(|(i, leg)| (LegIndex(i as u32), leg))
+    }
+
+    pub fn len(&self) -> usize {
+        self.legs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.legs.is_empty()
+    }
+
+    pub fn nodes(&self) -> impl Iterator<Item = LogicalBlockID> + '_ {
+        self.outgoing.keys().copied()
+    }
+
+    /// Legs leaving a logical block.
+    pub fn outgoing(&self, block: LogicalBlockID) -> &[LegIndex] {
+        self.outgoing.get(&block).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Legs arriving at a logical block.
+    pub fn incoming(&self, block: LogicalBlockID) -> &[LegIndex] {
+        self.incoming.get(&block).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The cost of the cheapest path from every logical block to the nearest
+    /// goal. Blocks that cannot reach a goal are absent.
+    pub fn distances_to(
+        &self,
+        is_goal: impl Fn(LogicalBlockID) -> bool,
+    ) -> BTreeMap<LogicalBlockID, u32> {
+        let mut distances: BTreeMap<LogicalBlockID, u32> = BTreeMap::new();
+        let mut heap: BinaryHeap<Reverse<(u32, LogicalBlockID)>> = BinaryHeap::new();
+        for node in self.nodes() {
+            if is_goal(node) {
+                distances.insert(node, 0);
+                heap.push(Reverse((0, node)));
+            }
+        }
+        while let Some(Reverse((distance, node))) = heap.pop() {
+            if distances.get(&node).is_some_and(|&d| d < distance) {
+                continue;
+            }
+            for &index in self.incoming(node) {
+                let leg = self.leg(index);
+                let source = leg.start_logical_block_id();
+                let candidate = distance + leg.cost;
+                if distances.get(&source).is_none_or(|&d| candidate < d) {
+                    distances.insert(source, candidate);
+                    heap.push(Reverse((candidate, source)));
+                }
+            }
+        }
+        distances
+    }
+}
+
+/// Depth-first enumeration of simple paths from the last node of `path`
+/// to the next enter marker. Neighbours are expanded in sorted order so that
+/// the result is deterministic.
+fn walk(
+    logical_graph: &crate::layout::logical_graph::LogicalGraph,
+    enter_marker_map: &BTreeMap<LogicalTrackID, LogicalBlockID>,
+    path: &mut Vec<LogicalTrackID>,
+    visited: &mut BTreeSet<LogicalTrackID>,
+    out: &mut Vec<Vec<LogicalTrackID>>,
+) {
+    let current = *path.last().expect("path is never empty");
+    let mut neighbors: Vec<LogicalTrackID> = logical_graph
+        .neighbors_directed(current, Direction::Outgoing)
+        .collect();
+    neighbors.sort();
+    for next in neighbors {
+        if visited.contains(&next) {
+            continue;
+        }
+        path.push(next);
+        if enter_marker_map.contains_key(&next) {
+            out.push(path.clone());
+        } else {
+            visited.insert(next);
+            walk(logical_graph, enter_marker_map, path, visited, out);
+            visited.remove(&next);
+        }
+        path.pop();
+    }
+}

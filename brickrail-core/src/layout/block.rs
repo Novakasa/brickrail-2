@@ -3,13 +3,13 @@ use serde::{Deserialize, Serialize};
 use crate::primitives::{BlockDirection, DirectedTrackID, Facing, LogicalTrackID, TrainSpeed};
 
 /// Per-travel-direction configuration for a block.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DirectedBlockConfig {
     pub passthrough_speed: Option<TrainSpeed>,
 }
 
 /// Layout data for a block.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BlockData {
     pub name: Option<String>,
     pub section: Vec<DirectedTrackID>,
@@ -20,6 +20,14 @@ pub struct BlockData {
 }
 
 impl BlockData {
+    /// The configuration for travel in `direction`.
+    pub fn config(&self, direction: BlockDirection) -> &DirectedBlockConfig {
+        match direction {
+            BlockDirection::Aligned => &self.aligned,
+            BlockDirection::Against => &self.against,
+        }
+    }
+
     /// Section in travel order for a given direction.
     /// Aligned returns the stored section as-is; Against reverses and flips directions.
     pub fn directed_section(&self, direction: BlockDirection) -> Vec<DirectedTrackID> {

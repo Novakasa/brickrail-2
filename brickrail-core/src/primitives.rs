@@ -139,6 +139,15 @@ impl Orientation {
         }
     }
 
+    /// Length of a track of this orientation in cell units: a straight spans
+    /// the cell, a curve is a quarter circle of radius one half.
+    pub fn length(&self) -> f32 {
+        match self {
+            Self::NS | Self::EW => 1.0,
+            _ => core::f32::consts::FRAC_PI_4,
+        }
+    }
+
     pub fn get_unicode_arrow(&self) -> &'static str {
         match self {
             Self::EW => "\u{2194}",
@@ -385,7 +394,8 @@ pub enum MarkerColor {
 }
 
 /// Identifies a block by the endpoint tracks of its section. Normalized: track_a <= track_b.
-#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+/// Serializes as a string, `<track_a>..<track_b>`, so it can key a map.
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct BlockID {
     pub track_a: TrackID,
     pub track_b: TrackID,
@@ -408,6 +418,36 @@ impl BlockID {
     }
 }
 
+impl fmt::Display for BlockID {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}..{}", self.track_a, self.track_b)
+    }
+}
+
+impl FromStr for BlockID {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (a, b) = s
+            .split_once("..")
+            .ok_or_else(|| format!("invalid block id: {s}"))?;
+        Ok(BlockID::new(a.parse()?, b.parse()?))
+    }
+}
+
+impl Serialize for BlockID {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for BlockID {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::from_str(&s).map_err(serde::de::Error::custom)
+    }
+}
+
 /// Travel direction through a block relative to its stored section direction.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum BlockDirection {
@@ -427,7 +467,7 @@ impl BlockDirection {
 }
 
 /// A block with travel direction and facing resolved. Used as input to pathfinding.
-#[derive(Clone, Copy, Hash, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct LogicalBlockID {
     pub block: BlockID,
     pub direction: BlockDirection,
@@ -502,6 +542,14 @@ mod tests {
     fn track_id_round_trip() {
         let track = TrackID::new(CellID::new(33, 30, -53), Orientation::NE);
         assert_eq!(track, TrackID::from_name(&track.get_name()).unwrap());
+    }
+
+    #[test]
+    fn block_id_round_trips_through_its_string_form() {
+        let a = TrackID::new(CellID::new(3, -2, 1), Orientation::SW);
+        let b = TrackID::new(CellID::new(0, 0, 0), Orientation::EW);
+        let id = BlockID::new(a, b);
+        assert_eq!(id, id.to_string().parse().unwrap());
     }
 
     #[test]

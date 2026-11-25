@@ -1,0 +1,395 @@
+//! Fixtures and an in-memory host for exercising the core without a real
+//! host: hand-built layouts, and a harness that wires a simulation to
+//! virtual drivers and routes between them.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::driver::{DriverInstruction, MarkerHit};
+use crate::layout::Layout;
+use crate::layout::block::BlockData;
+use crate::layout::train::TrainData;
+use crate::primitives::*;
+use crate::simulation::{
+    CommandError, ControlCommand, MarkerHitError, Output, Simulation, SimulationState, StateEvent,
+};
+use crate::time::{Duration, Time};
+use crate::virtual_driver::{SpeedProfile, VirtualDriver};
+
+pub fn ew(x: i32, y: i32) -> TrackID {
+    TrackID::new(CellID::new(x, y, 0), Orientation::EW)
+}
+
+pub fn ns(x: i32, y: i32) -> TrackID {
+    TrackID::new(CellID::new(x, y, 0), Orientation::NS)
+}
+
+pub fn track(x: i32, y: i32, orientation: Orientation) -> TrackID {
+    TrackID::new(CellID::new(x, y, 0), orientation)
+}
+
+/// A track directed toward `cardinal`.
+pub fn toward(track: TrackID, cardinal: Cardinal) -> DirectedTrackID {
+    track
+        .get_directed_to(cardinal)
+        .unwrap_or_else(|| panic!("{track} does not face {cardinal:?}"))
+}
+
+/// Adds a chain of tracks, connecting each to the previous one.
+pub fn add_chain(layout: &mut Layout, tracks: &[TrackID]) {
+    for (i, &track) in tracks.iter().enumerate() {
+        layout.add_track(track);
+        if i > 0 {
+            let conn = tracks[i - 1]
+                .get_connection_to(track)
+                .unwrap_or_else(|| panic!("{} does not connect to {track}", tracks[i - 1]));
+            layout.add_connection(conn).unwrap();
+        }
+    }
+}
+
+pub fn block(layout: &mut Layout, name: &str, section: Vec<DirectedTrackID>) -> BlockID {
+    layout
+        .add_block(BlockData {
+            name: Some(name.to_string()),
+            section,
+            ..BlockData::default()
+        })
+        .unwrap()
+}
+
+pub fn train(layout: &mut Layout, id: u32, name: &str) -> TrainID {
+    let id = TrainID(id);
+    layout
+        .add_train(
+            id,
+            TrainData {
+                name: name.to_string(),
+            },
+        )
+        .unwrap();
+    id
+}
+
+/// Ten straight tracks on y = 0, x = 0..=9. Block `a` is tracks 0..=2
+/// and block `b` tracks 7..=9, both stored eastbound. One train.
+pub struct StraightTwoBlocks {
+    pub layout: Layout,
+    pub a: BlockID,
+    pub b: BlockID,
+    pub train: TrainID,
+}
+
+pub fn straight_two_blocks() -> StraightTwoBlocks {
+    let mut layout = Layout::default();
+    let tracks: Vec<TrackID> = (0..10).map(|x| ew(x, 0)).collect();
+    add_chain(&mut layout, &tracks);
+    let east = |x| toward(ew(x, 0), Cardinal::E);
+    let a = block(&mut layout, "a", (0..=2).map(east).collect());
+    let b = block(&mut layout, "b", (7..=9).map(east).collect());
+    let train = train(&mut layout, 1, "red");
+    StraightTwoBlocks {
+        layout,
+        a,
+        b,
+        train,
+    }
+}
+
+/// An oval, six cells wide and three high, with a block on the bottom
+/// straight (tracks x = 1..=4 on y = 0, stored eastbound) and one on the top
+/// straight (x = 4..=1 on y = 2, stored westbound). A train that travels
+/// aligned through both goes round clockwise forever. Two trains defined.
+pub struct Oval {
+    pub layout: Layout,
+    pub bottom: BlockID,
+    pub top: BlockID,
+    pub train_1: TrainID,
+    pub train_2: TrainID,
+}
+
+pub fn oval() -> Oval {
+    let mut layout = Layout::default();
+    let ring: Vec<TrackID> = [
+        track(0, 0, Orientation::NE),
+        ew(1, 0),
+        ew(2, 0),
+        ew(3, 0),
+        ew(4, 0),
+        track(5, 0, Orientation::NW),
+        ns(5, 1),
+        track(5, 2, Orientation::SW),
+        ew(4, 2),
+        ew(3, 2),
+        ew(2, 2),
+        ew(1, 2),
+        track(0, 2, Orientation::SE),
+        ns(0, 1),
+    ]
+    .to_vec();
+    add_chain(&mut layout, &ring);
+    let close = ring.last().unwrap().get_connection_to(ring[0]).unwrap();
+    layout.add_connection(close).unwrap();
+
+    let bottom = block(
+        &mut layout,
+        "bottom",
+        (1..=4).map(|x| toward(ew(x, 0), Cardinal::E)).collect(),
+    );
+    let top = block(
+        &mut layout,
+        "top",
+        (1..=4)
+            .rev()
+            .map(|x| toward(ew(x, 2), Cardinal::W))
+            .collect(),
+    );
+    let train_1 = train(&mut layout, 1, "red");
+    let train_2 = train(&mut layout, 2, "blue");
+    Oval {
+        layout,
+        bottom,
+        top,
+        train_1,
+        train_2,
+    }
+}
+
+/// The oval with a siding: a second, parallel straight above the bottom
+/// block on y = 1, joined at both ends by switches, carrying block `siding`
+/// (x = 2..=3, stored eastbound). Travelling east from the west end a train
+/// may take the bottom block or the siding.
+pub struct OvalWithSiding {
+    pub layout: Layout,
+    pub bottom: BlockID,
+    pub siding: BlockID,
+    pub top: BlockID,
+    pub train_1: TrainID,
+    pub train_2: TrainID,
+}
+
+pub fn oval_with_siding() -> OvalWithSiding {
+    // A wider oval, x = 0..=7 and y = 0 or 3, so the siding has room.
+    let mut layout = Layout::default();
+    let ring: Vec<TrackID> = [
+        track(0, 0, Orientation::NE),
+        ew(1, 0),
+        ew(2, 0),
+        ew(3, 0),
+        ew(4, 0),
+        ew(5, 0),
+        ew(6, 0),
+        track(7, 0, Orientation::NW),
+        ns(7, 1),
+        ns(7, 2),
+        track(7, 3, Orientation::SW),
+        ew(6, 3),
+        ew(5, 3),
+        ew(4, 3),
+        ew(3, 3),
+        ew(2, 3),
+        ew(1, 3),
+        track(0, 3, Orientation::SE),
+        ns(0, 2),
+        ns(0, 1),
+    ]
+    .to_vec();
+    add_chain(&mut layout, &ring);
+    let close = ring.last().unwrap().get_connection_to(ring[0]).unwrap();
+    layout.add_connection(close).unwrap();
+
+    // The siding runs on y = 1. Its diverging track shares cell (1,0) with
+    // the straight there and the same west end, so an eastbound train at
+    // (0,0) may take either; the converging track at (6,0) mirrors it.
+    let siding_chain = [
+        track(1, 0, Orientation::NW),
+        track(1, 1, Orientation::SE),
+        ew(2, 1),
+        ew(3, 1),
+        ew(4, 1),
+        ew(5, 1),
+        track(6, 1, Orientation::SW),
+        track(6, 0, Orientation::NE),
+    ];
+    add_chain(&mut layout, &siding_chain);
+    for (from, to) in [(ring[0], siding_chain[0]), (siding_chain[7], ring[7])] {
+        layout
+            .add_connection(from.get_connection_to(to).unwrap())
+            .unwrap();
+    }
+
+    let bottom = block(
+        &mut layout,
+        "bottom",
+        (2..=5).map(|x| toward(ew(x, 0), Cardinal::E)).collect(),
+    );
+    let siding = block(
+        &mut layout,
+        "siding",
+        (2..=5).map(|x| toward(ew(x, 1), Cardinal::E)).collect(),
+    );
+    let top = block(
+        &mut layout,
+        "top",
+        (1..=6)
+            .rev()
+            .map(|x| toward(ew(x, 3), Cardinal::W))
+            .collect(),
+    );
+    let train_1 = train(&mut layout, 1, "red");
+    let train_2 = train(&mut layout, 2, "blue");
+    OvalWithSiding {
+        layout,
+        bottom,
+        siding,
+        top,
+        train_1,
+        train_2,
+    }
+}
+
+pub fn aligned_forward(block: BlockID) -> LogicalBlockID {
+    LogicalBlockID {
+        block,
+        direction: BlockDirection::Aligned,
+        facing: Facing::Forward,
+    }
+}
+
+/// An in-memory host: a simulation, one virtual driver per train, and the
+/// routing between them. Records every state event in order.
+pub struct Harness {
+    pub sim: Simulation,
+    pub drivers: BTreeMap<TrainID, VirtualDriver>,
+    pub now: Time,
+    pub wake_at: Option<Time>,
+    pub events: Vec<StateEvent>,
+    pub faults: Vec<MarkerHitError>,
+}
+
+impl Harness {
+    pub fn new(layout: Layout) -> Self {
+        let drivers = layout
+            .trains
+            .keys()
+            .map(|&id| (id, VirtualDriver::new(id, SpeedProfile::default())))
+            .collect();
+        Harness {
+            sim: Simulation::new(layout),
+            drivers,
+            now: Time::ZERO,
+            wake_at: None,
+            events: Vec::new(),
+            faults: Vec::new(),
+        }
+    }
+
+    fn route(&mut self, out: Output) {
+        self.events.extend(out.events);
+        for instruction in out.instructions {
+            match instruction {
+                DriverInstruction::AppendLeg { train, leg } => {
+                    self.drivers.get_mut(&train).unwrap().append_leg(leg);
+                }
+            }
+        }
+        self.wake_at = out.wake_at;
+    }
+
+    pub fn command(&mut self, command: ControlCommand) -> Result<(), CommandError> {
+        let out = self.sim.command(self.now, command)?;
+        self.route(out);
+        Ok(())
+    }
+
+    pub fn marker_hit(&mut self, hit: MarkerHit) {
+        match self.sim.marker_hit(self.now, hit) {
+            Ok(out) => self.route(out),
+            Err(fault) => self.faults.push(fault),
+        }
+    }
+
+    /// Advances time by `dt`: wakes the simulation if its deadline passed,
+    /// advances every driver and feeds the hits back.
+    pub fn step(&mut self, dt: Duration) {
+        self.now = self.now + dt;
+        if self.wake_at.is_some_and(|t| t <= self.now) {
+            let out = self.sim.tick(self.now);
+            self.route(out);
+        }
+        let trains: Vec<TrainID> = self.drivers.keys().copied().collect();
+        for train in trains {
+            let hits = self.drivers.get_mut(&train).unwrap().advance(dt);
+            for hit in hits {
+                self.marker_hit(hit);
+            }
+        }
+    }
+
+    /// Steps until `done` holds or `max_steps` pass; returns whether it held.
+    pub fn run_until(
+        &mut self,
+        dt: Duration,
+        max_steps: usize,
+        mut done: impl FnMut(&Harness) -> bool,
+    ) -> bool {
+        for _ in 0..max_steps {
+            if done(self) {
+                return true;
+            }
+            self.step(dt);
+        }
+        done(self)
+    }
+
+    pub fn train(&self, train: TrainID) -> &crate::simulation::TrainState {
+        self.sim.state().train(train).unwrap()
+    }
+
+    pub fn position_block(&self, train: TrainID) -> Option<LogicalBlockID> {
+        self.train(train).position.as_ref().map(|p| p.block)
+    }
+
+    /// A fresh mirror brought up to date by replaying every recorded event:
+    /// must equal the simulation's own state.
+    pub fn mirror(&self) -> SimulationState {
+        let mut mirror = SimulationState::new(self.sim.layout());
+        for event in &self.events {
+            mirror
+                .apply(event)
+                .unwrap_or_else(|e| panic!("mirror rejected {event:?}: {e:?}"));
+        }
+        mirror
+    }
+
+    /// Checks the invariants that must hold between any two inputs.
+    pub fn check_invariants(&self) {
+        assert_eq!(self.mirror(), *self.sim.state(), "mirror diverged");
+        assert!(self.faults.is_empty(), "safety faults: {:?}", self.faults);
+        let state = self.sim.state();
+        for (&train, train_state) in &state.trains {
+            let Some(position) = &train_state.position else {
+                assert!(state.holdings(train).is_empty());
+                continue;
+            };
+            let mut needed: BTreeSet<TrackID> = self.sim.layout().blocks[&position.block.block]
+                .section
+                .iter()
+                .map(|d| d.track)
+                .collect();
+            for leg in &train_state.legs {
+                needed.extend(leg.footprint());
+            }
+            assert_eq!(
+                state.holdings(train),
+                needed,
+                "train {train:?} holds other than its block and queued footprints"
+            );
+            if let Some(front) = train_state.front_leg() {
+                assert_eq!(position.block, front.start_logical_block_id());
+                assert!(position.marker_index + 1 < front.markers.len());
+            } else {
+                assert_eq!(position.marker_index, 0);
+            }
+        }
+    }
+}

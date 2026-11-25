@@ -1,0 +1,29 @@
+//! State events: the only way simulation state changes. Each describes a
+//! resulting change, not its cause. See "State Events" in
+//! `docs/design/train-simulation.md`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::primitives::{LogicalBlockID, TrackID, TrainID};
+use crate::route::RouteLeg;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum StateEvent {
+    /// Set a train's position block; requires an empty leg queue.
+    PlaceTrain {
+        train: TrainID,
+        block: LogicalBlockID,
+    },
+    /// Append built route legs to a train's queue.
+    AppendLegs { train: TrainID, legs: Vec<RouteLeg> },
+    /// The train passed the next marker of its front leg; `marker_index` is
+    /// the index it now stands at.
+    TrainMarkerHit { train: TrainID, marker_index: usize },
+    /// Remove the front leg from the queue and set the position block to its
+    /// target.
+    CompleteLeg { train: TrainID },
+    /// A track's lock table entry now names `train`.
+    LockAcquired { track: TrackID, train: TrainID },
+    /// A track's lock table entry was cleared.
+    LockReleased { track: TrackID },
+}
