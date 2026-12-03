@@ -58,9 +58,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-24 | Ordered maps or a fixed hasher in the core so replays are deterministic | Simulation (leg queue, position, state events) |
 | 2026-11-24 | Native app as a remote client of a daemon | Desktop app |
 | 2026-11-24 | Daemon discovery by mDNS, or a printed URL and QR code at startup | Host library and daemon |
-| 2026-11-25 | Reversal inside a block is modelled as a one-marker leg from a logical block to its reversed twin that completes on becoming the front leg; the design does not describe in-block reversal | Simulation (leg queue, position, state events) |
 | 2026-11-25 | The planner commits any free leg that reduces the remaining cost, so it may reverse in place rather than wait for a held direct route; a cost bound for alternatives and the fixed reversal cost of ten tracks are open | Plans, destinations, strategies |
 | 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
 | 2026-11-25 | Destinations, plans and strategies are planner state outside the mirror, so clients cannot see them; state events or a snapshot extension | Simulation (leg queue, position, state events) |
 | 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
+| 2026-11-26 | Reversal inside a block is a leg from a logical block to its reversed twin carrying the enter marker twice at the same position; the second detection, the marker seen again on the way out, completes it. The design does not describe in-block reversal | Simulation (leg queue, position, state events) |

@@ -42,12 +42,6 @@ impl DriverLeg {
                 .collect(),
         }
     }
-
-    /// A leg with a single marker is a reversal: the train is already past
-    /// the marker and the leg completes without moving.
-    pub fn is_reversal(&self) -> bool {
-        self.markers.len() == 1
-    }
 }
 
 /// Simulation → driver.

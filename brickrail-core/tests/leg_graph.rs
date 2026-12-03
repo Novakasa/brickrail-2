@@ -96,8 +96,14 @@ fn every_logical_block_has_exactly_one_reversal_leg() {
         assert_eq!(target.block, node.block);
         assert_eq!(target.direction, node.direction.opposite());
         assert_eq!(target.facing, node.facing.opposite());
-        assert_eq!(leg.markers.len(), 1);
-        assert_eq!(leg.markers[0].role, Some(MarkerRole::Entered));
+        // The same marker twice at the same position: arrived over, then seen
+        // again on the way out in reverse.
+        assert_eq!(leg.markers.len(), 2);
+        assert_eq!(leg.markers[0].track, leg.markers[1].track);
+        assert_eq!(leg.markers[0].position, 0.0);
+        assert_eq!(leg.markers[1].position, 0.0);
+        assert_eq!(leg.markers[0].role, Some(MarkerRole::Entering));
+        assert_eq!(leg.markers[1].role, Some(MarkerRole::Entered));
     }
 }
 

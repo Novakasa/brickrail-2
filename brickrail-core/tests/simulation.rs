@@ -147,6 +147,19 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
     assert!(run_until_standing(&mut h, f.train));
     assert_eq!(h.position_block(f.train), Some(b_reversed));
     h.check_invariants();
+    // The reversal completed on a marker hit of its own, as a hub would
+    // report it: two hits for the traversal, one for the reversal.
+    let hits = h
+        .events
+        .iter()
+        .filter(|e| matches!(e, StateEvent::TrainMarkerHit { .. }))
+        .count();
+    let completions = h
+        .events
+        .iter()
+        .filter(|e| matches!(e, StateEvent::CompleteLeg { .. }))
+        .count();
+    assert_eq!((hits, completions), (3, 2));
 
     go_to(&mut h, f.train, Destination::block(f.a));
     assert!(run_until_standing(&mut h, f.train));

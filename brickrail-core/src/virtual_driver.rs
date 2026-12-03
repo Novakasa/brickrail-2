@@ -72,7 +72,6 @@ impl VirtualDriver {
     /// stood still.
     pub fn append_leg(&mut self, leg: DriverLeg) {
         self.legs.push_back(leg);
-        self.skip_reversals();
     }
 
     pub fn is_moving(&self) -> bool {
@@ -142,17 +141,6 @@ impl VirtualDriver {
         self.legs.pop_front();
         self.marker_index = 0;
         self.position = 0.0;
-        self.skip_reversals();
-    }
-
-    /// A reversal leg has nothing to drive; it completes on becoming the
-    /// front leg.
-    fn skip_reversals(&mut self) {
-        while self.legs.front().is_some_and(|leg| leg.is_reversal()) {
-            self.legs.pop_front();
-            self.marker_index = 0;
-            self.position = 0.0;
-        }
     }
 }
 
@@ -216,16 +204,35 @@ mod tests {
         assert!((driver.position().unwrap() - 1.0).abs() < 1e-5);
     }
 
-    #[test]
-    fn a_reversal_leg_is_skipped() {
-        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
-        driver.append_leg(DriverLeg {
+    /// A reversal: the same marker twice at distance zero.
+    fn reversal() -> DriverLeg {
+        DriverLeg {
             facing: Facing::Backward,
-            markers: vec![marker(Some(MarkerRole::Entered), TrainSpeed::Cruise, 0.0)],
-        });
+            markers: vec![
+                marker(Some(MarkerRole::Entering), TrainSpeed::Cruise, 0.0),
+                marker(Some(MarkerRole::Entered), TrainSpeed::Cruise, 0.0),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_reversal_leg_reports_its_marker_at_once_and_stops() {
+        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        driver.append_leg(reversal());
+        assert!(driver.is_moving());
+        assert_eq!(driver.advance(Duration::from_millis(1)).len(), 1);
         assert!(!driver.is_moving());
+    }
+
+    #[test]
+    fn a_reversal_leg_followed_by_a_leg_continues() {
+        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        driver.append_leg(reversal());
         driver.append_leg(leg());
+        let hits = driver.advance(Duration::from_secs(1));
+        assert_eq!(hits.len(), 1);
         assert!(driver.is_moving());
         assert_eq!(driver.queued_legs(), 1);
+        assert!((driver.position().unwrap() - 1.0).abs() < 1e-5);
     }
 }

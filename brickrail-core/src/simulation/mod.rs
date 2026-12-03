@@ -251,8 +251,8 @@ impl Simulation {
     }
 
     /// Completes the front leg while the train stands past its Entered
-    /// marker, releasing what the completed leg held and nothing else needs.
-    /// A reversal leg has a single marker and so completes at once.
+    /// marker, releasing what the completed leg held and nothing else needs,
+    /// then checks whether the train has arrived at its destination.
     fn settle(&mut self, train: TrainID, now: Time, out: &mut Output) {
         loop {
             let Some(state) = self.state.train(train) else {

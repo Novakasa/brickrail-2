@@ -13,8 +13,10 @@ use crate::primitives::*;
 ///
 /// A leg whose start and target are the same block in opposite direction and
 /// facing is a **reversal leg**: the train flips its travel direction while
-/// standing in the block. It has no travel section and a single marker, so it
-/// completes the moment it becomes the front leg.
+/// standing in the block. It has no travel section and two markers at the
+/// same position, the enter marker as arrived over and the same marker seen
+/// again when the train leaves in reverse. That second detection completes
+/// the leg, exactly as a hub experiences it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RouteLeg {
     /// The starting block as traversed in this leg.
@@ -254,7 +256,8 @@ fn split_path_at_enter_markers<'a>(
 /// other marker has no role. Speeds are baked in by role.
 ///
 /// Positions accumulate real track lengths from the first marker's track
-/// centre. A track visited twice in a row (a reversal) yields one marker.
+/// centre. A track visited twice in a row (a reversal) yields two markers at
+/// the same position: the sensor crosses the same marker once each way.
 fn collect_markers(
     path_slice: &[LogicalTrackID],
     layout: &Layout,
@@ -271,9 +274,7 @@ fn collect_markers(
             distance += previous_half + half;
         }
         previous_half = half;
-        if let Some(data) = layout.markers.get(&track)
-            && markers.last().map(|m| m.0) != Some(track)
-        {
+        if let Some(data) = layout.markers.get(&track) {
             markers.push((track, data.color, distance));
         }
     }
