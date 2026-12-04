@@ -69,7 +69,7 @@ fn a_destination_commits_a_leg_and_the_train_arrives() {
     go_to(&mut h, f.train, Destination::block(f.b));
 
     // The leg is committed with its whole footprint held and handed to the driver.
-    assert_eq!(h.train(f.train).legs.len(), 1);
+    assert_eq!(h.train(f.train).leg_count(), 1);
     assert_eq!(h.sim.state().holdings(f.train).len(), 10);
     assert!(h.drivers[&f.train].is_moving());
     h.check_invariants();
@@ -103,7 +103,7 @@ fn locks_release_only_on_leg_completion() {
 
     // Run until the Entering marker is passed but not the Entered one.
     assert!(h.run_until(DT, 1000, |h| {
-        h.train(f.train).progress.as_ref().unwrap().marker_index == 1
+        h.train(f.train).progress().unwrap().marker_index == 1
     }));
     assert_eq!(h.sim.state().holdings(f.train).len(), 10);
     h.check_invariants();
@@ -141,8 +141,8 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
     };
     go_to(&mut h, f.train, Destination::logical_block(b_reversed));
     // Both the traversal and the reversal fit in the lookahead.
-    assert_eq!(h.train(f.train).legs.len(), 2);
-    assert!(h.train(f.train).legs[1].is_reversal());
+    assert_eq!(h.train(f.train).leg_count(), 2);
+    assert!(h.train(f.train).legs().nth(1).unwrap().is_reversal());
 
     assert!(run_until_standing(&mut h, f.train));
     assert_eq!(h.position_block(f.train), Some(b_reversed));
@@ -185,7 +185,7 @@ fn a_held_block_makes_the_planner_take_the_alternative() {
         facing: None,
     };
     go_to(&mut h, f.train_1, either);
-    let committed = &h.train(f.train_1).legs[0];
+    let committed = h.train(f.train_1).front_leg().unwrap();
     assert_eq!(committed.target_block.block_id, f.siding);
     h.check_invariants();
 

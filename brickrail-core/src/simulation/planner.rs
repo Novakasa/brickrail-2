@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
-use super::{Output, Simulation};
+use super::{Output, Simulation, TrainState};
 use crate::driver::{DriverInstruction, DriverLeg};
 use crate::leg_graph::LegIndex;
 use crate::primitives::{BlockDirection, BlockID, Facing, LogicalBlockID, TrackID, TrainID};
@@ -98,7 +98,7 @@ impl Simulation {
         let mut committed = false;
         while let Some(state) = self.state.train(train) {
             let Some(root) = state.plan_root() else { break };
-            if state.legs.len() >= LOOKAHEAD {
+            if state.leg_count() >= LOOKAHEAD {
                 break;
             }
             let Some(plan) = self.plans.get(&train) else {
@@ -179,13 +179,15 @@ impl Simulation {
         let Some(state) = self.state.train(train) else {
             return;
         };
+        // A driving train's footprints already contain its position block's
+        // section; a standing train needs just that section.
         let mut needed: BTreeSet<TrackID> = BTreeSet::new();
-        if let Some(block) = state.block
+        if let TrainState::Standing(block) = state
             && let Some(data) = self.layout.blocks.get(&block.block)
         {
             needed.extend(data.section.iter().map(|d| d.track));
         }
-        for leg in &state.legs {
+        for leg in state.legs() {
             needed.extend(leg.footprint());
         }
         let release: Vec<TrackID> = self

@@ -11,6 +11,7 @@ use crate::layout::train::TrainData;
 use crate::primitives::*;
 use crate::simulation::{
     CommandError, ControlCommand, MarkerHitError, Output, Simulation, SimulationState, StateEvent,
+    TrainState,
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::{SpeedProfile, VirtualDriver};
@@ -346,7 +347,7 @@ impl Harness {
     }
 
     pub fn position_block(&self, train: TrainID) -> Option<LogicalBlockID> {
-        self.train(train).block
+        self.train(train).block()
     }
 
     /// A fresh mirror brought up to date by replaying every recorded event:
@@ -367,34 +368,26 @@ impl Harness {
         assert!(self.faults.is_empty(), "safety faults: {:?}", self.faults);
         let state = self.sim.state();
         for (&train, train_state) in &state.trains {
-            let Some(block) = train_state.block else {
-                assert!(state.holdings(train).is_empty());
-                assert!(train_state.legs.is_empty() && train_state.progress.is_none());
-                continue;
+            let needed: BTreeSet<TrackID> = match train_state {
+                TrainState::NotPlaced => BTreeSet::new(),
+                TrainState::Standing(block) => self.sim.layout().blocks[&block.block]
+                    .section
+                    .iter()
+                    .map(|d| d.track)
+                    .collect(),
+                TrainState::Driving {
+                    front, progress, ..
+                } => {
+                    // Progress never sits at a completed leg's last marker.
+                    assert!(progress.marker_index + 1 < front.markers.len());
+                    train_state.legs().flat_map(|leg| leg.footprint()).collect()
+                }
             };
-            let mut needed: BTreeSet<TrackID> = self.sim.layout().blocks[&block.block]
-                .section
-                .iter()
-                .map(|d| d.track)
-                .collect();
-            for leg in &train_state.legs {
-                needed.extend(leg.footprint());
-            }
             assert_eq!(
                 state.holdings(train),
                 needed,
                 "train {train:?} holds other than its block and queued footprints"
             );
-            // Progress exists exactly while there is a front leg, and never
-            // sits at a completed leg's last marker.
-            match (train_state.front_leg(), &train_state.progress) {
-                (Some(front), Some(progress)) => {
-                    assert_eq!(block, front.start_logical_block_id());
-                    assert!(progress.marker_index + 1 < front.markers.len());
-                }
-                (None, None) => {}
-                other => panic!("train {train:?}: queue and progress disagree: {other:?}"),
-            }
         }
     }
 }

@@ -12,37 +12,84 @@ use crate::leg_progress::LegProgress;
 use crate::primitives::{LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
 
-/// Runtime state of one train.
+/// Runtime state of one train. A train is either off the layout, standing
+/// in its position block with nothing committed, or driving the front leg of
+/// a non-empty queue. The shape makes the design's invariants structural:
+/// progress exists exactly while a front leg does, and a driving train's
+/// position block is its front leg's start block.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct TrainState {
-    /// The position block: the logical block the train last fully entered.
-    /// `None` until the train is placed on the layout. Always the start block
-    /// of the front leg.
-    pub block: Option<LogicalBlockID>,
-    /// The legs the train has committed to and not yet completed.
-    pub legs: VecDeque<RouteLeg>,
-    /// Progress along the front leg; present exactly while the queue is
-    /// non-empty.
-    pub progress: Option<LegProgress>,
+pub enum TrainState {
+    /// Not yet placed on the layout.
+    #[default]
+    NotPlaced,
+    /// Standing still in its position block with an empty leg queue.
+    Standing(LogicalBlockID),
+    /// Executing `front`; `queued` holds the committed legs after it.
+    Driving {
+        front: RouteLeg,
+        progress: LegProgress,
+        queued: VecDeque<RouteLeg>,
+    },
 }
 
 impl TrainState {
+    /// The position block: the logical block the train last fully entered.
+    pub fn block(&self) -> Option<LogicalBlockID> {
+        match self {
+            TrainState::NotPlaced => None,
+            TrainState::Standing(block) => Some(*block),
+            TrainState::Driving { front, .. } => Some(front.start_logical_block_id()),
+        }
+    }
+
     pub fn front_leg(&self) -> Option<&RouteLeg> {
-        self.legs.front()
+        match self {
+            TrainState::Driving { front, .. } => Some(front),
+            _ => None,
+        }
+    }
+
+    pub fn progress(&self) -> Option<&LegProgress> {
+        match self {
+            TrainState::Driving { progress, .. } => Some(progress),
+            _ => None,
+        }
+    }
+
+    /// Every committed leg, front first.
+    pub fn legs(&self) -> impl Iterator<Item = &RouteLeg> {
+        let (front, queued) = match self {
+            TrainState::Driving { front, queued, .. } => (Some(front), Some(queued)),
+            _ => (None, None),
+        };
+        front.into_iter().chain(queued.into_iter().flatten())
+    }
+
+    pub fn leg_count(&self) -> usize {
+        match self {
+            TrainState::Driving { queued, .. } => 1 + queued.len(),
+            _ => 0,
+        }
     }
 
     /// The target of the last queued leg, or the position block when the
     /// queue is empty: where the next appended leg must start.
     pub fn plan_root(&self) -> Option<LogicalBlockID> {
-        self.legs
-            .back()
-            .map(|leg| leg.target_logical_block_id())
-            .or(self.block)
+        match self {
+            TrainState::NotPlaced => None,
+            TrainState::Standing(block) => Some(*block),
+            TrainState::Driving { front, queued, .. } => {
+                Some(queued.back().unwrap_or(front).target_logical_block_id())
+            }
+        }
     }
 
-    /// Whether the train stands still in its position block.
     pub fn is_standing(&self) -> bool {
-        self.legs.is_empty()
+        matches!(self, TrainState::Standing(_))
+    }
+
+    pub fn is_driving(&self) -> bool {
+        matches!(self, TrainState::Driving { .. })
     }
 }
 
@@ -61,7 +108,7 @@ pub struct SimulationState {
 pub enum ApplyError {
     UnknownTrain(TrainID),
     TrainNotPlaced(TrainID),
-    QueueNotEmpty(TrainID),
+    TrainDriving(TrainID),
     LegDoesNotContinue(TrainID),
     NoFrontLeg(TrainID),
     MarkerIndexNotNext(TrainID),
@@ -103,10 +150,10 @@ impl SimulationState {
         match event {
             StateEvent::PlaceTrain { train, block } => {
                 let state = self.train_mut(*train)?;
-                if !state.legs.is_empty() {
-                    return Err(ApplyError::QueueNotEmpty(*train));
+                if state.is_driving() {
+                    return Err(ApplyError::TrainDriving(*train));
                 }
-                state.block = Some(*block);
+                *state = TrainState::Standing(*block);
             }
             StateEvent::AppendLegs { train, legs } => {
                 let state = self.train_mut(*train)?;
@@ -119,21 +166,31 @@ impl SimulationState {
                     }
                     root = leg.target_logical_block_id();
                 }
-                state.legs.extend(legs.iter().cloned());
-                if state.progress.is_none() && !state.legs.is_empty() {
-                    state.progress = Some(LegProgress::start());
+                let mut legs = legs.iter().cloned();
+                match state {
+                    TrainState::Driving { queued, .. } => queued.extend(legs),
+                    TrainState::Standing(_) => {
+                        if let Some(front) = legs.next() {
+                            *state = TrainState::Driving {
+                                front,
+                                progress: LegProgress::start(),
+                                queued: legs.collect(),
+                            };
+                        }
+                    }
+                    TrainState::NotPlaced => return Err(ApplyError::TrainNotPlaced(*train)),
                 }
             }
             StateEvent::TrainMarkerHit {
                 train,
                 marker_index,
             } => {
-                let state = self.train_mut(*train)?;
-                let front = state.legs.front().ok_or(ApplyError::NoFrontLeg(*train))?;
-                let progress = state
-                    .progress
-                    .as_mut()
-                    .ok_or(ApplyError::NoFrontLeg(*train))?;
+                let TrainState::Driving {
+                    front, progress, ..
+                } = self.train_mut(*train)?
+                else {
+                    return Err(ApplyError::NoFrontLeg(*train));
+                };
                 if *marker_index != progress.marker_index + 1
                     || *marker_index >= front.markers.len()
                 {
@@ -143,17 +200,29 @@ impl SimulationState {
             }
             StateEvent::CompleteLeg { train } => {
                 let state = self.train_mut(*train)?;
-                let front = state.legs.front().ok_or(ApplyError::NoFrontLeg(*train))?;
-                let progress = state
-                    .progress
-                    .as_ref()
-                    .ok_or(ApplyError::NoFrontLeg(*train))?;
+                let TrainState::Driving {
+                    front, progress, ..
+                } = &*state
+                else {
+                    return Err(ApplyError::NoFrontLeg(*train));
+                };
                 if !progress.has_completed(front) {
                     return Err(ApplyError::LegNotComplete(*train));
                 }
-                let leg = state.legs.pop_front().expect("front leg exists");
-                state.block = Some(leg.target_logical_block_id());
-                state.progress = (!state.legs.is_empty()).then(LegProgress::start);
+                let TrainState::Driving {
+                    front, mut queued, ..
+                } = std::mem::take(state)
+                else {
+                    unreachable!("checked above");
+                };
+                *state = match queued.pop_front() {
+                    Some(next) => TrainState::Driving {
+                        front: next,
+                        progress: LegProgress::start(),
+                        queued,
+                    },
+                    None => TrainState::Standing(front.target_logical_block_id()),
+                };
             }
             StateEvent::LockAcquired { track, train } => {
                 if let Some(holder) = self.locks.get(track).copied()

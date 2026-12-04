@@ -133,7 +133,7 @@ impl Simulation {
         match command {
             ControlCommand::PlaceTrain { train, block } => {
                 let state = self.train(train)?;
-                if !state.is_standing() {
+                if state.is_driving() {
                     return Err(CommandError::TrainMoving(train));
                 }
                 let data = self
@@ -203,14 +203,11 @@ impl Simulation {
             .state
             .train(train)
             .ok_or(MarkerHitError::UnknownTrain(train))?;
-        if state.block.is_none() {
-            return Err(MarkerHitError::TrainNotPlaced(train));
-        }
-        let progress = state
-            .progress
-            .as_ref()
-            .ok_or(MarkerHitError::TrainStanding(train))?;
-        let marker_index = progress.marker_index + 1;
+        let marker_index = match state {
+            TrainState::NotPlaced => return Err(MarkerHitError::TrainNotPlaced(train)),
+            TrainState::Standing(_) => return Err(MarkerHitError::TrainStanding(train)),
+            TrainState::Driving { progress, .. } => progress.marker_index + 1,
+        };
 
         let mut out = Output::default();
         self.emit(
@@ -258,7 +255,10 @@ impl Simulation {
             let Some(state) = self.state.train(train) else {
                 return;
             };
-            let (Some(progress), Some(front)) = (&state.progress, state.front_leg()) else {
+            let TrainState::Driving {
+                front, progress, ..
+            } = state
+            else {
                 break;
             };
             if !progress.has_completed(front) {
@@ -276,12 +276,9 @@ impl Simulation {
         let Some(state) = self.state.train(train) else {
             return;
         };
-        let Some(block) = state.block else {
+        let TrainState::Standing(block) = *state else {
             return;
         };
-        if !state.is_standing() {
-            return;
-        }
         if self
             .plans
             .get(&train)
