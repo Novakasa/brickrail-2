@@ -33,29 +33,6 @@ pub enum TrainState {
 }
 
 impl TrainState {
-    /// The position block: the logical block the train last fully entered.
-    pub fn block(&self) -> Option<LogicalBlockID> {
-        match self {
-            TrainState::NotPlaced => None,
-            TrainState::Standing(block) => Some(*block),
-            TrainState::Driving { front, .. } => Some(front.start_logical_block_id()),
-        }
-    }
-
-    pub fn front_leg(&self) -> Option<&RouteLeg> {
-        match self {
-            TrainState::Driving { front, .. } => Some(front),
-            _ => None,
-        }
-    }
-
-    pub fn progress(&self) -> Option<&LegProgress> {
-        match self {
-            TrainState::Driving { progress, .. } => Some(progress),
-            _ => None,
-        }
-    }
-
     /// Every committed leg, front first.
     pub fn legs(&self) -> impl Iterator<Item = &RouteLeg> {
         let (front, queued) = match self {
@@ -63,13 +40,6 @@ impl TrainState {
             _ => (None, None),
         };
         front.into_iter().chain(queued.into_iter().flatten())
-    }
-
-    pub fn leg_count(&self) -> usize {
-        match self {
-            TrainState::Driving { queued, .. } => 1 + queued.len(),
-            _ => 0,
-        }
     }
 
     /// The target of the last queued leg, or the position block when the
@@ -86,10 +56,6 @@ impl TrainState {
 
     pub fn is_standing(&self) -> bool {
         matches!(self, TrainState::Standing(_))
-    }
-
-    pub fn is_driving(&self) -> bool {
-        matches!(self, TrainState::Driving { .. })
     }
 }
 
@@ -150,10 +116,12 @@ impl SimulationState {
         match event {
             StateEvent::PlaceTrain { train, block } => {
                 let state = self.train_mut(*train)?;
-                if state.is_driving() {
-                    return Err(ApplyError::TrainDriving(*train));
+                match state {
+                    TrainState::Driving { .. } => return Err(ApplyError::TrainDriving(*train)),
+                    TrainState::NotPlaced | TrainState::Standing(_) => {
+                        *state = TrainState::Standing(*block);
+                    }
                 }
-                *state = TrainState::Standing(*block);
             }
             StateEvent::AppendLegs { train, legs } => {
                 let state = self.train_mut(*train)?;

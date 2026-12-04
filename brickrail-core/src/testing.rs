@@ -346,8 +346,12 @@ impl Harness {
         self.sim.state().train(train).unwrap()
     }
 
-    pub fn position_block(&self, train: TrainID) -> Option<LogicalBlockID> {
-        self.train(train).block()
+    /// The block a train stands in, if it stands.
+    pub fn standing_in(&self, train: TrainID) -> Option<LogicalBlockID> {
+        match self.train(train) {
+            TrainState::Standing(block) => Some(*block),
+            _ => None,
+        }
     }
 
     /// A fresh mirror brought up to date by replaying every recorded event:

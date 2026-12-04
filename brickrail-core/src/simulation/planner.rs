@@ -98,7 +98,7 @@ impl Simulation {
         let mut committed = false;
         while let Some(state) = self.state.train(train) {
             let Some(root) = state.plan_root() else { break };
-            if state.leg_count() >= LOOKAHEAD {
+            if state.legs().count() >= LOOKAHEAD {
                 break;
             }
             let Some(plan) = self.plans.get(&train) else {

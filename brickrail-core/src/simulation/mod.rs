@@ -132,9 +132,9 @@ impl Simulation {
         let mut out = Output::default();
         match command {
             ControlCommand::PlaceTrain { train, block } => {
-                let state = self.train(train)?;
-                if state.is_driving() {
-                    return Err(CommandError::TrainMoving(train));
+                match self.train(train)? {
+                    TrainState::Driving { .. } => return Err(CommandError::TrainMoving(train)),
+                    TrainState::NotPlaced | TrainState::Standing(_) => {}
                 }
                 let data = self
                     .layout
