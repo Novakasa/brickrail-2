@@ -11,8 +11,8 @@ The **core** is a library of pure components: none has a clock, performs I/O,
 or knows what sits on the other side of its inputs and outputs. It compiles to
 WebAssembly as readily as to native code. Its components:
 
-- the layout model, with the layout commands that edit it, their validation,
-  and undo;
+- the layout model, and the [editor](editing.md) that resolves layout
+  commands into layout changes and keeps the history that undoes them;
 - geometry queries for the editor: snapping candidates, nearest track or
   endpoint, tracks in a region, the section between two tracks, and train
   positions interpolated for a given time;
@@ -71,8 +71,9 @@ always assumes a static layout.
 ## Commands, events and time
 
 A **command** is the only way anything outside the core changes core state,
-whether it comes from the UI, a script or a test. A **layout command** edits
-the layout, is valid in edit mode, and is undoable. A **control command**
+whether it comes from the UI, a script or a test. A [layout
+command](editing.md) edits the layout, is valid in edit mode, and is undoable.
+A **control command**
 asks the simulation for something, is valid in control mode, and is answered
 with a response.
 

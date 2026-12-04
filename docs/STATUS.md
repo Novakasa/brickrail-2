@@ -27,7 +27,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | deferred | 2026-11-24 | Layout commands, validation and undo go on top of the seeded primitives and graphs. | [layout](design/layout.md), [architecture](design/architecture.md) |
+| Layout model and layout commands | active | 2026-12-04 | The editing design is drafted; the code has add-only layout mutations and no commands, changes, editor or history yet. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-11-25 | A pure component takes control commands and marker hits and emits state events and driver instructions; the in-crate harness replays the events into a mirror and checks it. | [train simulation](design/train-simulation.md) |
 | Locking and planner | active | 2026-12-04 | The planner acquires a leg's whole footprint before committing it, commits a train's next leg once it has reached Approaching on its front leg, and releases on completion. | [train simulation](design/train-simulation.md) |
@@ -64,3 +64,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
 | 2026-11-26 | Reversal inside a block is a leg from a logical block to its reversed twin carrying the enter marker twice at the same position; the second detection, the marker seen again on the way out, completes it. The design does not describe in-block reversal | Simulation (leg queue, position, state events) |
+| 2026-12-04 | Switches exist only as connection fan-out: no switch hardware configuration in the layout, no switch instruction in the driver, nothing for the editor to expose | Layout model and layout commands |
+| 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
+| 2026-12-04 | The editing design has no RFC beside it; the rejected alternatives (snapshot undo, diff-based sync, state events for layout) are recorded nowhere | Layout model and layout commands |
