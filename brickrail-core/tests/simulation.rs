@@ -143,7 +143,8 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
         facing: Facing::Backward,
     };
     go_to(&mut h, f.train, Destination::logical_block(b_reversed));
-    // Both the traversal and the reversal fit in the lookahead.
+    // The traversal has no marker of its own for Approaching, so the
+    // reversal is committed along with it.
     assert_eq!(h.train(f.train).legs().count(), 2);
     assert!(h.train(f.train).legs().nth(1).unwrap().is_reversal());
 
@@ -172,6 +173,46 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
         facing: Facing::Backward,
     };
     assert_eq!(h.standing_in(f.train), Some(a_reversed));
+    h.check_invariants();
+}
+
+#[test]
+fn the_next_leg_is_committed_once_the_train_is_approaching() {
+    let mut f = straight_two_blocks();
+    // A travel marker gives the leg a to b four markers, so Approaching has
+    // a marker of its own: the one the train passes first.
+    f.layout
+        .add_marker(
+            ew(4, 0),
+            brickrail_core::layout::marker::MarkerData::default(),
+        )
+        .unwrap();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned_forward(f.a));
+
+    let b_reversed = LogicalBlockID {
+        block: f.b,
+        direction: BlockDirection::Against,
+        facing: Facing::Backward,
+    };
+    go_to(&mut h, f.train, Destination::logical_block(b_reversed));
+    assert_eq!(h.train(f.train).legs().count(), 1);
+    assert_eq!(h.sim.state().holdings(f.train).len(), 10);
+    h.check_invariants();
+
+    // Passing the travel marker reaches Approaching and commits the reversal.
+    assert!(h.run_until(DT, 1000, |h| {
+        matches!(
+            h.train(f.train),
+            TrainState::Driving { progress, .. } if progress.marker_index == 1
+        )
+    }));
+    assert_eq!(h.train(f.train).legs().count(), 2);
+    assert!(h.train(f.train).legs().nth(1).unwrap().is_reversal());
+    h.check_invariants();
+
+    assert!(run_until_standing(&mut h, f.train));
+    assert_eq!(h.standing_in(f.train), Some(b_reversed));
     h.check_invariants();
 }
 

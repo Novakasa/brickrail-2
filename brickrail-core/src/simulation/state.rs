@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
 use crate::layout::Layout;
-use crate::leg_progress::LegProgress;
+use crate::leg_progress::{LegProgress, Milestone};
 use crate::primitives::{LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
 
@@ -51,6 +51,21 @@ impl TrainState {
             TrainState::Driving { front, queued, .. } => {
                 Some(queued.back().unwrap_or(front).target_logical_block_id())
             }
+        }
+    }
+
+    /// Whether the planner may append a leg under a commit policy: the train
+    /// stands, or drives its front leg with nothing queued behind it and has
+    /// reached `milestone` on it.
+    pub fn ready_for_next_leg(&self, milestone: Milestone) -> bool {
+        match self {
+            TrainState::NotPlaced => false,
+            TrainState::Standing(_) => true,
+            TrainState::Driving {
+                front,
+                progress,
+                queued,
+            } => queued.is_empty() && progress.reached(milestone, front),
         }
     }
 

@@ -27,7 +27,7 @@ Given a valid generated layout, pick random start/target block pairs:
 Generate a layout, build routes for one or more trains, run the virtual driver for N ticks:
 
 - Train position marker_index never exceeds the current leg's marker count
-- Leg state transitions are valid (never goes backwards in the state machine)
+- A milestone reached on a leg stays reached until the leg completes
 - A train with an empty queue never moves; a marker hit while the queue is empty is a safety fault
 - Trains on separate non-overlapping routes never interfere with each other
 - After enough ticks with a complete route, the train's position block is the target block and its queue is empty

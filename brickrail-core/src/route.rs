@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::layout::Layout;
+use crate::leg_progress::Milestone;
 use crate::primitives::*;
 
 /// A resolved route leg: one block-to-block traversal with its markers.
@@ -46,32 +47,18 @@ pub struct RouteLegBlock {
     pub section: Vec<DirectedTrackID>,
 }
 
-/// A marker within a resolved route leg, with its assigned role and speed.
+/// A marker within a resolved route leg, with its baked-in speed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RouteLegMarker {
     /// The track this marker sits on.
     pub track: TrackID,
     /// The expected marker color for hardware validation.
     pub color: MarkerColor,
-    /// The role of this marker in this leg, if any. `None` means the marker is
-    /// only used for visual progress interpolation.
-    pub role: Option<MarkerRole>,
     /// The target speed after passing this marker when passing through.
     pub speed: TrainSpeed,
     /// Distance along the sensor trajectory from the leg's first marker, in
     /// cell units, following actual track lengths.
     pub position: f32,
-}
-
-/// The role a marker plays within a specific route leg.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MarkerRole {
-    /// First marker (requires 3+ markers) — the train is exiting the start block.
-    Exiting,
-    /// Second-to-last marker (requires 2+ markers) — the train is entering the target block.
-    Entering,
-    /// Last marker (always present) — the train has fully entered the target block.
-    Entered,
 }
 
 /// The planning cost of a reversal leg. A train reverses by stopping and
@@ -250,10 +237,10 @@ fn split_path_at_enter_markers<'a>(
         .collect())
 }
 
-/// Collect markers along the sensor trajectory and assign roles by position:
-/// Entered is always the last marker; Entering the second-to-last when there
-/// are at least two; Exiting the first when there are at least three; every
-/// other marker has no role. Speeds are baked in by role.
+/// Collect markers along the sensor trajectory and bake each marker's speed
+/// from the milestones passing it reaches: the target block's speed once
+/// Entering is reached, the start block's until Exited is reached, Cruise
+/// between.
 ///
 /// Positions accumulate real track lengths from the first marker's track
 /// centre. A track visited twice in a row (a reversal) yields two markers at
@@ -284,24 +271,17 @@ fn collect_markers(
         .into_iter()
         .enumerate()
         .map(|(idx, (track, color, position))| {
-            let role = if idx + 1 == len {
-                Some(MarkerRole::Entered)
-            } else if len >= 2 && idx + 2 == len {
-                Some(MarkerRole::Entering)
-            } else if len >= 3 && idx == 0 {
-                Some(MarkerRole::Exiting)
+            let at = |m: Milestone| m.reached_at(idx, len);
+            let speed = if at(Milestone::Entering) {
+                target_speed
+            } else if !at(Milestone::Exited) {
+                start_speed
             } else {
-                None
-            };
-            let speed = match role {
-                Some(MarkerRole::Exiting) => start_speed,
-                Some(MarkerRole::Entering) | Some(MarkerRole::Entered) => target_speed,
-                None => TrainSpeed::Cruise,
+                TrainSpeed::Cruise
             };
             RouteLegMarker {
                 track,
                 color,
-                role,
                 speed,
                 position,
             }

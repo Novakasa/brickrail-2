@@ -1,32 +1,37 @@
-//! Progress along a train's front leg: the last marker its sensor passed.
-//! See "Train Position" in `docs/design/train-simulation.md`.
+//! Progress along a train's front leg: the last marker its sensor passed, and
+//! the milestones that progress has reached. See "Milestones" in
+//! `docs/design/train-simulation.md`.
 
 use serde::{Deserialize, Serialize};
 
-use crate::route::{MarkerRole, RouteLeg};
+use crate::route::RouteLeg;
 
-/// The train's state within its front leg: the role of the marker it last
-/// passed.
+/// A point along a leg that a train has reached once its progress is at or
+/// past a given marker. Several may hold at once; each caller asks for the
+/// one it needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TrainLegState {
-    /// Train has fully entered the target block.
-    EnteredTarget,
-    /// Train is exiting the start block.
-    ExitingStart,
-    /// Train is between blocks.
-    Outside,
-    /// Train is entering the target block.
-    EnteringTarget,
+pub enum Milestone {
+    /// Past the second marker: the start block's speed no longer applies.
+    Exited,
+    /// Past the third-to-last marker: only the target block's markers remain.
+    Approaching,
+    /// Past the second-to-last marker: the leading end is crossing into the
+    /// target block.
+    Entering,
+    /// Past the last marker: the whole train is inside the target block.
+    Entered,
 }
 
-impl TrainLegState {
-    /// The leg state when the train is at a marker with the given role.
-    pub fn from_marker_role(role: Option<MarkerRole>) -> Self {
-        match role {
-            Some(MarkerRole::Exiting) => TrainLegState::ExitingStart,
-            Some(MarkerRole::Entering) => TrainLegState::EnteringTarget,
-            Some(MarkerRole::Entered) => TrainLegState::EnteredTarget,
-            None => TrainLegState::Outside,
+impl Milestone {
+    /// Whether passing the marker at `marker_index` of a leg with `len`
+    /// markers reaches this milestone. A leg too short to have a marker of
+    /// its own for a milestone has reached it from the start.
+    pub fn reached_at(self, marker_index: usize, len: usize) -> bool {
+        match self {
+            Milestone::Exited => marker_index >= 1,
+            Milestone::Approaching => marker_index + 3 >= len,
+            Milestone::Entering => marker_index + 2 >= len,
+            Milestone::Entered => marker_index + 1 >= len,
         }
     }
 }
@@ -49,13 +54,13 @@ impl LegProgress {
         Self { marker_index: 0 }
     }
 
-    /// The train's state within `front_leg`.
-    pub fn leg_state(&self, front_leg: &RouteLeg) -> TrainLegState {
-        TrainLegState::from_marker_role(front_leg.markers[self.marker_index].role)
+    /// Whether the train has reached `milestone` on `front_leg`.
+    pub fn reached(&self, milestone: Milestone, front_leg: &RouteLeg) -> bool {
+        milestone.reached_at(self.marker_index, front_leg.markers.len())
     }
 
     /// Whether the train has passed `front_leg`'s Entered marker.
     pub fn has_completed(&self, front_leg: &RouteLeg) -> bool {
-        self.marker_index + 1 == front_leg.markers.len()
+        self.reached(Milestone::Entered, front_leg)
     }
 }

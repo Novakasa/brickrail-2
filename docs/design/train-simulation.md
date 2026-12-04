@@ -13,8 +13,8 @@ as it passes over. Markers are the only feedback from the physical layout; every
 train state transition is grounded in a marker detection.
 
 - A track carries at most one marker, and the marker is identified by its track.
-- A marker has no role of its own. Which role it plays is a property of each
-  route leg that includes it (see Marker Roles).
+- A marker means nothing on its own. What passing it means is a property of
+  each route leg that includes it (see Milestones).
 
 A marker has a **marker color**, used only for hardware-level detection and
 validation: the detected color is matched against the expected one as a safety
@@ -72,10 +72,8 @@ of four:
    end has not fully left.
 
 These states are defined by the train body relative to the block, not by the
-sensor. The marker roles Exiting, Entering and Entered name the *event* a marker
-triggers, not the ongoing state: the Entered marker fires at the moment the
-train transitions from Entering to Entered, and the Exiting marker fires in the
-*next leg's* context, as the train leaves the block.
+sensor. A leg's Entering and Entered milestones (see Milestones) are the
+detections at which the train is known to have reached the matching state.
 
 ### Canonical Enter Marker
 
@@ -94,12 +92,6 @@ A forward-facing sensor sits on the leading side, so it crosses the far
 boundary once the body is inside. A backward-facing sensor sits on the trailing
 side, so it crosses the near boundary only after the body has moved deep into
 the block.
-
-Every other marker role in a route leg is defined by position relative to the
-canonical enter marker. Markers before it in travel order may signal entering or
-speed changes; markers after it may signal leaving. Additional markers inside
-the block section fall into the correct role by which side of the enter marker
-they sit on.
 
 ## Trains
 
@@ -137,48 +129,32 @@ Each route leg is self-contained and carries:
 2. **Travel section** — the tracks between the start and target blocks, from
    the sensor trajectory.
 3. **Target block section** — the full section of the target block.
-4. **Markers** — collected along the sensor trajectory, each with a role and a
-   speed.
+4. **Markers** — collected along the sensor trajectory, each with a speed.
 
-### Marker Roles
+### Milestones
 
-A **marker role** is the function a marker serves within one leg: Exiting,
-Entering, Entered, or none. Markers are collected along the sensor trajectory,
-enter marker to enter marker, and assigned roles by position. A leg has at most
-one marker of each role, and may lack one when there are not enough markers.
-
-- Exiting: the first marker in the leg, the canonical enter marker of the
-  start block. The train starts here and is exiting the start block.
-- Entering: the marker immediately before the Entered marker in travel
-  order. The train's leading end is crossing into the target block.
-- Entered: the last marker in the leg, the canonical enter marker of the
-  target block. The train has fully entered the target block. Anchors leg
-  completion and therefore lock release.
-
-A typical leg's marker sequence:
-
-```
-[Exiting] → ...no role... → [Entering] → [Entered]
-```
-
-The same physical marker is Entered at the end of one leg and Exiting at the
-start of the next. Markers between Exiting and Entering have no role; they
-correspond to the Outside state, with the train between blocks, and serve only
-visual progress interpolation.
+A leg's markers run from the start block's enter marker to the target block's
+enter marker, in travel order; the same physical marker ends one leg and starts
+the next. A **milestone** is a point along the leg, counted from its ends, that
+a train has reached once its progress is at or past that marker: Exited at the
+second marker, where the start block's speed ends; Approaching at the
+third-to-last, after which only the target block's markers remain; Entering at
+the second-to-last; Entered at the last. A leg too short to have a marker of its
+own for a milestone has reached it from the start, so on a short leg one marker
+may reach several. Each consumer asks for the milestone it needs: leg completion
+and lock release wait for Entered, a driver about to stop slows at Entering and
+stops at Entered, and the planner commits the next leg at Approaching (see Leg
+Queue).
 
 ### Marker Speed
 
 Each marker in a leg has a **baked-in speed** (code: `TrainSpeed`, one of
 Slow, Cruise, Fast), resolved at leg construction: the target speed after
-passing this marker, determined by the marker's role.
-
-- Exiting — passthrough speed of the start block for the leg's direction.
-- Entering / Entered — passthrough speed of the target block for the
-  leg's direction.
-- **No role** — Cruise.
-
-Speeds are resolved once when the leg is built, so the driver receives exactly
-the speeds it needs without consulting block data.
+passing this marker, determined by the milestones passing it reaches. It is the
+start block's passthrough speed for the leg's direction until Exited, the target
+block's from Entering on, and Cruise between. Speeds are resolved once when the
+leg is built, so the driver receives exactly the speeds it needs without
+consulting block data.
 
 When a train intends to stop at the end of its current leg, that is, no next leg
 is queued, the driver overrides the baked-in speeds: it slows after the Entering
@@ -188,10 +164,9 @@ passing through.
 ### Travel Section Markers
 
 - A travel section has zero to many markers.
-- When a travel section has no marker near a block boundary, the adjacent
-  block's endpoint marker serves as the Exiting or Entering marker. This is
-  a conservative fallback: the train stays in transitional states longer, and
-  correctness is preserved.
+- With no marker near the target block, Entering falls on the previous marker
+  along the trajectory, so a train about to stop slows earlier: a conservative
+  fallback that preserves correctness.
 - Extra markers in a travel section help show visual progress and do not change
   block state logic.
 
@@ -241,7 +216,7 @@ path slice and the block data at both ends:
 1. Resolve the full block sections of the start and target blocks.
 2. Extract the travel tracks from the path slice.
 3. Collect markers along the sensor trajectory.
-4. Assign marker roles by position within the leg.
+4. Bake each marker's speed from the milestones it reaches.
 
 A leg's block sections, markers and speeds depend only on the blocks it
 connects, never on a larger path or plan it is part of.
@@ -293,9 +268,8 @@ A train with an empty queue is standing still in its position block. A train
 with a non-empty queue is executing the front leg, and its **leg progress** is
 the last marker its sensor passed on that leg. A leg's first marker is the
 position block's enter marker, already passed when the leg becomes the front
-leg; each marker hit advances the progress by one marker. The train's state
-within its leg (Exiting, Outside, Entering, Entered) is the role of the marker
-it last passed.
+leg; each marker hit advances the progress by one marker. The milestones the
+train has reached on its leg follow from its progress (see Milestones).
 
 ### Leg Queue
 
@@ -309,9 +283,13 @@ its position block until a leg is appended.
 
 Appending a leg to the queue is the **commit**: only the planner commits, and
 only once it holds the leg's footprint, so everything in the queue is safe to
-traverse. Movement, leg completion and the driver handoff, operates on the
-queue alone. It has no notion of locks or of other trains; a leg in the queue is
-driven, full stop.
+traverse. The planner commits a train's next leg once the train stands, or has
+reached Approaching on its front leg with nothing queued behind it: late enough
+that the footprint ahead is held only for the tail of the current leg, early
+enough that the driver has the next leg before it would slow for a stop.
+Movement, leg completion and the driver handoff, operates on the queue alone.
+It has no notion of locks or of other trains; a leg in the queue is driven,
+full stop.
 
 ### Plans
 
@@ -372,12 +350,12 @@ while the simulation derives its own state independently from the marker hits.
 
 ### Driver Behavior
 
-The driver keeps a queue of legs. Each leg carries its markers, with role, speed
-and detection data, and a facing.
+The driver keeps a queue of legs. Each leg carries its markers, with speed and
+detection data, and a facing.
 
 1. Execute the current leg, advancing through its markers in order.
-2. Let marker metadata determine speed: slow at Entering, stop at Entered when
-   no next leg is queued.
+2. Drive at each marker's speed; with no next leg queued, slow when one marker
+   remains and stop after the last.
 3. When the current leg is complete, advance immediately to the next queued
    leg, or stop when there is none.
 4. Report each marker hit to the simulation.
@@ -393,12 +371,11 @@ the driver only knows whether it has more legs to execute.
 The **BLE driver** is backed by a MicroPython train hub that reacts to sensor
 detections locally, without a round trip to the simulation. The simulation
 downloads committed legs to the hub's queue; each encodes the marker sequence
-with expected colors, the marker roles that trigger speed changes, and the
-facing.
+with expected colors and speeds, and the facing.
 
 The hub's onboard logic handles sensor reading and color matching, speed control
-from marker roles, autonomous advancement when the next leg is already queued,
-and stopping when none is. It reports asynchronously: a marker passed, with its
+from marker speeds, autonomous advancement when the next leg is already queued,
+and slowing and stopping as the markers run out when none is. It reports asynchronously: a marker passed, with its
 index, or an unexpected marker, a color mismatch treated as a safety event.
 
 Only committed legs are sent to the hub: a leg on the train is safe to traverse.

@@ -2,7 +2,6 @@
 
 use brickrail_core::leg_graph::LegGraph;
 use brickrail_core::primitives::*;
-use brickrail_core::route::MarkerRole;
 use brickrail_core::testing::*;
 
 fn logical(block: BlockID, direction: BlockDirection, facing: Facing) -> LogicalBlockID {
@@ -14,7 +13,7 @@ fn logical(block: BlockID, direction: BlockDirection, facing: Facing) -> Logical
 }
 
 #[test]
-fn straight_line_leg_has_three_roled_markers_with_real_distances() {
+fn straight_line_leg_has_three_markers_with_real_distances() {
     let f = straight_two_blocks();
     let graph = LegGraph::build(&f.layout);
 
@@ -34,15 +33,8 @@ fn straight_line_leg_has_three_roled_markers_with_real_distances() {
             .map(|x| toward(ew(x, 0), Cardinal::E))
             .collect::<Vec<_>>()
     );
-    let roles: Vec<_> = leg.markers.iter().map(|m| (m.track, m.role)).collect();
-    assert_eq!(
-        roles,
-        vec![
-            (ew(2, 0), Some(MarkerRole::Exiting)),
-            (ew(7, 0), Some(MarkerRole::Entering)),
-            (ew(9, 0), Some(MarkerRole::Entered)),
-        ]
-    );
+    let tracks: Vec<_> = leg.markers.iter().map(|m| m.track).collect();
+    assert_eq!(tracks, vec![ew(2, 0), ew(7, 0), ew(9, 0)]);
     let positions: Vec<f32> = leg.markers.iter().map(|m| m.position).collect();
     assert_eq!(positions, vec![0.0, 5.0, 7.0]);
     assert_eq!(leg.cost, 8);
@@ -102,8 +94,6 @@ fn every_logical_block_has_exactly_one_reversal_leg() {
         assert_eq!(leg.markers[0].track, leg.markers[1].track);
         assert_eq!(leg.markers[0].position, 0.0);
         assert_eq!(leg.markers[1].position, 0.0);
-        assert_eq!(leg.markers[0].role, Some(MarkerRole::Entering));
-        assert_eq!(leg.markers[1].role, Some(MarkerRole::Entered));
     }
 }
 

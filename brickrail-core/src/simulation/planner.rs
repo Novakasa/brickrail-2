@@ -10,12 +10,15 @@ use super::event::StateEvent;
 use super::{Output, Simulation, TrainState};
 use crate::driver::{DriverInstruction, DriverLeg};
 use crate::leg_graph::LegIndex;
+use crate::leg_progress::Milestone;
 use crate::primitives::{BlockDirection, BlockID, Facing, LogicalBlockID, TrackID, TrainID};
 use crate::time::Time;
 
-/// How many legs the planner keeps committed ahead: the front leg plus one,
-/// so that a train need not stop between legs.
-pub const LOOKAHEAD: usize = 2;
+/// The milestone of its front leg at which a train gets its next leg
+/// committed: late enough that the footprint ahead is held only for the tail
+/// of the current leg, early enough that the driver has the next leg before
+/// it would slow for a stop at the Entering marker.
+pub const COMMIT_AT: Milestone = Milestone::Approaching;
 
 /// A target a train wants to reach: any of a set of blocks, optionally
 /// constrained by direction and facing.
@@ -91,14 +94,14 @@ impl Simulation {
         }
     }
 
-    /// Commits legs for one train while its queue is below the lookahead, its
-    /// plan has a next leg, and that leg's footprint can be acquired. Returns
+    /// Commits legs for one train while it is ready for the next leg, its
+    /// plan has one, and that leg's footprint can be acquired. Returns
     /// whether anything was committed.
     fn advance_train(&mut self, train: TrainID, now: Time, out: &mut Output) -> bool {
         let mut committed = false;
         while let Some(state) = self.state.train(train) {
             let Some(root) = state.plan_root() else { break };
-            if state.legs().count() >= LOOKAHEAD {
+            if !state.ready_for_next_leg(COMMIT_AT) {
                 break;
             }
             let Some(plan) = self.plans.get(&train) else {

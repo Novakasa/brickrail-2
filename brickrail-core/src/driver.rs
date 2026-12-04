@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::{Facing, MarkerColor, TrainID, TrainSpeed};
-use crate::route::{MarkerRole, RouteLeg};
+use crate::route::RouteLeg;
 
 /// A leg as the driver sees it: markers and facing, nothing else. No block
 /// sections, block identities or locks.
@@ -16,11 +16,10 @@ pub struct DriverLeg {
     pub markers: Vec<DriverMarker>,
 }
 
-/// A marker as the driver sees it: detection data, role and speed.
+/// A marker as the driver sees it: detection data and speed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DriverMarker {
     pub color: MarkerColor,
-    pub role: Option<MarkerRole>,
     pub speed: TrainSpeed,
     /// Distance along the leg from its first marker, in cell units.
     pub position: f32,
@@ -35,7 +34,6 @@ impl DriverLeg {
                 .iter()
                 .map(|m| DriverMarker {
                     color: m.color,
-                    role: m.role,
                     speed: m.speed,
                     position: m.position,
                 })

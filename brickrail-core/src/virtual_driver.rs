@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::driver::{DriverLeg, MarkerHit};
 use crate::primitives::{TrainID, TrainSpeed};
-use crate::route::MarkerRole;
 use crate::time::Duration;
 
 /// Travel speed for each speed level, in cell units per second.
@@ -88,15 +87,18 @@ impl VirtualDriver {
     }
 
     /// The speed the train currently drives at, in cell units per second.
+    /// With no next leg queued the train is running out of markers: it slows
+    /// when one marker remains and stops after the last.
     pub fn current_speed(&self) -> f32 {
         let Some(front) = self.legs.front() else {
             return 0.0;
         };
-        let marker = &front.markers[self.marker_index];
         let stopping = self.legs.len() == 1;
-        let level = match marker.role {
-            Some(MarkerRole::Entering) if stopping => TrainSpeed::Slow,
-            _ => marker.speed,
+        let remaining = front.markers.len() - 1 - self.marker_index;
+        let level = if stopping && remaining <= 1 {
+            TrainSpeed::Slow
+        } else {
+            front.markers[self.marker_index].speed
         };
         self.speeds.of(level)
     }
@@ -150,10 +152,9 @@ mod tests {
     use crate::driver::DriverMarker;
     use crate::primitives::{Facing, MarkerColor};
 
-    fn marker(role: Option<MarkerRole>, speed: TrainSpeed, position: f32) -> DriverMarker {
+    fn marker(speed: TrainSpeed, position: f32) -> DriverMarker {
         DriverMarker {
             color: MarkerColor::None,
-            role,
             speed,
             position,
         }
@@ -164,9 +165,9 @@ mod tests {
         DriverLeg {
             facing: Facing::Forward,
             markers: vec![
-                marker(Some(MarkerRole::Exiting), TrainSpeed::Cruise, 0.0),
-                marker(Some(MarkerRole::Entering), TrainSpeed::Cruise, 5.0),
-                marker(Some(MarkerRole::Entered), TrainSpeed::Cruise, 7.0),
+                marker(TrainSpeed::Cruise, 0.0),
+                marker(TrainSpeed::Cruise, 5.0),
+                marker(TrainSpeed::Cruise, 7.0),
             ],
         }
     }
@@ -182,7 +183,7 @@ mod tests {
     fn hits_fall_where_distance_and_speed_say() {
         let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
         driver.append_leg(leg());
-        // Cruise at 1.0: the Entering marker at 5.0 is reached after 5 s.
+        // Cruise at 1.0: the second-to-last marker at 5.0 is reached after 5 s.
         assert!(driver.advance(Duration::from_millis(4999)).is_empty());
         assert_eq!(driver.advance(Duration::from_millis(1)).len(), 1);
         // Stopping at the end: slow at 0.5 for the last 2 units takes 4 s.
@@ -209,8 +210,8 @@ mod tests {
         DriverLeg {
             facing: Facing::Backward,
             markers: vec![
-                marker(Some(MarkerRole::Entering), TrainSpeed::Cruise, 0.0),
-                marker(Some(MarkerRole::Entered), TrainSpeed::Cruise, 0.0),
+                marker(TrainSpeed::Cruise, 0.0),
+                marker(TrainSpeed::Cruise, 0.0),
             ],
         }
     }
