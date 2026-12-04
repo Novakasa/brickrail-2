@@ -41,7 +41,10 @@ If any command in it is rejected, the batch is rejected and nothing is applied.
 
 Resolving without applying is a query. The UI uses it while an edit is in
 progress to learn whether the picks so far form a valid command and what else
-that command would touch.
+that command would touch. Applying the resolved changes to a copy of a mirror
+gives the UI a **preview**: the layout as it would be after the edit, drawn in
+place of the true layout while the gesture lasts and discarded when the
+command is flushed. The editor and its history never see a preview.
 
 ## The editor and its mirrors
 
