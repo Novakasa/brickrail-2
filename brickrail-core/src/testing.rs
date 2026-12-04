@@ -346,7 +346,7 @@ impl Harness {
     }
 
     pub fn position_block(&self, train: TrainID) -> Option<LogicalBlockID> {
-        self.train(train).position.as_ref().map(|p| p.block)
+        self.train(train).block
     }
 
     /// A fresh mirror brought up to date by replaying every recorded event:
@@ -367,11 +367,12 @@ impl Harness {
         assert!(self.faults.is_empty(), "safety faults: {:?}", self.faults);
         let state = self.sim.state();
         for (&train, train_state) in &state.trains {
-            let Some(position) = &train_state.position else {
+            let Some(block) = train_state.block else {
                 assert!(state.holdings(train).is_empty());
+                assert!(train_state.legs.is_empty() && train_state.progress.is_none());
                 continue;
             };
-            let mut needed: BTreeSet<TrackID> = self.sim.layout().blocks[&position.block.block]
+            let mut needed: BTreeSet<TrackID> = self.sim.layout().blocks[&block.block]
                 .section
                 .iter()
                 .map(|d| d.track)
@@ -384,11 +385,15 @@ impl Harness {
                 needed,
                 "train {train:?} holds other than its block and queued footprints"
             );
-            if let Some(front) = train_state.front_leg() {
-                assert_eq!(position.block, front.start_logical_block_id());
-                assert!(position.marker_index + 1 < front.markers.len());
-            } else {
-                assert_eq!(position.marker_index, 0);
+            // Progress exists exactly while there is a front leg, and never
+            // sits at a completed leg's last marker.
+            match (train_state.front_leg(), &train_state.progress) {
+                (Some(front), Some(progress)) => {
+                    assert_eq!(block, front.start_logical_block_id());
+                    assert!(progress.marker_index + 1 < front.markers.len());
+                }
+                (None, None) => {}
+                other => panic!("train {train:?}: queue and progress disagree: {other:?}"),
             }
         }
     }

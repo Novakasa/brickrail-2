@@ -1,13 +1,12 @@
-//! Where a train is: its position block and progress along its front leg.
+//! Progress along a train's front leg: the last marker its sensor passed.
 //! See "Train Position" in `docs/design/train-simulation.md`.
 
 use serde::{Deserialize, Serialize};
 
-use crate::primitives::LogicalBlockID;
 use crate::route::{MarkerRole, RouteLeg};
 
-/// The train's state within its front leg, derived from the marker index and
-/// the roles of the leg's markers.
+/// The train's state within its front leg: the role of the marker it last
+/// passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrainLegState {
     /// Train has fully entered the target block.
@@ -32,31 +31,25 @@ impl TrainLegState {
     }
 }
 
-/// Where a train is on the layout.
-///
-/// `block` is the logical block the train last fully entered: set by
-/// placement, then updated to each completed leg's target. It is always the
-/// start block of the front leg.
+/// How far a train has come along its front leg. Exists exactly while the
+/// train has a front leg.
 ///
 /// `marker_index` is the index of the last marker the train's sensor passed
-/// within the front leg; zero whenever a leg becomes the front leg, and zero
-/// with an empty queue.
+/// within the front leg. It starts at zero when a leg becomes the front leg,
+/// since a leg's first marker is the position block's enter marker, which the
+/// train has already passed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrainPosition {
-    pub block: LogicalBlockID,
+pub struct LegProgress {
     pub marker_index: usize,
 }
 
-impl TrainPosition {
-    /// A train standing still in `block`.
-    pub fn at(block: LogicalBlockID) -> Self {
-        Self {
-            block,
-            marker_index: 0,
-        }
+impl LegProgress {
+    /// Progress at the moment a leg becomes the front leg.
+    pub fn start() -> Self {
+        Self { marker_index: 0 }
     }
 
-    /// The train's state within `front_leg`, derived from the marker index.
+    /// The train's state within `front_leg`.
     pub fn leg_state(&self, front_leg: &RouteLeg) -> TrainLegState {
         TrainLegState::from_marker_role(front_leg.markers[self.marker_index].role)
     }

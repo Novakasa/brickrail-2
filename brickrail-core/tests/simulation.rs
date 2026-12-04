@@ -103,7 +103,7 @@ fn locks_release_only_on_leg_completion() {
 
     // Run until the Entering marker is passed but not the Entered one.
     assert!(h.run_until(DT, 1000, |h| {
-        h.train(f.train).position.as_ref().unwrap().marker_index == 1
+        h.train(f.train).progress.as_ref().unwrap().marker_index == 1
     }));
     assert_eq!(h.sim.state().holdings(f.train).len(), 10);
     h.check_invariants();

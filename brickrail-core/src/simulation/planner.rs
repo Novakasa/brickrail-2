@@ -180,8 +180,8 @@ impl Simulation {
             return;
         };
         let mut needed: BTreeSet<TrackID> = BTreeSet::new();
-        if let Some(position) = &state.position
-            && let Some(data) = self.layout.blocks.get(&position.block.block)
+        if let Some(block) = state.block
+            && let Some(data) = self.layout.blocks.get(&block.block)
         {
             needed.extend(data.section.iter().map(|d| d.track));
         }

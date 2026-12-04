@@ -8,17 +8,22 @@ use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
 use crate::layout::Layout;
+use crate::leg_progress::LegProgress;
 use crate::primitives::{LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
-use crate::train_position::TrainPosition;
 
 /// Runtime state of one train.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TrainState {
-    /// Where the train is; `None` until it is placed on the layout.
-    pub position: Option<TrainPosition>,
+    /// The position block: the logical block the train last fully entered.
+    /// `None` until the train is placed on the layout. Always the start block
+    /// of the front leg.
+    pub block: Option<LogicalBlockID>,
     /// The legs the train has committed to and not yet completed.
     pub legs: VecDeque<RouteLeg>,
+    /// Progress along the front leg; present exactly while the queue is
+    /// non-empty.
+    pub progress: Option<LegProgress>,
 }
 
 impl TrainState {
@@ -32,7 +37,7 @@ impl TrainState {
         self.legs
             .back()
             .map(|leg| leg.target_logical_block_id())
-            .or_else(|| self.position.as_ref().map(|p| p.block))
+            .or(self.block)
     }
 
     /// Whether the train stands still in its position block.
@@ -101,7 +106,7 @@ impl SimulationState {
                 if !state.legs.is_empty() {
                     return Err(ApplyError::QueueNotEmpty(*train));
                 }
-                state.position = Some(TrainPosition::at(*block));
+                state.block = Some(*block);
             }
             StateEvent::AppendLegs { train, legs } => {
                 let state = self.train_mut(*train)?;
@@ -115,36 +120,40 @@ impl SimulationState {
                     root = leg.target_logical_block_id();
                 }
                 state.legs.extend(legs.iter().cloned());
+                if state.progress.is_none() && !state.legs.is_empty() {
+                    state.progress = Some(LegProgress::start());
+                }
             }
             StateEvent::TrainMarkerHit {
                 train,
                 marker_index,
             } => {
                 let state = self.train_mut(*train)?;
-                let position = state
-                    .position
-                    .as_mut()
-                    .ok_or(ApplyError::TrainNotPlaced(*train))?;
                 let front = state.legs.front().ok_or(ApplyError::NoFrontLeg(*train))?;
-                if *marker_index != position.marker_index + 1
+                let progress = state
+                    .progress
+                    .as_mut()
+                    .ok_or(ApplyError::NoFrontLeg(*train))?;
+                if *marker_index != progress.marker_index + 1
                     || *marker_index >= front.markers.len()
                 {
                     return Err(ApplyError::MarkerIndexNotNext(*train));
                 }
-                position.marker_index = *marker_index;
+                progress.marker_index = *marker_index;
             }
             StateEvent::CompleteLeg { train } => {
                 let state = self.train_mut(*train)?;
-                let position = state
-                    .position
-                    .as_ref()
-                    .ok_or(ApplyError::TrainNotPlaced(*train))?;
                 let front = state.legs.front().ok_or(ApplyError::NoFrontLeg(*train))?;
-                if !position.has_completed(front) {
+                let progress = state
+                    .progress
+                    .as_ref()
+                    .ok_or(ApplyError::NoFrontLeg(*train))?;
+                if !progress.has_completed(front) {
                     return Err(ApplyError::LegNotComplete(*train));
                 }
                 let leg = state.legs.pop_front().expect("front leg exists");
-                state.position = Some(TrainPosition::at(leg.target_logical_block_id()));
+                state.block = Some(leg.target_logical_block_id());
+                state.progress = (!state.legs.is_empty()).then(LegProgress::start);
             }
             StateEvent::LockAcquired { track, train } => {
                 if let Some(holder) = self.locks.get(track).copied()

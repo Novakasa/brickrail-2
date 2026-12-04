@@ -203,14 +203,14 @@ impl Simulation {
             .state
             .train(train)
             .ok_or(MarkerHitError::UnknownTrain(train))?;
-        let position = state
-            .position
-            .as_ref()
-            .ok_or(MarkerHitError::TrainNotPlaced(train))?;
-        if state.front_leg().is_none() {
-            return Err(MarkerHitError::TrainStanding(train));
+        if state.block.is_none() {
+            return Err(MarkerHitError::TrainNotPlaced(train));
         }
-        let marker_index = position.marker_index + 1;
+        let progress = state
+            .progress
+            .as_ref()
+            .ok_or(MarkerHitError::TrainStanding(train))?;
+        let marker_index = progress.marker_index + 1;
 
         let mut out = Output::default();
         self.emit(
@@ -258,10 +258,10 @@ impl Simulation {
             let Some(state) = self.state.train(train) else {
                 return;
             };
-            let (Some(position), Some(front)) = (&state.position, state.front_leg()) else {
+            let (Some(progress), Some(front)) = (&state.progress, state.front_leg()) else {
                 break;
             };
-            if !position.has_completed(front) {
+            if !progress.has_completed(front) {
                 break;
             }
             self.emit(out, StateEvent::CompleteLeg { train });
@@ -276,7 +276,7 @@ impl Simulation {
         let Some(state) = self.state.train(train) else {
             return;
         };
-        let Some(position) = &state.position else {
+        let Some(block) = state.block else {
             return;
         };
         if !state.is_standing() {
@@ -285,7 +285,7 @@ impl Simulation {
         if self
             .plans
             .get(&train)
-            .is_some_and(|plan| plan.destination.matches(position.block))
+            .is_some_and(|plan| plan.destination.matches(block))
         {
             self.plans.remove(&train);
             self.strategy_arrived(train, now);

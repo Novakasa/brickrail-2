@@ -4,10 +4,10 @@
 pub mod driver;
 pub mod layout;
 pub mod leg_graph;
+pub mod leg_progress;
 pub mod primitives;
 pub mod route;
 pub mod simulation;
 pub mod testing;
 pub mod time;
-pub mod train_position;
 pub mod virtual_driver;

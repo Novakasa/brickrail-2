@@ -281,25 +281,21 @@ Train behavior is driven by a layered model, from low level to high.
 
 ### Train Position
 
-Every train on the layout has a **train position**, made of two values:
-
-- Its **position block** — the logical block the train last fully entered.
-  **Placement** sets it while the train's leg queue is empty; this is how a
-  train enters the layout. From then on it changes only when a leg completes,
-  becoming the completed leg's target.
-- Its **marker index** — how far the train has progressed along the front leg
-  of its queue: the index of the last marker its sensor passed. It is zero
-  whenever a leg becomes the front leg, since a leg's first marker is the
-  position block's enter marker, which the train has already passed.
-
-The position block is always the start block of the front leg. Appending to an
-empty queue requires the leg's start block to equal the position block;
-appending to a non-empty queue requires it to equal the last queued leg's
-target. The train's state within its leg (Exiting, Outside, Entering, Entered)
-is derived from the marker index and the roles of the front leg's markers.
+Every train on the layout has a **position block**: the logical block it last
+fully entered. **Placement** sets it while the train's leg queue is empty; this
+is how a train enters the layout. From then on it changes only when a leg
+completes, becoming the completed leg's target. It is always the start block
+of the front leg: appending to an empty queue requires the leg's start block
+to equal the position block, and appending to a non-empty queue requires it to
+equal the last queued leg's target.
 
 A train with an empty queue is standing still in its position block. A train
-with a non-empty queue is executing the front leg.
+with a non-empty queue is executing the front leg, and its **leg progress** is
+the last marker its sensor passed on that leg. A leg's first marker is the
+position block's enter marker, already passed when the leg becomes the front
+leg; each marker hit advances the progress by one marker. The train's state
+within its leg (Exiting, Outside, Entering, Entered) is the role of the marker
+it last passed.
 
 ### Leg Queue
 
