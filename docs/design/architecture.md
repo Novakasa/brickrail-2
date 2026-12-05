@@ -56,9 +56,10 @@ versioned file at a path the user chooses.
 layout, chiefly where each train stands. It is a sibling file beside the
 layout: a cache, not a save file.
 
-**Control state** is the simulation's runtime state, locks, leg queues, train
-positions. It lives inside the simulation and is created fresh when control
-mode begins.
+**Control state** is the simulation's runtime state: where each train stands
+and what it has committed to, the lock table, the destination each train's
+plan serves, and whether its strategy runs and until when it dwells. It lives
+inside the simulation and is created fresh when control mode begins.
 
 The host that runs the simulation owns the layout and persistent-state files;
 the UI opens and saves through it.
@@ -89,11 +90,15 @@ state events.
 
 The simulation's inputs are control commands, marker hits and, while control
 runs, the layout changes it has accepted; its outputs are
-[state events](train-simulation.md) and driver instructions. The simulation
-changes its own state only by applying the events it emits through the state
-mirror, so the event stream is complete by construction, and any holder of a
-mirror that applies the same events holds the same state. Clients therefore
-embed a mirror and run no simulation behaviour.
+state events and driver instructions. A **state event** describes a resulting
+change to simulation state, not its cause: the simulation decides what
+happens, the event describes the outcome, and applying it is a mechanical
+update that needs no knowledge of simulation behaviour. Events name trains,
+blocks and tracks by their IDs, so they can be serialized and applied wherever
+the state is held. The simulation changes its state only by applying the
+events it emits through its own state mirror, so any holder of a mirror that
+applies the same events holds the same state. Clients therefore embed a
+mirror and run no simulation behaviour.
 
 Time enters the simulation only as the current time carried on each input.
 The simulation may ask its host to wake it at a deadline; the host never

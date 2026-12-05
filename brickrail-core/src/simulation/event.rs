@@ -1,6 +1,6 @@
 //! State events: the only way simulation state changes. Each describes a
-//! resulting change, not its cause. See "State Events" in
-//! `docs/design/train-simulation.md`.
+//! resulting change, not its cause. See "Commands, events and time" in
+//! `docs/design/architecture.md`.
 
 use serde::{Deserialize, Serialize};
 

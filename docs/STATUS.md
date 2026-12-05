@@ -29,7 +29,7 @@ Full rules: the `driftless:conventions` skill.
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-05 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
-| Simulation (leg queue, position, state events) | active | 2026-12-05 | Takes control commands, marker hits and accepted layout changes; emits state events and driver instructions; state covers placed trains only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
+| Simulation (leg queue, position, state events) | active | 2026-12-05 | State events cover positions, legs and locks; events for destinations, running strategies and dwells come next so the mirror holds all of control state. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-04 | The planner acquires a leg's whole footprint before committing it, commits a train's next leg once it has reached Approaching on its front leg, and releases on completion. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Destinations and strategies are layout entities assigned to trains; plans follow edits to their destination; a started strategy assigns after each dwell. | [train simulation](design/train-simulation.md) |
 | Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
@@ -60,7 +60,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-24 | Daemon discovery by mDNS, or a printed URL and QR code at startup | Host library and daemon |
 | 2026-11-25 | The planner commits any free leg that reduces the remaining cost, so it may reverse in place rather than wait for a held direct route; a cost bound for alternatives and the fixed reversal cost of ten tracks are open | Plans, destinations, strategies |
 | 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
-| 2026-11-25 | Destinations, plans and strategies are planner state outside the mirror, so clients cannot see them; state events or a snapshot extension | Simulation (leg queue, position, state events) |
 | 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
 | 2026-11-26 | Reversal inside a block is a leg from a logical block to its reversed twin carrying the enter marker twice at the same position; the second detection, the marker seen again on the way out, completes it. The design does not describe in-block reversal | Simulation (leg queue, position, state events) |

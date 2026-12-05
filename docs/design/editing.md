@@ -20,7 +20,7 @@ collections: a track or connection added or removed, or a marker, block,
 train, destination or strategy set from a previous value to a next one. A
 change carries both values, so each change has an inverse that is itself a
 change. Layout changes are the only way the layout changes. They play for the
-layout the role [state events](train-simulation.md) play for simulation
+layout the role [state events](architecture.md) play for simulation
 state, and are a vocabulary of their own.
 
 ## Resolving

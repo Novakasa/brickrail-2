@@ -233,24 +233,6 @@ Planning operates on the leg graph, never on the track graph directly. Train
 movement, the leg queue, leg completion and the driver, sees only the legs in a
 train's queue and does not depend on where they came from.
 
-## State Events
-
-A **state event** describes a resulting change to simulation state, not its
-cause. Simulation logic decides what happens; the event it emits describes the
-outcome, so applying an event is a mechanical state update that needs no
-knowledge of simulation logic. State events are the only way simulation state
-changes. They are keyed by domain IDs (train, block, track) so that they can be
-serialized and applied anywhere the state is held.
-
-The state events of the train simulation:
-
-- `PlaceTrain` — set a train's position block; requires an empty leg queue.
-- `AppendLegs` — append built route legs to a train's queue.
-- `TrainMarkerHit` — the train passed the next marker of its front leg.
-- `CompleteLeg` — remove the front leg from the queue and set the position
-  block to its target.
-- `LockAcquired` / `LockReleased` — a track's lock table entry changed.
-
 ## Train Control
 
 Train behavior is driven by a layered model, from low level to high.
@@ -338,11 +320,12 @@ and a train has at most one.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
 
-Whether a train's assigned strategy is **running** is simulation state, and
-the user starts and pauses it. A running strategy gives the train its next
-destination after a dwell at the previous one. When a train's assigned
-strategy changes, its runtime state starts over and the train's current plan
-is kept.
+Whether a train's assigned strategy is **running**, and until when the train
+**dwells** before the strategy gives it its next destination, are simulation
+state; the user starts and pauses the strategy. A running strategy gives the
+train its next destination once its dwell at the previous one ends. When a
+train's assigned strategy changes, the new assignment starts afresh; whether
+it runs, and the train's current plan, are kept.
 
 ## Train Driver
 
