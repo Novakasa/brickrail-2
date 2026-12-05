@@ -2,7 +2,7 @@
 
 A layout editor and train-control simulation for LEGO train layouts.
 
-<!-- driftless v5 -->
+<!-- driftless v6 -->
 This directory is **the design**: the living, high-level description of the
 system as agreed, which also defines the project's terms. Below, the systems
 and how they fit together — one sentence and a link each; each system's design

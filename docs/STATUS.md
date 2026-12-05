@@ -1,4 +1,4 @@
-<!-- driftless v5 -->
+<!-- driftless v6 -->
 # Project Status
 
 Canonical, current source of truth for the state of each topic. **Consult it
@@ -65,11 +65,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-26 | Reversal inside a block is a leg from a logical block to its reversed twin carrying the enter marker twice at the same position; the second detection, the marker seen again on the way out, completes it. The design does not describe in-block reversal | Simulation (leg queue, position, state events) |
 | 2026-12-04 | Switches exist only as connection fan-out: no switch hardware configuration in the layout, no switch instruction in the driver, nothing for the editor to expose | Layout model and layout commands |
 | 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
-| 2026-12-04 | The editing design has no RFC beside it; the rejected alternatives (snapshot undo, diff-based sync, state events for layout) are recorded nowhere | Layout model and layout commands |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Throwaway canvas over the editor, before the real web UI, to learn the gestures, their granularity and what a preview has to return | Layout model and layout commands |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
 | 2026-12-05 | Random command sequences over the fixtures checking mirror equality, undo as identity and layout validity, once proptest generators exist | Property-based testing |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
 | 2026-12-05 | Removing the marker on a block endpoint cascades to removing the block, by the editing design's rule; whether that is the right gesture is for the canvas | Layout model and layout commands |
-| 2026-12-05 | Layout entities for destinations and strategies, and layout edits during control, landed in the design with no RFC recording the reasoning | Layout model and layout commands |

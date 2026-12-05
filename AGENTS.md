@@ -12,14 +12,15 @@ all of those concerns and embed the core.
 Tools come from the dev shell: `nix develop -c cargo test`. The docs are
 linted with `nix develop -c markdownlint-cli2`.
 
-<!-- driftless v5 -->
+<!-- driftless v6 -->
 ## Docs & Decisions (driftless)
 
 This project uses the driftless artifact types — overview in the
 `driftless:conventions` skill, per-type specs in `driftless:rfc` /
 `driftless:adr` / `driftless:design`:
 
-- **RFC** (`docs/rfc/`) — frozen, dated design-reasoning snapshots.
+- **RFC** (`docs/rfc/`) — frozen, dated design-reasoning snapshots. Opt-in:
+  opened when the developer asks for one.
 - **ADR** (`docs/adr/`) — frozen, one decision each (Context / Decision /
   Alternatives). High bar: only genuine architectural decisions.
 - **The design** (`docs/design/`: `README.md` root, one file per system)
@@ -38,12 +39,16 @@ rewrite them.
 
 Routing:
 
-- Design reasoning → a draft RFC; its conclusions live in its decision-log.
-  Freeze late and light. `/driftless:rfc-session` holds a deliberation and
-  lands the RFC.
+- RFCs are opt-in: the developer opens one, usually with
+  `/driftless:rfc-session`. Settling a design directly in conversation is
+  just as normal — never propose an RFC, and never record that one is
+  missing. Where one is open, design reasoning goes there and its conclusions
+  to its decision-log.
 - A foundational decision in force → an ADR; the altitude gate in
   `driftless:adr` sets the bar.
-- What a covered system is, and its vocabulary → the design; otherwise the
-  RFC. Ideas, todos, and topic state → `STATUS.md`. A design change goes RFC
-  or ADR first, then the design.
+- What a covered system is, and its vocabulary → the design. A design change
+  is one the developer confirmed — in conversation, an RFC, or an ADR; once
+  confirmed, edit the design.
+- Ideas, todos, open questions and topic state → `STATUS.md` — work and
+  questions about the system, never notes about the docs process.
 <!-- /driftless -->
