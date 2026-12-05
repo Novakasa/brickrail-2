@@ -2,11 +2,10 @@
 //! commits it to the leg queue. Owns the lock table through the events it
 //! emits. See "Locking" and "Plans" in `docs/design/train-simulation.md`.
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use super::event::StateEvent;
+use super::state::Plan;
 use super::{Output, Simulation, TrainState};
 use crate::driver::{DriverInstruction, DriverLeg};
 use crate::layout::destination::Destination;
@@ -21,34 +20,29 @@ use crate::time::Time;
 /// it would slow for a stop at the Entering marker.
 pub const COMMIT_AT: Milestone = Milestone::Approaching;
 
-/// A plan: the subgraph of the leg graph from which every path leads to the
-/// destination, held as each logical block's remaining cost. The planner
-/// commits any leg that strictly reduces the remaining cost, cheapest first,
-/// so alternatives around a held leg are taken without discarding the plan.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Plan {
-    pub destination: Destination,
-    /// The layout destination the plan serves, if it was not given directly,
-    /// so that a change to it reaches the plan.
-    pub source: Option<DestinationID>,
-    pub remaining_cost: BTreeMap<LogicalBlockID, u32>,
-}
-
 impl Simulation {
-    /// Builds a plan from `root` to `destination`, or `None` when the
-    /// destination is unreachable from there.
+    /// A plan from `root` to `destination`, or `None` when the destination is
+    /// unreachable from there.
     pub(super) fn build_plan(
         &self,
         root: LogicalBlockID,
         destination: Destination,
         source: Option<DestinationID>,
     ) -> Option<Plan> {
-        let remaining_cost = self.leg_graph.distances_to(|b| destination.matches(b));
-        remaining_cost.contains_key(&root).then_some(Plan {
-            destination,
-            source,
-            remaining_cost,
-        })
+        self.leg_graph
+            .distances_to(|b| destination.matches(b))
+            .contains_key(&root)
+            .then_some(Plan {
+                destination,
+                source,
+            })
+    }
+
+    /// Sets or clears a train's plan, emitting the change if it is one.
+    pub(super) fn set_plan(&mut self, train: TrainID, plan: Option<Plan>, out: &mut Output) {
+        if self.state.plans.get(&train) != plan.as_ref() {
+            self.emit(out, StateEvent::SetPlan { train, plan });
+        }
     }
 
     /// Runs the planner for every train, in train order, until no train can
@@ -70,20 +64,28 @@ impl Simulation {
     /// Commits legs for one train while it is ready for the next leg, its
     /// plan has one, and that leg's footprint can be acquired. Returns
     /// whether anything was committed.
+    ///
+    /// The plan's subgraph is the leg graph with each logical block's
+    /// remaining cost to the destination; the planner commits any leg that
+    /// strictly reduces the remaining cost, cheapest first, so alternatives
+    /// around a held leg are taken without discarding the plan. The leg graph
+    /// is fixed while control runs, so the subgraph is recomputed from the
+    /// destination here rather than held.
     fn advance_train(&mut self, train: TrainID, now: Time, out: &mut Output) -> bool {
         let mut committed = false;
         while let Some(state) = self.state.train(train) {
-            let root = state.plan_root();
             if !state.ready_for_next_leg(COMMIT_AT) {
                 break;
             }
-            let Some(plan) = self.plans.get(&train) else {
+            let root = state.plan_root();
+            let Some(plan) = self.state.plans.get(&train) else {
                 break;
             };
             if plan.destination.matches(root) {
                 break;
             }
-            let Some(&root_cost) = plan.remaining_cost.get(&root) else {
+            let remaining_cost = self.leg_graph.distances_to(|b| plan.destination.matches(b));
+            let Some(&root_cost) = remaining_cost.get(&root) else {
                 break;
             };
 
@@ -93,7 +95,7 @@ impl Simulation {
                 .iter()
                 .filter_map(|&index| {
                     let leg = self.leg_graph.leg(index);
-                    let target_cost = *plan.remaining_cost.get(&leg.target_logical_block_id())?;
+                    let target_cost = *remaining_cost.get(&leg.target_logical_block_id())?;
                     (target_cost < root_cost).then_some((target_cost + leg.cost, index))
                 })
                 .collect();

@@ -10,14 +10,12 @@ pub mod planner;
 pub mod state;
 pub mod strategy;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
 pub use event::StateEvent;
-pub use planner::Plan;
-pub use state::{ApplyError, SimulationState, TrainState};
-pub use strategy::StrategyState;
+pub use state::{ApplyError, Plan, SimulationState, StrategyState, TrainState};
 
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
@@ -94,31 +92,25 @@ pub enum ChangeRefusal {
     TrainPlaced(TrainID),
 }
 
-/// The simulation component. Holds a mirror of the layout, its own copy of
-/// the control state, and the planner's plans and strategy states.
+/// The simulation component. Holds a mirror of the layout, the leg graph
+/// built from it, and its own mirror of the control state.
 #[derive(Clone, Debug)]
 pub struct Simulation {
     layout: Layout,
     leg_graph: LegGraph,
     state: SimulationState,
-    plans: BTreeMap<TrainID, Plan>,
-    strategies: BTreeMap<TrainID, StrategyState>,
 }
 
 impl Simulation {
     /// Begins control mode on `layout` with fresh control state: no train
-    /// placed, every assigned strategy ready but not running.
+    /// placed, no plan, every assigned strategy fresh and not running.
     pub fn new(layout: Layout) -> Self {
         let leg_graph = LegGraph::build(&layout);
-        let mut simulation = Simulation {
+        Simulation {
             layout,
             leg_graph,
             state: SimulationState::default(),
-            plans: BTreeMap::new(),
-            strategies: BTreeMap::new(),
-        };
-        simulation.seed_strategies();
-        simulation
+        }
     }
 
     pub fn layout(&self) -> &Layout {
@@ -135,12 +127,14 @@ impl Simulation {
         &self.state
     }
 
+    /// Where a placed train is going, if it has a destination.
     pub fn plan(&self, train: TrainID) -> Option<&Plan> {
-        self.plans.get(&train)
+        self.state.plans.get(&train)
     }
 
+    /// A train's strategy runtime; `None` while it is fresh.
     pub fn strategy(&self, train: TrainID) -> Option<&StrategyState> {
-        self.strategies.get(&train)
+        self.state.strategies.get(&train)
     }
 
     /// Handles a control command. On an error nothing has changed.
@@ -169,7 +163,7 @@ impl Simulation {
                 self.emit(&mut out, StateEvent::PlaceTrain { train, block });
                 self.acquire(train, &section, &mut out);
                 self.release_unneeded(train, &mut out);
-                self.plans.remove(&train);
+                self.set_plan(train, None, &mut out);
             }
             ControlCommand::SetDestination { train, destination } => {
                 let root = self
@@ -184,29 +178,43 @@ impl Simulation {
                 let plan = self
                     .build_plan(root, destination, None)
                     .ok_or(CommandError::Unreachable)?;
-                self.plans.insert(train, plan);
-                if let Some(strategy) = self.strategies.get_mut(&train) {
-                    strategy.due = None;
-                }
-                self.check_arrival(train, now);
+                self.set_plan(train, Some(plan), &mut out);
+                // A destination given directly ends any dwell.
+                let run = self.strategy_state(train);
+                self.set_strategy_state(train, Some(StrategyState { due: None, ..run }), &mut out);
+                self.check_arrival(train, now, &mut out);
             }
             ControlCommand::ClearDestination { train } => {
                 self.train(train)?;
-                self.plans.remove(&train);
+                self.set_plan(train, None, &mut out);
             }
             ControlCommand::StartStrategy { train } => {
                 self.train(train)?;
-                self.strategies
-                    .get_mut(&train)
-                    .ok_or(CommandError::NoStrategy(train))?
-                    .running = true;
+                self.assigned_strategy(train)
+                    .ok_or(CommandError::NoStrategy(train))?;
+                let run = self.strategy_state(train);
+                self.set_strategy_state(
+                    train,
+                    Some(StrategyState {
+                        running: true,
+                        ..run
+                    }),
+                    &mut out,
+                );
             }
             ControlCommand::PauseStrategy { train } => {
                 self.train(train)?;
-                self.strategies
-                    .get_mut(&train)
-                    .ok_or(CommandError::NoStrategy(train))?
-                    .running = false;
+                self.assigned_strategy(train)
+                    .ok_or(CommandError::NoStrategy(train))?;
+                let run = self.strategy_state(train);
+                self.set_strategy_state(
+                    train,
+                    Some(StrategyState {
+                        running: false,
+                        ..run
+                    }),
+                    &mut out,
+                );
             }
         }
         self.strategies_step(now, &mut out);
@@ -278,10 +286,10 @@ impl Simulation {
 
     /// Takes layout changes the editor has applied, after `can_take` accepted
     /// them: applies them to the layout mirror and reacts. A train whose
-    /// assignment changed, or whose strategy was edited, gets fresh strategy
-    /// state; a plan whose destination was edited is rebuilt against it, and
-    /// dropped when the destination is gone. A change `can_take` refuses is a
-    /// host bug.
+    /// assignment changed, or whose strategy was edited, gets a fresh
+    /// strategy; a plan whose destination was edited is rebuilt against it,
+    /// and dropped when the destination is gone. A change `can_take` refuses
+    /// is a host bug.
     pub fn layout_changed(&mut self, now: Time, changes: &[LayoutChange]) -> Output {
         self.can_take(changes)
             .unwrap_or_else(|refusal| panic!("the host applied a refused change: {refusal:?}"));
@@ -293,12 +301,12 @@ impl Simulation {
             match change {
                 LayoutChange::SetTrain { train, from, to } => {
                     if to.is_none() {
-                        self.plans.remove(train);
-                        self.strategies.remove(train);
+                        self.set_plan(*train, None, &mut out);
+                        self.set_strategy_state(*train, None, &mut out);
                     } else if from.as_ref().and_then(|t| t.strategy)
                         != to.as_ref().and_then(|t| t.strategy)
                     {
-                        self.reset_strategy(*train);
+                        self.reset_strategy(*train, &mut out);
                     }
                 }
                 LayoutChange::SetStrategy { strategy, .. } => {
@@ -310,13 +318,14 @@ impl Simulation {
                         .map(|(id, _)| *id)
                         .collect();
                     for train in assigned {
-                        self.reset_strategy(train);
+                        self.reset_strategy(train, &mut out);
                     }
                 }
                 LayoutChange::SetDestination {
                     destination, to, ..
                 } => {
                     let serving: Vec<TrainID> = self
+                        .state
                         .plans
                         .iter()
                         .filter(|(_, plan)| plan.source == Some(*destination))
@@ -327,15 +336,8 @@ impl Simulation {
                             let root = self.state.train(train)?.plan_root();
                             self.build_plan(root, d.clone(), Some(*destination))
                         });
-                        match rebuilt {
-                            Some(plan) => {
-                                self.plans.insert(train, plan);
-                            }
-                            None => {
-                                self.plans.remove(&train);
-                            }
-                        }
-                        self.check_arrival(train, now);
+                        self.set_plan(train, rebuilt, &mut out);
+                        self.check_arrival(train, now, &mut out);
                     }
                 }
                 _ => {}
@@ -378,23 +380,24 @@ impl Simulation {
             self.emit(out, StateEvent::CompleteLeg { train });
             self.release_unneeded(train, out);
         }
-        self.check_arrival(train, now);
+        self.check_arrival(train, now, out);
     }
 
     /// Drops a fulfilled plan when the train stands at its destination and
     /// hands over to the train's strategy.
-    fn check_arrival(&mut self, train: TrainID, now: Time) {
+    fn check_arrival(&mut self, train: TrainID, now: Time, out: &mut Output) {
         let Some(TrainState::Standing(block)) = self.state.train(train) else {
             return;
         };
         let block = *block;
         if self
+            .state
             .plans
             .get(&train)
             .is_some_and(|plan| plan.destination.matches(block))
         {
-            self.plans.remove(&train);
-            self.strategy_arrived(train, now);
+            self.set_plan(train, None, out);
+            self.strategy_arrived(train, now, out);
         }
     }
 }

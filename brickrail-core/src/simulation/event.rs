@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::state::{Plan, StrategyState};
 use crate::primitives::{LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
 
@@ -26,4 +27,13 @@ pub enum StateEvent {
     LockAcquired { track: TrackID, train: TrainID },
     /// A track's lock table entry was cleared.
     LockReleased { track: TrackID },
+    /// A placed train's plan now serves `plan`'s destination, or the train
+    /// has no plan.
+    SetPlan { train: TrainID, plan: Option<Plan> },
+    /// A train's strategy runtime is now `state`, or fresh again. `Some` is
+    /// never the fresh default.
+    SetStrategyState {
+        train: TrainID,
+        state: Option<StrategyState>,
+    },
 }

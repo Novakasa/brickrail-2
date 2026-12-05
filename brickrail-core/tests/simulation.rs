@@ -331,12 +331,25 @@ fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
 
     start(&mut h, f.train_1);
     assert!(h.drivers[&f.train_1].is_moving());
+    // A client's mirror sees where the train is going and that its
+    // strategy runs.
+    let mirror = h.mirror();
+    assert_eq!(mirror.plans[&f.train_1].source, Some(top));
+    assert!(mirror.strategies[&f.train_1].running);
+    assert_eq!(mirror.strategies[&f.train_1].due, None);
 
     // Arrive at the top, dwell, then leave again no earlier than the dwell.
     assert!(run_until_standing(&mut h, f.train_1));
     assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.top)));
     let arrived = h.now;
     assert_eq!(h.wake_at, Some(arrived + Duration::from_secs(2)));
+    // While it dwells, the mirror holds the dwell and no plan.
+    let mirror = h.mirror();
+    assert!(!mirror.plans.contains_key(&f.train_1));
+    assert_eq!(
+        mirror.strategies[&f.train_1].due,
+        Some(arrived + Duration::from_secs(2))
+    );
     assert!(h.run_until(DT, 1000, |h| !h.train(f.train_1).is_standing()));
     assert!(h.now >= arrived + Duration::from_secs(2));
     assert!(h.now < arrived + Duration::from_secs(3));
@@ -608,10 +621,11 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
     assign(&mut f.layout, f.train_1, s1);
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned_forward(f.bottom));
-    let running = |h: &Harness| h.sim.strategy(f.train_1).map(|s| (s.strategy, s.running));
-    assert_eq!(running(&h), Some((s1, false)));
+    // A fresh strategy has no runtime; starting it assigns the first stop.
+    let run = |h: &Harness| h.sim.strategy(f.train_1).map(|s| (s.running, s.step));
+    assert_eq!(run(&h), None);
     start(&mut h, f.train_1);
-    assert_eq!(running(&h), Some((s1, true)));
+    assert_eq!(run(&h), Some((true, 1)));
 
     h.edit(&LayoutCommand::SetTrain {
         train: f.train_1,
@@ -621,15 +635,17 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
         }),
     })
     .unwrap();
-    assert_eq!(running(&h), Some((s2, true)));
+    assert_eq!(h.sim.layout().trains[&f.train_1].strategy, Some(s2));
+    assert_eq!(run(&h), Some((true, 0)));
+    assert!(h.sim.plan(f.train_1).is_some(), "the current plan is kept");
 
-    // Removing the strategy unassigns it, and its runtime state goes too.
+    // Removing the strategy unassigns it, and its runtime goes too.
     h.edit(&LayoutCommand::SetStrategy {
         strategy: s2,
         data: None,
     })
     .unwrap();
-    assert_eq!(running(&h), None);
+    assert_eq!(run(&h), None);
     assert_eq!(
         h.command(ControlCommand::StartStrategy { train: f.train_1 }),
         Err(CommandError::NoStrategy(f.train_1))

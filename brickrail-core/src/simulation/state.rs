@@ -7,9 +7,11 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
+use crate::layout::destination::Destination;
 use crate::leg_progress::{LegProgress, Milestone};
-use crate::primitives::{LogicalBlockID, TrackID, TrainID};
+use crate::primitives::{DestinationID, LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
+use crate::time::Time;
 
 /// Runtime state of one placed train: standing in its position block with
 /// nothing committed, or driving the front leg of a non-empty queue. A train
@@ -68,13 +70,47 @@ impl TrainState {
     }
 }
 
-/// Control state: the positions and leg queues of the placed trains, and the
-/// lock table. Which trains exist is the layout's business.
+/// Where a train is going: the destination its plan serves and, when that is
+/// a layout destination, its id, so that an edit to it reaches the plan. The
+/// plan proper, the subgraph of the leg graph the planner picks legs from, is
+/// derived from the destination and the leg graph whenever the planner runs;
+/// it is not state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub destination: Destination,
+    pub source: Option<DestinationID>,
+}
+
+/// The runtime of the strategy assigned to one train. The default is a fresh
+/// strategy: not running, nothing assigned, no dwell. A fresh strategy has no
+/// entry in `SimulationState::strategies`; the default is never stored.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StrategyState {
+    /// Whether the strategy assigns destinations. The user starts and pauses
+    /// it; a paused strategy keeps the train's current plan.
+    pub running: bool,
+    /// How many destinations the strategy has assigned since it was fresh:
+    /// the schedule's position, and the number of the next random draw.
+    pub step: u64,
+    /// When the next destination is due, if the train is dwelling.
+    pub due: Option<Time>,
+}
+
+/// Control state: the positions and leg queues of the placed trains, the
+/// lock table, where each train is going and how its strategy runs. Which
+/// trains exist, and which strategy each is assigned, is the layout's
+/// business.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SimulationState {
     pub trains: BTreeMap<TrainID, TrainState>,
     /// The lock table: which train holds which track.
     pub locks: BTreeMap<TrackID, TrainID>,
+    /// Where each placed train that has a destination is going.
+    pub plans: BTreeMap<TrainID, Plan>,
+    /// The strategy runtime of each train whose strategy has been started
+    /// since control began or since its assignment last changed. A train
+    /// whose strategy is fresh has no entry.
+    pub strategies: BTreeMap<TrainID, StrategyState>,
 }
 
 /// An event that does not fit the state it was applied to. Applying an event
@@ -94,6 +130,10 @@ pub enum ApplyError {
         by: TrainID,
     },
     TrackNotHeld(TrackID),
+    /// The train has no plan to clear.
+    NoPlan(TrainID),
+    /// The train's strategy is fresh already.
+    StrategyFresh(TrainID),
 }
 
 impl SimulationState {
@@ -200,6 +240,25 @@ impl SimulationState {
                     .remove(track)
                     .ok_or(ApplyError::TrackNotHeld(*track))?;
             }
+            StateEvent::SetPlan { train, plan } => match plan {
+                Some(plan) => {
+                    self.train_mut(*train)?;
+                    self.plans.insert(*train, plan.clone());
+                }
+                None => {
+                    self.plans.remove(train).ok_or(ApplyError::NoPlan(*train))?;
+                }
+            },
+            StateEvent::SetStrategyState { train, state } => match state {
+                Some(state) => {
+                    self.strategies.insert(*train, state.clone());
+                }
+                None => {
+                    self.strategies
+                        .remove(train)
+                        .ok_or(ApplyError::StrategyFresh(*train))?;
+                }
+            },
         }
         Ok(())
     }
