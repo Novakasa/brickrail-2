@@ -1,12 +1,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::layout::block::BlockData;
+use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
+use crate::layout::strategy::Strategy;
 use crate::layout::train::TrainData;
-use crate::primitives::{BlockID, DirectedTrackID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{
+    BlockID, DestinationID, DirectedTrackID, StrategyID, TrackConnectionID, TrackID, TrainID,
+};
 
-/// A user's intent to change the layout, as large as one gesture. Valid only
-/// in edit mode. The editor resolves it into layout changes or rejects it.
+/// A user's intent to change the layout, as large as one gesture. The editor
+/// resolves it into layout changes or rejects it. While control runs, the
+/// host accepts it only when the simulation can take its changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum LayoutCommand {
     /// Add a run of tracks, each connected to the one before it. Tracks the
@@ -38,10 +43,23 @@ pub enum LayoutCommand {
     },
     /// Remove a block. Its markers stay.
     RemoveBlock(BlockID),
-    /// Add, change or remove a train definition.
+    /// Add, change or remove a train definition. An assigned strategy must
+    /// exist.
     SetTrain {
         train: TrainID,
         data: Option<TrainData>,
+    },
+    /// Add, change or remove a destination. It must name at least one
+    /// existing block. Removing it drops it from every schedule.
+    SetDestination {
+        destination: DestinationID,
+        data: Option<Destination>,
+    },
+    /// Add, change or remove a strategy. A schedule's destinations must
+    /// exist. Removing it unassigns it from every train.
+    SetStrategy {
+        strategy: StrategyID,
+        data: Option<Strategy>,
     },
     /// Commands that apply as a whole or not at all, each seeing the changes
     /// of those before it.
@@ -57,6 +75,10 @@ pub enum Rejection {
     UnknownTrack(TrackID),
     UnknownConnection(TrackConnectionID),
     UnknownBlock(BlockID),
+    UnknownDestination(DestinationID),
+    UnknownStrategy(StrategyID),
+    /// A destination must name at least one logical block.
+    EmptyDestination,
     /// Two consecutive tracks of a run do not connect.
     NotAdjacent {
         from: TrackID,

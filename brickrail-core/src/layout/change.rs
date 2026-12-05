@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use super::Layout;
 use super::block::BlockData;
+use super::destination::Destination;
 use super::marker::MarkerData;
+use super::strategy::Strategy;
 use super::train::TrainData;
-use crate::primitives::{BlockID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID, TrainID};
 
 /// A primitive change to one entry of one collection. A change carries both
 /// the previous and the next value, so each has an inverse that is itself a
@@ -33,6 +35,16 @@ pub enum LayoutChange {
         train: TrainID,
         from: Option<TrainData>,
         to: Option<TrainData>,
+    },
+    SetDestination {
+        destination: DestinationID,
+        from: Option<Destination>,
+        to: Option<Destination>,
+    },
+    SetStrategy {
+        strategy: StrategyID,
+        from: Option<Strategy>,
+        to: Option<Strategy>,
     },
 }
 
@@ -59,6 +71,20 @@ impl LayoutChange {
                 from: to.clone(),
                 to: from.clone(),
             },
+            LayoutChange::SetDestination {
+                destination,
+                from,
+                to,
+            } => LayoutChange::SetDestination {
+                destination: *destination,
+                from: to.clone(),
+                to: from.clone(),
+            },
+            LayoutChange::SetStrategy { strategy, from, to } => LayoutChange::SetStrategy {
+                strategy: *strategy,
+                from: to.clone(),
+                to: from.clone(),
+            },
         }
     }
 
@@ -82,6 +108,10 @@ pub enum ApplyError {
     BlockMismatch(BlockID),
     /// The train entry is not the change's `from`.
     TrainMismatch(TrainID),
+    /// The destination entry is not the change's `from`.
+    DestinationMismatch(DestinationID),
+    /// The strategy entry is not the change's `from`.
+    StrategyMismatch(StrategyID),
 }
 
 impl Layout {
@@ -128,6 +158,22 @@ impl Layout {
                     return Err(ApplyError::TrainMismatch(*train));
                 }
                 set_entry(&mut self.trains, *train, to.clone());
+            }
+            LayoutChange::SetDestination {
+                destination,
+                from,
+                to,
+            } => {
+                if self.destinations.get(destination) != from.as_ref() {
+                    return Err(ApplyError::DestinationMismatch(*destination));
+                }
+                set_entry(&mut self.destinations, *destination, to.clone());
+            }
+            LayoutChange::SetStrategy { strategy, from, to } => {
+                if self.strategies.get(strategy) != from.as_ref() {
+                    return Err(ApplyError::StrategyMismatch(*strategy));
+                }
+                set_entry(&mut self.strategies, *strategy, to.clone());
             }
         }
         Ok(())

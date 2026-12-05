@@ -4,8 +4,10 @@
 pub mod block;
 pub mod change;
 pub mod connection;
+pub mod destination;
 pub mod logical_graph;
 pub mod marker;
+pub mod strategy;
 pub mod train;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,19 +15,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::{
-    BlockDirection, BlockID, DirectedTrackID, Facing, LogicalBlockID, LogicalTrackID,
-    TrackConnectionID, TrackID, TrainID,
+    BlockDirection, BlockID, DestinationID, DirectedTrackID, Facing, LogicalBlockID,
+    LogicalTrackID, StrategyID, TrackConnectionID, TrackID, TrainID,
 };
 pub use change::{ApplyError, LayoutChange};
 
 use block::BlockData;
 use connection::ConnectionGraph;
+use destination::Destination;
 use logical_graph::{LogicalGraph, build_logical_graph};
 use marker::MarkerData;
+use strategy::Strategy;
 use train::TrainData;
 
-/// The description of a physical layout: tracks, connections, markers,
-/// blocks and train definitions. The simulation runs on a static layout.
+/// Everything the user authors: the model of the physical track, tracks,
+/// connections, markers and blocks, and the trains, destinations and
+/// strategies that run on it.
 ///
 /// All collections are ordered so that every derived structure and every
 /// iteration over the layout is deterministic.
@@ -36,16 +41,25 @@ pub struct Layout {
     pub markers: BTreeMap<TrackID, MarkerData>,
     pub blocks: BTreeMap<BlockID, BlockData>,
     pub trains: BTreeMap<TrainID, TrainData>,
+    pub destinations: BTreeMap<DestinationID, Destination>,
+    pub strategies: BTreeMap<StrategyID, Strategy>,
 }
 
 /// Why a layout edit was rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayoutError {
     UnknownTrack(TrackID),
+    UnknownBlock(BlockID),
+    UnknownDestination(DestinationID),
+    UnknownStrategy(StrategyID),
     /// A block section must be a non-empty chain of connected directed tracks.
     InvalidSection,
+    /// A destination must name at least one logical block.
+    EmptyDestination,
     DuplicateBlock(BlockID),
     DuplicateTrain(TrainID),
+    DuplicateDestination(DestinationID),
+    DuplicateStrategy(StrategyID),
 }
 
 /// Why a list of directed tracks is not a block section.
@@ -65,6 +79,37 @@ impl From<SectionError> for LayoutError {
     }
 }
 
+/// Why a destination does not fit a layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DestinationError {
+    /// A destination must name at least one logical block.
+    Empty,
+    UnknownBlock(BlockID),
+}
+
+impl From<DestinationError> for LayoutError {
+    fn from(error: DestinationError) -> Self {
+        match error {
+            DestinationError::Empty => LayoutError::EmptyDestination,
+            DestinationError::UnknownBlock(block) => LayoutError::UnknownBlock(block),
+        }
+    }
+}
+
+/// Why a strategy does not fit a layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StrategyError {
+    UnknownDestination(DestinationID),
+}
+
+impl From<StrategyError> for LayoutError {
+    fn from(error: StrategyError) -> Self {
+        match error {
+            StrategyError::UnknownDestination(id) => LayoutError::UnknownDestination(id),
+        }
+    }
+}
+
 /// An invariant a layout breaks. See [`Layout::validate`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidLayout {
@@ -75,6 +120,10 @@ pub enum InvalidLayout {
     /// The section's endpoints do not name the block it is stored under.
     BlockSectionNamesAnotherBlock(BlockID),
     BlockEndpointWithoutMarker(BlockID, TrackID),
+    EmptyDestination(DestinationID),
+    DestinationWithoutBlock(DestinationID, BlockID),
+    ScheduleWithoutDestination(StrategyID, DestinationID),
+    TrainWithoutStrategy(TrainID, StrategyID),
 }
 
 impl Layout {
@@ -150,8 +199,9 @@ impl Layout {
 
     /// Checks the invariants every layout the editor emits satisfies:
     /// connections and markers sit on existing tracks, every block's section
-    /// is a chain of connected tracks that names the block, and every block
-    /// endpoint carries a marker.
+    /// is a chain of connected tracks that names the block, every block
+    /// endpoint carries a marker, and destinations, schedules and train
+    /// assignments name only what exists.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
         for conn in &self.connections {
             for directed in [conn.track_a, conn.track_b] {
@@ -177,14 +227,96 @@ impl Layout {
                 }
             }
         }
+        for (id, destination) in &self.destinations {
+            if destination.blocks.is_empty() {
+                return Err(InvalidLayout::EmptyDestination(*id));
+            }
+            for logical in &destination.blocks {
+                if !self.blocks.contains_key(&logical.block) {
+                    return Err(InvalidLayout::DestinationWithoutBlock(*id, logical.block));
+                }
+            }
+        }
+        for (id, strategy) in &self.strategies {
+            if let strategy::Policy::Schedule { destinations, .. } = &strategy.policy {
+                for destination in destinations {
+                    if !self.destinations.contains_key(destination) {
+                        return Err(InvalidLayout::ScheduleWithoutDestination(*id, *destination));
+                    }
+                }
+            }
+        }
+        for (id, train) in &self.trains {
+            if let Some(strategy) = train.strategy
+                && !self.strategies.contains_key(&strategy)
+            {
+                return Err(InvalidLayout::TrainWithoutStrategy(*id, strategy));
+            }
+        }
         Ok(())
     }
 
+    /// Adds a train definition; an assigned strategy must exist.
     pub fn add_train(&mut self, id: TrainID, data: TrainData) -> Result<(), LayoutError> {
         if self.trains.contains_key(&id) {
             return Err(LayoutError::DuplicateTrain(id));
         }
+        if let Some(strategy) = data.strategy
+            && !self.strategies.contains_key(&strategy)
+        {
+            return Err(LayoutError::UnknownStrategy(strategy));
+        }
         self.trains.insert(id, data);
+        Ok(())
+    }
+
+    /// Adds a destination; it must name at least one existing block.
+    pub fn add_destination(
+        &mut self,
+        id: DestinationID,
+        destination: Destination,
+    ) -> Result<(), LayoutError> {
+        if self.destinations.contains_key(&id) {
+            return Err(LayoutError::DuplicateDestination(id));
+        }
+        self.check_destination(&destination)?;
+        self.destinations.insert(id, destination);
+        Ok(())
+    }
+
+    /// Adds a strategy; a schedule's destinations must exist.
+    pub fn add_strategy(&mut self, id: StrategyID, strategy: Strategy) -> Result<(), LayoutError> {
+        if self.strategies.contains_key(&id) {
+            return Err(LayoutError::DuplicateStrategy(id));
+        }
+        self.check_strategy(&strategy)?;
+        self.strategies.insert(id, strategy);
+        Ok(())
+    }
+
+    /// Checks that a destination names at least one block and only existing
+    /// ones.
+    pub fn check_destination(&self, destination: &Destination) -> Result<(), DestinationError> {
+        if destination.blocks.is_empty() {
+            return Err(DestinationError::Empty);
+        }
+        for logical in &destination.blocks {
+            if !self.blocks.contains_key(&logical.block) {
+                return Err(DestinationError::UnknownBlock(logical.block));
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks that a strategy names only existing destinations.
+    pub fn check_strategy(&self, strategy: &Strategy) -> Result<(), StrategyError> {
+        if let strategy::Policy::Schedule { destinations, .. } = &strategy.policy {
+            for destination in destinations {
+                if !self.destinations.contains_key(destination) {
+                    return Err(StrategyError::UnknownDestination(*destination));
+                }
+            }
+        }
         Ok(())
     }
 

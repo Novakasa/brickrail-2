@@ -6,14 +6,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::driver::{DriverInstruction, MarkerHit};
-use crate::editing::{EditResponse, Editor, LayoutCommand, Rejection};
+use crate::editing::{EditResponse, Editor, LayoutCommand, Rejection, resolve};
 use crate::layout::block::BlockData;
+use crate::layout::destination::Destination;
+use crate::layout::strategy::Strategy;
 use crate::layout::train::TrainData;
 use crate::layout::{Layout, LayoutChange};
 use crate::primitives::*;
 use crate::simulation::{
-    CommandError, ControlCommand, MarkerHitError, Output, Simulation, SimulationState, StateEvent,
-    TrainState,
+    ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Output, Simulation,
+    SimulationState, StateEvent, TrainState,
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::{SpeedProfile, VirtualDriver};
@@ -67,10 +69,29 @@ pub fn train(layout: &mut Layout, id: u32, name: &str) -> TrainID {
             id,
             TrainData {
                 name: name.to_string(),
+                strategy: None,
             },
         )
         .unwrap();
     id
+}
+
+pub fn destination(layout: &mut Layout, id: u32, destination: Destination) -> DestinationID {
+    let id = DestinationID(id);
+    layout.add_destination(id, destination).unwrap();
+    id
+}
+
+pub fn strategy(layout: &mut Layout, id: u32, strategy: Strategy) -> StrategyID {
+    let id = StrategyID(id);
+    layout.add_strategy(id, strategy).unwrap();
+    id
+}
+
+/// Assigns a strategy to a defined train.
+pub fn assign(layout: &mut Layout, train: TrainID, strategy: StrategyID) {
+    assert!(layout.strategies.contains_key(&strategy));
+    layout.trains.get_mut(&train).unwrap().strategy = Some(strategy);
 }
 
 /// Ten straight tracks on y = 0, x = 0..=9. Block `a` is tracks 0..=2
@@ -291,7 +312,12 @@ impl Harness {
         for instruction in out.instructions {
             match instruction {
                 DriverInstruction::AppendLeg { train, leg } => {
-                    self.drivers.get_mut(&train).unwrap().append_leg(leg);
+                    // A train defined while control runs gets its driver on
+                    // its first leg.
+                    self.drivers
+                        .entry(train)
+                        .or_insert_with(|| VirtualDriver::new(train, SpeedProfile::default()))
+                        .append_leg(leg);
                 }
             }
         }
@@ -302,6 +328,19 @@ impl Harness {
         let out = self.sim.command(self.now, command)?;
         self.route(out);
         Ok(())
+    }
+
+    /// Edits the layout while control runs, as the host does: resolves the
+    /// command against the simulation's mirror, asks the simulation whether
+    /// it can take the changes, and only then applies them. A command the
+    /// resolver rejects is a bug in the test.
+    pub fn edit(&mut self, command: &LayoutCommand) -> Result<Vec<LayoutChange>, ChangeRefusal> {
+        let changes = resolve(self.sim.layout(), command)
+            .unwrap_or_else(|rejection| panic!("{command:?} rejected: {rejection:?}"));
+        self.sim.can_take(&changes)?;
+        let out = self.sim.layout_changed(self.now, &changes);
+        self.route(out);
+        Ok(changes)
     }
 
     pub fn marker_hit(&mut self, hit: MarkerHit) {
@@ -359,7 +398,7 @@ impl Harness {
     /// A fresh mirror brought up to date by replaying every recorded event:
     /// must equal the simulation's own state.
     pub fn mirror(&self) -> SimulationState {
-        let mut mirror = SimulationState::new(self.sim.layout());
+        let mut mirror = SimulationState::default();
         for event in &self.events {
             mirror
                 .apply(event)
@@ -375,7 +414,6 @@ impl Harness {
         let state = self.sim.state();
         for (&train, train_state) in &state.trains {
             let needed: BTreeSet<TrackID> = match train_state {
-                TrainState::NotPlaced => BTreeSet::new(),
                 TrainState::Standing(block) => self.sim.layout().blocks[&block.block]
                     .section
                     .iter()

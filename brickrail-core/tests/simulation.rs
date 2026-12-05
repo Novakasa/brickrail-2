@@ -3,15 +3,40 @@
 
 use std::collections::BTreeSet;
 
+use brickrail_core::editing::LayoutCommand;
+use brickrail_core::layout::destination::Destination;
+use brickrail_core::layout::strategy::{Policy, Strategy};
+use brickrail_core::layout::train::TrainData;
 use brickrail_core::primitives::*;
 use brickrail_core::simulation::{
-    CommandError, ControlCommand, Destination, MarkerHitError, SimulationState, StateEvent,
-    Strategy, TrainState,
+    ChangeRefusal, CommandError, ControlCommand, MarkerHitError, SimulationState, StateEvent,
+    TrainState,
 };
 use brickrail_core::testing::*;
 use brickrail_core::time::Duration;
 
 const DT: Duration = Duration::from_millis(100);
+
+fn schedule(destinations: Vec<DestinationID>, dwell: Duration) -> Strategy {
+    Strategy {
+        name: "schedule".to_string(),
+        policy: Policy::Schedule {
+            destinations,
+            dwell,
+        },
+    }
+}
+
+fn random(dwell: Duration, seed: u64) -> Strategy {
+    Strategy {
+        name: "random".to_string(),
+        policy: Policy::Random { dwell, seed },
+    }
+}
+
+fn start(h: &mut Harness, train: TrainID) {
+    h.command(ControlCommand::StartStrategy { train }).unwrap();
+}
 
 fn place(h: &mut Harness, train: TrainID, block: LogicalBlockID) {
     h.command(ControlCommand::PlaceTrain { train, block })
@@ -223,11 +248,7 @@ fn a_held_block_makes_the_planner_take_the_alternative() {
     place(&mut h, f.train_2, aligned_forward(f.bottom));
     place(&mut h, f.train_1, aligned_forward(f.top));
 
-    let either = Destination {
-        blocks: BTreeSet::from([f.bottom, f.siding]),
-        direction: None,
-        facing: None,
-    };
+    let either = Destination::blocks([f.bottom, f.siding]);
     go_to(&mut h, f.train_1, either);
     let TrainState::Driving { front, .. } = h.train(f.train_1) else {
         panic!("train 1 should be driving");
@@ -292,17 +313,23 @@ fn a_marker_hit_from_a_standing_train_is_a_safety_fault() {
 
 #[test]
 fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
-    let f = oval();
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![top, bottom], Duration::from_secs(2)),
+    );
+    assign(&mut f.layout, f.train_1, s);
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned_forward(f.bottom));
-    h.command(ControlCommand::SetStrategy {
-        train: f.train_1,
-        strategy: Some(Strategy::Schedule {
-            destinations: vec![Destination::block(f.top), Destination::block(f.bottom)],
-            dwell: Duration::from_secs(2),
-        }),
-    })
-    .unwrap();
+    // Assigned but not started, the strategy assigns nothing.
+    h.run_until(DT, 20, |_| false);
+    assert!(h.train(f.train_1).is_standing());
+    assert_eq!(h.wake_at, None);
+
+    start(&mut h, f.train_1);
     assert!(h.drivers[&f.train_1].is_moving());
 
     // Arrive at the top, dwell, then leave again no earlier than the dwell.
@@ -323,20 +350,20 @@ fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
 
 #[test]
 fn random_strategies_on_two_trains_keep_every_invariant() {
-    let f = oval_with_siding();
+    let mut f = oval_with_siding();
+    for (train, seed) in [(f.train_1, 1), (f.train_2, 2)] {
+        let s = strategy(
+            &mut f.layout,
+            seed as u32,
+            random(Duration::from_millis(500), seed),
+        );
+        assign(&mut f.layout, train, s);
+    }
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned_forward(f.top));
     place(&mut h, f.train_2, aligned_forward(f.bottom));
-    for (train, seed) in [(f.train_1, 1), (f.train_2, 2)] {
-        h.command(ControlCommand::SetStrategy {
-            train,
-            strategy: Some(Strategy::Random {
-                dwell: Duration::from_millis(500),
-                seed,
-            }),
-        })
-        .unwrap();
-    }
+    start(&mut h, f.train_1);
+    start(&mut h, f.train_2);
     for _ in 0..3000 {
         h.step(DT);
         h.check_invariants();
@@ -353,17 +380,12 @@ fn random_strategies_on_two_trains_keep_every_invariant() {
 
 #[test]
 fn a_lone_random_train_keeps_moving() {
-    let f = oval_with_siding();
+    let mut f = oval_with_siding();
+    let s = strategy(&mut f.layout, 1, random(Duration::from_millis(500), 3));
+    assign(&mut f.layout, f.train_1, s);
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned_forward(f.top));
-    h.command(ControlCommand::SetStrategy {
-        train: f.train_1,
-        strategy: Some(Strategy::Random {
-            dwell: Duration::from_millis(500),
-            seed: 3,
-        }),
-    })
-    .unwrap();
+    start(&mut h, f.train_1);
     for _ in 0..3000 {
         h.step(DT);
         h.check_invariants();
@@ -379,20 +401,20 @@ fn a_lone_random_train_keeps_moving() {
 #[test]
 fn the_same_inputs_yield_the_same_events() {
     let run = || {
-        let f = oval_with_siding();
+        let mut f = oval_with_siding();
+        for (train, seed) in [(f.train_1, 7), (f.train_2, 11)] {
+            let s = strategy(
+                &mut f.layout,
+                seed as u32,
+                random(Duration::from_millis(300), seed),
+            );
+            assign(&mut f.layout, train, s);
+        }
         let mut h = Harness::new(f.layout.clone());
         place(&mut h, f.train_1, aligned_forward(f.top));
         place(&mut h, f.train_2, aligned_forward(f.bottom));
-        for (train, seed) in [(f.train_1, 7), (f.train_2, 11)] {
-            h.command(ControlCommand::SetStrategy {
-                train,
-                strategy: Some(Strategy::Random {
-                    dwell: Duration::from_millis(300),
-                    seed,
-                }),
-            })
-            .unwrap();
-        }
+        start(&mut h, f.train_1);
+        start(&mut h, f.train_2);
         for _ in 0..1500 {
             h.step(DT);
         }
@@ -423,4 +445,194 @@ fn the_snapshot_round_trips_through_json() {
     let layout = serde_json::to_string(&f.layout).unwrap();
     let back: brickrail_core::layout::Layout = serde_json::from_str(&layout).unwrap();
     assert_eq!(back, f.layout);
+}
+
+// ---- strategies as layout entities, and the layout changing under control --
+
+#[test]
+fn a_paused_strategy_keeps_the_train_standing_until_started_again() {
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![top, bottom], Duration::from_secs(1)),
+    );
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned_forward(f.bottom));
+    start(&mut h, f.train_1);
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.top)));
+
+    h.command(ControlCommand::PauseStrategy { train: f.train_1 })
+        .unwrap();
+    assert_eq!(h.wake_at, None);
+    h.run_until(DT, 100, |_| false);
+    assert!(h.train(f.train_1).is_standing());
+
+    start(&mut h, f.train_1);
+    assert!(h.run_until(DT, 100, |h| !h.train(f.train_1).is_standing()));
+    h.check_invariants();
+}
+
+#[test]
+fn a_destination_edit_reaches_the_plan_that_serves_it() {
+    let mut f = oval_with_siding();
+    let d = destination(&mut f.layout, 1, Destination::block(f.bottom));
+    let s = strategy(&mut f.layout, 1, schedule(vec![d], Duration::from_secs(60)));
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned_forward(f.top));
+    start(&mut h, f.train_1);
+    assert_eq!(h.sim.plan(f.train_1).unwrap().source, Some(d));
+    let TrainState::Driving { front, .. } = h.train(f.train_1) else {
+        panic!("train 1 should be driving");
+    };
+    assert_eq!(front.target_block.block_id, f.bottom);
+
+    // Point the destination at the siding: the committed leg is driven to
+    // its end and the plan beyond it is rebuilt.
+    h.edit(&LayoutCommand::SetDestination {
+        destination: d,
+        data: Some(Destination::block(f.siding)),
+    })
+    .unwrap();
+    let plan = h.sim.plan(f.train_1).unwrap();
+    assert_eq!(plan.source, Some(d));
+    assert!(plan.destination.matches(aligned_forward(f.siding)));
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
+    h.check_invariants();
+}
+
+#[test]
+fn a_removed_destination_drops_the_plan_but_not_the_committed_legs() {
+    let mut f = oval_with_siding();
+    let d = destination(&mut f.layout, 1, Destination::block(f.bottom));
+    let s = strategy(&mut f.layout, 1, schedule(vec![d], Duration::from_secs(60)));
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned_forward(f.top));
+    start(&mut h, f.train_1);
+    assert!(h.sim.plan(f.train_1).is_some());
+
+    h.edit(&LayoutCommand::SetDestination {
+        destination: d,
+        data: None,
+    })
+    .unwrap();
+    assert!(h.sim.plan(f.train_1).is_none());
+    assert!(!h.train(f.train_1).is_standing());
+    // The schedule lost its only entry, so nothing follows the committed leg.
+    assert_eq!(
+        h.sim.layout().strategies[&s],
+        schedule(vec![], Duration::from_secs(60))
+    );
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.bottom)));
+    h.run_until(DT, 50, |_| false);
+    assert!(h.train(f.train_1).is_standing());
+    h.check_invariants();
+}
+
+#[test]
+fn structural_changes_and_removing_a_placed_train_are_refused() {
+    let f = oval();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned_forward(f.bottom));
+
+    let result = h.edit(&LayoutCommand::RemoveBlock(f.top));
+    assert!(
+        matches!(result, Err(ChangeRefusal::Structural(_))),
+        "{result:?}"
+    );
+    assert_eq!(
+        h.edit(&LayoutCommand::SetTrain {
+            train: f.train_1,
+            data: None,
+        }),
+        Err(ChangeRefusal::TrainPlaced(f.train_1))
+    );
+    assert!(h.sim.layout().blocks.contains_key(&f.top));
+    assert!(h.sim.layout().trains.contains_key(&f.train_1));
+
+    // A train that is not placed goes.
+    h.edit(&LayoutCommand::SetTrain {
+        train: f.train_2,
+        data: None,
+    })
+    .unwrap();
+    assert!(!h.sim.layout().trains.contains_key(&f.train_2));
+    assert_eq!(
+        h.command(ControlCommand::PlaceTrain {
+            train: f.train_2,
+            block: aligned_forward(f.top),
+        }),
+        Err(CommandError::UnknownTrain(f.train_2))
+    );
+    h.check_invariants();
+}
+
+#[test]
+fn a_train_defined_while_control_runs_is_placed_and_driven() {
+    let f = oval();
+    let mut h = Harness::new(f.layout.clone());
+    let green = TrainID(3);
+    h.edit(&LayoutCommand::SetTrain {
+        train: green,
+        data: Some(TrainData {
+            name: "green".to_string(),
+            strategy: None,
+        }),
+    })
+    .unwrap();
+    place(&mut h, green, aligned_forward(f.bottom));
+    go_to(&mut h, green, Destination::block(f.top));
+    assert!(run_until_standing(&mut h, green));
+    assert_eq!(h.standing_in(green), Some(aligned_forward(f.top)));
+    h.check_invariants();
+}
+
+#[test]
+fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let s1 = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![top], Duration::from_secs(1)),
+    );
+    let s2 = strategy(&mut f.layout, 2, random(Duration::from_secs(1), 5));
+    assign(&mut f.layout, f.train_1, s1);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned_forward(f.bottom));
+    let running = |h: &Harness| h.sim.strategy(f.train_1).map(|s| (s.strategy, s.running));
+    assert_eq!(running(&h), Some((s1, false)));
+    start(&mut h, f.train_1);
+    assert_eq!(running(&h), Some((s1, true)));
+
+    h.edit(&LayoutCommand::SetTrain {
+        train: f.train_1,
+        data: Some(TrainData {
+            name: "red".to_string(),
+            strategy: Some(s2),
+        }),
+    })
+    .unwrap();
+    assert_eq!(running(&h), Some((s2, true)));
+
+    // Removing the strategy unassigns it, and its runtime state goes too.
+    h.edit(&LayoutCommand::SetStrategy {
+        strategy: s2,
+        data: None,
+    })
+    .unwrap();
+    assert_eq!(running(&h), None);
+    assert_eq!(
+        h.command(ControlCommand::StartStrategy { train: f.train_1 }),
+        Err(CommandError::NoStrategy(f.train_1))
+    );
+    h.check_invariants();
 }

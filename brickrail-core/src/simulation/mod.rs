@@ -1,8 +1,9 @@
-//! The train simulation: a pure component with two inputs, control commands
-//! and marker hits, and two outputs, state events and driver instructions.
-//! It changes its own state only by applying the events it emits, so the
-//! event stream is complete by construction. Time reaches it only as the
-//! `now` carried on each input; it may ask to be woken at a deadline.
+//! The train simulation: a pure component with three inputs, control
+//! commands, marker hits and the layout changes it has accepted, and two
+//! outputs, state events and driver instructions. It changes its own state
+//! only by applying the events it emits, so the event stream is complete by
+//! construction. Time reaches it only as the `now` carried on each input; it
+//! may ask to be woken at a deadline.
 
 pub mod event;
 pub mod planner;
@@ -14,12 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 pub use event::StateEvent;
-pub use planner::{Destination, Plan};
+pub use planner::Plan;
 pub use state::{ApplyError, SimulationState, TrainState};
-pub use strategy::{Strategy, StrategyState};
+pub use strategy::StrategyState;
 
 use crate::driver::{DriverInstruction, MarkerHit};
-use crate::layout::Layout;
+use crate::layout::destination::Destination;
+use crate::layout::{Layout, LayoutChange};
 use crate::leg_graph::LegGraph;
 use crate::primitives::{BlockID, LogicalBlockID, TrackID, TrainID};
 use crate::time::Time;
@@ -43,18 +45,18 @@ pub enum ControlCommand {
         train: TrainID,
         block: LogicalBlockID,
     },
-    /// Give a train a destination; replaces its current plan.
+    /// Give a train a destination directly; replaces its current plan.
     SetDestination {
         train: TrainID,
         destination: Destination,
     },
     /// Drop a train's plan. Legs already committed are still driven.
     ClearDestination { train: TrainID },
-    /// Attach or remove a strategy that assigns destinations over time.
-    SetStrategy {
-        train: TrainID,
-        strategy: Option<Strategy>,
-    },
+    /// Let the train's assigned strategy assign destinations.
+    StartStrategy { train: TrainID },
+    /// Stop the train's assigned strategy from assigning destinations. The
+    /// train's current plan is kept.
+    PauseStrategy { train: TrainID },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +71,8 @@ pub enum CommandError {
         by: TrainID,
     },
     Unreachable,
+    /// The train has no strategy assigned in the layout.
+    NoStrategy(TrainID),
 }
 
 /// A marker hit the simulation cannot account for: a safety fault.
@@ -80,8 +84,18 @@ pub enum MarkerHitError {
     TrainNotPlaced(TrainID),
 }
 
-/// The simulation component. Holds the static layout it was given, its own
-/// copy of the control state, and the planner's plans and strategies.
+/// Why the simulation cannot take a layout change while it runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ChangeRefusal {
+    /// A change to tracks, connections, markers or blocks, which the leg
+    /// graph, the lock table and every committed leg are built on.
+    Structural(Box<LayoutChange>),
+    /// Removing a train that stands on the layout.
+    TrainPlaced(TrainID),
+}
+
+/// The simulation component. Holds a mirror of the layout, its own copy of
+/// the control state, and the planner's plans and strategy states.
 #[derive(Clone, Debug)]
 pub struct Simulation {
     layout: Layout,
@@ -92,17 +106,19 @@ pub struct Simulation {
 }
 
 impl Simulation {
-    /// Begins control mode on `layout` with fresh control state.
+    /// Begins control mode on `layout` with fresh control state: no train
+    /// placed, every assigned strategy ready but not running.
     pub fn new(layout: Layout) -> Self {
         let leg_graph = LegGraph::build(&layout);
-        let state = SimulationState::new(&layout);
-        Simulation {
+        let mut simulation = Simulation {
             layout,
             leg_graph,
-            state,
+            state: SimulationState::default(),
             plans: BTreeMap::new(),
             strategies: BTreeMap::new(),
-        }
+        };
+        simulation.seed_strategies();
+        simulation
     }
 
     pub fn layout(&self) -> &Layout {
@@ -132,9 +148,8 @@ impl Simulation {
         let mut out = Output::default();
         match command {
             ControlCommand::PlaceTrain { train, block } => {
-                match self.train(train)? {
-                    TrainState::Driving { .. } => return Err(CommandError::TrainMoving(train)),
-                    TrainState::NotPlaced | TrainState::Standing(_) => {}
+                if let Some(TrainState::Driving { .. }) = self.train(train)? {
+                    return Err(CommandError::TrainMoving(train));
                 }
                 let data = self
                     .layout
@@ -159,15 +174,15 @@ impl Simulation {
             ControlCommand::SetDestination { train, destination } => {
                 let root = self
                     .train(train)?
-                    .plan_root()
-                    .ok_or(CommandError::TrainNotPlaced(train))?;
-                for block in &destination.blocks {
-                    if !self.layout.blocks.contains_key(block) {
-                        return Err(CommandError::UnknownBlock(*block));
+                    .ok_or(CommandError::TrainNotPlaced(train))?
+                    .plan_root();
+                for logical in &destination.blocks {
+                    if !self.layout.blocks.contains_key(&logical.block) {
+                        return Err(CommandError::UnknownBlock(logical.block));
                     }
                 }
                 let plan = self
-                    .build_plan(root, destination)
+                    .build_plan(root, destination, None)
                     .ok_or(CommandError::Unreachable)?;
                 self.plans.insert(train, plan);
                 if let Some(strategy) = self.strategies.get_mut(&train) {
@@ -179,16 +194,19 @@ impl Simulation {
                 self.train(train)?;
                 self.plans.remove(&train);
             }
-            ControlCommand::SetStrategy { train, strategy } => {
+            ControlCommand::StartStrategy { train } => {
                 self.train(train)?;
-                match strategy {
-                    Some(strategy) => {
-                        self.strategies.insert(train, StrategyState::new(strategy));
-                    }
-                    None => {
-                        self.strategies.remove(&train);
-                    }
-                }
+                self.strategies
+                    .get_mut(&train)
+                    .ok_or(CommandError::NoStrategy(train))?
+                    .running = true;
+            }
+            ControlCommand::PauseStrategy { train } => {
+                self.train(train)?;
+                self.strategies
+                    .get_mut(&train)
+                    .ok_or(CommandError::NoStrategy(train))?
+                    .running = false;
             }
         }
         self.strategies_step(now, &mut out);
@@ -199,14 +217,13 @@ impl Simulation {
     /// Handles a marker hit from a train's driver.
     pub fn marker_hit(&mut self, now: Time, hit: MarkerHit) -> Result<Output, MarkerHitError> {
         let train = hit.train;
-        let state = self
-            .state
-            .train(train)
-            .ok_or(MarkerHitError::UnknownTrain(train))?;
-        let marker_index = match state {
-            TrainState::NotPlaced => return Err(MarkerHitError::TrainNotPlaced(train)),
-            TrainState::Standing(_) => return Err(MarkerHitError::TrainStanding(train)),
-            TrainState::Driving { progress, .. } => progress.marker_index + 1,
+        if !self.layout.trains.contains_key(&train) {
+            return Err(MarkerHitError::UnknownTrain(train));
+        }
+        let marker_index = match self.state.train(train) {
+            None => return Err(MarkerHitError::TrainNotPlaced(train)),
+            Some(TrainState::Standing(_)) => return Err(MarkerHitError::TrainStanding(train)),
+            Some(TrainState::Driving { progress, .. }) => progress.marker_index + 1,
         };
 
         let mut out = Output::default();
@@ -231,10 +248,110 @@ impl Simulation {
         out
     }
 
-    fn train(&self, train: TrainID) -> Result<&TrainState, CommandError> {
-        self.state
-            .train(train)
-            .ok_or(CommandError::UnknownTrain(train))
+    /// Whether the simulation can take `changes` while it runs: a query,
+    /// nothing changes. Changes to tracks, connections, markers and blocks
+    /// are refused, and so is removing a placed train; changes to trains,
+    /// destinations and strategies are taken.
+    pub fn can_take(&self, changes: &[LayoutChange]) -> Result<(), ChangeRefusal> {
+        for change in changes {
+            match change {
+                LayoutChange::AddTrack(_)
+                | LayoutChange::RemoveTrack(_)
+                | LayoutChange::AddConnection(_)
+                | LayoutChange::RemoveConnection(_)
+                | LayoutChange::SetMarker { .. }
+                | LayoutChange::SetBlock { .. } => {
+                    return Err(ChangeRefusal::Structural(Box::new(change.clone())));
+                }
+                LayoutChange::SetTrain {
+                    train, to: None, ..
+                } if self.state.train(*train).is_some() => {
+                    return Err(ChangeRefusal::TrainPlaced(*train));
+                }
+                LayoutChange::SetTrain { .. }
+                | LayoutChange::SetDestination { .. }
+                | LayoutChange::SetStrategy { .. } => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes layout changes the editor has applied, after `can_take` accepted
+    /// them: applies them to the layout mirror and reacts. A train whose
+    /// assignment changed, or whose strategy was edited, gets fresh strategy
+    /// state; a plan whose destination was edited is rebuilt against it, and
+    /// dropped when the destination is gone. A change `can_take` refuses is a
+    /// host bug.
+    pub fn layout_changed(&mut self, now: Time, changes: &[LayoutChange]) -> Output {
+        self.can_take(changes)
+            .unwrap_or_else(|refusal| panic!("the host applied a refused change: {refusal:?}"));
+        let mut out = Output::default();
+        for change in changes {
+            self.layout.apply(change).unwrap_or_else(|e| {
+                panic!("a layout change misses the simulation's mirror: {e:?}")
+            });
+            match change {
+                LayoutChange::SetTrain { train, from, to } => {
+                    if to.is_none() {
+                        self.plans.remove(train);
+                        self.strategies.remove(train);
+                    } else if from.as_ref().and_then(|t| t.strategy)
+                        != to.as_ref().and_then(|t| t.strategy)
+                    {
+                        self.reset_strategy(*train);
+                    }
+                }
+                LayoutChange::SetStrategy { strategy, .. } => {
+                    let assigned: Vec<TrainID> = self
+                        .layout
+                        .trains
+                        .iter()
+                        .filter(|(_, t)| t.strategy == Some(*strategy))
+                        .map(|(id, _)| *id)
+                        .collect();
+                    for train in assigned {
+                        self.reset_strategy(train);
+                    }
+                }
+                LayoutChange::SetDestination {
+                    destination, to, ..
+                } => {
+                    let serving: Vec<TrainID> = self
+                        .plans
+                        .iter()
+                        .filter(|(_, plan)| plan.source == Some(*destination))
+                        .map(|(train, _)| *train)
+                        .collect();
+                    for train in serving {
+                        let rebuilt = to.as_ref().and_then(|d| {
+                            let root = self.state.train(train)?.plan_root();
+                            self.build_plan(root, d.clone(), Some(*destination))
+                        });
+                        match rebuilt {
+                            Some(plan) => {
+                                self.plans.insert(train, plan);
+                            }
+                            None => {
+                                self.plans.remove(&train);
+                            }
+                        }
+                        self.check_arrival(train, now);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.strategies_step(now, &mut out);
+        out.wake_at = self.next_due();
+        out
+    }
+
+    /// The state of a defined train: `None` while it is not placed.
+    fn train(&self, train: TrainID) -> Result<Option<&TrainState>, CommandError> {
+        if !self.layout.trains.contains_key(&train) {
+            return Err(CommandError::UnknownTrain(train));
+        }
+        Ok(self.state.train(train))
     }
 
     /// Applies an event to the simulation's own state and records it in the
@@ -251,16 +368,10 @@ impl Simulation {
     /// marker, releasing what the completed leg held and nothing else needs,
     /// then checks whether the train has arrived at its destination.
     fn settle(&mut self, train: TrainID, now: Time, out: &mut Output) {
-        loop {
-            let Some(state) = self.state.train(train) else {
-                return;
-            };
-            let TrainState::Driving {
-                front, progress, ..
-            } = state
-            else {
-                break;
-            };
+        while let Some(TrainState::Driving {
+            front, progress, ..
+        }) = self.state.train(train)
+        {
             if !progress.has_completed(front) {
                 break;
             }
@@ -273,12 +384,10 @@ impl Simulation {
     /// Drops a fulfilled plan when the train stands at its destination and
     /// hands over to the train's strategy.
     fn check_arrival(&mut self, train: TrainID, now: Time) {
-        let Some(state) = self.state.train(train) else {
+        let Some(TrainState::Standing(block)) = self.state.train(train) else {
             return;
         };
-        let TrainState::Standing(block) = *state else {
-            return;
-        };
+        let block = *block;
         if self
             .plans
             .get(&train)

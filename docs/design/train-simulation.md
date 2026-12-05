@@ -310,10 +310,11 @@ any time.
 
 ### Destinations
 
-A **destination** is a target a train wants to reach: a single block, or a set
-of acceptable blocks of which any one satisfies it, optionally constrained by
-target direction and facing. Destinations are part of the layout, defined once
-and named, so that strategies can refer to them.
+A **destination** is a target a train wants to reach: a set of logical blocks
+of which any one satisfies it. A block appears once per travel direction and
+facing that is acceptable, so a block a train may reach any way appears four
+times. Destinations are part of the layout, defined once and named, so that
+strategies can refer to them.
 
 A destination drives planning: the planner searches the leg graph from the
 train's plan root to the destination and produces a plan. The plan serves the

@@ -534,6 +534,18 @@ impl LogicalTrackID {
 )]
 pub struct TrainID(pub u32);
 
+/// Numeric identifier of a destination defined in the layout.
+#[derive(
+    Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
+)]
+pub struct DestinationID(pub u32);
+
+/// Numeric identifier of a strategy defined in the layout.
+#[derive(
+    Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
+)]
+pub struct StrategyID(pub u32);
+
 #[cfg(test)]
 mod tests {
     use super::*;

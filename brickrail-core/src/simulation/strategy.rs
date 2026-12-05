@@ -1,31 +1,23 @@
-//! Strategies: pluggable policies that assign destinations to trains over
-//! time and nothing else. See "Strategies" in
-//! `docs/design/train-simulation.md`.
+//! Strategy runtime: whether a train's assigned strategy is running, where
+//! its schedule stands and when its next destination is due. The strategies
+//! themselves are layout entities (`crate::layout::strategy`). See
+//! "Strategies" in `docs/design/train-simulation.md`.
 
 use serde::{Deserialize, Serialize};
 
-use super::planner::Destination;
 use super::{Output, Simulation};
-use crate::primitives::TrainID;
-use crate::time::{Duration, Time};
+use crate::layout::destination::Destination;
+use crate::layout::strategy::{Policy, Strategy};
+use crate::primitives::{StrategyID, TrainID};
+use crate::time::Time;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Strategy {
-    /// A fixed, repeating sequence of destinations, each assigned after
-    /// dwelling at the previous one.
-    Schedule {
-        destinations: Vec<Destination>,
-        dwell: Duration,
-    },
-    /// Arbitrary destinations, each assigned after dwelling at the previous
-    /// one. Deterministic for a given seed.
-    Random { dwell: Duration, seed: u64 },
-}
-
-/// A strategy's runtime state for one train.
+/// The runtime state of the strategy assigned to one train.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StrategyState {
-    pub strategy: Strategy,
+    pub strategy: StrategyID,
+    /// Whether the strategy assigns destinations. The user starts and pauses
+    /// it; a paused strategy keeps the train's current plan.
+    pub running: bool,
     /// Index of the next schedule entry, or the random generator's state.
     cursor: u64,
     /// When the next destination is due, if the train is dwelling.
@@ -33,21 +25,17 @@ pub struct StrategyState {
 }
 
 impl StrategyState {
-    pub fn new(strategy: Strategy) -> Self {
-        let cursor = match &strategy {
-            Strategy::Schedule { .. } => 0,
-            Strategy::Random { seed, .. } => *seed,
+    /// Fresh state for `strategy`, not running.
+    pub fn new(id: StrategyID, strategy: &Strategy) -> Self {
+        let cursor = match &strategy.policy {
+            Policy::Schedule { .. } => 0,
+            Policy::Random { seed, .. } => *seed,
         };
         StrategyState {
-            strategy,
+            strategy: id,
+            running: false,
             cursor,
             due: None,
-        }
-    }
-
-    fn dwell(&self) -> Duration {
-        match &self.strategy {
-            Strategy::Schedule { dwell, .. } | Strategy::Random { dwell, .. } => *dwell,
         }
     }
 }
@@ -62,54 +50,105 @@ fn splitmix64(state: &mut u64) -> u64 {
 }
 
 impl Simulation {
-    /// Called when a train has reached its destination and stands still:
-    /// starts the dwell if the train runs a strategy.
-    pub(super) fn strategy_arrived(&mut self, train: TrainID, now: Time) {
-        if let Some(state) = self.strategies.get_mut(&train) {
-            state.due = Some(now + state.dwell());
+    /// Seeds strategy state from the layout's assignments: fresh and not
+    /// running, as control mode begins.
+    pub(super) fn seed_strategies(&mut self) {
+        let trains: Vec<TrainID> = self.layout.trains.keys().copied().collect();
+        for train in trains {
+            self.reset_strategy(train);
         }
     }
 
-    /// Assigns destinations to every train whose dwell has elapsed, and to
-    /// every train with a strategy but neither a plan nor a dwell. Then runs
-    /// the planner.
+    /// Makes a train's strategy state match its assignment afresh, keeping
+    /// only whether it was running. Called when the assignment or the
+    /// assigned strategy changes.
+    pub(super) fn reset_strategy(&mut self, train: TrainID) {
+        let running = self.strategies.get(&train).is_some_and(|s| s.running);
+        let assigned = self
+            .layout
+            .trains
+            .get(&train)
+            .and_then(|t| t.strategy)
+            .and_then(|id| self.layout.strategies.get(&id).map(|s| (id, s)));
+        match assigned {
+            Some((id, strategy)) => {
+                let mut state = StrategyState::new(id, strategy);
+                state.running = running;
+                self.strategies.insert(train, state);
+            }
+            None => {
+                self.strategies.remove(&train);
+            }
+        }
+    }
+
+    /// Called when a train has reached its destination and stands still:
+    /// starts the dwell if the train's strategy is running.
+    pub(super) fn strategy_arrived(&mut self, train: TrainID, now: Time) {
+        if let Some(state) = self.strategies.get_mut(&train)
+            && state.running
+            && let Some(strategy) = self.layout.strategies.get(&state.strategy)
+        {
+            state.due = Some(now + strategy.dwell());
+        }
+    }
+
+    /// Assigns destinations to every running strategy whose dwell has
+    /// elapsed, and to every running strategy whose train stands with
+    /// neither a plan nor a dwell. Then runs the planner.
     pub(super) fn strategies_step(&mut self, now: Time, out: &mut Output) {
         let trains: Vec<TrainID> = self.strategies.keys().copied().collect();
         for train in trains {
             let state = &self.strategies[&train];
+            if !state.running {
+                continue;
+            }
             let standing_without_plan = !self.plans.contains_key(&train)
                 && self.state.train(train).is_some_and(|t| t.is_standing());
             let dwell_over = state.due.is_some_and(|due| due <= now);
             if dwell_over || (state.due.is_none() && standing_without_plan) {
-                self.assign_next_destination(train);
+                self.assign_next_destination(train, now);
             }
         }
         self.advance_all(now, out);
     }
 
-    /// The earliest moment a strategy needs waking.
+    /// The earliest moment a running strategy needs waking.
     pub(super) fn next_due(&self) -> Option<Time> {
-        self.strategies.values().filter_map(|s| s.due).min()
+        self.strategies
+            .values()
+            .filter(|s| s.running)
+            .filter_map(|s| s.due)
+            .min()
     }
 
-    fn assign_next_destination(&mut self, train: TrainID) {
-        let Some(root) = self.state.train(train).and_then(|t| t.plan_root()) else {
+    /// Assigns the strategy's next destination. A destination the train
+    /// already stands at counts as reached, so the train dwells again.
+    fn assign_next_destination(&mut self, train: TrainID, now: Time) {
+        let Some(root) = self.state.train(train).map(|t| t.plan_root()) else {
             return;
         };
         let Some(state) = self.strategies.get_mut(&train) else {
             return;
         };
         state.due = None;
-        let destination = match &state.strategy {
-            Strategy::Schedule { destinations, .. } => {
+        let Some(strategy) = self.layout.strategies.get(&state.strategy) else {
+            return;
+        };
+        let (destination, source) = match &strategy.policy {
+            Policy::Schedule { destinations, .. } => {
                 if destinations.is_empty() {
                     return;
                 }
                 let index = (state.cursor as usize) % destinations.len();
                 state.cursor += 1;
-                destinations[index].clone()
+                let id = destinations[index];
+                let Some(destination) = self.layout.destinations.get(&id) else {
+                    return;
+                };
+                (destination.clone(), Some(id))
             }
-            Strategy::Random { .. } => {
+            Policy::Random { .. } => {
                 let blocks: Vec<_> = self
                     .layout
                     .blocks
@@ -121,11 +160,12 @@ impl Simulation {
                     return;
                 }
                 let pick = (splitmix64(&mut state.cursor) % blocks.len() as u64) as usize;
-                Destination::block(blocks[pick])
+                (Destination::block(blocks[pick]), None)
             }
         };
-        if let Some(plan) = self.build_plan(root, destination) {
+        if let Some(plan) = self.build_plan(root, destination, source) {
             self.plans.insert(train, plan);
+            self.check_arrival(train, now);
         }
     }
 }

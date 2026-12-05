@@ -2,9 +2,12 @@
 //! changes, or the reason it is rejected. Cascades keep the layout valid
 //! after each command.
 
+use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
-use crate::layout::{Layout, LayoutChange, SectionError};
-use crate::primitives::{BlockID, TrackConnectionID, TrackID};
+use crate::layout::strategy::Strategy;
+use crate::layout::train::TrainData;
+use crate::layout::{DestinationError, Layout, LayoutChange, SectionError, StrategyError};
+use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID, TrainID};
 
 use super::command::{LayoutCommand, Rejection};
 
@@ -103,13 +106,41 @@ impl Resolver {
                 Ok(())
             }
             LayoutCommand::SetTrain { train, data } => {
-                let from = self.layout.trains.get(train).cloned();
-                if from != *data {
-                    self.push(LayoutChange::SetTrain {
-                        train: *train,
-                        from,
-                        to: data.clone(),
-                    });
+                if let Some(strategy) = data.as_ref().and_then(|d| d.strategy)
+                    && !self.layout.strategies.contains_key(&strategy)
+                {
+                    return Err(Rejection::UnknownStrategy(strategy));
+                }
+                self.set_train(*train, data.clone());
+                Ok(())
+            }
+            LayoutCommand::SetDestination { destination, data } => {
+                match data {
+                    Some(data) => {
+                        self.layout.check_destination(data)?;
+                        self.set_destination(*destination, Some(data.clone()));
+                    }
+                    None => {
+                        if !self.layout.destinations.contains_key(destination) {
+                            return Err(Rejection::UnknownDestination(*destination));
+                        }
+                        self.remove_destination(*destination);
+                    }
+                }
+                Ok(())
+            }
+            LayoutCommand::SetStrategy { strategy, data } => {
+                match data {
+                    Some(data) => {
+                        self.layout.check_strategy(data)?;
+                        self.set_strategy(*strategy, Some(data.clone()));
+                    }
+                    None => {
+                        if !self.layout.strategies.contains_key(strategy) {
+                            return Err(Rejection::UnknownStrategy(*strategy));
+                        }
+                        self.remove_strategy(*strategy);
+                    }
                 }
                 Ok(())
             }
@@ -211,13 +242,89 @@ impl Resolver {
         Ok(())
     }
 
+    /// Removes a block and takes it out of every destination that names it;
+    /// a destination left with no block goes, and with it its schedule
+    /// entries.
     fn remove_block(&mut self, block: BlockID) {
+        let naming: Vec<(DestinationID, Destination)> = self
+            .layout
+            .destinations
+            .iter()
+            .filter(|(_, d)| d.names_block(block))
+            .map(|(id, d)| (*id, d.without_block(block)))
+            .collect();
+        for (id, remaining) in naming {
+            if remaining.blocks.is_empty() {
+                self.remove_destination(id);
+            } else {
+                self.set_destination(id, Some(remaining));
+            }
+        }
         let from = self.layout.blocks.get(&block).cloned();
         self.push(LayoutChange::SetBlock {
             block,
             from,
             to: None,
         });
+    }
+
+    /// Removes a destination and drops it from every schedule.
+    fn remove_destination(&mut self, destination: DestinationID) {
+        let naming: Vec<(StrategyID, Strategy)> = self
+            .layout
+            .strategies
+            .iter()
+            .filter(|(_, s)| s.names_destination(destination))
+            .map(|(id, s)| (*id, s.without_destination(destination)))
+            .collect();
+        for (id, remaining) in naming {
+            self.set_strategy(id, Some(remaining));
+        }
+        self.set_destination(destination, None);
+    }
+
+    /// Removes a strategy and unassigns it from every train.
+    fn remove_strategy(&mut self, strategy: StrategyID) {
+        let assigned: Vec<_> = self
+            .layout
+            .trains
+            .iter()
+            .filter(|(_, t)| t.strategy == Some(strategy))
+            .map(|(id, t)| {
+                let mut data = t.clone();
+                data.strategy = None;
+                (*id, data)
+            })
+            .collect();
+        for (train, data) in assigned {
+            self.set_train(train, Some(data));
+        }
+        self.set_strategy(strategy, None);
+    }
+
+    fn set_train(&mut self, train: TrainID, to: Option<TrainData>) {
+        let from = self.layout.trains.get(&train).cloned();
+        if from != to {
+            self.push(LayoutChange::SetTrain { train, from, to });
+        }
+    }
+
+    fn set_destination(&mut self, destination: DestinationID, to: Option<Destination>) {
+        let from = self.layout.destinations.get(&destination).cloned();
+        if from != to {
+            self.push(LayoutChange::SetDestination {
+                destination,
+                from,
+                to,
+            });
+        }
+    }
+
+    fn set_strategy(&mut self, strategy: StrategyID, to: Option<Strategy>) {
+        let from = self.layout.strategies.get(&strategy).cloned();
+        if from != to {
+            self.push(LayoutChange::SetStrategy { strategy, from, to });
+        }
     }
 
     fn set_marker(&mut self, track: TrackID, to: Option<MarkerData>) {
@@ -251,6 +358,23 @@ impl From<SectionError> for Rejection {
         match error {
             SectionError::UnknownTrack(track) => Rejection::UnknownTrack(track),
             SectionError::NotAChain => Rejection::InvalidSection,
+        }
+    }
+}
+
+impl From<DestinationError> for Rejection {
+    fn from(error: DestinationError) -> Self {
+        match error {
+            DestinationError::Empty => Rejection::EmptyDestination,
+            DestinationError::UnknownBlock(block) => Rejection::UnknownBlock(block),
+        }
+    }
+}
+
+impl From<StrategyError> for Rejection {
+    fn from(error: StrategyError) -> Self {
+        match error {
+            StrategyError::UnknownDestination(id) => Rejection::UnknownDestination(id),
         }
     }
 }

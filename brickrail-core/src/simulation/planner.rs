@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use super::event::StateEvent;
 use super::{Output, Simulation, TrainState};
 use crate::driver::{DriverInstruction, DriverLeg};
+use crate::layout::destination::Destination;
 use crate::leg_graph::LegIndex;
 use crate::leg_progress::Milestone;
-use crate::primitives::{BlockDirection, BlockID, Facing, LogicalBlockID, TrackID, TrainID};
+use crate::primitives::{DestinationID, LogicalBlockID, TrackID, TrainID};
 use crate::time::Time;
 
 /// The milestone of its front leg at which a train gets its next leg
@@ -20,39 +21,6 @@ use crate::time::Time;
 /// it would slow for a stop at the Entering marker.
 pub const COMMIT_AT: Milestone = Milestone::Approaching;
 
-/// A target a train wants to reach: any of a set of blocks, optionally
-/// constrained by direction and facing.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Destination {
-    pub blocks: BTreeSet<BlockID>,
-    pub direction: Option<BlockDirection>,
-    pub facing: Option<Facing>,
-}
-
-impl Destination {
-    pub fn block(block: BlockID) -> Self {
-        Destination {
-            blocks: BTreeSet::from([block]),
-            direction: None,
-            facing: None,
-        }
-    }
-
-    pub fn logical_block(block: LogicalBlockID) -> Self {
-        Destination {
-            blocks: BTreeSet::from([block.block]),
-            direction: Some(block.direction),
-            facing: Some(block.facing),
-        }
-    }
-
-    pub fn matches(&self, block: LogicalBlockID) -> bool {
-        self.blocks.contains(&block.block)
-            && self.direction.is_none_or(|d| d == block.direction)
-            && self.facing.is_none_or(|f| f == block.facing)
-    }
-}
-
 /// A plan: the subgraph of the leg graph from which every path leads to the
 /// destination, held as each logical block's remaining cost. The planner
 /// commits any leg that strictly reduces the remaining cost, cheapest first,
@@ -60,6 +28,9 @@ impl Destination {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     pub destination: Destination,
+    /// The layout destination the plan serves, if it was not given directly,
+    /// so that a change to it reaches the plan.
+    pub source: Option<DestinationID>,
     pub remaining_cost: BTreeMap<LogicalBlockID, u32>,
 }
 
@@ -70,10 +41,12 @@ impl Simulation {
         &self,
         root: LogicalBlockID,
         destination: Destination,
+        source: Option<DestinationID>,
     ) -> Option<Plan> {
         let remaining_cost = self.leg_graph.distances_to(|b| destination.matches(b));
         remaining_cost.contains_key(&root).then_some(Plan {
             destination,
+            source,
             remaining_cost,
         })
     }
@@ -100,7 +73,7 @@ impl Simulation {
     fn advance_train(&mut self, train: TrainID, now: Time, out: &mut Output) -> bool {
         let mut committed = false;
         while let Some(state) = self.state.train(train) {
-            let Some(root) = state.plan_root() else { break };
+            let root = state.plan_root();
             if !state.ready_for_next_leg(COMMIT_AT) {
                 break;
             }

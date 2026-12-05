@@ -3,13 +3,18 @@
 //! mirror applying the emitted changes equals the editor's layout and that
 //! the layout is valid.
 
+use std::collections::BTreeSet;
+
 use brickrail_core::editing::{Editor, LayoutCommand, Rejection, resolve};
 use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
+use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
+use brickrail_core::layout::strategy::{Policy, Strategy};
 use brickrail_core::layout::train::TrainData;
 use brickrail_core::layout::{ApplyError, Layout, LayoutChange};
 use brickrail_core::primitives::*;
 use brickrail_core::testing::{EditClient, ew, ns, straight_two_blocks, toward};
+use brickrail_core::time::Duration;
 
 fn east(x: i32) -> DirectedTrackID {
     toward(ew(x, 0), Cardinal::E)
@@ -45,6 +50,7 @@ fn straight_by_commands() -> EditClient {
         train: TrainID(1),
         data: Some(TrainData {
             name: "red".to_string(),
+            strategy: None,
         }),
     });
     client
@@ -434,6 +440,7 @@ fn a_train_definition_is_added_changed_and_removed() {
     let data = |name: &str| {
         Some(TrainData {
             name: name.to_string(),
+            strategy: None,
         })
     };
     client.must(LayoutCommand::SetTrain {
@@ -605,4 +612,184 @@ fn changes_and_commands_round_trip_through_json() {
         let back: Vec<LayoutChange> = serde_json::from_str(&json).unwrap();
         assert_eq!(back, entry.changes);
     }
+}
+
+// ---- destinations and strategies -------------------------------------------
+
+fn schedule(destinations: Vec<DestinationID>) -> Strategy {
+    Strategy {
+        name: "s".to_string(),
+        policy: Policy::Schedule {
+            destinations,
+            dwell: Duration::from_secs(1),
+        },
+    }
+}
+
+fn set_destination(id: u32, data: Option<Destination>) -> LayoutCommand {
+    LayoutCommand::SetDestination {
+        destination: DestinationID(id),
+        data,
+    }
+}
+
+fn set_strategy(id: u32, data: Option<Strategy>) -> LayoutCommand {
+    LayoutCommand::SetStrategy {
+        strategy: StrategyID(id),
+        data,
+    }
+}
+
+fn set_train(id: u32, name: &str, strategy: Option<StrategyID>) -> LayoutCommand {
+    LayoutCommand::SetTrain {
+        train: TrainID(id),
+        data: Some(TrainData {
+            name: name.to_string(),
+            strategy,
+        }),
+    }
+}
+
+#[test]
+fn a_destination_names_at_least_one_existing_block() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    let ghost = BlockID::new(ew(3, 0), ew(5, 0));
+    assert_eq!(
+        client.command(set_destination(1, Some(Destination::block(ghost)))),
+        Err(Rejection::UnknownBlock(ghost))
+    );
+    let empty = Destination {
+        name: "nowhere".to_string(),
+        blocks: BTreeSet::new(),
+    };
+    assert_eq!(
+        client.command(set_destination(1, Some(empty))),
+        Err(Rejection::EmptyDestination)
+    );
+    assert_eq!(
+        client.command(set_destination(1, None)),
+        Err(Rejection::UnknownDestination(DestinationID(1)))
+    );
+    client.must(set_destination(1, Some(Destination::block(f.b))));
+    assert_eq!(
+        client.layout().destinations[&DestinationID(1)],
+        Destination::block(f.b)
+    );
+}
+
+#[test]
+fn schedules_and_assignments_name_only_what_exists() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    assert_eq!(
+        client.command(set_strategy(1, Some(schedule(vec![DestinationID(9)])))),
+        Err(Rejection::UnknownDestination(DestinationID(9)))
+    );
+    assert_eq!(
+        client.command(set_train(1, "red", Some(StrategyID(1)))),
+        Err(Rejection::UnknownStrategy(StrategyID(1)))
+    );
+    assert_eq!(
+        client.command(set_strategy(1, None)),
+        Err(Rejection::UnknownStrategy(StrategyID(1)))
+    );
+    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
+    client.must(set_train(1, "red", Some(StrategyID(1))));
+    assert_eq!(
+        client.layout().trains[&TrainID(1)].strategy,
+        Some(StrategyID(1))
+    );
+}
+
+#[test]
+fn removing_a_block_cascades_through_destinations_into_schedules() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    // Destination 1 names both blocks, destination 2 only b; the schedule
+    // names both destinations.
+    client.must(set_destination(1, Some(Destination::blocks([f.a, f.b]))));
+    client.must(set_destination(2, Some(Destination::block(f.b))));
+    client.must(set_strategy(
+        1,
+        Some(schedule(vec![
+            DestinationID(1),
+            DestinationID(2),
+            DestinationID(1),
+        ])),
+    ));
+    client.must(set_train(1, "red", Some(StrategyID(1))));
+    let before = client.layout().clone();
+
+    let response = client.must(LayoutCommand::RemoveBlock(f.b));
+    // Destination 1 keeps a. Destination 2 is gone, and with it its schedule
+    // entry. The train keeps its strategy.
+    assert_eq!(
+        client.layout().destinations[&DestinationID(1)],
+        Destination::block(f.a)
+    );
+    assert!(!client.layout().destinations.contains_key(&DestinationID(2)));
+    assert_eq!(
+        client.layout().strategies[&StrategyID(1)],
+        schedule(vec![DestinationID(1), DestinationID(1)])
+    );
+    assert_eq!(
+        client.layout().trains[&TrainID(1)].strategy,
+        Some(StrategyID(1))
+    );
+    assert_eq!(response.changes.len(), 4, "{:?}", response.changes);
+
+    client.undo();
+    assert_eq!(*client.layout(), before);
+    client.redo();
+    assert!(!client.layout().blocks.contains_key(&f.b));
+}
+
+#[test]
+fn removing_a_destination_drops_it_from_every_schedule() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    client.must(set_destination(1, Some(Destination::block(f.a))));
+    client.must(set_destination(2, Some(Destination::block(f.b))));
+    client.must(set_strategy(
+        1,
+        Some(schedule(vec![DestinationID(1), DestinationID(2)])),
+    ));
+    client.must(set_strategy(2, Some(schedule(vec![DestinationID(2)]))));
+    let before = client.layout().clone();
+
+    client.must(set_destination(2, None));
+    assert_eq!(
+        client.layout().strategies[&StrategyID(1)],
+        schedule(vec![DestinationID(1)])
+    );
+    assert_eq!(client.layout().strategies[&StrategyID(2)], schedule(vec![]));
+
+    client.undo();
+    assert_eq!(*client.layout(), before);
+}
+
+#[test]
+fn removing_a_strategy_unassigns_it_from_every_train() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
+    client.must(set_train(1, "red", Some(StrategyID(1))));
+    client.must(set_train(2, "blue", Some(StrategyID(1))));
+    let before = client.layout().clone();
+
+    client.must(set_strategy(1, None));
+    assert!(client.layout().strategies.is_empty());
+    assert!(
+        client
+            .layout()
+            .trains
+            .values()
+            .all(|t| t.strategy.is_none())
+    );
+
+    client.undo();
+    assert_eq!(*client.layout(), before);
 }

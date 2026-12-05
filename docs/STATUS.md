@@ -27,11 +27,11 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-05 | Layout changes, command resolution, the editor with its history and a mirror-checking harness land in the core; the catalogue stays at what the design names. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-05 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
-| Simulation (leg queue, position, state events) | active | 2026-11-25 | A pure component takes control commands and marker hits and emits state events and driver instructions; the in-crate harness replays the events into a mirror and checks it. | [train simulation](design/train-simulation.md) |
+| Simulation (leg queue, position, state events) | active | 2026-12-05 | Takes control commands, marker hits and accepted layout changes; emits state events and driver instructions; state covers placed trains only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-04 | The planner acquires a leg's whole footprint before committing it, commits a train's next leg once it has reached Approaching on its front leg, and releases on completion. | [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | active | 2026-11-25 | Plans are remaining-cost maps over the leg graph; schedule and random strategies assign the next destination after a dwell via the wake deadline. | [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-12-05 | Destinations and strategies are layout entities assigned to trains; plans follow edits to their destination; a started strategy assigns after each dwell. | [train simulation](design/train-simulation.md) |
 | Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | deferred | 2026-11-24 | Versioned JSON layout file with a sibling state file, owned by the simulation's host. | [architecture](design/architecture.md) |
 | Property-based testing | deferred | 2026-11-25 | Hand-built fixtures and an in-memory harness with invariant checks exist; proptest generators go on top of them. | [property-testing](property-testing.md) |
@@ -73,4 +73,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-05 | Random command sequences over the fixtures checking mirror equality, undo as identity and layout validity, once proptest generators exist | Property-based testing |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
 | 2026-12-05 | Removing the marker on a block endpoint cascades to removing the block, by the editing design's rule; whether that is the right gesture is for the canvas | Layout model and layout commands |
-| 2026-12-05 | Destinations and strategies became layout entities and layout edits the simulation can take continue in control mode; this landed in the design without an RFC, and the reasoning (one layout over a split document, the simulation owning which changes it takes, the host-side gate as two queries) is recorded nowhere | Layout model and layout commands |
+| 2026-12-05 | Layout entities for destinations and strategies, and layout edits during control, landed in the design with no RFC recording the reasoning | Layout model and layout commands |

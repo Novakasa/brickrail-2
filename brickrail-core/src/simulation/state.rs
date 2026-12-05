@@ -7,21 +7,17 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
-use crate::layout::Layout;
 use crate::leg_progress::{LegProgress, Milestone};
 use crate::primitives::{LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
 
-/// Runtime state of one train. A train is either off the layout, standing
-/// in its position block with nothing committed, or driving the front leg of
-/// a non-empty queue. The shape makes the design's invariants structural:
-/// progress exists exactly while a front leg does, and a driving train's
-/// position block is its front leg's start block.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Runtime state of one placed train: standing in its position block with
+/// nothing committed, or driving the front leg of a non-empty queue. A train
+/// that is defined but not placed has no state. The shape makes the design's
+/// invariants structural: progress exists exactly while a front leg does, and
+/// a driving train's position block is its front leg's start block.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TrainState {
-    /// Not yet placed on the layout.
-    #[default]
-    NotPlaced,
     /// Standing still in its position block with an empty leg queue.
     Standing(LogicalBlockID),
     /// Executing `front`; `queued` holds the committed legs after it.
@@ -37,19 +33,18 @@ impl TrainState {
     pub fn legs(&self) -> impl Iterator<Item = &RouteLeg> {
         let (front, queued) = match self {
             TrainState::Driving { front, queued, .. } => (Some(front), Some(queued)),
-            _ => (None, None),
+            TrainState::Standing(_) => (None, None),
         };
         front.into_iter().chain(queued.into_iter().flatten())
     }
 
     /// The target of the last queued leg, or the position block when the
     /// queue is empty: where the next appended leg must start.
-    pub fn plan_root(&self) -> Option<LogicalBlockID> {
+    pub fn plan_root(&self) -> LogicalBlockID {
         match self {
-            TrainState::NotPlaced => None,
-            TrainState::Standing(block) => Some(*block),
+            TrainState::Standing(block) => *block,
             TrainState::Driving { front, queued, .. } => {
-                Some(queued.back().unwrap_or(front).target_logical_block_id())
+                queued.back().unwrap_or(front).target_logical_block_id()
             }
         }
     }
@@ -59,7 +54,6 @@ impl TrainState {
     /// reached `milestone` on it.
     pub fn ready_for_next_leg(&self, milestone: Milestone) -> bool {
         match self {
-            TrainState::NotPlaced => false,
             TrainState::Standing(_) => true,
             TrainState::Driving {
                 front,
@@ -74,7 +68,8 @@ impl TrainState {
     }
 }
 
-/// Control state: train positions, leg queues and the lock table.
+/// Control state: the positions and leg queues of the placed trains, and the
+/// lock table. Which trains exist is the layout's business.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SimulationState {
     pub trains: BTreeMap<TrainID, TrainState>,
@@ -87,31 +82,22 @@ pub struct SimulationState {
 /// means the mirror has diverged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApplyError {
+    /// No placed train by that id.
     UnknownTrain(TrainID),
-    TrainNotPlaced(TrainID),
     TrainDriving(TrainID),
     LegDoesNotContinue(TrainID),
     NoFrontLeg(TrainID),
     MarkerIndexNotNext(TrainID),
     LegNotComplete(TrainID),
-    TrackHeldByOther { track: TrackID, by: TrainID },
+    TrackHeldByOther {
+        track: TrackID,
+        by: TrainID,
+    },
     TrackNotHeld(TrackID),
 }
 
 impl SimulationState {
-    /// Fresh control state for a layout: every defined train, none placed,
-    /// no locks.
-    pub fn new(layout: &Layout) -> Self {
-        SimulationState {
-            trains: layout
-                .trains
-                .keys()
-                .map(|&id| (id, TrainState::default()))
-                .collect(),
-            locks: BTreeMap::new(),
-        }
-    }
-
+    /// The state of a placed train.
     pub fn train(&self, id: TrainID) -> Option<&TrainState> {
         self.trains.get(&id)
     }
@@ -130,19 +116,14 @@ impl SimulationState {
     pub fn apply(&mut self, event: &StateEvent) -> Result<(), ApplyError> {
         match event {
             StateEvent::PlaceTrain { train, block } => {
-                let state = self.train_mut(*train)?;
-                match state {
-                    TrainState::Driving { .. } => return Err(ApplyError::TrainDriving(*train)),
-                    TrainState::NotPlaced | TrainState::Standing(_) => {
-                        *state = TrainState::Standing(*block);
-                    }
+                if let Some(TrainState::Driving { .. }) = self.trains.get(train) {
+                    return Err(ApplyError::TrainDriving(*train));
                 }
+                self.trains.insert(*train, TrainState::Standing(*block));
             }
             StateEvent::AppendLegs { train, legs } => {
                 let state = self.train_mut(*train)?;
-                let mut root = state
-                    .plan_root()
-                    .ok_or(ApplyError::TrainNotPlaced(*train))?;
+                let mut root = state.plan_root();
                 for leg in legs {
                     if leg.start_logical_block_id() != root {
                         return Err(ApplyError::LegDoesNotContinue(*train));
@@ -161,7 +142,6 @@ impl SimulationState {
                             };
                         }
                     }
-                    TrainState::NotPlaced => return Err(ApplyError::TrainNotPlaced(*train)),
                 }
             }
             StateEvent::TrainMarkerHit {
@@ -184,28 +164,25 @@ impl SimulationState {
             StateEvent::CompleteLeg { train } => {
                 let state = self.train_mut(*train)?;
                 let TrainState::Driving {
-                    front, progress, ..
-                } = &*state
+                    front,
+                    progress,
+                    queued,
+                } = state
                 else {
                     return Err(ApplyError::NoFrontLeg(*train));
                 };
                 if !progress.has_completed(front) {
                     return Err(ApplyError::LegNotComplete(*train));
                 }
-                let TrainState::Driving {
-                    front, mut queued, ..
-                } = std::mem::take(state)
-                else {
-                    unreachable!("checked above");
-                };
-                *state = match queued.pop_front() {
+                let next = match queued.pop_front() {
                     Some(next) => TrainState::Driving {
                         front: next,
                         progress: LegProgress::start(),
-                        queued,
+                        queued: std::mem::take(queued),
                     },
                     None => TrainState::Standing(front.target_logical_block_id()),
                 };
+                *state = next;
             }
             StateEvent::LockAcquired { track, train } => {
                 if let Some(holder) = self.locks.get(track).copied()
