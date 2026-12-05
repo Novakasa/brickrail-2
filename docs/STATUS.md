@@ -67,3 +67,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-04 | Switches exist only as connection fan-out: no switch hardware configuration in the layout, no switch instruction in the driver, nothing for the editor to expose | Layout model and layout commands |
 | 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
 | 2026-12-04 | The editing design has no RFC beside it; the rejected alternatives (snapshot undo, diff-based sync, state events for layout) are recorded nowhere | Layout model and layout commands |
+| 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
