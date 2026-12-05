@@ -47,8 +47,9 @@ flowchart TD
 
 ## Layout, state and modes
 
-The **layout** is the description of a physical layout: tracks, connections,
-markers, blocks and train definitions. It is a single human-readable,
+The **layout** is everything the user authors: the [model of the physical
+track](layout.md), tracks, connections, markers and blocks, and the trains,
+destinations and strategies that run on it. It is a single human-readable,
 versioned file at a path the user chooses.
 
 **Persistent state** is what survives across runs but is not part of the
@@ -64,20 +65,30 @@ the UI opens and saves through it.
 
 The application is in one of two modes. In **edit mode** the user changes the
 layout through layout commands and no simulation runs. In **control mode** the
-layout is handed to the simulation and does not change while it runs; the
-user issues control commands and watches state events arrive. The simulation
-always assumes a static layout.
+simulation runs on the layout; the user issues control commands and watches
+state events arrive. The layout may still change while control runs, but only
+by changes the simulation can take: it holds a mirror of the layout, is asked
+before any change is applied, and takes each accepted change as an input.
+Which changes it takes, and how an edit flows in control mode, are in the
+[editing design](editing.md).
 
 ## Commands, events and time
 
 A **command** is the only way anything outside the core changes core state,
 whether it comes from the UI, a script or a test. A [layout
-command](editing.md) edits the layout, is valid in edit mode, and is undoable.
-A **control command**
+command](editing.md) edits the layout and is undoable; in control mode it is
+accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
 with a response.
 
-The simulation's inputs are control commands and marker hits; its outputs are
+A **mirror** is a piece of state together with the one function that applies
+its change stream, and nothing else: any holder that applies the same stream
+holds the same state. The layout and simulation state each have one, the
+[layout mirror](editing.md) fed by layout changes and the state mirror fed by
+state events.
+
+The simulation's inputs are control commands, marker hits and, while control
+runs, the layout changes it has accepted; its outputs are
 [state events](train-simulation.md) and driver instructions. The simulation
 changes its own state only by applying the events it emits through the state
 mirror, so the event stream is complete by construction, and any holder of a

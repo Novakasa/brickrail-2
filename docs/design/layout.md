@@ -1,8 +1,10 @@
 # Layout
 
-The layout is the model of the physical track plan that the editor builds and
-the [train simulation](train-simulation.md) runs on. This file describes its
-geometry and the graphs derived from it.
+The [layout](architecture.md) is what the user authors and the [train
+simulation](train-simulation.md) runs on: the model of the physical track,
+tracks, connections, markers and blocks, with the graphs derived from them,
+and the trains, destinations and strategies that run on it. This file
+describes both; [editing](editing.md) describes how the layout changes.
 
 ## Grid
 
@@ -85,5 +87,18 @@ It is built from the connection graph and the blocks by two rules:
   travel direction only by stopping in a block and leaving the way it came,
   and doing so flips its facing.
 
-The logical graph depends only on the layout and changes only when the layout
-does.
+The logical graph depends only on the layout's tracks, connections and blocks,
+and changes only when they do.
+
+## Trains, destinations and strategies
+
+The layout also holds what runs on the track and where it goes: each train's
+definition, the destinations trains can be sent to, and the strategies that
+assign them. These collections are edited like the rest of the layout, with
+the same commands, changes and history.
+
+A **train definition** is a train's entry in the layout: its name, its
+hardware configuration, and the strategy assigned to it, if any. A train
+exists on the layout from its definition; where it stands and what it drives
+are simulation state. Destinations and strategies, and what a train is, are
+defined in the [train simulation](train-simulation.md) design.

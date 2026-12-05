@@ -1,0 +1,21 @@
+# Markdown lint for the docs. Run `markdownlint-cli2` from the dev shell.
+globs:
+  - "*.md"
+  - "docs/**/*.md"
+ignores:
+  # Agent instructions start at a section heading by design.
+  - "AGENTS.md"
+  # Interview ledgers are raw transcripts, not edited prose.
+  - "docs/rfc/*.interview/**"
+  - "target/**"
+  - "node_modules/**"
+config:
+  MD013:
+    line_length: 80
+    tables: false
+    code_blocks: false
+  # RFCs carry a front-matter title and an H1; both are wanted.
+  MD025:
+    front_matter_title: ""
+  # STATUS.md tables follow the driftless compact-header style.
+  MD060: false

@@ -95,9 +95,9 @@ the block.
 
 ## Trains
 
-A **train** (code: `TrainID`) is a physical or virtual train. Its layout
-definition holds its name and hardware configuration; its position, speed and
-leg queue are simulation state.
+A **train** (code: `TrainID`) is a physical or virtual train. Its
+definition in the layout holds its name, hardware configuration and assigned
+strategy; its position, speed and leg queue are simulation state.
 
 A train's **facing** says whether its sensor sits on the leading or trailing
 side relative to its travel direction. Facing determines the canonical enter
@@ -107,7 +107,7 @@ marker of every block the train passes.
 
 A **route leg** is one block-to-block traversal and the atomic unit of train
 movement. A train only ever moves across legs that have been committed to its
-queue (see Train Control). Deciding *which* legs a train takes is a planning
+queue (see Train Control). Deciding _which_ legs a train takes is a planning
 concern; planning produces legs and plays no part in moving the train.
 
 ### Sensor Trajectory and Train Body
@@ -226,7 +226,8 @@ connects, never on a larger path or plan it is part of.
 All possible legs together form the **leg graph**: its nodes are logical blocks
 and its edges are legs. Two nodes may be connected by several edges when parallel
 track paths exist between the blocks. The leg graph is derived purely from the
-layout and changes only when the layout does.
+layout's tracks, connections, markers and blocks, and changes only when they
+do.
 
 Planning operates on the leg graph, never on the track graph directly. Train
 movement, the leg queue, leg completion and the driver, sees only the legs in a
@@ -311,22 +312,36 @@ any time.
 
 A **destination** is a target a train wants to reach: a single block, or a set
 of acceptable blocks of which any one satisfies it, optionally constrained by
-target direction and facing.
+target direction and facing. Destinations are part of the layout, defined once
+and named, so that strategies can refer to them.
 
 A destination drives planning: the planner searches the leg graph from the
 train's plan root to the destination and produces a plan. The plan serves the
-destination; it can be revised or replaced as long as it still reaches it.
+destination; it can be revised or replaced as long as it still reaches it. A
+train gets its destination from its strategy or is given one directly. If the
+destination a plan serves changes, the plan is rebuilt against it; if the
+destination is gone, the plan is dropped. Legs already committed are driven to
+their end either way.
 
 ### Strategies
 
 The highest level of control assigns destinations to trains over time. A
 **strategy** is a pluggable policy that produces destinations and nothing else:
-it never touches plans or legs.
+it never touches plans or legs. Strategies are part of the layout, defined
+independently of trains and assigned to them; several trains may share one,
+and a train has at most one.
 
-- A **schedule strategy** assigns a fixed, repeating sequence of destinations.
-- A **random strategy** assigns arbitrary destinations periodically.
+- A **schedule strategy** is a fixed, repeating sequence of destinations with
+  a dwell between them.
+- A **random strategy** picks arbitrary destinations periodically.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
+
+Whether a train's assigned strategy is **running** is simulation state, and
+the user starts and pauses it. A running strategy gives the train its next
+destination after a dwell at the previous one. When a train's assigned
+strategy changes, its runtime state starts over and the train's current plan
+is kept.
 
 ## Train Driver
 
@@ -375,8 +390,9 @@ with expected colors and speeds, and the facing.
 
 The hub's onboard logic handles sensor reading and color matching, speed control
 from marker speeds, autonomous advancement when the next leg is already queued,
-and slowing and stopping as the markers run out when none is. It reports asynchronously: a marker passed, with its
-index, or an unexpected marker, a color mismatch treated as a safety event.
+and slowing and stopping as the markers run out when none is. It reports
+asynchronously: a marker passed, with its index, or an unexpected marker, a
+color mismatch treated as a safety event.
 
 Only committed legs are sent to the hub: a leg on the train is safe to traverse.
 

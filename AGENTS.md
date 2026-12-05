@@ -9,7 +9,8 @@ The core crate (`brickrail-core`) is pure: no I/O, no clock, no async, no
 framework. It compiles to native and to `wasm32-unknown-unknown`. Hosts own
 all of those concerns and embed the core.
 
-Tools come from the dev shell: `nix develop -c cargo test`.
+Tools come from the dev shell: `nix develop -c cargo test`. The docs are
+linted with `nix develop -c markdownlint-cli2`.
 
 <!-- driftless v5 -->
 ## Docs & Decisions (driftless)

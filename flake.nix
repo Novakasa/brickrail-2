@@ -38,6 +38,7 @@
           buildInputs = [
             rustToolchain
             pkgs.nodejs
+            pkgs.markdownlint-cli2
           ]
           ++ lib.optionals isLinux (
             with pkgs;
