@@ -7,9 +7,8 @@
 use super::event::StateEvent;
 use super::state::StrategyState;
 use super::{Output, Simulation};
-use crate::layout::destination::Destination;
 use crate::layout::strategy::{Policy, Strategy};
-use crate::primitives::TrainID;
+use crate::primitives::{DestinationID, TrainID};
 use crate::time::Time;
 
 /// The `step`-th output of splitmix64 seeded with `seed`: a small
@@ -109,8 +108,8 @@ impl Simulation {
     }
 
     /// Ends the dwell and assigns the strategy's next destination. A
-    /// destination the train already stands at counts as reached, so the
-    /// train dwells again.
+    /// scheduled destination the train already stands at counts as reached,
+    /// so the train dwells again; a random draw never picks one.
     fn assign_next_destination(&mut self, train: TrainID, now: Time, out: &mut Output) {
         let Some(root) = self.state.train(train).map(|t| t.plan_root()) else {
             return;
@@ -124,31 +123,35 @@ impl Simulation {
                     if destinations.is_empty() {
                         return None;
                     }
-                    let id = destinations[(run.step as usize) % destinations.len()];
-                    let destination = self.layout.destinations.get(&id)?;
-                    Some((destination.clone(), Some(id)))
+                    Some(destinations[(run.step as usize) % destinations.len()])
                 }
-                Policy::Random { seed, .. } => {
-                    let blocks: Vec<_> = self
-                        .layout
-                        .blocks
-                        .keys()
+                Policy::Random {
+                    destinations, seed, ..
+                } => {
+                    let elsewhere: Vec<DestinationID> = destinations
+                        .iter()
                         .copied()
-                        .filter(|&b| b != root.block)
+                        .filter(|id| {
+                            self.layout
+                                .destinations
+                                .get(id)
+                                .is_some_and(|d| !d.matches(root))
+                        })
                         .collect();
-                    if blocks.is_empty() {
+                    if elsewhere.is_empty() {
                         return None;
                     }
-                    let pick = (splitmix64(*seed, run.step) % blocks.len() as u64) as usize;
-                    Some((Destination::block(blocks[pick]), None))
+                    let pick = (splitmix64(*seed, run.step) % elsewhere.len() as u64) as usize;
+                    Some(elsewhere[pick])
                 }
-            });
+            })
+            .and_then(|id| Some((self.layout.destinations.get(&id)?.clone(), id)));
         if picked.is_some() {
             run.step += 1;
         }
         self.set_strategy_state(train, Some(run), out);
         if let Some((destination, source)) = picked
-            && let Some(plan) = self.build_plan(root, destination, source)
+            && let Some(plan) = self.build_plan(root, destination, Some(source))
         {
             self.set_plan(train, Some(plan), out);
             self.check_arrival(train, now, out);

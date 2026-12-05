@@ -27,11 +27,24 @@ fn schedule(destinations: Vec<DestinationID>, dwell: Duration) -> Strategy {
     }
 }
 
-fn random(dwell: Duration, seed: u64) -> Strategy {
+fn random(destinations: Vec<DestinationID>, dwell: Duration, seed: u64) -> Strategy {
     Strategy {
         name: "random".to_string(),
-        policy: Policy::Random { dwell, seed },
+        policy: Policy::Random {
+            destinations,
+            dwell,
+            seed,
+        },
     }
+}
+
+/// A destination for each block of the oval with siding.
+fn every_block(f: &mut OvalWithSiding) -> Vec<DestinationID> {
+    [f.top, f.bottom, f.siding]
+        .into_iter()
+        .zip(1..)
+        .map(|(block, id)| destination(&mut f.layout, id, Destination::block(block)))
+        .collect()
 }
 
 fn start(h: &mut Harness, train: TrainID) {
@@ -364,11 +377,12 @@ fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
 #[test]
 fn random_strategies_on_two_trains_keep_every_invariant() {
     let mut f = oval_with_siding();
+    let stops = every_block(&mut f);
     for (train, seed) in [(f.train_1, 1), (f.train_2, 2)] {
         let s = strategy(
             &mut f.layout,
             seed as u32,
-            random(Duration::from_millis(500), seed),
+            random(stops.clone(), Duration::from_millis(500), seed),
         );
         assign(&mut f.layout, train, s);
     }
@@ -394,7 +408,12 @@ fn random_strategies_on_two_trains_keep_every_invariant() {
 #[test]
 fn a_lone_random_train_keeps_moving() {
     let mut f = oval_with_siding();
-    let s = strategy(&mut f.layout, 1, random(Duration::from_millis(500), 3));
+    let stops = every_block(&mut f);
+    let s = strategy(
+        &mut f.layout,
+        1,
+        random(stops, Duration::from_millis(500), 3),
+    );
     assign(&mut f.layout, f.train_1, s);
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned_forward(f.top));
@@ -412,14 +431,55 @@ fn a_lone_random_train_keeps_moving() {
 }
 
 #[test]
+fn a_random_strategy_draws_from_its_destinations_and_never_where_it_stands() {
+    let mut f = oval_with_siding();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        random(vec![top, bottom], Duration::from_millis(200), 9),
+    );
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned_forward(f.top));
+    start(&mut h, f.train_1);
+    for _ in 0..2000 {
+        h.step(DT);
+        h.check_invariants();
+        // The siding is no destination of this strategy.
+        assert_ne!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
+    }
+
+    // Every plan serves a listed destination, and never the one the train
+    // has just reached, so the two alternate.
+    let sources: Vec<Option<DestinationID>> = h
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            StateEvent::SetPlan {
+                plan: Some(plan), ..
+            } => Some(plan.source),
+            _ => None,
+        })
+        .collect();
+    assert!(sources.len() >= 4, "{sources:?}");
+    assert_eq!(sources[0], Some(bottom));
+    for pair in sources.windows(2) {
+        assert!(pair[0].is_some() && pair[0] != pair[1], "{sources:?}");
+    }
+}
+
+#[test]
 fn the_same_inputs_yield_the_same_events() {
     let run = || {
         let mut f = oval_with_siding();
+        let stops = every_block(&mut f);
         for (train, seed) in [(f.train_1, 7), (f.train_2, 11)] {
             let s = strategy(
                 &mut f.layout,
                 seed as u32,
-                random(Duration::from_millis(300), seed),
+                random(stops.clone(), Duration::from_millis(300), seed),
             );
             assign(&mut f.layout, train, s);
         }
@@ -617,7 +677,11 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
         1,
         schedule(vec![top], Duration::from_secs(1)),
     );
-    let s2 = strategy(&mut f.layout, 2, random(Duration::from_secs(1), 5));
+    let s2 = strategy(
+        &mut f.layout,
+        2,
+        random(vec![top], Duration::from_secs(1), 5),
+    );
     assign(&mut f.layout, f.train_1, s1);
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned_forward(f.bottom));

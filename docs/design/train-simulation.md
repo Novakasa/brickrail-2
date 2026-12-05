@@ -316,7 +316,8 @@ and a train has at most one.
 
 - A **schedule strategy** is a fixed, repeating sequence of destinations with
   a dwell between them.
-- A **random strategy** picks arbitrary destinations periodically.
+- A **random strategy** picks its next destination at random from a set of
+  destinations, never the one the train stands at, with a dwell between them.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
 

@@ -14,7 +14,8 @@ pub struct Strategy {
     pub policy: Policy,
 }
 
-/// What a strategy does.
+/// What a strategy does. Either policy names the layout destinations it
+/// assigns and dwells between them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Policy {
     /// A fixed, repeating sequence of destinations, each assigned after
@@ -23,9 +24,14 @@ pub enum Policy {
         destinations: Vec<DestinationID>,
         dwell: Duration,
     },
-    /// Arbitrary destinations, each assigned after dwelling at the previous
-    /// one. Deterministic for a given seed.
-    Random { dwell: Duration, seed: u64 },
+    /// One of a set of destinations at random, never the one the train
+    /// already satisfies, each assigned after dwelling at the previous one.
+    /// Deterministic for a given seed.
+    Random {
+        destinations: Vec<DestinationID>,
+        dwell: Duration,
+        seed: u64,
+    },
 }
 
 impl Strategy {
@@ -35,29 +41,46 @@ impl Strategy {
         }
     }
 
-    /// Whether a schedule names `destination`.
-    pub fn names_destination(&self, destination: DestinationID) -> bool {
+    /// The destinations the policy names, in its order.
+    pub fn destinations(&self) -> &[DestinationID] {
         match &self.policy {
-            Policy::Schedule { destinations, .. } => destinations.contains(&destination),
-            Policy::Random { .. } => false,
+            Policy::Schedule { destinations, .. } | Policy::Random { destinations, .. } => {
+                destinations
+            }
         }
     }
 
-    /// The strategy with every schedule entry for `destination` dropped.
+    /// Whether the policy names `destination`.
+    pub fn names_destination(&self, destination: DestinationID) -> bool {
+        self.destinations().contains(&destination)
+    }
+
+    /// The strategy with every entry for `destination` dropped.
     pub fn without_destination(&self, destination: DestinationID) -> Self {
+        let keep = |destinations: &Vec<DestinationID>| {
+            destinations
+                .iter()
+                .copied()
+                .filter(|&d| d != destination)
+                .collect()
+        };
         let policy = match &self.policy {
             Policy::Schedule {
                 destinations,
                 dwell,
             } => Policy::Schedule {
-                destinations: destinations
-                    .iter()
-                    .copied()
-                    .filter(|&d| d != destination)
-                    .collect(),
+                destinations: keep(destinations),
                 dwell: *dwell,
             },
-            random @ Policy::Random { .. } => random.clone(),
+            Policy::Random {
+                destinations,
+                dwell,
+                seed,
+            } => Policy::Random {
+                destinations: keep(destinations),
+                dwell: *dwell,
+                seed: *seed,
+            },
         };
         Strategy {
             name: self.name.clone(),
