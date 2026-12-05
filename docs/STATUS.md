@@ -29,9 +29,9 @@ Full rules: the `driftless:conventions` skill.
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-05 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
-| Simulation (leg queue, position, state events) | active | 2026-12-05 | State events cover positions, legs, locks, plans and strategy runtime, so the mirror holds all of control state; the planner derives a plan's subgraph from its destination and the leg graph rather than holding it. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
+| Simulation (leg queue, position, state events) | active | 2026-12-05 | State events cover positions, legs, locks, plans and strategy runtime, so the mirror holds all of control state. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | active | 2026-12-05 | Destinations and strategies are layout entities assigned to trains; plans follow edits to their destination; a schedule cycles its destinations and a random strategy draws from its own, both dwelling between stops. | [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
 | Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | deferred | 2026-11-24 | Versioned JSON layout file with a sibling state file, owned by the simulation's host. | [architecture](design/architecture.md) |
 | Property-based testing | deferred | 2026-11-25 | Hand-built fixtures and an in-memory harness with invariant checks exist; proptest generators go on top of them. | [property-testing](property-testing.md) |
@@ -72,3 +72,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-05 | Cost bound for plan alternatives: how much costlier than the cheapest path a leg the planner commits may be | Plans, destinations, strategies |
 | 2026-12-05 | The planner may reverse in place rather than wait for a held direct route; the fixed reversal cost of ten tracks that weighs this is open | Plans, destinations, strategies |
 | 2026-12-05 | In-block reversal, a leg from a logical block to its reversed twin completed by the enter marker seen again on the way out, needs a place in the design | Simulation (leg queue, position, state events) |
+| 2026-12-05 | Schedule entries may each gain a departure time, a timetable, which random order cannot carry; schedule and random stay separate policies | Plans, destinations, strategies |

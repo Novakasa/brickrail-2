@@ -58,8 +58,9 @@ layout: a cache, not a save file.
 
 **Control state** is the simulation's runtime state: where each train stands
 and what it has committed to, the lock table, the destination each train's
-plan serves, and whether its strategy runs and until when it dwells. It lives
-inside the simulation and is created fresh when control mode begins.
+plan serves or that it wanders, and whether its strategy runs and until when
+it dwells. It lives inside the simulation and is created fresh when control
+mode begins.
 
 The host that runs the simulation owns the layout and persistent-state files;
 the UI opens and saves through it.

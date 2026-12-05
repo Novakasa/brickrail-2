@@ -276,19 +276,27 @@ full stop.
 
 ### Plans
 
-A **plan** is the planning layer's view of where a train is going: a subgraph
-of the leg graph, rooted at the train's **plan root**, in which every path leads
-to the destination. The plan root is the last queued leg's target block, or the
-position block when the queue is empty. The planner picks an outgoing edge from
-the root, acquires its footprint, and commits it to the leg queue.
+A **plan** is the planning layer's view of where a train is going, rooted at
+the train's **plan root**: the last queued leg's target block, or the position
+block when the queue is empty. The planner picks an outgoing edge from the
+root, acquires its footprint, and commits it to the leg queue. A plan either
+serves a destination or has the train wander.
 
-A plan may be a single linear path or a graph with alternatives; which one
-depends on how the planner searches the leg graph, such as shortest path or all
-paths within a cost bound. With alternatives, the train decides dynamically
-which leg to commit next: if one branch is held by another train, the planner
-commits a different edge toward the same destination without discarding the
-plan. Only the committed queue is fixed; the plan beyond it may be revised at
-any time.
+A plan toward a destination is a subgraph of the leg graph in which every path
+leads to the destination. It may be a single linear path or a graph with
+alternatives; which one depends on how the planner searches the leg graph,
+such as shortest path or all paths within a cost bound. With alternatives, the
+train decides dynamically which leg to commit next: if one branch is held by
+another train, the planner commits a different edge toward the same
+destination without discarding the plan. Only the committed queue is fixed;
+the plan beyond it may be revised at any time.
+
+A **wander plan** has no destination. At each commit the planner takes any
+free leg out of the plan root, so a wandering train never waits for a block
+another train holds, only for something around it to free up. Now and then the
+plan names the block ahead as a stop, where the train arrives as it would at a
+destination. A train is sent wandering by its strategy or directly, as it is
+given a destination.
 
 ### Destinations
 
@@ -308,25 +316,28 @@ their end either way.
 
 ### Strategies
 
-The highest level of control assigns destinations to trains over time. A
-**strategy** is a pluggable policy that produces destinations and nothing else:
-it never touches plans or legs. Strategies are part of the layout, defined
-independently of trains and assigned to them; several trains may share one,
-and a train has at most one.
+The highest level of control decides over time where trains go. A
+**strategy** is a pluggable policy that produces destinations, or has its
+train wander, and nothing else: it never touches plans or legs. Strategies are
+part of the layout, defined independently of trains and assigned to them;
+several trains may share one, and a train has at most one. The layout may also
+name a **default strategy**, which every train without an assignment of its
+own follows.
 
 - A **schedule strategy** is a fixed, repeating sequence of destinations with
   a dwell between them.
 - A **random strategy** picks its next destination at random from a set of
   destinations, never the one the train stands at, with a dwell between them.
+- A **wander strategy** has the train wander, with a dwell at each stop.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
 
-Whether a train's assigned strategy is **running**, and until when the train
-**dwells** before the strategy gives it its next destination, are simulation
-state; the user starts and pauses the strategy. A running strategy gives the
-train its next destination once its dwell at the previous one ends. When a
-train's assigned strategy changes, the new assignment starts afresh; whether
-it runs, and the train's current plan, are kept.
+Whether the strategy a train follows is **running**, and until when the train
+**dwells** before the strategy sends it on, are simulation state; the user
+starts and pauses the strategy. A running strategy gives the train its next
+destination, or sends it wandering again, once its dwell at the previous stop
+ends. When the strategy a train follows changes, the new one starts afresh;
+whether it runs, and the train's current plan, are kept.
 
 ## Train Driver
 

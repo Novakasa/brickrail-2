@@ -93,9 +93,10 @@ and changes only when they do.
 ## Trains, destinations and strategies
 
 The layout also holds what runs on the track and where it goes: each train's
-definition, the destinations trains can be sent to, and the strategies that
-assign them. These collections are edited like the rest of the layout, with
-the same commands, changes and history.
+definition, the destinations trains can be sent to, the strategies that assign
+them, and which strategy, if any, is the default for trains without one of
+their own. These are edited like the rest of the layout, with the same
+commands, changes and history.
 
 A **train definition** is a train's entry in the layout: its name, its
 hardware configuration, and the strategy assigned to it, if any. A train
