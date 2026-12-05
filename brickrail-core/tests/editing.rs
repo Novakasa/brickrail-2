@@ -1,0 +1,608 @@
+//! The editing boundary: commands in, changes out. Every scenario runs
+//! through the `EditClient` harness, which checks after each command that a
+//! mirror applying the emitted changes equals the editor's layout and that
+//! the layout is valid.
+
+use brickrail_core::editing::{Editor, LayoutCommand, Rejection, resolve};
+use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
+use brickrail_core::layout::marker::MarkerData;
+use brickrail_core::layout::train::TrainData;
+use brickrail_core::layout::{ApplyError, Layout, LayoutChange};
+use brickrail_core::primitives::*;
+use brickrail_core::testing::{EditClient, ew, ns, straight_two_blocks, toward};
+
+fn east(x: i32) -> DirectedTrackID {
+    toward(ew(x, 0), Cardinal::E)
+}
+
+fn block_data(name: &str, section: Vec<DirectedTrackID>) -> BlockData {
+    BlockData {
+        name: Some(name.to_string()),
+        section,
+        ..BlockData::default()
+    }
+}
+
+fn marker(color: MarkerColor) -> Option<MarkerData> {
+    Some(MarkerData { color })
+}
+
+/// The straight fixture built by commands, as a client would build it.
+fn straight_by_commands() -> EditClient {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(
+        (0..10).map(|x| ew(x, 0)).collect(),
+    ));
+    client.must(LayoutCommand::AddBlock(block_data(
+        "a",
+        (0..=2).map(east).collect(),
+    )));
+    client.must(LayoutCommand::AddBlock(block_data(
+        "b",
+        (7..=9).map(east).collect(),
+    )));
+    client.must(LayoutCommand::SetTrain {
+        train: TrainID(1),
+        data: Some(TrainData {
+            name: "red".to_string(),
+        }),
+    });
+    client
+}
+
+// ---- oracles -------------------------------------------------------------
+
+#[test]
+fn a_fixture_built_by_commands_equals_the_fixture_built_by_mutations() {
+    let by_commands = straight_by_commands();
+    assert_eq!(*by_commands.layout(), straight_two_blocks().layout);
+}
+
+#[test]
+fn every_change_applied_then_inverted_restores_the_layout() {
+    let client = straight_by_commands();
+    for change in client.changes.clone() {
+        let mut layout = client.layout().clone();
+        let before = layout.clone();
+        // Not every recorded change fits the final layout; skip those that
+        // do not, since only fitting changes have a meaningful inverse here.
+        if layout.apply(&change).is_ok() {
+            layout.apply(&change.inverse()).unwrap();
+            assert_eq!(layout, before, "{change:?}");
+        }
+    }
+    // The whole recorded stream, inverted in reverse, empties the layout.
+    let mut layout = client.layout().clone();
+    layout
+        .apply_all(&LayoutChange::inverses(&client.changes))
+        .unwrap();
+    assert_eq!(layout, Layout::default());
+}
+
+#[test]
+fn undo_is_identity_over_a_long_session() {
+    let mut client = straight_by_commands();
+    let snapshots: Vec<Layout> = {
+        let mut snaps = vec![client.layout().clone()];
+        client.must(LayoutCommand::RemoveTracks(vec![ew(1, 0)]));
+        snaps.push(client.layout().clone());
+        client.must(LayoutCommand::SetMarker {
+            track: ew(5, 0),
+            marker: marker(MarkerColor::Blue),
+        });
+        snaps.push(client.layout().clone());
+        client.must(LayoutCommand::AddTracks(vec![ns(5, 1), ns(5, 2)]));
+        snaps.push(client.layout().clone());
+        client.must(LayoutCommand::RemoveBlock(BlockID::new(ew(7, 0), ew(9, 0))));
+        snaps.push(client.layout().clone());
+        snaps
+    };
+    for expected in snapshots.iter().rev().skip(1) {
+        client.undo();
+        assert_eq!(client.layout(), expected);
+    }
+    for expected in snapshots.iter().skip(1) {
+        client.redo();
+        assert_eq!(client.layout(), expected);
+    }
+}
+
+// ---- tracks and connections -------------------------------------------------
+
+#[test]
+fn a_run_of_tracks_is_added_with_its_connections() {
+    let mut client = EditClient::new(Layout::default());
+    let response = client.must(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0), ew(2, 0)]));
+    assert_eq!(response.changes.len(), 5);
+    assert_eq!(client.layout().tracks.len(), 3);
+    assert_eq!(client.layout().connections.len(), 2);
+    assert!(response.can_undo);
+    assert!(response.dirty);
+}
+
+#[test]
+fn a_run_over_existing_tracks_adds_only_what_is_missing() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0)]));
+    let response = client.must(LayoutCommand::AddTracks(vec![ew(1, 0), ew(2, 0)]));
+    assert_eq!(
+        response.changes,
+        vec![
+            LayoutChange::AddTrack(ew(2, 0)),
+            LayoutChange::AddConnection(ew(1, 0).get_connection_to(ew(2, 0)).unwrap()),
+        ]
+    );
+}
+
+#[test]
+fn a_run_that_does_not_connect_is_rejected_whole() {
+    let mut client = EditClient::new(Layout::default());
+    let result = client.command(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0), ew(3, 0)]));
+    assert_eq!(
+        result,
+        Err(Rejection::NotAdjacent {
+            from: ew(1, 0),
+            to: ew(3, 0),
+        })
+    );
+    assert!(client.layout().tracks.is_empty());
+    assert!(!client.editor.can_undo());
+}
+
+#[test]
+fn a_command_without_effect_succeeds_and_leaves_no_history() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    let response = client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    assert!(response.changes.is_empty());
+    assert_eq!(client.editor.history().len(), 1);
+}
+
+#[test]
+fn a_portal_connects_tracks_that_are_not_adjacent() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    client.must(LayoutCommand::AddTracks(vec![ew(5, 5)]));
+    let portal = TrackConnectionID::new(east(0), toward(ew(5, 5), Cardinal::W));
+    client.must(LayoutCommand::AddConnection(portal));
+    assert!(client.layout().connections.contains(&portal));
+    assert!(portal.is_portal());
+}
+
+#[test]
+fn connecting_an_unknown_track_is_rejected() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    let conn = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
+    assert_eq!(
+        client.command(LayoutCommand::AddConnection(conn)),
+        Err(Rejection::UnknownTrack(ew(1, 0)))
+    );
+}
+
+#[test]
+fn removing_a_track_cascades_to_connections_marker_and_blocks() {
+    let mut client = straight_by_commands();
+    client.must(LayoutCommand::SetMarker {
+        track: ew(1, 0),
+        marker: marker(MarkerColor::Red),
+    });
+    let a = BlockID::new(ew(0, 0), ew(2, 0));
+    let response = client.must(LayoutCommand::RemoveTracks(vec![ew(1, 0)]));
+    let layout = client.layout();
+    assert!(!layout.tracks.contains(&ew(1, 0)));
+    assert!(!layout.markers.contains_key(&ew(1, 0)));
+    assert!(
+        !layout.blocks.contains_key(&a),
+        "block a ran through the track"
+    );
+    assert!(
+        layout
+            .blocks
+            .contains_key(&BlockID::new(ew(7, 0), ew(9, 0)))
+    );
+    assert_eq!(layout.connections.len(), 7);
+    // Dependents go first, the track last, so every prefix is valid.
+    assert!(
+        matches!(response.changes[0], LayoutChange::SetBlock { block, to: None, .. } if block == a)
+    );
+    assert_eq!(
+        response.changes.last(),
+        Some(&LayoutChange::RemoveTrack(ew(1, 0)))
+    );
+    // The endpoint markers the removed block spawned stay: they are tiles.
+    assert!(layout.markers.contains_key(&ew(0, 0)));
+    assert!(layout.markers.contains_key(&ew(2, 0)));
+}
+
+#[test]
+fn removing_an_unknown_track_is_rejected() {
+    let mut client = straight_by_commands();
+    assert_eq!(
+        client.command(LayoutCommand::RemoveTracks(vec![ew(0, 0), ew(20, 0)])),
+        Err(Rejection::UnknownTrack(ew(20, 0)))
+    );
+}
+
+#[test]
+fn removing_a_connection_removes_the_blocks_that_cross_it() {
+    let mut client = straight_by_commands();
+    let conn = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
+    client.must(LayoutCommand::RemoveConnection(conn));
+    assert!(
+        !client
+            .layout()
+            .blocks
+            .contains_key(&BlockID::new(ew(0, 0), ew(2, 0)))
+    );
+    assert!(
+        client
+            .layout()
+            .blocks
+            .contains_key(&BlockID::new(ew(7, 0), ew(9, 0)))
+    );
+    let unrelated = ew(3, 0).get_connection_to(ew(4, 0)).unwrap();
+    client.must(LayoutCommand::RemoveConnection(unrelated));
+    assert_eq!(client.layout().blocks.len(), 1);
+}
+
+// ---- markers ----------------------------------------------------------------
+
+#[test]
+fn a_marker_is_set_changed_and_removed() {
+    let mut client = straight_by_commands();
+    client.must(LayoutCommand::SetMarker {
+        track: ew(5, 0),
+        marker: marker(MarkerColor::Red),
+    });
+    assert_eq!(client.layout().markers[&ew(5, 0)].color, MarkerColor::Red);
+    client.must(LayoutCommand::SetMarker {
+        track: ew(5, 0),
+        marker: marker(MarkerColor::Green),
+    });
+    assert_eq!(client.layout().markers[&ew(5, 0)].color, MarkerColor::Green);
+    client.must(LayoutCommand::SetMarker {
+        track: ew(5, 0),
+        marker: None,
+    });
+    assert!(!client.layout().markers.contains_key(&ew(5, 0)));
+    assert_eq!(
+        client.command(LayoutCommand::SetMarker {
+            track: ew(50, 0),
+            marker: None,
+        }),
+        Err(Rejection::UnknownTrack(ew(50, 0)))
+    );
+}
+
+#[test]
+fn removing_a_block_endpoint_marker_removes_the_block() {
+    let mut client = straight_by_commands();
+    client.must(LayoutCommand::SetMarker {
+        track: ew(2, 0),
+        marker: None,
+    });
+    assert!(
+        !client
+            .layout()
+            .blocks
+            .contains_key(&BlockID::new(ew(0, 0), ew(2, 0)))
+    );
+    assert!(!client.layout().markers.contains_key(&ew(2, 0)));
+}
+
+#[test]
+fn recolouring_a_block_endpoint_marker_keeps_the_block() {
+    let mut client = straight_by_commands();
+    client.must(LayoutCommand::SetMarker {
+        track: ew(2, 0),
+        marker: marker(MarkerColor::Yellow),
+    });
+    assert!(
+        client
+            .layout()
+            .blocks
+            .contains_key(&BlockID::new(ew(0, 0), ew(2, 0)))
+    );
+}
+
+// ---- blocks -----------------------------------------------------------------
+
+#[test]
+fn adding_a_block_sets_endpoint_markers_only_where_none_sit() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks((0..4).map(|x| ew(x, 0)).collect()));
+    client.must(LayoutCommand::SetMarker {
+        track: ew(0, 0),
+        marker: marker(MarkerColor::Red),
+    });
+    let response = client.must(LayoutCommand::AddBlock(block_data(
+        "a",
+        (0..=3).map(east).collect(),
+    )));
+    assert_eq!(response.changes.len(), 2, "one marker and the block");
+    assert_eq!(client.layout().markers[&ew(0, 0)].color, MarkerColor::Red);
+    assert_eq!(client.layout().markers[&ew(3, 0)].color, MarkerColor::None);
+}
+
+#[test]
+fn a_block_section_must_be_a_connected_chain_of_known_tracks() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0)]));
+    client.must(LayoutCommand::AddTracks(vec![ew(3, 0)]));
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data("x", vec![]))),
+        Err(Rejection::InvalidSection)
+    );
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data(
+            "x",
+            vec![east(0), east(5)]
+        ))),
+        Err(Rejection::UnknownTrack(ew(5, 0)))
+    );
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data(
+            "x",
+            vec![east(1), east(3)]
+        ))),
+        Err(Rejection::InvalidSection)
+    );
+    // Both tracks exist and are adjacent, but the directed pair does not
+    // point along the connection.
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data(
+            "x",
+            vec![east(0), toward(ew(1, 0), Cardinal::W)]
+        ))),
+        Err(Rejection::InvalidSection)
+    );
+    assert!(client.layout().blocks.is_empty());
+}
+
+#[test]
+fn a_duplicate_block_is_rejected() {
+    let mut client = straight_by_commands();
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data(
+            "again",
+            (0..=2).map(east).collect()
+        ))),
+        Err(Rejection::DuplicateBlock(BlockID::new(ew(0, 0), ew(2, 0))))
+    );
+}
+
+#[test]
+fn setting_a_block_changes_its_config_and_keeps_its_endpoints() {
+    let mut client = straight_by_commands();
+    let a = BlockID::new(ew(0, 0), ew(2, 0));
+    let mut data = client.layout().blocks[&a].clone();
+    data.aligned = DirectedBlockConfig {
+        passthrough_speed: Some(TrainSpeed::Fast),
+    };
+    let response = client.must(LayoutCommand::SetBlock {
+        block: a,
+        data: data.clone(),
+    });
+    assert_eq!(response.changes.len(), 1);
+    assert_eq!(client.layout().blocks[&a], data);
+
+    // Setting the same data again is a no-op.
+    let response = client.must(LayoutCommand::SetBlock { block: a, data });
+    assert!(response.changes.is_empty());
+
+    let moved = block_data("a", (0..=3).map(east).collect());
+    assert_eq!(
+        client.command(LayoutCommand::SetBlock {
+            block: a,
+            data: moved
+        }),
+        Err(Rejection::SectionChangesEndpoints {
+            block: a,
+            first: east(0),
+            last: east(3),
+        })
+    );
+    assert_eq!(
+        client.command(LayoutCommand::SetBlock {
+            block: BlockID::new(ew(3, 0), ew(4, 0)),
+            data: block_data("x", vec![east(3), east(4)]),
+        }),
+        Err(Rejection::UnknownBlock(BlockID::new(ew(3, 0), ew(4, 0))))
+    );
+}
+
+#[test]
+fn removing_a_block_keeps_its_markers() {
+    let mut client = straight_by_commands();
+    let a = BlockID::new(ew(0, 0), ew(2, 0));
+    client.must(LayoutCommand::RemoveBlock(a));
+    assert!(!client.layout().blocks.contains_key(&a));
+    assert!(client.layout().markers.contains_key(&ew(0, 0)));
+    assert!(client.layout().markers.contains_key(&ew(2, 0)));
+    assert_eq!(
+        client.command(LayoutCommand::RemoveBlock(a)),
+        Err(Rejection::UnknownBlock(a))
+    );
+}
+
+// ---- trains -----------------------------------------------------------------
+
+#[test]
+fn a_train_definition_is_added_changed_and_removed() {
+    let mut client = EditClient::new(Layout::default());
+    let data = |name: &str| {
+        Some(TrainData {
+            name: name.to_string(),
+        })
+    };
+    client.must(LayoutCommand::SetTrain {
+        train: TrainID(1),
+        data: data("red"),
+    });
+    client.must(LayoutCommand::SetTrain {
+        train: TrainID(1),
+        data: data("crimson"),
+    });
+    assert_eq!(client.layout().trains[&TrainID(1)].name, "crimson");
+    client.must(LayoutCommand::SetTrain {
+        train: TrainID(1),
+        data: None,
+    });
+    assert!(client.layout().trains.is_empty());
+    client.undo();
+    assert_eq!(client.layout().trains[&TrainID(1)].name, "crimson");
+}
+
+// ---- batches ----------------------------------------------------------------
+
+#[test]
+fn a_batch_applies_whole_as_one_history_entry() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::Batch(vec![
+        LayoutCommand::AddTracks((0..3).map(|x| ew(x, 0)).collect()),
+        LayoutCommand::AddBlock(block_data("a", (0..=2).map(east).collect())),
+    ]));
+    assert_eq!(client.layout().blocks.len(), 1);
+    assert_eq!(client.editor.history().len(), 1);
+    client.undo();
+    assert_eq!(*client.layout(), Layout::default());
+}
+
+#[test]
+fn a_batch_with_a_rejected_command_applies_nothing() {
+    let mut client = straight_by_commands();
+    let before = client.layout().clone();
+    let result = client.command(LayoutCommand::Batch(vec![
+        LayoutCommand::RemoveTracks(vec![ew(5, 0)]),
+        LayoutCommand::RemoveTracks(vec![ew(50, 0)]),
+    ]));
+    assert_eq!(result, Err(Rejection::UnknownTrack(ew(50, 0))));
+    assert_eq!(*client.layout(), before);
+    assert_eq!(client.editor.history().len(), 4);
+}
+
+#[test]
+fn history_commands_are_rejected_inside_a_batch() {
+    let mut client = straight_by_commands();
+    assert_eq!(
+        client.command(LayoutCommand::Batch(vec![LayoutCommand::Undo])),
+        Err(Rejection::HistoryInBatch)
+    );
+}
+
+// ---- history ----------------------------------------------------------------
+
+#[test]
+fn undo_and_redo_report_their_availability() {
+    let mut client = EditClient::new(Layout::default());
+    assert_eq!(
+        client.command(LayoutCommand::Undo),
+        Err(Rejection::NothingToUndo)
+    );
+    assert_eq!(
+        client.command(LayoutCommand::Redo),
+        Err(Rejection::NothingToRedo)
+    );
+    let response = client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    assert!(response.can_undo && !response.can_redo);
+    let response = client.undo();
+    assert!(!response.can_undo && response.can_redo);
+    assert_eq!(response.changes, vec![LayoutChange::RemoveTrack(ew(0, 0))]);
+    let response = client.redo();
+    assert!(response.can_undo && !response.can_redo);
+    assert_eq!(response.changes, vec![LayoutChange::AddTrack(ew(0, 0))]);
+}
+
+#[test]
+fn a_new_command_after_an_undo_discards_the_redo_tail() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    client.must(LayoutCommand::AddTracks(vec![ew(1, 0)]));
+    client.undo();
+    client.must(LayoutCommand::AddTracks(vec![ew(2, 0)]));
+    assert!(!client.editor.can_redo());
+    assert_eq!(client.editor.history().len(), 2);
+    assert!(client.layout().tracks.contains(&ew(2, 0)));
+    assert!(!client.layout().tracks.contains(&ew(1, 0)));
+}
+
+#[test]
+fn dirty_follows_the_history_position_relative_to_the_save() {
+    let mut client = EditClient::new(Layout::default());
+    assert!(!client.editor.is_dirty());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    assert!(client.editor.is_dirty());
+    client.editor.mark_saved();
+    assert!(!client.editor.is_dirty());
+    client.must(LayoutCommand::AddTracks(vec![ew(1, 0)]));
+    assert!(client.editor.is_dirty());
+    assert!(!client.undo().dirty, "back at the saved position");
+    assert!(client.undo().dirty, "before the saved position");
+    client.redo();
+    assert!(!client.editor.is_dirty());
+    client.redo();
+    assert!(client.editor.is_dirty());
+}
+
+// ---- resolving as a query ---------------------------------------------------
+
+#[test]
+fn resolving_is_a_query_and_a_preview_leaves_the_layout_alone() {
+    let fixture = straight_two_blocks();
+    let before = fixture.layout.clone();
+    let changes = resolve(
+        &fixture.layout,
+        &LayoutCommand::RemoveTracks(vec![ew(1, 0)]),
+    )
+    .unwrap();
+    assert_eq!(fixture.layout, before);
+    let preview = fixture.layout.preview(&changes).unwrap();
+    assert_eq!(fixture.layout, before);
+    assert!(!preview.tracks.contains(&ew(1, 0)));
+    assert!(!preview.blocks.contains_key(&fixture.a));
+    preview.validate().unwrap();
+
+    // The editor answers the same query without touching its history.
+    let editor = Editor::new(fixture.layout.clone());
+    assert_eq!(
+        editor.resolve(&LayoutCommand::RemoveTracks(vec![ew(1, 0)])),
+        Ok(changes)
+    );
+    assert!(editor.history().is_empty());
+    assert_eq!(
+        editor.resolve(&LayoutCommand::Undo),
+        Err(Rejection::NothingToUndo)
+    );
+}
+
+#[test]
+fn a_mirror_that_fell_out_of_step_notices() {
+    let fixture = straight_two_blocks();
+    let mut stale = fixture.layout.clone();
+    stale.apply(&LayoutChange::RemoveTrack(ew(5, 0))).unwrap();
+    let changes = resolve(
+        &fixture.layout,
+        &LayoutCommand::RemoveTracks(vec![ew(5, 0)]),
+    )
+    .unwrap();
+    // The connections still apply; the track is already gone.
+    assert_eq!(
+        stale.apply_all(&changes),
+        Err(ApplyError::UnknownTrack(ew(5, 0)))
+    );
+}
+
+#[test]
+fn changes_and_commands_round_trip_through_json() {
+    let mut client = straight_by_commands();
+    client.must(LayoutCommand::RemoveTracks(vec![ew(1, 0)]));
+    for entry in client.editor.history() {
+        let json = serde_json::to_string(&entry.command).unwrap();
+        let back: LayoutCommand = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, entry.command);
+        let json = serde_json::to_string(&entry.changes).unwrap();
+        let back: Vec<LayoutChange> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, entry.changes);
+    }
+}

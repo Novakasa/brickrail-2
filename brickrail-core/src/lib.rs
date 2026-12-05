@@ -2,6 +2,7 @@
 //! embedded by hosts (daemon, desktop app, browser). See `docs/design/`.
 
 pub mod driver;
+pub mod editing;
 pub mod layout;
 pub mod leg_graph;
 pub mod leg_progress;

@@ -27,7 +27,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-04 | The editing design is drafted; the code has add-only layout mutations and no commands, changes, editor or history yet. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-05 | Layout changes, command resolution, the editor with its history and a mirror-checking harness land in the core; the catalogue stays at what the design names. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-11-25 | A pure component takes control commands and marker hits and emits state events and driver instructions; the in-crate harness replays the events into a mirror and checks it. | [train simulation](design/train-simulation.md) |
 | Locking and planner | active | 2026-12-04 | The planner acquires a leg's whole footprint before committing it, commits a train's next leg once it has reached Approaching on its front leg, and releases on completion. | [train simulation](design/train-simulation.md) |
@@ -68,3 +68,8 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
 | 2026-12-04 | The editing design has no RFC beside it; the rejected alternatives (snapshot undo, diff-based sync, state events for layout) are recorded nowhere | Layout model and layout commands |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
+| 2026-12-05 | Throwaway canvas over the editor, before the real web UI, to learn the gestures, their granularity and what a preview has to return | Layout model and layout commands |
+| 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
+| 2026-12-05 | Random command sequences over the fixtures checking mirror equality, undo as identity and layout validity, once proptest generators exist | Property-based testing |
+| 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
+| 2026-12-05 | Removing the marker on a block endpoint cascades to removing the block, by the editing design's rule; whether that is the right gesture is for the canvas | Layout model and layout commands |

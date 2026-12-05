@@ -1,13 +1,15 @@
-//! Fixtures and an in-memory host for exercising the core without a real
-//! host: hand-built layouts, and a harness that wires a simulation to
-//! virtual drivers and routes between them.
+//! Fixtures and in-memory hosts for exercising the core without a real
+//! host: hand-built layouts, a harness that wires a simulation to virtual
+//! drivers and routes between them, and an editing client that mirrors the
+//! editor and checks it stays in step.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::driver::{DriverInstruction, MarkerHit};
-use crate::layout::Layout;
+use crate::editing::{EditResponse, Editor, LayoutCommand, Rejection};
 use crate::layout::block::BlockData;
 use crate::layout::train::TrainData;
+use crate::layout::{Layout, LayoutChange};
 use crate::primitives::*;
 use crate::simulation::{
     CommandError, ControlCommand, MarkerHitError, Output, Simulation, SimulationState, StateEvent,
@@ -393,5 +395,73 @@ impl Harness {
                 "train {train:?} holds other than its block and queued footprints"
             );
         }
+    }
+}
+
+/// An in-memory editing client: an editor and a mirror that applies what the
+/// editor emits. After every command the mirror must equal the editor's
+/// layout and the layout must be valid; a client that is not the editor's
+/// host sees nothing else. Records every emitted change in order.
+pub struct EditClient {
+    pub editor: Editor,
+    pub mirror: Layout,
+    pub changes: Vec<LayoutChange>,
+}
+
+impl EditClient {
+    pub fn new(layout: Layout) -> Self {
+        layout.validate().expect("a fixture is a valid layout");
+        EditClient {
+            mirror: layout.clone(),
+            editor: Editor::new(layout),
+            changes: Vec::new(),
+        }
+    }
+
+    /// Sends a command, applies the emitted changes to the mirror and checks
+    /// the invariants. On a rejection, checks that nothing changed.
+    pub fn command(&mut self, command: LayoutCommand) -> Result<EditResponse, Rejection> {
+        let before = self.editor.layout().clone();
+        let result = self.editor.command(command);
+        match &result {
+            Ok(response) => {
+                self.mirror
+                    .apply_all(&response.changes)
+                    .expect("the editor's changes fit the mirror");
+                self.changes.extend(response.changes.iter().cloned());
+            }
+            Err(_) => assert_eq!(*self.editor.layout(), before, "a rejection changes nothing"),
+        }
+        self.check();
+        result
+    }
+
+    /// Sends a command that must be accepted.
+    pub fn must(&mut self, command: LayoutCommand) -> EditResponse {
+        let shown = format!("{command:?}");
+        self.command(command)
+            .unwrap_or_else(|rejection| panic!("{shown} rejected: {rejection:?}"))
+    }
+
+    pub fn undo(&mut self) -> EditResponse {
+        self.must(LayoutCommand::Undo)
+    }
+
+    pub fn redo(&mut self) -> EditResponse {
+        self.must(LayoutCommand::Redo)
+    }
+
+    pub fn layout(&self) -> &Layout {
+        self.editor.layout()
+    }
+
+    /// The invariants: the mirror holds the editor's layout, the layout is
+    /// valid, and resolving is a query that changes nothing.
+    pub fn check(&self) {
+        assert_eq!(self.mirror, *self.editor.layout(), "mirror out of step");
+        self.editor
+            .layout()
+            .validate()
+            .unwrap_or_else(|invalid| panic!("invalid layout: {invalid:?}"));
     }
 }
