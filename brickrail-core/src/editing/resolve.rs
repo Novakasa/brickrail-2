@@ -2,12 +2,14 @@
 //! changes, or the reason it is rejected. Cascades keep the layout valid
 //! after each command.
 
+use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
-use crate::layout::train::TrainData;
-use crate::layout::{DestinationError, Layout, LayoutChange, SectionError, StrategyError};
-use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID, TrainID};
+use crate::layout::{
+    DestinationError, Entry, Layout, LayoutChange, SectionError, Set, StrategyError,
+};
+use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID};
 
 use super::command::{LayoutCommand, Rejection};
 
@@ -57,7 +59,7 @@ impl Resolver {
                         self.remove_block(block);
                     }
                 }
-                self.set_marker(*track, marker.clone());
+                self.set(*track, marker.clone());
                 Ok(())
             }
             LayoutCommand::AddBlock(data) => {
@@ -67,20 +69,16 @@ impl Resolver {
                 }
                 for endpoint in [id.track_a, id.track_b] {
                     if !self.layout.markers.contains_key(&endpoint) {
-                        self.set_marker(endpoint, Some(MarkerData::default()));
+                        self.set(endpoint, Some(MarkerData::default()));
                     }
                 }
-                self.push(LayoutChange::SetBlock {
-                    block: id,
-                    from: None,
-                    to: Some(data.clone()),
-                });
+                self.set(id, Some(data.clone()));
                 Ok(())
             }
             LayoutCommand::SetBlock { block, data } => {
-                let Some(from) = self.layout.blocks.get(block).cloned() else {
+                if !self.layout.blocks.contains_key(block) {
                     return Err(Rejection::UnknownBlock(*block));
-                };
+                }
                 let id = self.layout.check_section(&data.section)?;
                 if id != *block {
                     return Err(Rejection::SectionChangesEndpoints {
@@ -89,13 +87,7 @@ impl Resolver {
                         last: data.section[data.section.len() - 1],
                     });
                 }
-                if from != *data {
-                    self.push(LayoutChange::SetBlock {
-                        block: *block,
-                        from: Some(from),
-                        to: Some(data.clone()),
-                    });
-                }
+                self.set(*block, Some(data.clone()));
                 Ok(())
             }
             LayoutCommand::RemoveBlock(block) => {
@@ -111,14 +103,14 @@ impl Resolver {
                 {
                     return Err(Rejection::UnknownStrategy(strategy));
                 }
-                self.set_train(*train, data.clone());
+                self.set(*train, data.clone());
                 Ok(())
             }
             LayoutCommand::SetDestination { destination, data } => {
                 match data {
                     Some(data) => {
                         self.layout.check_destination(data)?;
-                        self.set_destination(*destination, Some(data.clone()));
+                        self.set(*destination, Some(data.clone()));
                     }
                     None => {
                         if !self.layout.destinations.contains_key(destination) {
@@ -133,7 +125,7 @@ impl Resolver {
                 match data {
                     Some(data) => {
                         self.layout.check_strategy(data)?;
-                        self.set_strategy(*strategy, Some(data.clone()));
+                        self.set(*strategy, Some(data.clone()));
                     }
                     None => {
                         if !self.layout.strategies.contains_key(strategy) {
@@ -192,7 +184,7 @@ impl Resolver {
             self.remove_block(block);
         }
         if self.layout.markers.contains_key(&track) {
-            self.set_marker(track, None);
+            self.set::<MarkerData>(track, None);
         }
         let connections: Vec<TrackConnectionID> = self
             .layout
@@ -257,15 +249,10 @@ impl Resolver {
             if remaining.blocks.is_empty() {
                 self.remove_destination(id);
             } else {
-                self.set_destination(id, Some(remaining));
+                self.set(id, Some(remaining));
             }
         }
-        let from = self.layout.blocks.get(&block).cloned();
-        self.push(LayoutChange::SetBlock {
-            block,
-            from,
-            to: None,
-        });
+        self.set::<BlockData>(block, None);
     }
 
     /// Removes a destination and drops it from every schedule.
@@ -278,9 +265,9 @@ impl Resolver {
             .map(|(id, s)| (*id, s.without_destination(destination)))
             .collect();
         for (id, remaining) in naming {
-            self.set_strategy(id, Some(remaining));
+            self.set(id, Some(remaining));
         }
-        self.set_destination(destination, None);
+        self.set::<Destination>(destination, None);
     }
 
     /// Removes a strategy and unassigns it from every train.
@@ -297,40 +284,17 @@ impl Resolver {
             })
             .collect();
         for (train, data) in assigned {
-            self.set_train(train, Some(data));
+            self.set(train, Some(data));
         }
-        self.set_strategy(strategy, None);
+        self.set::<Strategy>(strategy, None);
     }
 
-    fn set_train(&mut self, train: TrainID, to: Option<TrainData>) {
-        let from = self.layout.trains.get(&train).cloned();
+    /// Sets an entry of the collection `E` lives in, or removes it with
+    /// `None`. Emits a change only if the entry differs.
+    fn set<E: Entry>(&mut self, id: E::Id, to: Option<E>) {
+        let from = E::map(&self.layout).get(&id).cloned();
         if from != to {
-            self.push(LayoutChange::SetTrain { train, from, to });
-        }
-    }
-
-    fn set_destination(&mut self, destination: DestinationID, to: Option<Destination>) {
-        let from = self.layout.destinations.get(&destination).cloned();
-        if from != to {
-            self.push(LayoutChange::SetDestination {
-                destination,
-                from,
-                to,
-            });
-        }
-    }
-
-    fn set_strategy(&mut self, strategy: StrategyID, to: Option<Strategy>) {
-        let from = self.layout.strategies.get(&strategy).cloned();
-        if from != to {
-            self.push(LayoutChange::SetStrategy { strategy, from, to });
-        }
-    }
-
-    fn set_marker(&mut self, track: TrackID, to: Option<MarkerData>) {
-        let from = self.layout.markers.get(&track).cloned();
-        if from != to {
-            self.push(LayoutChange::SetMarker { track, from, to });
+            self.push(E::change(Set { id, from, to }));
         }
     }
 

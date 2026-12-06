@@ -2,6 +2,8 @@
 //! collections, and the one function that applies them. A layout together
 //! with `Layout::apply` is a layout mirror. See `docs/design/editing.md`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::Layout;
@@ -12,6 +14,74 @@ use super::strategy::Strategy;
 use super::train::TrainData;
 use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID, TrainID};
 
+/// One entry of a keyed collection set from a previous value to a next one;
+/// `None` is no entry.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Set<K, V> {
+    pub id: K,
+    pub from: Option<V>,
+    pub to: Option<V>,
+}
+
+impl<K: Copy, V: Clone> Set<K, V> {
+    fn inverse(&self) -> Self {
+        Set {
+            id: self.id,
+            from: self.to.clone(),
+            to: self.from.clone(),
+        }
+    }
+}
+
+/// The value type of one of the layout's keyed collections: ties it to its
+/// id type, its map in the layout and its change variant, so that setting an
+/// entry is written once for all of them.
+pub trait Entry: Clone + PartialEq {
+    type Id: Ord + Copy;
+    fn map(layout: &Layout) -> &BTreeMap<Self::Id, Self>;
+    fn map_mut(layout: &mut Layout) -> &mut BTreeMap<Self::Id, Self>;
+    fn change(set: Set<Self::Id, Self>) -> LayoutChange;
+    fn mismatch(id: Self::Id) -> ApplyError;
+}
+
+macro_rules! entry {
+    ($value:ty, $id:ty, $field:ident, $change:ident, $mismatch:ident) => {
+        impl Entry for $value {
+            type Id = $id;
+            fn map(layout: &Layout) -> &BTreeMap<$id, Self> {
+                &layout.$field
+            }
+            fn map_mut(layout: &mut Layout) -> &mut BTreeMap<$id, Self> {
+                &mut layout.$field
+            }
+            fn change(set: Set<$id, Self>) -> LayoutChange {
+                LayoutChange::$change(set)
+            }
+            fn mismatch(id: $id) -> ApplyError {
+                ApplyError::$mismatch(id)
+            }
+        }
+    };
+}
+
+entry!(MarkerData, TrackID, markers, SetMarker, MarkerMismatch);
+entry!(BlockData, BlockID, blocks, SetBlock, BlockMismatch);
+entry!(TrainData, TrainID, trains, SetTrain, TrainMismatch);
+entry!(
+    Destination,
+    DestinationID,
+    destinations,
+    SetDestination,
+    DestinationMismatch
+);
+entry!(
+    Strategy,
+    StrategyID,
+    strategies,
+    SetStrategy,
+    StrategyMismatch
+);
+
 /// A primitive change to one entry of one collection. A change carries both
 /// the previous and the next value, so each has an inverse that is itself a
 /// change. Layout changes are the only way the layout changes.
@@ -21,31 +91,11 @@ pub enum LayoutChange {
     RemoveTrack(TrackID),
     AddConnection(TrackConnectionID),
     RemoveConnection(TrackConnectionID),
-    SetMarker {
-        track: TrackID,
-        from: Option<MarkerData>,
-        to: Option<MarkerData>,
-    },
-    SetBlock {
-        block: BlockID,
-        from: Option<BlockData>,
-        to: Option<BlockData>,
-    },
-    SetTrain {
-        train: TrainID,
-        from: Option<TrainData>,
-        to: Option<TrainData>,
-    },
-    SetDestination {
-        destination: DestinationID,
-        from: Option<Destination>,
-        to: Option<Destination>,
-    },
-    SetStrategy {
-        strategy: StrategyID,
-        from: Option<Strategy>,
-        to: Option<Strategy>,
-    },
+    SetMarker(Set<TrackID, MarkerData>),
+    SetBlock(Set<BlockID, BlockData>),
+    SetTrain(Set<TrainID, TrainData>),
+    SetDestination(Set<DestinationID, Destination>),
+    SetStrategy(Set<StrategyID, Strategy>),
 }
 
 impl LayoutChange {
@@ -56,35 +106,11 @@ impl LayoutChange {
             LayoutChange::RemoveTrack(track) => LayoutChange::AddTrack(*track),
             LayoutChange::AddConnection(conn) => LayoutChange::RemoveConnection(*conn),
             LayoutChange::RemoveConnection(conn) => LayoutChange::AddConnection(*conn),
-            LayoutChange::SetMarker { track, from, to } => LayoutChange::SetMarker {
-                track: *track,
-                from: to.clone(),
-                to: from.clone(),
-            },
-            LayoutChange::SetBlock { block, from, to } => LayoutChange::SetBlock {
-                block: *block,
-                from: to.clone(),
-                to: from.clone(),
-            },
-            LayoutChange::SetTrain { train, from, to } => LayoutChange::SetTrain {
-                train: *train,
-                from: to.clone(),
-                to: from.clone(),
-            },
-            LayoutChange::SetDestination {
-                destination,
-                from,
-                to,
-            } => LayoutChange::SetDestination {
-                destination: *destination,
-                from: to.clone(),
-                to: from.clone(),
-            },
-            LayoutChange::SetStrategy { strategy, from, to } => LayoutChange::SetStrategy {
-                strategy: *strategy,
-                from: to.clone(),
-                to: from.clone(),
-            },
+            LayoutChange::SetMarker(set) => LayoutChange::SetMarker(set.inverse()),
+            LayoutChange::SetBlock(set) => LayoutChange::SetBlock(set.inverse()),
+            LayoutChange::SetTrain(set) => LayoutChange::SetTrain(set.inverse()),
+            LayoutChange::SetDestination(set) => LayoutChange::SetDestination(set.inverse()),
+            LayoutChange::SetStrategy(set) => LayoutChange::SetStrategy(set.inverse()),
         }
     }
 
@@ -141,41 +167,24 @@ impl Layout {
                     return Err(ApplyError::UnknownConnection(*conn));
                 }
             }
-            LayoutChange::SetMarker { track, from, to } => {
-                if self.markers.get(track) != from.as_ref() {
-                    return Err(ApplyError::MarkerMismatch(*track));
-                }
-                set_entry(&mut self.markers, *track, to.clone());
-            }
-            LayoutChange::SetBlock { block, from, to } => {
-                if self.blocks.get(block) != from.as_ref() {
-                    return Err(ApplyError::BlockMismatch(*block));
-                }
-                set_entry(&mut self.blocks, *block, to.clone());
-            }
-            LayoutChange::SetTrain { train, from, to } => {
-                if self.trains.get(train) != from.as_ref() {
-                    return Err(ApplyError::TrainMismatch(*train));
-                }
-                set_entry(&mut self.trains, *train, to.clone());
-            }
-            LayoutChange::SetDestination {
-                destination,
-                from,
-                to,
-            } => {
-                if self.destinations.get(destination) != from.as_ref() {
-                    return Err(ApplyError::DestinationMismatch(*destination));
-                }
-                set_entry(&mut self.destinations, *destination, to.clone());
-            }
-            LayoutChange::SetStrategy { strategy, from, to } => {
-                if self.strategies.get(strategy) != from.as_ref() {
-                    return Err(ApplyError::StrategyMismatch(*strategy));
-                }
-                set_entry(&mut self.strategies, *strategy, to.clone());
-            }
+            LayoutChange::SetMarker(set) => self.apply_set(set)?,
+            LayoutChange::SetBlock(set) => self.apply_set(set)?,
+            LayoutChange::SetTrain(set) => self.apply_set(set)?,
+            LayoutChange::SetDestination(set) => self.apply_set(set)?,
+            LayoutChange::SetStrategy(set) => self.apply_set(set)?,
         }
+        Ok(())
+    }
+
+    fn apply_set<E: Entry>(&mut self, set: &Set<E::Id, E>) -> Result<(), ApplyError> {
+        let map = E::map_mut(self);
+        if map.get(&set.id) != set.from.as_ref() {
+            return Err(E::mismatch(set.id));
+        }
+        match &set.to {
+            Some(value) => map.insert(set.id, value.clone()),
+            None => map.remove(&set.id),
+        };
         Ok(())
     }
 
@@ -194,17 +203,6 @@ impl Layout {
     }
 }
 
-fn set_entry<K: Ord, V>(map: &mut std::collections::BTreeMap<K, V>, key: K, value: Option<V>) {
-    match value {
-        Some(value) => {
-            map.insert(key, value);
-        }
-        None => {
-            map.remove(&key);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,13 +214,13 @@ mod tests {
         let changes = [
             LayoutChange::AddTrack(ew(0, 0)),
             LayoutChange::RemoveConnection(ew(0, 0).get_connection_to(ew(1, 0)).unwrap()),
-            LayoutChange::SetMarker {
-                track: ew(0, 0),
+            LayoutChange::SetMarker(Set {
+                id: ew(0, 0),
                 from: None,
                 to: Some(MarkerData {
                     color: MarkerColor::Red,
                 }),
-            },
+            }),
         ];
         for change in changes {
             assert_eq!(change.inverse().inverse(), change);
@@ -242,11 +240,11 @@ mod tests {
             Err(ApplyError::TrackExists(ew(0, 0)))
         );
         assert_eq!(
-            layout.apply(&LayoutChange::SetMarker {
-                track: ew(0, 0),
+            layout.apply(&LayoutChange::SetMarker(Set {
+                id: ew(0, 0),
                 from: Some(MarkerData::default()),
                 to: None,
-            }),
+            })),
             Err(ApplyError::MarkerMismatch(ew(0, 0)))
         );
         assert!(layout.markers.is_empty());

@@ -19,7 +19,7 @@ pub use state::{ApplyError, Plan, SimulationState, StrategyState, TrainState};
 
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
-use crate::layout::{Layout, LayoutChange};
+use crate::layout::{Layout, LayoutChange, Set};
 use crate::leg_graph::LegGraph;
 use crate::primitives::{BlockID, LogicalBlockID, TrackID, TrainID};
 use crate::time::Time;
@@ -267,18 +267,20 @@ impl Simulation {
                 | LayoutChange::RemoveTrack(_)
                 | LayoutChange::AddConnection(_)
                 | LayoutChange::RemoveConnection(_)
-                | LayoutChange::SetMarker { .. }
-                | LayoutChange::SetBlock { .. } => {
+                | LayoutChange::SetMarker(_)
+                | LayoutChange::SetBlock(_) => {
                     return Err(ChangeRefusal::Structural(Box::new(change.clone())));
                 }
-                LayoutChange::SetTrain {
-                    train, to: None, ..
-                } if self.state.train(*train).is_some() => {
+                LayoutChange::SetTrain(Set {
+                    id: train,
+                    to: None,
+                    ..
+                }) if self.state.train(*train).is_some() => {
                     return Err(ChangeRefusal::TrainPlaced(*train));
                 }
-                LayoutChange::SetTrain { .. }
-                | LayoutChange::SetDestination { .. }
-                | LayoutChange::SetStrategy { .. } => {}
+                LayoutChange::SetTrain(_)
+                | LayoutChange::SetDestination(_)
+                | LayoutChange::SetStrategy(_) => {}
             }
         }
         Ok(())
@@ -299,7 +301,11 @@ impl Simulation {
                 panic!("a layout change misses the simulation's mirror: {e:?}")
             });
             match change {
-                LayoutChange::SetTrain { train, from, to } => {
+                LayoutChange::SetTrain(Set {
+                    id: train,
+                    from,
+                    to,
+                }) => {
                     if to.is_none() {
                         self.set_plan(*train, None, &mut out);
                         self.set_strategy_state(*train, None, &mut out);
@@ -309,7 +315,7 @@ impl Simulation {
                         self.reset_strategy(*train, &mut out);
                     }
                 }
-                LayoutChange::SetStrategy { strategy, .. } => {
+                LayoutChange::SetStrategy(Set { id: strategy, .. }) => {
                     let assigned: Vec<TrainID> = self
                         .layout
                         .trains
@@ -321,9 +327,11 @@ impl Simulation {
                         self.reset_strategy(train, &mut out);
                     }
                 }
-                LayoutChange::SetDestination {
-                    destination, to, ..
-                } => {
+                LayoutChange::SetDestination(Set {
+                    id: destination,
+                    to,
+                    ..
+                }) => {
                     let serving: Vec<TrainID> = self
                         .state
                         .plans

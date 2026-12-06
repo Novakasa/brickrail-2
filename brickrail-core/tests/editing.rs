@@ -210,7 +210,7 @@ fn removing_a_track_cascades_to_connections_marker_and_blocks() {
     assert_eq!(layout.connections.len(), 7);
     // Dependents go first, the track last, so every prefix is valid.
     assert!(
-        matches!(response.changes[0], LayoutChange::SetBlock { block, to: None, .. } if block == a)
+        matches!(&response.changes[0], LayoutChange::SetBlock(set) if set.id == a && set.to.is_none())
     );
     assert_eq!(
         response.changes.last(),

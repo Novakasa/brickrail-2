@@ -18,7 +18,7 @@ use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedTrackID, Facing, LogicalBlockID,
     LogicalTrackID, StrategyID, TrackConnectionID, TrackID, TrainID,
 };
-pub use change::{ApplyError, LayoutChange};
+pub use change::{ApplyError, Entry, LayoutChange, Set};
 
 use block::BlockData;
 use connection::ConnectionGraph;
