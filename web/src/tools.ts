@@ -106,11 +106,11 @@ export class DrawTool implements Tool {
   highlight(): Highlight {
     const gesture = this.gesture;
     if (!gesture) return markEnd(this.hovered, this.hovered?.track ?? null);
-    const { start, crossed, end, joined, laid } = gesture;
+    const { start, crossed, at, joined, laid } = gesture;
     // The ways on from the pointer's cell mark that cell; the cells
     // themselves are not washed while a gesture lasts.
     const guides = this.session.strokeGuides(
-      end.cell,
+      at,
       crossed[crossed.length - 1] ?? null,
     );
     // The track the stroke starts from shows until it lays its first track,

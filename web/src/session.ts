@@ -6,7 +6,6 @@ import {
 } from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
 import type {
-  CellID,
   GestureEnd,
   LayoutChange,
   LayoutCommand,
@@ -138,10 +137,13 @@ export class Session {
     );
   }
 
-  /** What a drawing gesture can do next from `cell`, entered by `entered`. */
-  strokeGuides(cell: CellID, entered: SlotID | null): StrokeGuides {
+  /**
+   * What a drawing gesture can do next with the pointer at `point`, having
+   * entered its cell by `entered`.
+   */
+  strokeGuides(point: Point, entered: SlotID | null, layer = 0): StrokeGuides {
     return JSON.parse(
-      strokeGuides(JSON.stringify(cell), JSON.stringify(entered)),
+      strokeGuides(point[0], point[1], layer, JSON.stringify(entered)),
     );
   }
 

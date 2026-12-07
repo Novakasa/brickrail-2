@@ -142,21 +142,36 @@ export function draw(
   }
 
   // What the gesture in progress can do next: on each slot whose crossing
-  // takes it on, a triangle pointing the way across.
+  // takes it on, a triangle pointing the way across. Each is a progress bar:
+  // faint, and filled from its base as far as the pointer has come toward
+  // crossing there.
   if (highlight.guides) {
     const size = 16 * pixel;
-    ctx.fillStyle = "#d2542c";
-    ctx.beginPath();
-    for (const { at, toward } of highlight.guides.exits) {
+    for (const { at, toward, progress } of highlight.guides.exits) {
       // The base, its long side, lies on the cell side, centred on the
       // slot; the tip points across.
       const along = [toward[0] * size, toward[1] * size];
       const across = [-along[1], along[0]];
-      ctx.moveTo(at[0] + along[0], at[1] + along[1]);
-      ctx.lineTo(at[0] + across[0], at[1] + across[1]);
-      ctx.lineTo(at[0] - across[0], at[1] - across[1]);
-      ctx.closePath();
+      // The triangle up to a share of its height: all of it for one.
+      const upTo = (share: number) => {
+        ctx.beginPath();
+        ctx.moveTo(at[0] + across[0], at[1] + across[1]);
+        ctx.lineTo(
+          at[0] + along[0] * share + across[0] * (1 - share),
+          at[1] + along[1] * share + across[1] * (1 - share),
+        );
+        ctx.lineTo(
+          at[0] + along[0] * share - across[0] * (1 - share),
+          at[1] + along[1] * share - across[1] * (1 - share),
+        );
+        ctx.lineTo(at[0] - across[0], at[1] - across[1]);
+        ctx.closePath();
+        ctx.fill();
+      };
+      ctx.fillStyle = "#d2542c40";
+      upTo(1);
+      ctx.fillStyle = "#d2542c";
+      if (progress > 0) upTo(progress);
     }
-    ctx.fill();
   }
 }

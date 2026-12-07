@@ -179,49 +179,53 @@ pub fn stroke(start: &GestureEnd, crossed: &[SlotID], end: &GestureEnd) -> Strok
     }
 }
 
-/// A slot whose crossing takes a drawing gesture on, with the direction the
-/// pointer crosses it in, out of its cell.
+/// A slot whose crossing takes a drawing gesture on.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct StrokeExit {
     pub at: Point,
+    /// The direction the pointer crosses the slot's side in, out of its cell.
     pub toward: Point,
+    /// How far the pointer has come toward crossing, and so toward laying
+    /// the track from the slot it entered by to this one: nothing while it
+    /// is no nearer this side than the slot it entered by, one with the
+    /// pointer on the side, and in proportion between. Always nothing in the
+    /// cell a gesture starts in, which gets no track.
+    pub progress: f32,
 }
 
 /// What a drawing gesture can do next from the cell the pointer is in, for a
 /// renderer to hint at.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct StrokeGuides {
-    /// The chords of the tracks the cell can get: from the slot the pointer
-    /// entered by to each of the others. Empty in the cell a gesture starts
-    /// in, which gets no track.
-    pub chords: Vec<[Point; 2]>,
     /// The ways on: all of the cell's slots but the one entered by.
     pub exits: Vec<StrokeExit>,
 }
 
-/// The guides for a gesture whose pointer is in `cell`, having entered it by
-/// crossing `entered`, or having started there for `None`.
-pub fn stroke_guides(cell: CellID, entered: Option<SlotID>) -> StrokeGuides {
+/// The guides for a gesture whose pointer is at `point`, having entered the
+/// cell it is in by crossing `entered`, or having started there for `None`.
+pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> StrokeGuides {
+    let cell = CellID::new(point.x.round() as i32, point.y.round() as i32, layer);
     let exits: Vec<(SlotID, Cardinal)> = [Cardinal::N, Cardinal::E, Cardinal::S, Cardinal::W]
         .into_iter()
         .map(|side| (SlotID::new(cell, side), side))
         .filter(|&(slot, _)| Some(slot) != entered)
         .collect();
     let entered = entered.filter(|_| exits.len() == 3);
+    // The share covered of the distance between the entry slot and a side: a
+    // whole cell for the side opposite, half a cell for the others.
+    let distance = |from: Vec2, side: Cardinal| 0.5 - (from - cell.get_vec2()).dot(side.get_vec2());
+    let progress = |side: Cardinal| {
+        entered.map_or(0.0, |entered| {
+            (1.0 - distance(point, side) / distance(entered.position(), side)).clamp(0.0, 1.0)
+        })
+    };
     StrokeGuides {
-        chords: entered
-            .iter()
-            .flat_map(|entered| {
-                exits
-                    .iter()
-                    .map(|(exit, _)| [entered.position().into(), exit.position().into()])
-            })
-            .collect(),
         exits: exits
             .iter()
-            .map(|(exit, side)| StrokeExit {
+            .map(|&(exit, side)| StrokeExit {
                 at: exit.position().into(),
                 toward: side.get_vec2().into(),
+                progress: progress(side),
             })
             .collect(),
     }
@@ -512,14 +516,17 @@ mod tests {
     }
 
     #[test]
-    fn guides_show_the_tracks_a_cell_can_get_from_where_it_was_entered() {
+    fn guides_show_the_ways_on_and_how_far_along_each_the_pointer_is() {
         let cell = CellID::new(1, 0, 0);
-        // Where a gesture starts there is no track to show, only ways out.
-        let start = stroke_guides(cell, None);
-        assert!(start.chords.is_empty());
-        assert_eq!(start.exits.len(), 4);
-        // Entered from the west: straight on, or a diagonal either way.
-        let entered = stroke_guides(cell, Some(SlotID::new(cell, Cardinal::W)));
+        let west = SlotID::new(cell, Cardinal::W);
+        let progress = |guides: &StrokeGuides| -> Vec<f32> {
+            guides.exits.iter().map(|exit| exit.progress).collect()
+        };
+        // Where a gesture starts every side leads on, and none lays a track.
+        let start = stroke_guides(Vec2::new(1.2, 0.3), 0, None);
+        assert_eq!(progress(&start), [0.0; 4]);
+        // Entered from the west: north, east and south lead on.
+        let entered = stroke_guides(Vec2::new(1.0, 0.0), 0, Some(west));
         let exits: Vec<(Point, Point)> = entered
             .exits
             .iter()
@@ -533,14 +540,17 @@ mod tests {
                 ([1.0, -0.5], [0.0, -1.0])
             ]
         );
-        assert_eq!(
-            entered.chords,
-            [
-                [[0.5, 0.0], [1.0, 0.5]],
-                [[0.5, 0.0], [1.5, 0.0]],
-                [[0.5, 0.0], [1.0, -0.5]]
-            ]
-        );
+        // In the middle of the cell the straight is half laid, and the
+        // diagonals, whose sides are no nearer than at the entry, not at all.
+        assert_eq!(progress(&entered), [0.0, 0.5, 0.0]);
+        // Halfway from the entry to the north side, the diagonal that way is
+        // half laid too, and the other one still not.
+        let north = stroke_guides(Vec2::new(1.0, 0.25), 0, Some(west));
+        assert_eq!(progress(&north), [0.5, 0.5, 0.0]);
+        // Close to a side its track is nearly whole.
+        let straight = |x: f32| stroke_guides(Vec2::new(x, 0.0), 0, Some(west)).exits[1].progress;
+        assert!(straight(1.49) > 0.98);
+        assert!(straight(0.51) < 0.02);
     }
 
     #[test]

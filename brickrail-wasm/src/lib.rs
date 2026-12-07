@@ -8,7 +8,6 @@
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{self, GestureEnd, SlotID};
 use brickrail_core::layout::{Layout, LayoutChange};
-use brickrail_core::primitives::CellID;
 use glam::Vec2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -135,12 +134,16 @@ pub fn stroke(start: &str, crossed: &str, end: &str) -> Result<String, String> {
     Ok(json(&geometry::stroke(&start, &crossed, &end)))
 }
 
-/// The `StrokeGuides` for a drawing gesture whose pointer is in a `CellID`,
-/// having entered it by an `Option<SlotID>`.
+/// The `StrokeGuides` for a drawing gesture whose pointer is at a point,
+/// having entered its cell by an `Option<SlotID>`.
 #[wasm_bindgen(js_name = strokeGuides)]
-pub fn stroke_guides(cell: &str, entered: &str) -> Result<String, String> {
-    let (cell, entered): (CellID, Option<SlotID>) = (parse(cell)?, parse(entered)?);
-    Ok(json(&geometry::stroke_guides(cell, entered)))
+pub fn stroke_guides(x: f32, y: f32, layer: i32, entered: &str) -> Result<String, String> {
+    let entered: Option<SlotID> = parse(entered)?;
+    Ok(json(&geometry::stroke_guides(
+        Vec2::new(x, y),
+        layer,
+        entered,
+    )))
 }
 
 #[cfg(test)]

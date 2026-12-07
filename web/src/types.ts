@@ -8,8 +8,7 @@ export type CellID = { x: number; y: number; l: number };
 export type SlotID = { cell: CellID; side: string };
 export type GestureEnd = { cell: CellID; track: TrackID | null };
 export type StrokeGuides = {
-  chords: [Point, Point][];
-  exits: { at: Point; toward: Point }[];
+  exits: { at: Point; toward: Point; progress: number }[];
 };
 export type Stroke = {
   runs: TrackID[][];
