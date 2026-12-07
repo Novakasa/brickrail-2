@@ -15,6 +15,7 @@ import type {
   Result,
   SlotID,
   Stroke,
+  TrackEnd,
   StrokeGuides,
   TrackID,
 } from "./types";
@@ -34,6 +35,8 @@ export class Session {
 
   private preview: LayoutMirror | null = null;
   private cachedView: LayoutView | null = null;
+  /** The track end the previewed edit may still go on from. */
+  private open: TrackEnd | null = null;
 
   private constructor(
     private host: Host,
@@ -59,12 +62,21 @@ export class Session {
     this.onChange();
   }
 
-  /** The layout to draw: the preview while an edit is in progress. */
+  /**
+   * The layout to draw: the preview while an edit is in progress, without
+   * the dead end at the track end the edit left open, if it did.
+   */
   view(): LayoutView {
-    this.cachedView ??= JSON.parse(
-      (this.preview ?? this.mirror).view(),
-    ) as LayoutView;
-    return this.cachedView;
+    if (this.cachedView) return this.cachedView;
+    const view = JSON.parse((this.preview ?? this.mirror).view()) as LayoutView;
+    if (this.preview && this.open) {
+      const { track, slot } = this.open;
+      const at = JSON.stringify(slot);
+      view.dead_ends = view.dead_ends.filter(
+        (end) => end.track !== track || JSON.stringify(end.slot) !== at,
+      );
+    }
+    return (this.cachedView = view);
   }
 
   /**
@@ -79,11 +91,13 @@ export class Session {
 
   /**
    * Shows the layout as `command` would leave it, or the true layout for
-   * `null` or a command that would be rejected.
+   * `null` or a command that would be rejected. An edit that may still go
+   * on from a track end names it as `open`: it shows no dead end.
    */
-  setPreview(command: LayoutCommand | null) {
+  setPreview(command: LayoutCommand | null, open: TrackEnd | null = null) {
     this.preview?.free();
     this.preview = null;
+    this.open = open;
     this.rejection = null;
     if (command) {
       const resolved: Result<LayoutChange[], Rejection> = JSON.parse(

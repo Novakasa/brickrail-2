@@ -288,16 +288,57 @@ pub struct ConnectionView {
     pub shape: Option<ConnectionShape>,
 }
 
+/// How far a dead end's rail runs from its track's centre.
+const DEAD_END_LENGTH: f32 = 0.25;
+
+/// An end of a track with no connection, as a renderer draws it: rail from
+/// the track's centre at `from` along the chord toward `slot`, to a buffer
+/// stop at `to`.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct DeadEnd {
+    pub track: TrackID,
+    pub slot: SlotID,
+    pub from: Point,
+    pub to: Point,
+}
+
 /// The layout as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct LayoutView {
     pub tracks: Vec<TrackView>,
     pub connections: Vec<ConnectionView>,
+    pub dead_ends: Vec<DeadEnd>,
 }
 
 impl Layout {
     pub fn view(&self) -> LayoutView {
+        let connected: Vec<(TrackID, Cardinal)> = self
+            .connections
+            .iter()
+            .flat_map(|conn| [conn.track_a, conn.track_b])
+            .map(|end| (end.track, end.to_cardinal()))
+            .collect();
+        let dead_ends = self
+            .tracks
+            .iter()
+            .flat_map(|&track| {
+                let (a, b) = track.orientation.get_cardinals();
+                [(track, a), (track, b)]
+            })
+            .filter(|end| !connected.contains(end))
+            .map(|(track, side)| {
+                let from = track_centre(track);
+                let slot = SlotID::new(track.cell, side);
+                DeadEnd {
+                    track,
+                    slot,
+                    from: from.into(),
+                    to: (from + DEAD_END_LENGTH * (slot.position() - from).normalize()).into(),
+                }
+            })
+            .collect();
         LayoutView {
+            dead_ends,
             tracks: self
                 .tracks
                 .iter()
@@ -564,6 +605,34 @@ mod tests {
         assert_eq!(track_joining(west, west), None);
         let far = SlotID::new(CellID::new(3, 0, 0), Cardinal::E);
         assert_eq!(track_joining(west, far), None);
+    }
+
+    #[test]
+    fn track_ends_with_no_connection_are_dead_ends() {
+        let mut layout = Layout::default();
+        let diagonal = track(1, 0, Orientation::NW);
+        layout.add_track(ew(0, 0));
+        layout.add_track(diagonal);
+        layout
+            .add_connection(ew(0, 0).get_connection_to(diagonal).unwrap())
+            .unwrap();
+
+        // The two ends that meet are connected; the outer two are not, and
+        // each runs a quarter cell from its track's centre toward its slot.
+        let dead_ends = layout.view().dead_ends;
+        assert_eq!(dead_ends.len(), 2);
+        assert!(dead_ends.contains(&DeadEnd {
+            track: ew(0, 0),
+            slot: SlotID::new(CellID::new(0, 0, 0), Cardinal::W),
+            from: [0.0, 0.0],
+            to: [-0.25, 0.0],
+        }));
+        let along = DEAD_END_LENGTH / core::f32::consts::SQRT_2;
+        let north = dead_ends
+            .iter()
+            .find(|end| end.from == [0.75, 0.25])
+            .unwrap();
+        assert!((Vec2::from(north.to) - Vec2::new(0.75 + along, 0.25 + along)).length() < 1e-5);
     }
 
     #[test]

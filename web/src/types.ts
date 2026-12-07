@@ -6,6 +6,8 @@ export type TrackID = string;
 export type Point = [number, number];
 export type CellID = { x: number; y: number; l: number };
 export type SlotID = { cell: CellID; side: string };
+/** One end of a track: the track and the slot the end is at. */
+export type TrackEnd = { track: TrackID; slot: SlotID };
 export type GestureEnd = { cell: CellID; track: TrackID | null };
 export type StrokeGuides = {
   exits: { at: Point; toward: Point; progress: number }[];
@@ -46,4 +48,5 @@ export type ConnectionShape = {
 export type LayoutView = {
   tracks: { id: TrackID; centre: Point; ends: [Point, Point] }[];
   connections: { id: unknown; shape: ConnectionShape | null }[];
+  dead_ends: { track: TrackID; slot: SlotID; from: Point; to: Point }[];
 };

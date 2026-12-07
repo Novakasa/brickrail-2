@@ -119,27 +119,49 @@ export function draw(
   }
   ctx.stroke();
 
-  // Connections are the rail.
-  ctx.strokeStyle = "#2b2b2b";
-  ctx.lineWidth = 0.16;
-  ctx.lineCap = "round";
-  ctx.beginPath();
+  // Connections are the rail: an outer part, and an inner part over it. All
+  // outer parts go below all inner ones, so that where connections share a
+  // track, as at a switch, their inner parts run into one another with no
+  // outer edge between them.
+  const rail = new Path2D();
   for (const { shape } of view.connections) {
     if (!shape) continue;
-    ctx.moveTo(...shape.from);
+    rail.moveTo(...shape.from);
     if (shape.radius > 0) {
-      ctx.arcTo(...shape.corner, ...shape.to, shape.radius);
+      rail.arcTo(...shape.corner, ...shape.to, shape.radius);
     }
-    ctx.lineTo(...shape.to);
+    rail.lineTo(...shape.to);
   }
-  ctx.stroke();
-
-  ctx.fillStyle = "#2b2b2b";
-  for (const track of view.tracks) {
-    ctx.beginPath();
-    ctx.arc(...track.centre, 0.07, 0, 2 * Math.PI);
-    ctx.fill();
+  // A track end with no connection: a short piece of rail, cut off square
+  // at a buffer stop, a bar across it.
+  const stubs = new Path2D();
+  const stops = new Path2D();
+  for (const { from, to } of view.dead_ends) {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const along = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+    // Started a little before the centre, over the rail that ends there, so
+    // that no seam shows between the two.
+    stubs.moveTo(from[0] - along[0] * 0.05, from[1] - along[1] * 0.05);
+    stubs.lineTo(...to);
+    const across = [-along[1] * 0.17, along[0] * 0.17];
+    stops.moveTo(to[0] + across[0], to[1] + across[1]);
+    stops.lineTo(to[0] - across[0], to[1] - across[1]);
   }
+  const strokeRail = () => {
+    ctx.lineCap = "round";
+    ctx.stroke(rail);
+    ctx.lineCap = "butt";
+    ctx.stroke(stubs);
+  };
+  ctx.strokeStyle = "#2b2b2b";
+  ctx.lineWidth = 0.24;
+  strokeRail();
+  ctx.strokeStyle = "#a9a497";
+  ctx.lineWidth = 0.1;
+  strokeRail();
+  ctx.strokeStyle = "#2b2b2b";
+  ctx.lineWidth = 0.1;
+  ctx.stroke(stops);
 
   // What the gesture in progress can do next: on each slot whose crossing
   // takes it on, a triangle pointing the way across. Each is a progress bar:

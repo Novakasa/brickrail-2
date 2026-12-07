@@ -49,6 +49,8 @@ export class DrawTool implements Tool {
     at: Point;
     /** The existing track a release here would run into, if any. */
     joined: TrackID | null;
+    /** The last track of the stroke so far, which it goes on from. */
+    head: TrackID | null;
     /** Whether the stroke lays a track that was not there before. */
     laid: boolean;
     /** The command last previewed, to preview only what is new. */
@@ -69,6 +71,7 @@ export class DrawTool implements Tool {
       end: start,
       at: point,
       joined: null,
+      head: null,
       laid: false,
       previewed: "null",
     };
@@ -85,10 +88,13 @@ export class DrawTool implements Tool {
     // The preview leaves out running into the track under the pointer: that
     // happens on release, and until then the track is only highlighted.
     const command = this.command(false);
-    const key = JSON.stringify(command);
+    // The stroke goes on from its last track, at the slot it crossed last.
+    const slot = gesture.crossed[gesture.crossed.length - 1];
+    const open = gesture.head && slot ? { track: gesture.head, slot } : null;
+    const key = JSON.stringify([command, open]);
     if (key === gesture.previewed) return;
     gesture.previewed = key;
-    this.session.setPreview(command);
+    this.session.setPreview(command, open);
   }
 
   up() {
@@ -132,6 +138,7 @@ export class DrawTool implements Tool {
     // and not when it is connected already.
     const joins = this.session.differ(asCommand(whole.runs), asCommand(bare.runs));
     gesture.joined = joins ? whole.joined : null;
+    gesture.head = bare.runs[bare.runs.length - 1]?.at(-1) ?? null;
     const { runs, continued } = released ? whole : bare;
     gesture.laid = runs.flat().some((track) => track !== continued);
     return asCommand(runs);
