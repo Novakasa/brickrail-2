@@ -34,7 +34,7 @@ Full rules: the `driftless:conventions` skill.
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
 | Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | deferred | 2026-11-24 | Versioned JSON layout file with a sibling state file, owned by the simulation's host. | [architecture](design/architecture.md) |
-| Property-based testing | deferred | 2026-11-25 | Hand-built fixtures and an in-memory harness with invariant checks exist; proptest generators go on top of them. | [property-testing](property-testing.md) |
+| Soak runs and generated inputs | deferred | 2026-12-06 | Fixtures, both harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, and generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
 
 ### Hosts and UI
 
@@ -66,10 +66,13 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Throwaway canvas over the editor, before the real web UI, to learn the gestures, their granularity and what a preview has to return | Layout model and layout commands |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
-| 2026-12-05 | Random command sequences over the fixtures checking mirror equality, undo as identity and layout validity, once proptest generators exist | Property-based testing |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
 | 2026-12-05 | Removing the marker on a block endpoint cascades to removing the block, by the editing design's rule; whether that is the right gesture is for the canvas | Layout model and layout commands |
 | 2026-12-05 | Cost bound for plan alternatives: how much costlier than the cheapest path a leg the planner commits may be | Plans, destinations, strategies |
 | 2026-12-05 | The planner may reverse in place rather than wait for a held direct route; the fixed reversal cost of ten tracks that weighs this is open | Plans, destinations, strategies |
 | 2026-12-05 | In-block reversal, a leg from a logical block to its reversed twin completed by the enter marker seen again on the way out, needs a place in the design | Simulation (leg queue, position, state events) |
 | 2026-12-05 | Schedule entries may each gain a departure time, a timetable, which random order cannot carry; schedule and random stay separate policies | Plans, destinations, strategies |
+| 2026-12-06 | Seeded soak test: wandering trains on each fixture for many ticks, harness invariants checked after every input | Soak runs and generated inputs |
+| 2026-12-06 | Progress check in the soak run, every train keeps arriving, once deadlock detection is settled | Soak runs and generated inputs |
+| 2026-12-06 | The layout's validity check and the strategy check cover the destinations of schedule policies only; a random policy may name a destination the layout lacks | Layout model and layout commands |
+| 2026-12-06 | Start soak runs from layouts an edit walk has made, beside the fixtures | Soak runs and generated inputs |

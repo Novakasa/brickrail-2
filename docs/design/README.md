@@ -24,3 +24,7 @@ rewrite, never append. Spec: `driftless:design`.
 - **Train simulation** — moves trains safely across a layout: markers, blocks
   and legs; the leg queue, locking and planning; the driver that executes legs
   on hardware or virtually. ([train-simulation.md](train-simulation.md))
+- **Testing** — boundary tests on the pure core through fixtures and
+  in-memory harnesses, the invariants checked between inputs, and the
+  scenarios, soak runs and generated inputs that drive them.
+  ([testing.md](testing.md))

@@ -14,7 +14,7 @@ use crate::time::Time;
 /// The `step`-th output of splitmix64 seeded with `seed`: a small
 /// deterministic generator, enough to pick blocks, whose state is the seed
 /// and the step rather than a value carried along.
-fn splitmix64(seed: u64, step: u64) -> u64 {
+pub(crate) fn splitmix64(seed: u64, step: u64) -> u64 {
     let state = seed.wrapping_add(0x9E37_79B9_7F4A_7C15u64.wrapping_mul(step + 1));
     let mut z = state;
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);

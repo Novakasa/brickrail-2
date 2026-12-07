@@ -1,7 +1,7 @@
 //! Fixtures and in-memory hosts for exercising the core without a real
 //! host: hand-built layouts, a harness that wires a simulation to virtual
-//! drivers and routes between them, and an editing client that mirrors the
-//! editor and checks it stays in step.
+//! drivers and routes between them, an editing client that mirrors the
+//! editor and checks it stays in step, and the edit walk that drives it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +19,8 @@ use crate::simulation::{
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::{SpeedProfile, VirtualDriver};
+
+pub mod edit_walk;
 
 pub fn ew(x: i32, y: i32) -> TrackID {
     TrackID::new(CellID::new(x, y, 0), Orientation::EW)
