@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["brickrail-core"]
+members = ["brickrail-core", "brickrail-wasm"]
 
 [profile.dev]
 opt-level = 1

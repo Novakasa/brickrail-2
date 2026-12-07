@@ -1,0 +1,183 @@
+//! The WebAssembly wrapper: the core's editor, layout mirror and geometry
+//! queries as the web UI calls them. Values cross the boundary as JSON, the
+//! same encoding the socket to a native host uses. No logic lives here.
+//!
+//! A malformed argument is an `Err` and reaches JavaScript as an exception. A
+//! rejected command is an answer, not an error: it comes back as data.
+
+use brickrail_core::editing::{self, LayoutCommand};
+use brickrail_core::geometry::{self, SlotID};
+use brickrail_core::layout::{Layout, LayoutChange};
+use glam::Vec2;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use wasm_bindgen::prelude::*;
+
+fn parse<T: DeserializeOwned>(json: &str) -> Result<T, String> {
+    serde_json::from_str(json).map_err(|error| error.to_string())
+}
+
+fn json<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).expect("core values serialize to JSON")
+}
+
+/// The authoritative layout and its history: what the browser embeds when it
+/// is the host that owns the layout.
+#[wasm_bindgen]
+pub struct Editor {
+    inner: editing::Editor,
+}
+
+#[wasm_bindgen]
+impl Editor {
+    /// Starts editing an empty layout.
+    #[wasm_bindgen(constructor)]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Editor {
+        Editor {
+            inner: editing::Editor::new(Layout::default()),
+        }
+    }
+
+    /// The layout as it stands: the snapshot a mirror starts from.
+    pub fn layout(&self) -> String {
+        json(self.inner.layout())
+    }
+
+    /// Resolves and applies a `LayoutCommand`. Answers a
+    /// `Result<EditResponse, Rejection>`.
+    pub fn command(&mut self, command: &str) -> Result<String, String> {
+        let command: LayoutCommand = parse(command)?;
+        Ok(json(&self.inner.command(command)))
+    }
+}
+
+/// A layout that changes only by applying layout changes, with the queries
+/// the UI runs against it.
+#[wasm_bindgen]
+pub struct LayoutMirror {
+    layout: Layout,
+}
+
+#[wasm_bindgen]
+impl LayoutMirror {
+    /// Starts from a layout snapshot.
+    #[wasm_bindgen(constructor)]
+    pub fn new(layout: &str) -> Result<LayoutMirror, String> {
+        Ok(LayoutMirror {
+            layout: parse(layout)?,
+        })
+    }
+
+    /// Applies a list of `LayoutChange`s in order.
+    pub fn apply(&mut self, changes: &str) -> Result<(), String> {
+        let changes: Vec<LayoutChange> = parse(changes)?;
+        self.layout
+            .apply_all(&changes)
+            .map_err(|error| format!("the mirror is out of step: {error:?}"))
+    }
+
+    /// Resolves a `LayoutCommand` without applying it. Answers a
+    /// `Result<Vec<LayoutChange>, Rejection>`.
+    pub fn resolve(&self, command: &str) -> Result<String, String> {
+        let command: LayoutCommand = parse(command)?;
+        Ok(json(&editing::resolve(&self.layout, &command)))
+    }
+
+    /// The layout as it would be after a list of `LayoutChange`s.
+    pub fn preview(&self, changes: &str) -> Result<LayoutMirror, String> {
+        let changes: Vec<LayoutChange> = parse(changes)?;
+        let layout = self
+            .layout
+            .preview(&changes)
+            .map_err(|error| format!("the changes do not fit the mirror: {error:?}"))?;
+        Ok(LayoutMirror { layout })
+    }
+
+    /// The layout as a renderer draws it: a `LayoutView`.
+    pub fn view(&self) -> String {
+        json(&self.layout.view())
+    }
+
+    /// The id of the track nearest a point, within `max_distance`.
+    #[wasm_bindgen(js_name = nearestTrack)]
+    pub fn nearest_track(&self, x: f32, y: f32, layer: i32, max_distance: f32) -> Option<String> {
+        self.layout
+            .nearest_track(Vec2::new(x, y), layer, max_distance)
+            .map(|track| track.to_string())
+    }
+}
+
+/// The `SlotID`s a straight pointer movement crosses, in order.
+#[wasm_bindgen(js_name = slotsCrossed)]
+pub fn slots_crossed(x0: f32, y0: f32, x1: f32, y1: f32, layer: i32) -> String {
+    json(&geometry::slots_crossed(
+        Vec2::new(x0, y0),
+        Vec2::new(x1, y1),
+        layer,
+    ))
+}
+
+/// The tracks a list of picked `SlotID`s lays: a list of runs of track ids,
+/// each track connected to the one before it.
+#[wasm_bindgen(js_name = runsThrough)]
+pub fn runs_through(slots: &str) -> Result<String, String> {
+    let slots: Vec<SlotID> = parse(slots)?;
+    Ok(json(&geometry::runs_through(&slots)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn value(json: &str) -> Value {
+        serde_json::from_str(json).unwrap()
+    }
+
+    /// A drag across two cells becomes one command; the mirror previews it,
+    /// the editor applies it, and the mirror follows by the editor's changes.
+    #[test]
+    fn a_drawn_run_reaches_the_mirror_through_the_editor() {
+        let mut editor = Editor::new();
+        let mut mirror = LayoutMirror::new(&editor.layout()).unwrap();
+
+        let slots = slots_crossed(-1.0, 0.3, 2.0, 0.3, 0);
+        let runs = value(&runs_through(&slots).unwrap());
+        let tracks = runs[0].as_array().unwrap();
+        assert_eq!((runs.as_array().unwrap().len(), tracks.len()), (1, 2));
+        let command = json!({ "AddTracks": tracks }).to_string();
+
+        let resolved = value(&mirror.resolve(&command).unwrap());
+        let preview = mirror.preview(&resolved["Ok"].to_string()).unwrap();
+        assert_eq!(
+            value(&preview.view())["tracks"].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(value(&mirror.view())["tracks"].as_array().unwrap().len(), 0);
+
+        let response = value(&editor.command(&command).unwrap());
+        assert_eq!(response["Ok"]["can_undo"], true);
+        mirror
+            .apply(&response["Ok"]["changes"].to_string())
+            .unwrap();
+        assert_eq!(mirror.view(), preview.view());
+        assert_eq!(
+            value(&mirror.view())["connections"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let picked = mirror.nearest_track(0.1, 0.1, 0, 0.5).unwrap();
+        assert_eq!(picked, tracks[0]);
+    }
+
+    #[test]
+    fn a_rejection_is_an_answer() {
+        let mut editor = Editor::new();
+        let response = value(&editor.command("\"Undo\"").unwrap());
+        assert_eq!(response["Err"], "NothingToUndo");
+    }
+}

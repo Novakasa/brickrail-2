@@ -38,6 +38,8 @@
           buildInputs = [
             rustToolchain
             pkgs.nodejs
+            # Must match the wasm-bindgen version in brickrail-wasm.
+            pkgs.wasm-bindgen-cli
             pkgs.markdownlint-cli2
           ]
           ++ lib.optionals isLinux (

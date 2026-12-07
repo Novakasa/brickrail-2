@@ -3,6 +3,7 @@
 
 pub mod driver;
 pub mod editing;
+pub mod geometry;
 pub mod layout;
 pub mod leg_graph;
 pub mod leg_progress;

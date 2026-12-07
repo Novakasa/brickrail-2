@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>brickrail</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; }
+      #toolbar { position: fixed; top: 8px; left: 8px; display: flex; gap: 4px; align-items: center; }
+      #toolbar button { padding: 6px 12px; }
+      #toolbar button[aria-pressed="true"] { background: #234; color: #fff; }
+      #status { margin-left: 8px; color: #a33; }
+      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <div id="toolbar"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

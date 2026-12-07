@@ -7,4 +7,5 @@ Pybricks hubs over Bluetooth.
 - Decisions and reasoning: [`docs/rfc/`](docs/rfc/)
 - Current state and todos: [`docs/STATUS.md`](docs/STATUS.md)
 
-Build and test with `nix develop -c cargo test`.
+Build and test with `nix develop -c cargo test`. Run the web UI with
+`nix develop -c npm --prefix web run dev` after `npm --prefix web install`.

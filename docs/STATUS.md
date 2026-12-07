@@ -21,14 +21,14 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Tech stack reset | active | 2026-11-25 | The core's simulation, state mirror, planner, strategies and virtual driver exist with tests; the hosts and the UI are rebuilt from the design next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
+| Tech stack reset | active | 2026-12-07 | The core runs in the browser through the wasm wrapper under a first web UI that draws and erases track; control mode in the browser, then the host library and daemon, come next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
 
 ### Core
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-05 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | deferred | 2026-11-24 | Snapping, picking, sections and position interpolation as core queries. | [architecture](design/architecture.md) |
+| Editor geometry queries | active | 2026-12-07 | Connection shapes, the layout view, the slots a pointer movement crosses, the runs of tracks picked slots lay and nearest-track picking exist; sections and interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-05 | State events cover positions, legs, locks, plans and strategy runtime, so the mirror holds all of control state. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
@@ -43,9 +43,9 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | deferred | 2026-11-24 | TypeScript UI over the wasm core: Canvas2D layout, React panels. | [architecture](design/architecture.md) |
-| wasm wrapper | deferred | 2026-11-24 | A cdylib exposing mirror, geometry and layout commands with generated TypeScript types. | [architecture](design/architecture.md) |
-| Dev shell | deferred | 2026-11-24 | Rust with the wasm32 target and Node are in; wasm-bindgen-cli and Tauri build deps follow their crates. | |
+| Web UI | active | 2026-12-07 | A Vite and TypeScript page draws the layout view on Canvas2D and edits it with experimental draw and erase tools through a host interface the browser implements; React panels wait until the gestures settle. | [architecture](design/architecture.md) |
+| wasm wrapper | active | 2026-12-07 | Exposes the editor, the layout mirror and geometry queries with JSON across the boundary; the TypeScript types are written by hand. | [architecture](design/architecture.md) |
+| Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
 ## Inbox
 
@@ -64,7 +64,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-04 | Switches exist only as connection fan-out: no switch hardware configuration in the layout, no switch instruction in the driver, nothing for the editor to expose | Layout model and layout commands |
 | 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
-| 2026-12-05 | Throwaway canvas over the editor, before the real web UI, to learn the gestures, their granularity and what a preview has to return | Layout model and layout commands |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
 | 2026-12-05 | Removing the marker on a block endpoint cascades to removing the block, by the editing design's rule; whether that is the right gesture is for the canvas | Layout model and layout commands |
@@ -76,3 +75,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-06 | Progress check in the soak run, every train keeps arriving, once deadlock detection is settled | Soak runs and generated inputs |
 | 2026-12-06 | The layout's validity check and the strategy check cover the destinations of schedule policies only; a random policy may name a destination the layout lacks | Layout model and layout commands |
 | 2026-12-06 | Start soak runs from layouts an edit walk has made, beside the fixtures | Soak runs and generated inputs |
+| 2026-12-07 | A drawn run connects only its own tracks: a branch drawn from the slot of an existing track stays unconnected unless the drag starts on that track | Layout model and layout commands |
+| 2026-12-07 | Generate the TypeScript types from the core in place of the hand-written `web/src/types.ts` | wasm wrapper |
+| 2026-12-07 | The wasm module is 640 kB unoptimized; run wasm-opt in the build once size matters | wasm wrapper |
+| 2026-12-07 | The draw gesture lays a track only in cells the pointer crosses two sides of, so the cells a drag starts and ends in get none; whether the ends should lay a track is open | Web UI |
+| 2026-12-07 | A drag that leaves a cell by the side it came in through lays two unconnected tracks in that cell; whether doubling back should take the earlier track away instead is open | Web UI |
+| 2026-12-07 | The canvas is capped at 3 megapixels because Vivaldi (Chromium 156, hardware-accelerated canvas through ANGLE on OpenGL, Intel Arc with Mesa, Wayland at scale 1.5) stalled for up to 800 ms per frame presenting a 6.8 megapixel one while the page's own code took 2 ms; whether another browser or GPU backend stalls too, and whether the cap can rise or go, is open | Web UI |

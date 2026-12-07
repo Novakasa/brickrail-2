@@ -1,0 +1,15 @@
+{
+  "name": "brickrail-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "wasm": "cargo build -p brickrail-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/wasm ../target/wasm32-unknown-unknown/release/brickrail_wasm.wasm",
+    "dev": "npm run wasm && vite",
+    "build": "npm run wasm && tsc && vite build",
+    "check": "tsc"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0"
+  }
+}

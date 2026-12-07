@@ -33,7 +33,7 @@ impl CellID {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Cardinal {
     N,
     S,
@@ -102,6 +102,17 @@ impl Orientation {
             Orientation::SW => (Cardinal::S, Cardinal::W),
             Orientation::EW => (Cardinal::E, Cardinal::W),
         }
+    }
+
+    /// The orientation joining the slots on two sides of a cell, if the sides
+    /// differ.
+    pub fn from_cardinals(a: Cardinal, b: Cardinal) -> Option<Self> {
+        [Self::NS, Self::NE, Self::NW, Self::SE, Self::SW, Self::EW]
+            .into_iter()
+            .find(|orientation| {
+                let cardinals = orientation.get_cardinals();
+                cardinals == (a, b) || cardinals == (b, a)
+            })
     }
 
     /// Returns which direction (First/Last) faces the given cardinal, if any.
