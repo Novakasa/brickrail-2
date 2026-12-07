@@ -75,9 +75,13 @@ const screenPoint = (event: PointerEvent | WheelEvent): Point => [
   event.offsetY,
 ];
 
-// One gesture at a time. The middle button pans whatever tool is active; the
-// primary button, a finger or a pen works the tool, and pans under the Pan
-// tool, which is how a device without a middle button moves the view.
+// The primary button, a finger or a pen works the active tool, and pans
+// under the Pan tool, which is how a device without a middle button moves
+// the view. The middle button pans whatever tool is active, also in the
+// middle of a tool's gesture, which goes on where it was once the button is
+// let go: the layout stays put under the pointer while it pans.
+const PRIMARY = 1;
+const MIDDLE = 4;
 let gesture: { kind: "tool" | "pan"; last: Point } | null = null;
 canvas.addEventListener("pointerdown", (event) => {
   if (gesture || (event.button !== 0 && event.button !== 1)) return;
@@ -89,6 +93,10 @@ canvas.addEventListener("pointerdown", (event) => {
   if (tool) timed("input", () => tool.down(viewport.toLayout(gesture!.last)));
   render();
 });
+// A middle button pressed during a gesture raises no pointerdown of its own.
+canvas.addEventListener("mousedown", (event) => {
+  if (event.button === 1) event.preventDefault();
+});
 canvas.addEventListener("pointermove", (event) => {
   const point = screenPoint(event);
   if (!gesture) {
@@ -96,7 +104,14 @@ canvas.addEventListener("pointermove", (event) => {
     render();
     return;
   }
-  if (gesture.kind === "tool") {
+  if (gesture.kind === "tool" && !(event.buttons & PRIMARY)) {
+    // The primary button was let go while the middle one is still held: no
+    // pointerup comes yet, so the tool's gesture ends here and panning goes
+    // on.
+    timed("input", () => tools[active]?.up());
+    gesture.kind = "pan";
+  }
+  if (gesture.kind === "tool" && !(event.buttons & MIDDLE)) {
     timed("input", () => tools[active]?.move(viewport.toLayout(point)));
   } else {
     viewport.pan(point[0] - gesture.last[0], point[1] - gesture.last[1]);
