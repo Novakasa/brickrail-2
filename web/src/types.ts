@@ -4,7 +4,18 @@
 
 export type TrackID = string;
 export type Point = [number, number];
-export type SlotID = { cell: { x: number; y: number; l: number }; side: string };
+export type CellID = { x: number; y: number; l: number };
+export type SlotID = { cell: CellID; side: string };
+export type GestureEnd = { cell: CellID; track: TrackID | null };
+export type StrokeGuides = {
+  chords: [Point, Point][];
+  exits: { at: Point; toward: Point }[];
+};
+export type Stroke = {
+  runs: TrackID[][];
+  continued: TrackID | null;
+  joined: TrackID | null;
+};
 
 export type Layout = unknown;
 export type LayoutChange = unknown;

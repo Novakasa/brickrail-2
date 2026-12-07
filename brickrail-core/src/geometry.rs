@@ -53,14 +53,13 @@ impl SlotID {
 /// it does. A pointer picks a slot by crossing its side, so a movement along
 /// a row of cells picks the row's slots however far off the centres it runs.
 pub fn slots_crossed(from: Vec2, to: Vec2, layer: i32) -> Vec<SlotID> {
-    // Cell sides lie on the half-integers of each axis.
+    // Cell sides lie on the half-integers of each axis. A coordinate belongs
+    // to the cell it rounds to, so a movement crosses the sides between the
+    // cells its two ends round to: a pointer resting exactly on a side has
+    // crossed it or not, never neither on the way in and on the way out.
     let borders = |a: f32, b: f32| {
-        let (low, high) = (a.min(b), a.max(b));
-        let first = (low - 0.5).floor() as i32 + 1;
-        (first..)
-            .map(|k| (k, k as f32 + 0.5))
-            .take_while(move |&(_, border)| border < high)
-            .filter(move |&(_, border)| border > low)
+        let (a, b) = (a.round() as i32, b.round() as i32);
+        (a.min(b)..a.max(b)).map(|k| (k, k as f32 + 0.5))
     };
     let delta = to - from;
     let mut crossings: Vec<(f32, SlotID)> = Vec::new();
@@ -115,6 +114,121 @@ pub fn track_joining(a: SlotID, b: SlotID) -> Option<TrackID> {
     }
     None
 }
+
+/// Where the pointer is in a drawing gesture: the cell it is in and the
+/// existing track under it, if any.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct GestureEnd {
+    pub cell: CellID,
+    pub track: Option<TrackID>,
+}
+
+/// What a drawing gesture lays.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Stroke {
+    /// Runs of tracks, each track connected to the one before it.
+    pub runs: Vec<Vec<TrackID>>,
+    /// The existing track the gesture started on and continues from, if it
+    /// does.
+    pub continued: Option<TrackID>,
+    /// The existing track under the pointer that the gesture runs into, if
+    /// it does.
+    pub joined: Option<TrackID>,
+}
+
+/// The slots a track joins.
+fn slots_of(track: TrackID) -> [SlotID; 2] {
+    let (a, b) = track.orientation.get_cardinals();
+    [SlotID::new(track.cell, a), SlotID::new(track.cell, b)]
+}
+
+/// The existing track under an end of a gesture, with its far slot, if the
+/// slot crossed next to that end is one of the track's ends.
+fn reached(end: &GestureEnd, crossed: Option<&SlotID>) -> Option<(SlotID, TrackID)> {
+    let (track, &crossed) = end.track.zip(crossed)?;
+    let [a, b] = slots_of(track);
+    match crossed {
+        slot if slot == a => Some((b, track)),
+        slot if slot == b => Some((a, track)),
+        _ => None,
+    }
+}
+
+/// What a drawing gesture lays: from where the pointer went down, over the
+/// slots it has crossed since, to where it is. A cell gets a track once two
+/// of its slots are crossed, so the cells the gesture starts and ends in get
+/// none of their own. The existing track under the pointer at either end
+/// makes the exception: a gesture that leaves its first cell by an end of
+/// the track it started on continues from that track, and one that entered
+/// the cell it is in by an end of the track under the pointer runs into it,
+/// each as if the gesture had laid the track. Existing tracks passed on the
+/// way are nothing special.
+pub fn stroke(start: &GestureEnd, crossed: &[SlotID], end: &GestureEnd) -> Stroke {
+    let continued = reached(start, crossed.first());
+    let joined = reached(end, crossed.last());
+    let slots: Vec<SlotID> = continued
+        .map(|(far_end, _)| far_end)
+        .into_iter()
+        .chain(crossed.iter().copied())
+        .chain(joined.map(|(far_end, _)| far_end))
+        .collect();
+    Stroke {
+        runs: runs_through(&slots),
+        continued: continued.map(|(_, track)| track),
+        joined: joined.map(|(_, track)| track),
+    }
+}
+
+/// A slot whose crossing takes a drawing gesture on, with the direction the
+/// pointer crosses it in, out of its cell.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct StrokeExit {
+    pub at: Point,
+    pub toward: Point,
+}
+
+/// What a drawing gesture can do next from the cell the pointer is in, for a
+/// renderer to hint at.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct StrokeGuides {
+    /// The chords of the tracks the cell can get: from the slot the pointer
+    /// entered by to each of the others. Empty in the cell a gesture starts
+    /// in, which gets no track.
+    pub chords: Vec<[Point; 2]>,
+    /// The ways on: all of the cell's slots but the one entered by.
+    pub exits: Vec<StrokeExit>,
+}
+
+/// The guides for a gesture whose pointer is in `cell`, having entered it by
+/// crossing `entered`, or having started there for `None`.
+pub fn stroke_guides(cell: CellID, entered: Option<SlotID>) -> StrokeGuides {
+    let exits: Vec<(SlotID, Cardinal)> = [Cardinal::N, Cardinal::E, Cardinal::S, Cardinal::W]
+        .into_iter()
+        .map(|side| (SlotID::new(cell, side), side))
+        .filter(|&(slot, _)| Some(slot) != entered)
+        .collect();
+    let entered = entered.filter(|_| exits.len() == 3);
+    StrokeGuides {
+        chords: entered
+            .iter()
+            .flat_map(|entered| {
+                exits
+                    .iter()
+                    .map(|(exit, _)| [entered.position().into(), exit.position().into()])
+            })
+            .collect(),
+        exits: exits
+            .iter()
+            .map(|(exit, side)| StrokeExit {
+                at: exit.position().into(),
+                toward: side.get_vec2().into(),
+            })
+            .collect(),
+    }
+}
+
+/// How far from a track's chord a pointer still counts as on the track.
+const TRACK_REACH: f32 = 0.25;
 
 /// A track's centre: the midpoint of its chord.
 pub fn track_centre(track: TrackID) -> Vec2 {
@@ -205,6 +319,32 @@ impl Layout {
         }
     }
 
+    /// The end of a drawing gesture at `point`: its cell, and the track of
+    /// that cell whose chord the point is on, the nearest if several are.
+    pub fn gesture_end(&self, point: Vec2, layer: i32) -> GestureEnd {
+        let cell = CellID::new(point.x.round() as i32, point.y.round() as i32, layer);
+        let track = [
+            Orientation::NS,
+            Orientation::NE,
+            Orientation::NW,
+            Orientation::SE,
+            Orientation::SW,
+            Orientation::EW,
+        ]
+        .into_iter()
+        .map(|orientation| TrackID::new(cell, orientation))
+        .filter(|track| self.tracks.contains(track))
+        .map(|track| {
+            let (a, b) = track.slot_positions();
+            let along = ((point - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);
+            (track, point.distance(a + along * (b - a)))
+        })
+        .filter(|&(_, distance)| distance <= TRACK_REACH)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(track, _)| track);
+        GestureEnd { cell, track }
+    }
+
     /// The track on `layer` whose centre is nearest `point`, within
     /// `max_distance`.
     pub fn nearest_track(&self, point: Vec2, layer: i32, max_distance: f32) -> Option<TrackID> {
@@ -248,6 +388,18 @@ mod tests {
         // The same way back picks the same slots in reverse.
         let back = slots_crossed(Vec2::new(2.7, 0.45), Vec2::new(-0.2, 0.4), 0);
         assert_eq!(back, crossed.iter().rev().copied().collect::<Vec<_>>());
+        // A movement that stops exactly on a side and goes on from there
+        // crosses that side once.
+        let stopped = Vec2::new(1.5, 0.0);
+        let mut halves = slots_crossed(Vec2::new(-0.2, 0.0), stopped, 0);
+        halves.extend(slots_crossed(stopped, Vec2::new(2.7, 0.0), 0));
+        assert_eq!(
+            halves,
+            slots_crossed(Vec2::new(-0.2, 0.0), Vec2::new(2.7, 0.0), 0)
+        );
+        let mut back = slots_crossed(Vec2::new(2.7, 0.0), stopped, 0);
+        back.extend(slots_crossed(stopped, Vec2::new(-0.2, 0.0), 0));
+        assert_eq!(back, halves.iter().rev().copied().collect::<Vec<_>>());
         // Within one cell nothing is crossed.
         assert!(slots_crossed(Vec2::new(-0.4, 0.4), Vec2::new(0.4, -0.4), 0).is_empty());
     }
@@ -291,6 +443,104 @@ mod tests {
         // Back and forth over one track lays it once.
         let retraced = [slot(Cardinal::W), slot(Cardinal::E), slot(Cardinal::W)];
         assert_eq!(runs_through(&retraced), [vec![ew(0, 0)]]);
+    }
+
+    fn cell_end(x: i32, y: i32) -> GestureEnd {
+        GestureEnd {
+            cell: CellID::new(x, y, 0),
+            track: None,
+        }
+    }
+
+    #[test]
+    fn a_gesture_lays_track_only_in_cells_it_has_crossed() {
+        // From the middle of cell (0,0) to the middle of cell (3,0): the
+        // cells it starts and ends in get no track.
+        let crossed = slots_crossed(Vec2::new(0.1, 0.2), Vec2::new(3.0, -0.1), 0);
+        let drawn = stroke(&cell_end(0, 0), &crossed, &cell_end(3, 0));
+        assert_eq!(drawn.runs, [vec![ew(1, 0), ew(2, 0)]]);
+        assert_eq!((drawn.continued, drawn.joined), (None, None));
+        // Two cells are not enough for a track.
+        let crossed = slots_crossed(Vec2::new(0.1, 0.2), Vec2::new(1.0, 0.0), 0);
+        assert_eq!(
+            stroke(&cell_end(0, 0), &crossed, &cell_end(1, 0)),
+            Stroke::default()
+        );
+        assert_eq!(
+            stroke(&cell_end(0, 0), &[], &cell_end(0, 0)),
+            Stroke::default()
+        );
+    }
+
+    #[test]
+    fn a_gesture_continues_the_track_it_starts_on_and_joins_the_one_it_ends_on() {
+        let mut layout = Layout::default();
+        let branch = track(0, 0, Orientation::NE);
+        let join = track(2, 0, Orientation::NW);
+        layout.add_track(branch);
+        layout.add_track(join);
+
+        // The pointer is on a track only near its chord, in its own cell.
+        let start = layout.gesture_end(Vec2::new(0.2, 0.3), 0);
+        assert_eq!(start.track, Some(branch));
+        assert_eq!(layout.gesture_end(Vec2::new(-0.3, -0.3), 0).track, None);
+        let end = layout.gesture_end(Vec2::new(1.8, 0.2), 0);
+        assert_eq!(end.track, Some(join));
+
+        // Leaving by an end of the track under the press continues from it,
+        // and arriving by an end of the track under the pointer runs into it.
+        let east = |x| SlotID::new(CellID::new(x, 0, 0), Cardinal::E);
+        let drawn = stroke(&start, &[east(0), east(1)], &end);
+        assert_eq!(drawn.runs, [vec![branch, ew(1, 0), join]]);
+        assert_eq!((drawn.continued, drawn.joined), (Some(branch), Some(join)));
+
+        // A track the gesture only passes is nothing special: once the
+        // pointer has left the cell of `join` by the east, it lays its own.
+        let drawn = stroke(&start, &[east(0), east(1), east(2)], &cell_end(3, 0));
+        assert_eq!(drawn.runs, [vec![branch, ew(1, 0), ew(2, 0)]]);
+        assert_eq!(drawn.joined, None);
+
+        // By a side the track does not reach, the gesture starts and ends
+        // as in empty cells.
+        let south = |y| SlotID::new(CellID::new(0, y, 0), Cardinal::S);
+        let drawn = stroke(&start, &[south(0), south(-1)], &cell_end(0, -2));
+        assert_eq!(drawn.runs, [vec![ns(0, -1)]]);
+        assert_eq!(drawn.continued, None);
+        let up = stroke(&cell_end(0, -2), &[south(-1), south(0)], &start);
+        assert_eq!(up.runs, [vec![ns(0, -1)]]);
+        assert_eq!(up.joined, None);
+    }
+
+    #[test]
+    fn guides_show_the_tracks_a_cell_can_get_from_where_it_was_entered() {
+        let cell = CellID::new(1, 0, 0);
+        // Where a gesture starts there is no track to show, only ways out.
+        let start = stroke_guides(cell, None);
+        assert!(start.chords.is_empty());
+        assert_eq!(start.exits.len(), 4);
+        // Entered from the west: straight on, or a diagonal either way.
+        let entered = stroke_guides(cell, Some(SlotID::new(cell, Cardinal::W)));
+        let exits: Vec<(Point, Point)> = entered
+            .exits
+            .iter()
+            .map(|exit| (exit.at, exit.toward))
+            .collect();
+        assert_eq!(
+            exits,
+            [
+                ([1.0, 0.5], [0.0, 1.0]),
+                ([1.5, 0.0], [1.0, 0.0]),
+                ([1.0, -0.5], [0.0, -1.0])
+            ]
+        );
+        assert_eq!(
+            entered.chords,
+            [
+                [[0.5, 0.0], [1.0, 0.5]],
+                [[0.5, 0.0], [1.5, 0.0]],
+                [[0.5, 0.0], [1.0, -0.5]]
+            ]
+        );
     }
 
     #[test]

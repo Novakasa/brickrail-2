@@ -1,3 +1,4 @@
+import type { Highlight } from "./tools";
 import type { LayoutView, Point } from "./types";
 
 /**
@@ -46,6 +47,7 @@ export function draw(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
   view: LayoutView,
+  highlight: Highlight,
 ) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -89,6 +91,24 @@ export function draw(
   }
   ctx.stroke();
 
+  // What the active tool would act on: cells as a wash, tracks as a halo
+  // under their rail.
+  ctx.fillStyle = "#d2542c33";
+  for (const cell of highlight.cells) {
+    ctx.fillRect(cell.x - 0.5, cell.y - 0.5, 1, 1);
+  }
+  ctx.strokeStyle = "#d2542c";
+  ctx.lineWidth = 0.4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const track of view.tracks) {
+    if (!highlight.tracks.includes(track.id)) continue;
+    ctx.moveTo(...track.ends[0]);
+    ctx.lineTo(...track.ends[1]);
+  }
+  ctx.stroke();
+  ctx.lineCap = "butt";
+
   // Chords, so that a track with no connection still shows.
   ctx.strokeStyle = "#b9b1a0";
   ctx.lineWidth = 2 * pixel;
@@ -118,6 +138,25 @@ export function draw(
   for (const track of view.tracks) {
     ctx.beginPath();
     ctx.arc(...track.centre, 0.07, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+
+  // What the gesture in progress can do next: on each slot whose crossing
+  // takes it on, a triangle pointing the way across.
+  if (highlight.guides) {
+    const size = 16 * pixel;
+    ctx.fillStyle = "#d2542c";
+    ctx.beginPath();
+    for (const { at, toward } of highlight.guides.exits) {
+      // The base, its long side, lies on the cell side, centred on the
+      // slot; the tip points across.
+      const along = [toward[0] * size, toward[1] * size];
+      const across = [-along[1], along[0]];
+      ctx.moveTo(at[0] + along[0], at[1] + along[1]);
+      ctx.lineTo(at[0] + across[0], at[1] + across[1]);
+      ctx.lineTo(at[0] - across[0], at[1] - across[1]);
+      ctx.closePath();
+    }
     ctx.fill();
   }
 }

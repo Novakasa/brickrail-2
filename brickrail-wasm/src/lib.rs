@@ -6,8 +6,9 @@
 //! rejected command is an answer, not an error: it comes back as data.
 
 use brickrail_core::editing::{self, LayoutCommand};
-use brickrail_core::geometry::{self, SlotID};
+use brickrail_core::geometry::{self, GestureEnd, SlotID};
 use brickrail_core::layout::{Layout, LayoutChange};
+use brickrail_core::primitives::CellID;
 use glam::Vec2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -99,6 +100,12 @@ impl LayoutMirror {
         json(&self.layout.view())
     }
 
+    /// The `GestureEnd` at a point: its cell and the track under it, if any.
+    #[wasm_bindgen(js_name = gestureEnd)]
+    pub fn gesture_end(&self, x: f32, y: f32, layer: i32) -> String {
+        json(&self.layout.gesture_end(Vec2::new(x, y), layer))
+    }
+
     /// The id of the track nearest a point, within `max_distance`.
     #[wasm_bindgen(js_name = nearestTrack)]
     pub fn nearest_track(&self, x: f32, y: f32, layer: i32, max_distance: f32) -> Option<String> {
@@ -118,12 +125,22 @@ pub fn slots_crossed(x0: f32, y0: f32, x1: f32, y1: f32, layer: i32) -> String {
     ))
 }
 
-/// The tracks a list of picked `SlotID`s lays: a list of runs of track ids,
-/// each track connected to the one before it.
-#[wasm_bindgen(js_name = runsThrough)]
-pub fn runs_through(slots: &str) -> Result<String, String> {
-    let slots: Vec<SlotID> = parse(slots)?;
-    Ok(json(&geometry::runs_through(&slots)))
+/// The `Stroke` a drawing gesture lays, from the `GestureEnd` where the
+/// pointer went down, over the `SlotID`s crossed since, to the `GestureEnd`
+/// where it is.
+#[wasm_bindgen]
+pub fn stroke(start: &str, crossed: &str, end: &str) -> Result<String, String> {
+    let (start, end): (GestureEnd, GestureEnd) = (parse(start)?, parse(end)?);
+    let crossed: Vec<SlotID> = parse(crossed)?;
+    Ok(json(&geometry::stroke(&start, &crossed, &end)))
+}
+
+/// The `StrokeGuides` for a drawing gesture whose pointer is in a `CellID`,
+/// having entered it by an `Option<SlotID>`.
+#[wasm_bindgen(js_name = strokeGuides)]
+pub fn stroke_guides(cell: &str, entered: &str) -> Result<String, String> {
+    let (cell, entered): (CellID, Option<SlotID>) = (parse(cell)?, parse(entered)?);
+    Ok(json(&geometry::stroke_guides(cell, entered)))
 }
 
 #[cfg(test)]
@@ -142,10 +159,15 @@ mod tests {
         let mut editor = Editor::new();
         let mut mirror = LayoutMirror::new(&editor.layout()).unwrap();
 
-        let slots = slots_crossed(-1.0, 0.3, 2.0, 0.3, 0);
-        let runs = value(&runs_through(&slots).unwrap());
+        let crossed = slots_crossed(-1.0, 0.3, 2.0, 0.3, 0);
+        let (start, end) = (
+            mirror.gesture_end(-1.0, 0.3, 0),
+            mirror.gesture_end(2.0, 0.3, 0),
+        );
+        let drawn = value(&stroke(&start, &crossed, &end).unwrap());
+        let runs = drawn["runs"].as_array().unwrap();
         let tracks = runs[0].as_array().unwrap();
-        assert_eq!((runs.as_array().unwrap().len(), tracks.len()), (1, 2));
+        assert_eq!((runs.len(), tracks.len()), (1, 2));
         let command = json!({ "AddTracks": tracks }).to_string();
 
         let resolved = value(&mirror.resolve(&command).unwrap());

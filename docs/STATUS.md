@@ -28,7 +28,7 @@ Full rules: the `driftless:conventions` skill.
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-05 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | active | 2026-12-07 | Connection shapes, the layout view, the slots a pointer movement crosses, the runs of tracks picked slots lay and nearest-track picking exist; sections and interpolated train positions do not. | [architecture](design/architecture.md) |
+| Editor geometry queries | active | 2026-12-07 | Connection shapes, the layout view, the slots a pointer movement crosses, the stroke a drawing gesture lays, the track under a point and nearest-track picking exist; sections and interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-05 | State events cover positions, legs, locks, plans and strategy runtime, so the mirror holds all of control state. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
@@ -75,9 +75,8 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-06 | Progress check in the soak run, every train keeps arriving, once deadlock detection is settled | Soak runs and generated inputs |
 | 2026-12-06 | The layout's validity check and the strategy check cover the destinations of schedule policies only; a random policy may name a destination the layout lacks | Layout model and layout commands |
 | 2026-12-06 | Start soak runs from layouts an edit walk has made, beside the fixtures | Soak runs and generated inputs |
-| 2026-12-07 | A drawn run connects only its own tracks: a branch drawn from the slot of an existing track stays unconnected unless the drag starts on that track | Layout model and layout commands |
 | 2026-12-07 | Generate the TypeScript types from the core in place of the hand-written `web/src/types.ts` | wasm wrapper |
 | 2026-12-07 | The wasm module is 640 kB unoptimized; run wasm-opt in the build once size matters | wasm wrapper |
-| 2026-12-07 | The draw gesture lays a track only in cells the pointer crosses two sides of, so the cells a drag starts and ends in get none; whether the ends should lay a track is open | Web UI |
 | 2026-12-07 | A drag that leaves a cell by the side it came in through lays two unconnected tracks in that cell; whether doubling back should take the earlier track away instead is open | Web UI |
 | 2026-12-07 | The canvas is capped at 3 megapixels because Vivaldi (Chromium 156, hardware-accelerated canvas through ANGLE on OpenGL, Intel Arc with Mesa, Wayland at scale 1.5) stalled for up to 800 ms per frame presenting a 6.8 megapixel one while the page's own code took 2 ms; whether another browser or GPU backend stalls too, and whether the cap can rise or go, is open | Web UI |
+| 2026-12-07 | A pointer is on a track within a quarter cell of its chord, though the rail drawn follows the connections' arcs, which leave the chord near the slots; whether picking should follow the rail is open | Editor geometry queries |

@@ -1,6 +1,13 @@
-import { LayoutMirror, runsThrough, slotsCrossed } from "./wasm/brickrail_wasm";
+import {
+  LayoutMirror,
+  slotsCrossed,
+  stroke,
+  strokeGuides,
+} from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
 import type {
+  CellID,
+  GestureEnd,
   LayoutChange,
   LayoutCommand,
   LayoutView,
@@ -8,6 +15,8 @@ import type {
   Rejection,
   Result,
   SlotID,
+  Stroke,
+  StrokeGuides,
   TrackID,
 } from "./types";
 
@@ -60,6 +69,16 @@ export class Session {
   }
 
   /**
+   * Whether two commands would leave the layout differently: whether they
+   * resolve to different changes. `null` is no command.
+   */
+  differ(a: LayoutCommand | null, b: LayoutCommand | null): boolean {
+    const resolved = (command: LayoutCommand | null) =>
+      command ? this.mirror.resolve(JSON.stringify(command)) : "";
+    return resolved(a) !== resolved(b);
+  }
+
+  /**
    * Shows the layout as `command` would leave it, or the true layout for
    * `null` or a command that would be rejected.
    */
@@ -98,9 +117,32 @@ export class Session {
     return JSON.parse(slotsCrossed(from[0], from[1], to[0], to[1], layer));
   }
 
-  /** The runs of connected tracks a list of picked slots lays. */
-  runsThrough(slots: SlotID[]): TrackID[][] {
-    return JSON.parse(runsThrough(JSON.stringify(slots)));
+  /**
+   * The cell at a point and the track under it: a track of the true layout,
+   * or with `previewed` one of the layout as previewed, which includes what
+   * the edit in progress has laid.
+   */
+  gestureEnd(point: Point, previewed = false, layer = 0): GestureEnd {
+    const layout = (previewed && this.preview) || this.mirror;
+    return JSON.parse(layout.gestureEnd(point[0], point[1], layer));
+  }
+
+  /** What a drawing gesture lays, from its start over crossed slots to its end. */
+  stroke(start: GestureEnd, crossed: SlotID[], end: GestureEnd): Stroke {
+    return JSON.parse(
+      stroke(
+        JSON.stringify(start),
+        JSON.stringify(crossed),
+        JSON.stringify(end),
+      ),
+    );
+  }
+
+  /** What a drawing gesture can do next from `cell`, entered by `entered`. */
+  strokeGuides(cell: CellID, entered: SlotID | null): StrokeGuides {
+    return JSON.parse(
+      strokeGuides(JSON.stringify(cell), JSON.stringify(entered)),
+    );
   }
 
   nearestTrack(point: Point, maxDistance: number, layer = 0): TrackID | null {

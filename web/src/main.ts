@@ -35,6 +35,7 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
 const toolButtons = Object.keys(tools).map((name) =>
   button(name, () => {
     tools[active]?.cancel();
+    tools[active]?.hover(null);
     active = name;
     render();
   }),
@@ -51,7 +52,8 @@ function render() {
   scheduled = true;
   requestAnimationFrame(() => {
     scheduled = false;
-    timed("draw", () => draw(canvas, viewport, session.view()));
+    const highlight = tools[active]?.highlight() ?? { cells: [], tracks: [] };
+    timed("draw", () => draw(canvas, viewport, session.view(), highlight));
     toolButtons.forEach((element) =>
       element.setAttribute(
         "aria-pressed",
@@ -73,30 +75,47 @@ const screenPoint = (event: PointerEvent | WheelEvent): Point => [
   event.offsetY,
 ];
 
-let dragging = false;
+// One gesture at a time. The middle button pans whatever tool is active; the
+// primary button, a finger or a pen works the tool, and pans under the Pan
+// tool, which is how a device without a middle button moves the view.
+let gesture: { kind: "tool" | "pan"; last: Point } | null = null;
 canvas.addEventListener("pointerdown", (event) => {
+  if (gesture || (event.button !== 0 && event.button !== 1)) return;
+  // The middle button would otherwise start the browser's autoscroll.
+  event.preventDefault();
   canvas.setPointerCapture(event.pointerId);
-  dragging = true;
-  timed("input", () =>
-    tools[active]?.down(viewport.toLayout(screenPoint(event))),
-  );
+  const tool = event.button === 0 ? tools[active] : null;
+  gesture = { kind: tool ? "tool" : "pan", last: screenPoint(event) };
+  if (tool) timed("input", () => tool.down(viewport.toLayout(gesture!.last)));
   render();
 });
 canvas.addEventListener("pointermove", (event) => {
-  if (!dragging) return;
-  const tool = tools[active];
-  if (tool) timed("input", () => tool.move(viewport.toLayout(screenPoint(event))));
-  else viewport.pan(event.movementX, event.movementY);
+  const point = screenPoint(event);
+  if (!gesture) {
+    timed("input", () => tools[active]?.hover(viewport.toLayout(point)));
+    render();
+    return;
+  }
+  if (gesture.kind === "tool") {
+    timed("input", () => tools[active]?.move(viewport.toLayout(point)));
+  } else {
+    viewport.pan(point[0] - gesture.last[0], point[1] - gesture.last[1]);
+  }
+  gesture.last = point;
   render();
 });
 canvas.addEventListener("pointerup", () => {
-  dragging = false;
-  timed("input", () => tools[active]?.up());
+  if (gesture?.kind === "tool") timed("input", () => tools[active]?.up());
+  gesture = null;
+  render();
+});
+canvas.addEventListener("pointerleave", () => {
+  tools[active]?.hover(null);
   render();
 });
 canvas.addEventListener("pointercancel", () => {
-  dragging = false;
-  tools[active]?.cancel();
+  if (gesture?.kind === "tool") tools[active]?.cancel();
+  gesture = null;
   render();
 });
 canvas.addEventListener(
