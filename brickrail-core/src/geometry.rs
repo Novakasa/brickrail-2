@@ -185,11 +185,11 @@ pub struct StrokeExit {
     pub at: Point,
     /// The direction the pointer crosses the slot's side in, out of its cell.
     pub toward: Point,
-    /// How far the pointer has come toward crossing, and so toward laying
-    /// the track from the slot it entered by to this one: nothing while it
-    /// is no nearer this side than the slot it entered by, one with the
-    /// pointer on the side, and in proportion between. Always nothing in the
-    /// cell a gesture starts in, which gets no track.
+    /// How near the pointer is to crossing, and so to laying the track from
+    /// the slot it entered by to this one: how far across the cell toward
+    /// this side it is, from nothing on the side opposite to one on the side
+    /// itself. Always nothing in the cell a gesture starts in, which gets no
+    /// track.
     pub progress: f32,
 }
 
@@ -211,13 +211,11 @@ pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> Stroke
         .filter(|&(slot, _)| Some(slot) != entered)
         .collect();
     let entered = entered.filter(|_| exits.len() == 3);
-    // The share covered of the distance between the entry slot and a side: a
-    // whole cell for the side opposite, half a cell for the others.
-    let distance = |from: Vec2, side: Cardinal| 0.5 - (from - cell.get_vec2()).dot(side.get_vec2());
+    // How far across the cell toward a side the pointer is: nothing on the
+    // side opposite, one on the side itself.
     let progress = |side: Cardinal| {
-        entered.map_or(0.0, |entered| {
-            (1.0 - distance(point, side) / distance(entered.position(), side)).clamp(0.0, 1.0)
-        })
+        let distance = 0.5 - (point - cell.get_vec2()).dot(side.get_vec2());
+        entered.map_or(0.0, |_| 1.0 - distance.clamp(0.0, 1.0))
     };
     StrokeGuides {
         exits: exits
@@ -540,13 +538,11 @@ mod tests {
                 ([1.0, -0.5], [0.0, -1.0])
             ]
         );
-        // In the middle of the cell the straight is half laid, and the
-        // diagonals, whose sides are no nearer than at the entry, not at all.
-        assert_eq!(progress(&entered), [0.0, 0.5, 0.0]);
-        // Halfway from the entry to the north side, the diagonal that way is
-        // half laid too, and the other one still not.
+        // In the middle of the cell every side is half a cell away.
+        assert_eq!(progress(&entered), [0.5, 0.5, 0.5]);
+        // Toward the north side that way gains what the south loses.
         let north = stroke_guides(Vec2::new(1.0, 0.25), 0, Some(west));
-        assert_eq!(progress(&north), [0.5, 0.5, 0.0]);
+        assert_eq!(progress(&north), [0.75, 0.5, 0.25]);
         // Close to a side its track is nearly whole.
         let straight = |x: f32| stroke_guides(Vec2::new(x, 0.0), 0, Some(west)).exits[1].progress;
         assert!(straight(1.49) > 0.98);
