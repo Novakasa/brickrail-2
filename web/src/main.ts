@@ -133,11 +133,48 @@ canvas.addEventListener("pointercancel", () => {
   gesture = null;
   render();
 });
+// A mouse wheel zooms. A touchpad pans with two fingers and zooms with a
+// pinch, which the browser reports as a wheel with the control key held.
+// Both arrive as wheel events and nothing says which device sent one, so it
+// is told from the numbers: a mouse wheel turns in whole notches, of 120 in
+// the legacy `wheelDeltaY`, and only vertically. A touchpad's movement now
+// and then looks like a notch, so once a run of events is a touchpad's it
+// stays one until the events pause.
+const WHEEL_RUN_GAP = 150;
+let wheelRun = { touchpad: false, last: -Infinity };
+function fromTouchpad(event: WheelEvent): boolean {
+  if (event.timeStamp - wheelRun.last > WHEEL_RUN_GAP) wheelRun.touchpad = false;
+  wheelRun.last = event.timeStamp;
+  const legacy = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  const notches =
+    event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+    (event.deltaX === 0 &&
+      event.deltaY !== 0 &&
+      (legacy === undefined
+        ? Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 50
+        : legacy % 120 === 0));
+  if (!notches) wheelRun.touchpad = true;
+  return wheelRun.touchpad;
+}
 canvas.addEventListener(
   "wheel",
   (event) => {
     event.preventDefault();
-    viewport.zoom(Math.exp(-event.deltaY / 400), screenPoint(event));
+    const point = screenPoint(event);
+    const touchpad = fromTouchpad(event);
+    if (touchpad && !event.ctrlKey) {
+      viewport.pan(-event.deltaX, -event.deltaY);
+    } else {
+      // A pinch reports far smaller numbers than a wheel's notch.
+      viewport.zoom(Math.exp(-event.deltaY / (touchpad ? 100 : 400)), point);
+    }
+    // The layout moved under a pointer that stayed where it was.
+    const tool = tools[active];
+    if (gesture?.kind === "tool") {
+      timed("input", () => tool?.move(viewport.toLayout(point)));
+    } else if (!gesture) {
+      timed("input", () => tool?.hover(viewport.toLayout(point)));
+    }
     render();
   },
   { passive: false },
