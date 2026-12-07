@@ -109,16 +109,6 @@ export function draw(
   ctx.stroke();
   ctx.lineCap = "butt";
 
-  // Chords, so that a track with no connection still shows.
-  ctx.strokeStyle = "#b9b1a0";
-  ctx.lineWidth = 2 * pixel;
-  ctx.beginPath();
-  for (const track of view.tracks) {
-    ctx.moveTo(...track.ends[0]);
-    ctx.lineTo(...track.ends[1]);
-  }
-  ctx.stroke();
-
   // Connections are the rail: an outer part, and an inner part over it. All
   // outer parts go below all inner ones, so that where connections share a
   // track, as at a switch, their inner parts run into one another with no
