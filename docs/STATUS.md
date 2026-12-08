@@ -87,8 +87,11 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | Switch positions are fresh with control state; whether they belong in persistent state beside train positions is open | Layout and persistent-state files |
 | 2026-12-08 | The section a drag selects is the shortest chain between its two ends; where two routes join them, as round a siding, the user cannot pick the other, and routing through the tracks the pointer passed is the likely fix | Web UI |
 | 2026-12-08 | Blocks made in the web UI have no name and default configuration; naming and per-direction configuration wait for the panels, and resizing a block is removing and adding it | Web UI |
-| 2026-12-08 | Whether deleting a selected section should remove its tracks, which would make the Erase tool redundant | Web UI |
-| 2026-12-08 | A tap on a track that belongs to a block selects the block, so a single track inside a block cannot be selected | Web UI |
 | 2026-12-08 | A train's colour is derived from its id in the web UI; a colour the user chooses belongs in the train's definition | Web UI |
 | 2026-12-08 | A train without a home shows nowhere in the web UI; the next block given a train takes it before a new one is made | Web UI |
 | 2026-12-08 | A train drawn beside its block can touch a neighbouring block where two tracks run close; it is on the outside of a bend, and along straight rail above it, or left of it where it runs upright | Web UI |
+| 2026-12-08 | Element shapes in the layout view and the picking query, in place of nearest-track picking and the shapes the canvas works out | Editor geometry queries |
+| 2026-12-08 | The selection context query: covered and related elements, and the section a set of tracks forms | Editor geometry queries |
+| 2026-12-08 | The editor's response names the elements a command created, so the selection can follow an edit | Layout model and layout commands |
+| 2026-12-08 | Hold the selection apart from the tools, with box selection, highlight roles and tool overlays; the erase tool goes | Web UI |
+| 2026-12-08 | The action list, pick requests and the inspector, in place of the hand-built toolbar buttons | Web UI |

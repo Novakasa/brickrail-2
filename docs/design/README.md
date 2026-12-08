@@ -22,6 +22,9 @@ rewrite, never append. Spec: `driftless:design`.
 - **Layout editing** — layout commands resolved into primitive layout changes,
   the editor that holds the authoritative layout and its history, and the
   mirrors that follow it. ([editing.md](editing.md))
+- **Interaction** — elements and their shapes, picking, the selection and its
+  context, hover and highlights, tools, and the actions and inspector that
+  offer what can be done. ([interaction.md](interaction.md))
 - **Train simulation** — moves trains safely across a layout: markers, blocks
   and legs; the leg queue, locking and planning; the driver that executes legs
   on hardware or virtually. ([train-simulation.md](train-simulation.md))

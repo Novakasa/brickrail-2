@@ -13,9 +13,10 @@ WebAssembly as readily as to native code. Its components:
 
 - the layout model, and the [editor](editing.md) that resolves layout
   commands into layout changes and keeps the history that undoes them;
-- geometry queries for the editor: snapping candidates, nearest track or
-  endpoint, tracks in a region, the section between two tracks, and train
-  positions interpolated for a given time;
+- geometry queries for [interaction](interaction.md): element shapes,
+  picking, the selection context, snapping candidates, tracks in a region,
+  the section a set of tracks forms, and train positions interpolated for a
+  given time;
 - the **simulation**: the behaviour that moves trains, as described in the
   train simulation design;
 - the **state mirror**: simulation state together with the one function that
@@ -130,7 +131,8 @@ build, so the socket's protocol is not versioned; only the files are.
 
 One UI codebase runs in the browser and inside the desktop app. It holds
 **interaction state** only: the active tool, the selection, hover, and the
-picks of an edit in progress. Everything else it shows comes from the core:
+picks of an edit in progress, as the [interaction](interaction.md) design
+defines them. Everything else it shows comes from the core:
 layout and simulation state as views, pointer positions resolved through
 geometry queries, train positions already interpolated. It writes only through
 commands; an edit in progress accumulates in the UI and flushes as one
