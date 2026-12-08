@@ -34,7 +34,7 @@ Full rules: the `driftless:conventions` skill.
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
-| Layout and persistent-state files | deferred | 2026-12-08 | The layout store with working and saved copies, save, revert, import and export is designed; the browser host's store is the first to build. | [architecture](design/architecture.md) |
+| Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-06 | Fixtures, both harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, and generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
 
 ### Hosts and UI
@@ -44,8 +44,8 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-08 | Edit mode has its tools, actions and inspector; control mode draws what each train holds, its sensor range and the standing trains on the rail, and sends trains and throws switches. | [architecture](design/architecture.md) |
-| wasm wrapper | active | 2026-12-08 | Exposes the session, the layout and state mirrors, and the geometry, interaction and control view queries, with JSON across the boundary and hand-written types. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-08 | Edit mode has its tools, actions and inspector, control mode sends trains and throws switches, and a layout menu opens, saves, reverts, imports and exports. | [architecture](design/architecture.md) |
+| wasm wrapper | active | 2026-12-08 | Exposes the session opened from stored documents, the mirrors and the geometry, interaction and control view queries, with JSON across and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
 ## Inbox
@@ -59,7 +59,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-24 | Native app as a remote client of a daemon | Desktop app |
 | 2026-11-24 | Daemon discovery by mDNS, or a printed URL and QR code at startup | Host library and daemon |
 | 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
-| 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
@@ -103,7 +102,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | A host that slept long hands the session all that time at once; whether the host caps the catch-up is open | Session |
 | 2026-12-08 | A control command cannot be checked beforehand by a client, so a block another train holds is offered and then rejected | Web UI |
 | 2026-12-08 | Destinations and strategies have no panel yet; a train is sent to a single block by a pick | Web UI |
-| 2026-12-08 | The browser host keeps neither the layout nor persistent state across a reload | Web UI |
 | 2026-12-08 | Ending control needs every train standing, and the UI offers no way to stop them all at once | Web UI |
 | 2026-12-08 | In control mode a train's home capsule shows faintly beside its home block; whether homes should show there at all is open | Web UI |
 | 2026-12-08 | Offer the test fixtures as ready-made layouts in the browser host's store, to try the UI on a built layout | Layout and persistent-state files |
+| 2026-12-08 | Unsaved changes, a save and a rename reach only the client that caused them; with several clients on one host the others need to hear of them | Host library and daemon |
+| 2026-12-08 | The layout menu asks for names and confirmations through the browser's own dialogs; whether it should have fields of its own is for the panels | Web UI |
+| 2026-12-08 | Version 0 of the stored form changes without a migration; the first release fixes version 1 and reads what came before it or says it cannot | Layout and persistent-state files |

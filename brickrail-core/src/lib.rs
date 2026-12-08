@@ -14,6 +14,7 @@ pub mod primitives;
 pub mod route;
 pub mod session;
 pub mod simulation;
+pub mod stored;
 pub mod testing;
 pub mod time;
 pub mod virtual_driver;

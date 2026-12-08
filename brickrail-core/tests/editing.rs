@@ -737,6 +737,32 @@ fn dirty_follows_the_history_position_relative_to_the_save() {
     assert!(client.editor.is_dirty());
 }
 
+#[test]
+fn a_save_that_new_edits_overwrote_is_out_of_reach() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    client.editor.mark_saved();
+    client.undo();
+    client.must(LayoutCommand::AddTracks(vec![ew(5, 5)]));
+    assert!(
+        client.editor.is_dirty(),
+        "the same position, another layout"
+    );
+    client.undo();
+    assert!(client.editor.is_dirty());
+}
+
+#[test]
+fn an_unsaved_layout_stays_dirty_until_it_is_saved() {
+    let mut client = EditClient::new(Layout::default());
+    client.editor = Editor::unsaved(Layout::default());
+    assert!(client.editor.is_dirty());
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    assert!(client.undo().dirty, "back where it was opened");
+    client.editor.mark_saved();
+    assert!(!client.editor.is_dirty());
+}
+
 // ---- resolving as a query ---------------------------------------------------
 
 #[test]

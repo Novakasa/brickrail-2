@@ -8,6 +8,5 @@ description = "Pure components of brickrail: layout model, geometry, simulation.
 glam = "0.30"
 petgraph = "0.8"
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "1"
+

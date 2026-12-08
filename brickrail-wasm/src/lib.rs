@@ -10,9 +10,9 @@ use brickrail_core::geometry::{self, GestureEnd, SlotID};
 use brickrail_core::interaction::Selection;
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
-use brickrail_core::persistent::PersistentState;
 use brickrail_core::session::{self, Input};
 use brickrail_core::simulation::{SimulationState, StateEvent};
+use brickrail_core::stored;
 use brickrail_core::time::Time;
 use glam::Vec2;
 use serde::Serialize;
@@ -36,17 +36,28 @@ pub struct Session {
 
 #[wasm_bindgen]
 impl Session {
-    /// Opens an empty layout in edit mode.
+    /// Opens a layout from the documents of the host's layout store, in
+    /// edit mode: the layout in its stored form and, where the store has
+    /// it, the persistent state. `unsaved` says the layout is a working
+    /// copy that differs from its saved copy. Persistent state that cannot
+    /// be read is left out, as the cache it is; a layout that cannot be
+    /// read is an error that says why.
     #[wasm_bindgen(constructor)]
-    #[allow(clippy::new_without_default)]
-    pub fn new() -> Session {
-        Session {
-            inner: session::Session::new(Layout::default(), PersistentState::default()),
-        }
+    pub fn new(layout: &str, state: Option<String>, unsaved: bool) -> Result<Session, String> {
+        let layout = stored::decode_layout(layout).map_err(|error| error.to_string())?;
+        let state = state
+            .and_then(|state| stored::decode_state(&state).ok())
+            .unwrap_or_default();
+        let inner = if unsaved {
+            session::Session::unsaved(layout, state)
+        } else {
+            session::Session::new(layout, state)
+        };
+        Ok(Session { inner })
     }
 
-    /// The `Snapshot` a client starts its mirrors from: the layout and, in
-    /// control mode, the control state.
+    /// The `Snapshot` a client starts from: the layout, whether it has
+    /// unsaved changes and, in control mode, the control state.
     pub fn snapshot(&self) -> String {
         json(&self.inner.snapshot())
     }
@@ -58,6 +69,48 @@ impl Session {
         let now = Time::from_millis(now.max(0.0) as u64);
         Ok(json(&self.inner.handle(now, input)))
     }
+
+    /// The layout in its stored form, for the host's layout store.
+    pub fn layout(&self) -> String {
+        stored::encode_layout(self.inner.layout())
+    }
+
+    /// Persistent state in its stored form, for the host's layout store.
+    pub fn state(&self) -> String {
+        stored::encode_state(self.inner.persistent())
+    }
+
+    /// Whether control runs.
+    #[wasm_bindgen(js_name = inControl)]
+    pub fn in_control(&self) -> bool {
+        self.inner.in_control()
+    }
+
+    /// Whether the layout differs from what was last saved.
+    pub fn dirty(&self) -> bool {
+        self.inner.is_dirty()
+    }
+
+    /// Records that the layout as it stands has been saved.
+    #[wasm_bindgen(js_name = markSaved)]
+    pub fn mark_saved(&mut self) {
+        self.inner.mark_saved();
+    }
+}
+
+/// The stored form of an empty layout: what a new layout starts as.
+#[wasm_bindgen(js_name = emptyLayout)]
+pub fn empty_layout() -> String {
+    stored::encode_layout(&Layout::default())
+}
+
+/// Checks that `text` is a layout in its stored form, as an import must be.
+/// The error says why it is not.
+#[wasm_bindgen(js_name = checkLayout)]
+pub fn check_layout(text: &str) -> Result<(), String> {
+    stored::decode_layout(text)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 /// Control state that changes only by applying state events.
@@ -277,7 +330,7 @@ mod tests {
     /// changes.
     #[test]
     fn a_drawn_run_reaches_the_mirror_through_the_session() {
-        let mut session = Session::new();
+        let mut session = Session::new(&empty_layout(), None, false).unwrap();
         let layout = value(&session.snapshot())["layout"].to_string();
         let mut mirror = LayoutMirror::new(&layout).unwrap();
 
@@ -323,7 +376,7 @@ mod tests {
 
     #[test]
     fn a_rejection_is_an_answer() {
-        let mut session = Session::new();
+        let mut session = Session::new(&empty_layout(), None, false).unwrap();
         let outcome = handle(&mut session, 0.0, json!({ "Layout": "Undo" }));
         assert_eq!(outcome["reply"]["Err"]["Layout"], "NothingToUndo");
     }
@@ -332,7 +385,7 @@ mod tests {
     /// the session's events and the control view shows where the sensor is.
     #[test]
     fn a_train_driven_in_control_reaches_the_state_mirror() {
-        let mut session = Session::new();
+        let mut session = Session::new(&empty_layout(), None, false).unwrap();
         let layout = value(&session.snapshot())["layout"].to_string();
         let mut mirror = LayoutMirror::new(&layout).unwrap();
         let edit = |session: &mut Session, mirror: &mut LayoutMirror, command: Value| {
@@ -410,5 +463,35 @@ mod tests {
             handle(&mut session, 60_000.0, json!("EndControl"))["reply"]["Ok"],
             "Done"
         );
+    }
+
+    /// What a session hands its host for the store opens again as it was,
+    /// and a working copy opened as unsaved says so until it is saved.
+    #[test]
+    fn a_session_opens_from_the_documents_another_wrote() {
+        let mut first = Session::new(&empty_layout(), None, false).unwrap();
+        let command = json!({ "AddTracks": ["0,0,0|EW", "1,0,0|EW"] });
+        let outcome = handle(&mut first, 0.0, json!({ "Layout": command }));
+        assert_eq!(outcome["reply"]["Ok"]["Edit"]["dirty"], true);
+
+        let mut second = Session::new(&first.layout(), Some(first.state()), true).unwrap();
+        let snapshot = value(&second.snapshot());
+        assert_eq!(snapshot["layout"], value(&first.snapshot())["layout"]);
+        assert_eq!(snapshot["dirty"], true);
+        second.mark_saved();
+        assert_eq!(value(&second.snapshot())["dirty"], false);
+
+        let saved = Session::new(&first.layout(), Some("no state".into()), false).unwrap();
+        assert_eq!(value(&saved.snapshot())["dirty"], false);
+    }
+
+    #[test]
+    fn a_layout_that_cannot_be_read_is_an_error_that_says_why() {
+        let error = Session::new("{\"version\": 9, \"layout\": {}}", None, false)
+            .err()
+            .unwrap();
+        assert!(error.contains("version 9"), "{error}");
+        assert!(check_layout("nothing").is_err());
+        assert!(check_layout(&empty_layout()).is_ok());
     }
 }

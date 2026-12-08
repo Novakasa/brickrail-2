@@ -168,6 +168,23 @@ export const actions: Action[] = [
     run: () => ({ command: "Redo" }),
   },
   {
+    // Saving a layout without unsaved changes does nothing, and the key
+    // must not fall through to the browser's own save.
+    id: "layout.save",
+    label: "Save",
+    shortcut: "Mod+s",
+    global: true,
+    run: () => ({ store: "save" }),
+  },
+  {
+    id: "layout.revert",
+    label: "Revert",
+    global: true,
+    mode: "edit",
+    disabled: ({ session }) => (session.dirty ? null : "No unsaved changes"),
+    run: () => ({ store: "revert" }),
+  },
+  {
     id: "block.add",
     label: "Add block",
     mode: "edit",

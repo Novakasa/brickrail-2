@@ -1,9 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { offers, type ActionContext, type Offer } from "./actions";
 import { kindOf, type Interaction, type Kind } from "./interaction";
 import type { Session } from "./session";
-import type { Element, Notice, TrainControl } from "./types";
+import type { Element, Listing, Notice, Result, TrainControl } from "./types";
 
 type Props = { session: Session; interaction: Interaction };
 
@@ -191,6 +191,116 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
   );
 }
 
+/** Hands the user a document as a file to keep. */
+function download(name: string, document: string) {
+  const url = URL.createObjectURL(new Blob([document], { type: "application/json" }));
+  const link = window.document.createElement("a");
+  link.href = url;
+  link.download = `${name}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * The layouts of the host's store: the open one by name, and behind it the
+ * list to open another from, add to, rename in and remove from, with export
+ * and import of a layout as a file.
+ */
+function LayoutMenu({ session }: { session: Session }) {
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const { store } = session;
+  const refresh = async () => setListing(await session.layouts());
+  /** Runs a store call, shows why it failed if it did, and lists anew. */
+  const run = async <T,>(call: Promise<Result<T, string>>): Promise<T | null> => {
+    const result = await call;
+    setProblem("Err" in result ? result.Err : null);
+    await refresh();
+    return "Ok" in result ? result.Ok : null;
+  };
+  const toggle = () => {
+    setProblem(null);
+    if (listing) setListing(null);
+    else void refresh();
+  };
+  const add = async () => {
+    const name = prompt("Name of the new layout");
+    if (name === null) return;
+    const created = await run(store.create(name));
+    if (created !== null && !session.inControl) await run(store.open(created));
+  };
+  const rename = async (name: string) => {
+    const to = prompt("New name", name);
+    if (to !== null && to.trim() !== name) await run(store.rename(name, to));
+  };
+  const remove = async (name: string) => {
+    if (confirm(`Delete the layout "${name}" for good?`)) await run(store.remove(name));
+  };
+  const exported = async (name: string) => {
+    const document = await run(store.exportLayout(name));
+    if (document !== null) download(name, document);
+  };
+  const imported = async (chosen: File) => {
+    const name = chosen.name.replace(/\.json$/i, "");
+    const added = await run(store.importLayout(name, await chosen.text()));
+    if (added !== null && !session.inControl) await run(store.open(added));
+  };
+  return (
+    <>
+      <button onClick={toggle} aria-expanded={listing !== null} title="Layouts">
+        {session.name}
+        {session.dirty ? " •" : ""} ▾
+      </button>
+      {listing && (
+        <div id="layouts">
+          {listing.names.map((name) => (
+            <div key={name} className="layout">
+              <button
+                className="link"
+                aria-current={name === listing.open}
+                disabled={session.inControl && name !== listing.open}
+                title={
+                  session.inControl && name !== listing.open
+                    ? "Not while control runs"
+                    : ""
+                }
+                onClick={() => void run(store.open(name))}
+              >
+                {name}
+              </button>
+              <button onClick={() => void rename(name)}>Rename</button>
+              <button onClick={() => void exported(name)}>Export</button>
+              <button
+                disabled={session.inControl && name === listing.open}
+                onClick={() => void remove(name)}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+          <div className="layout">
+            <button onClick={() => void add()}>New</button>
+            <button onClick={() => file.current?.click()}>Import…</button>
+            <input
+              ref={file}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={(event) => {
+                const chosen = event.target.files?.[0];
+                event.target.value = "";
+                if (chosen) void imported(chosen);
+              }}
+            />
+          </div>
+          {problem !== null && <p className="problem">{problem}</p>}
+        </div>
+      )}
+    </>
+  );
+}
+
 function Panels({ session, interaction }: Props) {
   const ctx: ActionContext = {
     context: interaction.context(),
@@ -201,6 +311,7 @@ function Panels({ session, interaction }: Props) {
   return (
     <>
       <div id="toolbar">
+        <LayoutMenu session={session} />
         {offered
           .filter(({ action }) => action.global)
           .map((offer) => (

@@ -69,6 +69,8 @@ export interface Tool {
 /** Pan moves the view, not the layout, and is no tool with gestures of its own. */
 export type ToolName = "Select" | "Draw" | "Pan";
 
+const REVERT = "Discard every change since the layout was last saved?";
+
 /** What an action does. */
 export type Effect =
   | {
@@ -81,6 +83,8 @@ export type Effect =
   /** Begin control mode, or end it. */
   | { mode: "control" | "edit" }
   | { tool: ToolName }
+  /** Save the open layout, or go back to its saved copy. */
+  | { store: "save" | "revert" }
   | { pick: PickRequest }
   | { place: PlaceRequest };
 
@@ -117,6 +121,8 @@ export class Interaction {
   tool: ToolName = "Select";
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
+  /** Asks the user before something that cannot be taken back. */
+  confirm: (question: string) => boolean | Promise<boolean> = () => true;
 
   private selected: Selection | null = null;
   private cached: { key: string; context: SelectionContext | null } | null =
@@ -190,6 +196,20 @@ export class Interaction {
     this.onChange();
   }
 
+  /**
+   * Forgets everything that names a part of the layout: the selection, the
+   * gesture under way and the pick request. The tool stays.
+   */
+  reset() {
+    this.active()?.cancel();
+    this.active()?.hover(null);
+    this.request = null;
+    this.selected = null;
+    this.pointedAt = [];
+    this.cached = null;
+    this.onChange();
+  }
+
   /** Whether an effect can be had: a command only if it is not rejected. */
   rejection(effect: Effect): unknown {
     return "command" in effect ? this.session.check(effect.command) : null;
@@ -208,6 +228,9 @@ export class Interaction {
       // Drawing is for edit mode: control begins with the tool that selects.
       if (effect.mode === "control" && this.tool === "Draw") this.setTool("Select");
       await this.session.setControl(effect.mode === "control");
+    } else if ("store" in effect) {
+      if (effect.store === "save") await this.session.save();
+      else if (await this.confirm(REVERT)) await this.session.revert();
     } else if ("tool" in effect) {
       this.setTool(effect.tool);
     } else if ("pick" in effect) {

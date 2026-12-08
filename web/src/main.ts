@@ -11,6 +11,10 @@ import type { Point } from "./types";
 await init();
 const session = await Session.connect(new BrowserHost());
 const ui = new Interaction(session);
+ui.confirm = (question) => window.confirm(question);
+// A layout the host opens takes the place of the one shown: what was
+// selected or under way names nothing in it.
+session.onOpened = () => ui.reset();
 
 const canvas = document.getElementById("canvas") as HTMLCanvasElement;
 const viewport = new Viewport();
@@ -45,6 +49,8 @@ function render() {
     );
     const shown = JSON.stringify([
       session.version,
+      session.name,
+      session.dirty,
       ui.selection(),
       ui.tool,
       ui.prompt(),

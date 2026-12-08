@@ -18,6 +18,8 @@ import type {
   LayoutCommand,
   LayoutView,
   Point,
+  Listing,
+  Opened,
   Rejection,
   Reply,
   Selection,
@@ -42,6 +44,10 @@ const CONTROL_RUNS: Rejection = "Not while control runs";
  * an edit in progress, and the geometry queries, all answered by the core.
  */
 export class Session {
+  /** The open layout's name in the host's layout store. */
+  name = "";
+  /** Whether the open layout differs from its saved copy. */
+  dirty = false;
   canUndo = false;
   canRedo = false;
   /** The last rejection, for the UI to show. */
@@ -50,7 +56,13 @@ export class Session {
   version = 0;
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
+  /**
+   * Called when the host has opened a layout, before anything shows it:
+   * what the UI held of the layout before names nothing any more.
+   */
+  onOpened: () => void = () => {};
 
+  private mirror!: LayoutMirror;
   private preview: LayoutMirror | null = null;
   /** Control state, in control mode. */
   private state: StateMirror | null = null;
@@ -60,26 +72,43 @@ export class Session {
   /** The track end the previewed edit may still go on from. */
   private open: TrackEnd | null = null;
 
-  private constructor(
-    private host: Host,
-    private mirror: LayoutMirror,
-  ) {}
+  private constructor(private host: Host) {}
 
   static async connect(host: Host): Promise<Session> {
     let connected: Session | null = null;
     const pending: Update[][] = [];
-    const snapshot = await host.connect((updates) => {
-      if (connected) connected.apply(updates);
-      else pending.push(updates);
+    const session = new Session(host);
+    const opened = await host.connect({
+      updates: (updates) => {
+        if (connected) connected.apply(updates);
+        else pending.push(updates);
+      },
+      opened: (opened) => session.start(opened),
     });
-    const session = new Session(
-      host,
-      new LayoutMirror(JSON.stringify(snapshot.layout)),
-    );
-    if (snapshot.state !== null) session.apply([{ ControlBegan: snapshot.state }]);
+    session.start(opened);
     pending.forEach((updates) => session.apply(updates));
     connected = session;
     return session;
+  }
+
+  /** Starts again from a layout the host opened. */
+  private start({ name, snapshot }: Opened) {
+    this.preview?.free();
+    this.state?.free();
+    this.mirror?.free();
+    this.preview = this.state = this.open = null;
+    this.mirror = new LayoutMirror(JSON.stringify(snapshot.layout));
+    if (snapshot.state !== null) {
+      this.state = new StateMirror(JSON.stringify(snapshot.state));
+    }
+    this.name = name;
+    this.dirty = snapshot.dirty;
+    this.canUndo = this.canRedo = false;
+    this.rejection = null;
+    this.version += 1;
+    this.cachedView = this.cachedDifference = this.cachedControl = null;
+    this.onOpened();
+    this.onChange();
   }
 
   private apply(updates: Update[]) {
@@ -208,6 +237,7 @@ export class Session {
     if (reply === null || reply === "Done") return null;
     this.canUndo = reply.Edit.can_undo;
     this.canRedo = reply.Edit.can_redo;
+    this.dirty = reply.Edit.dirty;
     this.onChange();
     return reply.Edit.created;
   }
@@ -229,6 +259,43 @@ export class Session {
     if ("Err" in result) this.rejection = result.Err;
     this.onChange();
     return "Ok" in result ? result.Ok : null;
+  }
+
+  /** The layouts in the host's store and which of them is open. */
+  layouts(): Promise<Listing> {
+    return this.host.layouts();
+  }
+
+  /** Makes the layout as it stands its saved copy. Answers whether it did. */
+  async save(): Promise<boolean> {
+    const saved = this.stored(await this.host.save());
+    if (saved) this.dirty = false;
+    this.onChange();
+    return saved;
+  }
+
+  /**
+   * Discards the unsaved changes and starts again from the saved copy.
+   * Answers whether it did.
+   */
+  async revert(): Promise<boolean> {
+    return this.stored(await this.host.revert());
+  }
+
+  /** The host's layout store, for what is asked of it by name. */
+  get store(): Pick<
+    Host,
+    "open" | "create" | "rename" | "remove" | "exportLayout" | "importLayout"
+  > {
+    return this.host;
+  }
+
+  /** Whether a store call was carried out. Why it was not shows as a rejection. */
+  private stored(result: Result<unknown, string>): boolean {
+    this.setPreview(null);
+    if ("Err" in result) this.rejection = result.Err;
+    this.onChange();
+    return "Ok" in result;
   }
 
   /** The train definitions, placed or not, by id. */

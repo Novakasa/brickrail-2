@@ -205,6 +205,8 @@ impl TrackID {
         (center + 0.5 * c1.get_vec2(), center + 0.5 * c2.get_vec2())
     }
 
+    /// The track's text form, `<x>,<y>,<layer>|<orientation>`: how it is
+    /// stored and sent.
     pub fn get_name(&self) -> String {
         format!(
             "{},{},{}|{}",
@@ -215,14 +217,16 @@ impl TrackID {
         )
     }
 
+    /// Reads a text form, which must be exactly what `get_name` writes.
     pub fn from_name(name: &str) -> Option<Self> {
-        let mut parts = name.split('|');
-        let cell = parts.next()?;
-        let orientation = parts.next()?;
+        let (cell, orientation) = name.split_once('|')?;
         let mut cell_parts = cell.split(',');
         let x = cell_parts.next()?.parse::<i32>().ok()?;
         let y = cell_parts.next()?.parse::<i32>().ok()?;
         let l = cell_parts.next()?.parse::<i32>().ok()?;
+        if cell_parts.next().is_some() {
+            return None;
+        }
         let orientation = Orientation::from_name(orientation)?;
         Some(Self {
             cell: CellID { x, y, l },
@@ -244,12 +248,7 @@ impl fmt::Debug for TrackID {
 
 impl fmt::Display for TrackID {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "T({}|{})",
-            self.get_name(),
-            self.orientation.get_unicode_arrow()
-        )
+        f.write_str(&self.get_name())
     }
 }
 
@@ -257,9 +256,7 @@ impl FromStr for TrackID {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let end_index = s.char_indices().nth_back(2).map(|(i, _)| i).unwrap();
-        let s = &s[2..end_index];
-        Self::from_name(s).ok_or_else(|| format!("invalid track id: {}", s))
+        Self::from_name(s).ok_or_else(|| format!("invalid track id: {s}"))
     }
 }
 
@@ -629,6 +626,36 @@ mod tests {
     fn track_id_round_trip() {
         let track = TrackID::new(CellID::new(33, 30, -53), Orientation::NE);
         assert_eq!(track, TrackID::from_name(&track.get_name()).unwrap());
+    }
+
+    #[test]
+    fn ids_have_plain_text_forms() {
+        let a = TrackID::new(CellID::new(3, -2, 1), Orientation::SW);
+        let b = TrackID::new(CellID::new(0, 0, 0), Orientation::EW);
+        assert_eq!(a.to_string(), "3,-2,1|SW");
+        assert_eq!(BlockID::new(a, b).to_string(), "0,0,0|EW..3,-2,1|SW");
+        let switch = SwitchID(b.get_directed_to(Cardinal::E).unwrap());
+        assert_eq!(switch.to_string(), "0,0,0|EW>E");
+        assert_eq!(switch, switch.to_string().parse().unwrap());
+    }
+
+    #[test]
+    fn malformed_ids_are_errors() {
+        for text in [
+            "",
+            "T",
+            "0,0|EW",
+            "0,0,0,0|EW",
+            "0,0,0|XY",
+            "0,0,0|EW|x",
+            "a,0,0|EW",
+        ] {
+            assert!(text.parse::<TrackID>().is_err(), "{text:?}");
+        }
+        assert!("0,0,0|EW".parse::<BlockID>().is_err());
+        assert!("0,0,0|EW..".parse::<BlockID>().is_err());
+        assert!("0,0,0|EW>N".parse::<SwitchID>().is_err());
+        assert!(">E".parse::<SwitchID>().is_err());
     }
 
     #[test]

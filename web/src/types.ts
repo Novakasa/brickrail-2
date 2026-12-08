@@ -212,7 +212,18 @@ export type Outcome = {
   faults: unknown[];
 };
 
-export type Snapshot = { layout: Layout; state: SimulationState | null };
+export type Snapshot = {
+  layout: Layout;
+  /** Whether the layout differs from what was last saved. */
+  dirty: boolean;
+  state: SimulationState | null;
+};
+
+/** A layout a host opened: its name in the layout store and where it stands. */
+export type Opened = { name: string; snapshot: Snapshot };
+
+/** The layouts in a host's store and which of them is open. */
+export type Listing = { names: string[]; open: string };
 
 /** A line along the rail. */
 export type Rail = Point[];

@@ -10,6 +10,13 @@
       button { padding: 6px 12px; font: inherit; }
       button[aria-pressed="true"] { background: #234; color: #fff; }
       #status { margin-left: 8px; color: #a33; }
+      #layouts { position: fixed; top: 48px; left: 8px; min-width: 280px; max-height: calc(100% - 72px); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: #fffdf8; border: 1px solid #ddd6c8; border-radius: 6px; z-index: 1; }
+      #layouts .layout { display: flex; gap: 4px; align-items: center; }
+      #layouts .layout button { padding: 3px 8px; }
+      #layouts button.link { flex: 1; text-align: left; background: none; border: none; color: #1d5a8a; cursor: pointer; overflow-wrap: anywhere; }
+      #layouts button.link[aria-current="true"] { font-weight: 600; color: #234; }
+      #layouts button.link:disabled { color: #999; cursor: default; }
+      #layouts .problem { margin: 4px 0 0; color: #a33; }
       #notices { position: fixed; top: 48px; left: 8px; max-width: 420px; padding: 8px 12px; background: #fff6d6; border: 1px solid #e0c96a; border-radius: 6px; }
       #notices p { margin: 0 0 6px; }
       #notices p:last-child { margin: 0; }

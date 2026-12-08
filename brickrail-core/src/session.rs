@@ -98,11 +98,13 @@ pub struct Outcome {
     pub faults: Vec<MarkerHitError>,
 }
 
-/// The layout and, in control mode, the control state: what a client that
-/// connects starts its mirrors from.
+/// The layout, whether it has unsaved changes and, in control mode, the
+/// control state: what a client that connects starts from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub layout: Layout,
+    /// Whether the layout differs from what was last saved.
+    pub dirty: bool,
     pub state: Option<SimulationState>,
 }
 
@@ -242,6 +244,21 @@ impl Session {
         }
     }
 
+    /// Opens a working copy that differs from its saved copy: the layout
+    /// counts as unsaved until it is saved.
+    pub fn unsaved(layout: Layout, persistent: PersistentState) -> Self {
+        Session {
+            editor: Editor::unsaved(layout),
+            persistent,
+            control: None,
+        }
+    }
+
+    /// Whether the layout differs from what was last saved.
+    pub fn is_dirty(&self) -> bool {
+        self.editor.is_dirty()
+    }
+
     pub fn layout(&self) -> &Layout {
         self.editor.layout()
     }
@@ -276,6 +293,7 @@ impl Session {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             layout: self.layout().clone(),
+            dirty: self.is_dirty(),
             state: self
                 .simulation()
                 .map(|simulation| simulation.state().clone()),

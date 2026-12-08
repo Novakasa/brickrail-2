@@ -41,7 +41,9 @@ pub struct Editor {
     /// Entries before `position` are applied; those at and after it have
     /// been undone and can be redone.
     position: usize,
-    saved_position: usize,
+    /// The position at which the layout is as it was last saved, if the
+    /// history still reaches it.
+    saved_position: Option<usize>,
 }
 
 impl Editor {
@@ -52,7 +54,16 @@ impl Editor {
             layout,
             history: Vec::new(),
             position: 0,
-            saved_position: 0,
+            saved_position: Some(0),
+        }
+    }
+
+    /// Starts editing a layout that differs from what was last saved: a
+    /// working copy with unsaved changes. It stays dirty until it is saved.
+    pub fn unsaved(layout: Layout) -> Self {
+        Editor {
+            saved_position: None,
+            ..Editor::new(layout)
         }
     }
 
@@ -74,12 +85,12 @@ impl Editor {
 
     /// Whether the layout differs from what was last saved.
     pub fn is_dirty(&self) -> bool {
-        self.position != self.saved_position
+        self.saved_position != Some(self.position)
     }
 
     /// Records that the layout as it stands has been saved.
     pub fn mark_saved(&mut self) {
-        self.saved_position = self.position;
+        self.saved_position = Some(self.position);
     }
 
     /// Resolves `command` without applying it: the query an edit in progress
@@ -115,6 +126,14 @@ impl Editor {
             LayoutCommand::Redo => self.position += 1,
             command => {
                 if !changes.is_empty() {
+                    // A saved position among the entries dropped here is
+                    // out of reach for good.
+                    if self
+                        .saved_position
+                        .is_some_and(|saved| saved > self.position)
+                    {
+                        self.saved_position = None;
+                    }
                     self.history.truncate(self.position);
                     self.history.push(HistoryEntry {
                         command,
