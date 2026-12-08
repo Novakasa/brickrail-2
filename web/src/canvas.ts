@@ -55,6 +55,90 @@ const MARKER_COLORS: Record<string, string> = {
   Black: "#111111",
 };
 
+/**
+ * A train's colour, from its id until the user can choose one: hues a
+ * golden angle apart, so that trains with neighbouring ids differ most.
+ */
+function trainColor(id: number, lightness: number): string {
+  return `hsl(${(200 + id * 137.508) % 360} 70% ${lightness}%)`;
+}
+
+/** How wide a train's body is. */
+const TRAIN_WIDTH = 0.26;
+/** How far beside the rail a train standing in its home block is drawn. */
+const TRAIN_BESIDE = 0.48;
+
+/**
+ * A train standing in its home block, drawn beside the block so that it
+ * hides none of it: a capsule in the train's colour that follows the rail,
+ * with a dot at its leading end for its sensor, just past the block's enter
+ * marker. The end the dot is at is the way the train travels. Where the rail
+ * bends under the train it is on the outside of the bend, where there is
+ * room for it; along straight rail it is on the left of the section's own
+ * direction, whichever way the train travels.
+ */
+function drawHomeTrain(
+  ctx: CanvasRenderingContext2D,
+  { id, home, body }: LayoutView["trains"][number],
+) {
+  if (body.length < 2) return;
+  const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  // The body runs from the leading end back, against the travel direction.
+  // How far it turns on the way, to the left counted positive, is the angle
+  // from its first piece to its last.
+  const [a, b] = [body[0], body[1]];
+  const [c, d] = [body[body.length - 2], body[body.length - 1]];
+  const turn =
+    (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+  const straight = Math.abs(turn) < 1e-6 * distance(a, b) * distance(c, d);
+  const left = straight ? home.direction === "Against" : turn < 0;
+  const side = left ? TRAIN_BESIDE : -TRAIN_BESIDE;
+  const beside = body.map((point, at): Point => {
+    const from = body[Math.max(at - 1, 0)];
+    const to = body[Math.min(at + 1, body.length - 1)];
+    const length = distance(from, to);
+    return [
+      point[0] - ((to[1] - from[1]) / length) * side,
+      point[1] + ((to[0] - from[0]) / length) * side,
+    ];
+  });
+  // Round the outside of a bend the line beside the rail is longer than the
+  // rail: it is cut off at the length of the body.
+  let remaining = body
+    .slice(1)
+    .reduce((sum, point, at) => sum + distance(body[at], point), 0);
+  const line = [beside[0]];
+  for (const point of beside.slice(1)) {
+    const last = line[line.length - 1];
+    const step = distance(last, point);
+    if (step >= remaining) {
+      const share = remaining / step;
+      line.push([
+        last[0] + (point[0] - last[0]) * share,
+        last[1] + (point[1] - last[1]) * share,
+      ]);
+      break;
+    }
+    line.push(point);
+    remaining -= step;
+  }
+
+  ctx.strokeStyle = trainColor(id, 45);
+  ctx.lineWidth = TRAIN_WIDTH;
+  ctx.lineJoin = ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(...line[0]);
+  for (const point of line.slice(1)) ctx.lineTo(...point);
+  ctx.stroke();
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "butt";
+
+  ctx.fillStyle = "#f4f1ea";
+  ctx.beginPath();
+  ctx.arc(line[0][0], line[0][1], 0.07, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
 export function draw(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
@@ -188,6 +272,7 @@ export function draw(
   ctx.stroke(stops);
 
   // Markers: a dot in the marker's colour on the centre of its track.
+  ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.03;
   for (const { at, color } of view.markers) {
     ctx.beginPath();
@@ -196,6 +281,8 @@ export function draw(
     ctx.fill();
     ctx.stroke();
   }
+
+  for (const train of view.trains) drawHomeTrain(ctx, train);
 
   // What the gesture in progress can do next: on each slot whose crossing
   // takes it on, a triangle pointing the way across. Each is a progress bar:

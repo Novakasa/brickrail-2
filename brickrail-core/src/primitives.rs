@@ -523,6 +523,24 @@ impl BlockDirection {
     }
 }
 
+/// A block with a travel direction: a train's home.
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub struct DirectedBlockID {
+    pub block: BlockID,
+    pub direction: BlockDirection,
+}
+
+impl DirectedBlockID {
+    /// The logical block of a train that travels this way facing forward.
+    pub fn forward(&self) -> LogicalBlockID {
+        LogicalBlockID {
+            block: self.block,
+            direction: self.direction,
+            facing: Facing::Forward,
+        }
+    }
+}
+
 /// A block with travel direction and facing resolved. Used as input to pathfinding.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct LogicalBlockID {

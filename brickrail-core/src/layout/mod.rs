@@ -67,6 +67,11 @@ pub enum LayoutError {
     BlockOverlap(BlockID),
     /// A destination must name at least one logical block.
     EmptyDestination,
+    /// The block is another train's home.
+    HomeTaken {
+        block: BlockID,
+        by: TrainID,
+    },
     DuplicateBlock(BlockID),
     DuplicateTrain(TrainID),
     DuplicateDestination(DestinationID),
@@ -131,6 +136,28 @@ impl From<StrategyError> for LayoutError {
     }
 }
 
+/// Why a train definition does not fit a layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrainError {
+    UnknownStrategy(StrategyID),
+    UnknownBlock(BlockID),
+    /// The block is another train's home.
+    HomeTaken {
+        block: BlockID,
+        by: TrainID,
+    },
+}
+
+impl From<TrainError> for LayoutError {
+    fn from(error: TrainError) -> Self {
+        match error {
+            TrainError::UnknownStrategy(id) => LayoutError::UnknownStrategy(id),
+            TrainError::UnknownBlock(block) => LayoutError::UnknownBlock(block),
+            TrainError::HomeTaken { block, by } => LayoutError::HomeTaken { block, by },
+        }
+    }
+}
+
 /// An invariant a layout breaks. See [`Layout::validate`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidLayout {
@@ -151,6 +178,9 @@ pub enum InvalidLayout {
     DestinationWithoutBlock(DestinationID, BlockID),
     ScheduleWithoutDestination(StrategyID, DestinationID),
     TrainWithoutStrategy(TrainID, StrategyID),
+    TrainWithoutHomeBlock(TrainID, BlockID),
+    /// Two trains have their home in the same block.
+    HomeShared(TrainID, TrainID, BlockID),
 }
 
 impl Layout {
@@ -323,8 +353,9 @@ impl Layout {
     /// track ends with several connections, every block's section is a chain
     /// of connected tracks that crosses no switch and names the block, no two
     /// blocks share a track, every block
-    /// endpoint carries a marker, and destinations, schedules and train
-    /// assignments name only what exists.
+    /// endpoint carries a marker, destinations, schedules, train assignments
+    /// and home blocks name only what exists, and no two trains have their
+    /// home in the same block.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
         for conn in &self.connections {
             for directed in [conn.track_a, conn.track_b] {
@@ -384,27 +415,60 @@ impl Layout {
             }
         }
         for (id, train) in &self.trains {
-            if let Some(strategy) = train.strategy
-                && !self.strategies.contains_key(&strategy)
-            {
-                return Err(InvalidLayout::TrainWithoutStrategy(*id, strategy));
+            match self.check_train(*id, train) {
+                Ok(()) => {}
+                Err(TrainError::UnknownStrategy(strategy)) => {
+                    return Err(InvalidLayout::TrainWithoutStrategy(*id, strategy));
+                }
+                Err(TrainError::UnknownBlock(block)) => {
+                    return Err(InvalidLayout::TrainWithoutHomeBlock(*id, block));
+                }
+                Err(TrainError::HomeTaken { block, by }) => {
+                    return Err(InvalidLayout::HomeShared(*id, by, block));
+                }
             }
         }
         Ok(())
     }
 
-    /// Adds a train definition; an assigned strategy must exist.
+    /// Adds a train definition; see [`Layout::check_train`].
     pub fn add_train(&mut self, id: TrainID, data: TrainData) -> Result<(), LayoutError> {
         if self.trains.contains_key(&id) {
             return Err(LayoutError::DuplicateTrain(id));
         }
+        self.check_train(id, &data)?;
+        self.trains.insert(id, data);
+        Ok(())
+    }
+
+    /// Checks that a definition for train `id` names an existing strategy and
+    /// an existing home block that is no other train's home.
+    pub fn check_train(&self, id: TrainID, data: &TrainData) -> Result<(), TrainError> {
         if let Some(strategy) = data.strategy
             && !self.strategies.contains_key(&strategy)
         {
-            return Err(LayoutError::UnknownStrategy(strategy));
+            return Err(TrainError::UnknownStrategy(strategy));
         }
-        self.trains.insert(id, data);
+        if let Some(home) = data.home {
+            if !self.blocks.contains_key(&home.block) {
+                return Err(TrainError::UnknownBlock(home.block));
+            }
+            if let Some(by) = self.home_of(home.block).filter(|by| *by != id) {
+                return Err(TrainError::HomeTaken {
+                    block: home.block,
+                    by,
+                });
+            }
+        }
         Ok(())
+    }
+
+    /// The train whose home is in `block`, if any.
+    pub fn home_of(&self, block: BlockID) -> Option<TrainID> {
+        self.trains
+            .iter()
+            .find(|(_, t)| t.home.is_some_and(|home| home.block == block))
+            .map(|(id, _)| *id)
     }
 
     /// Adds a destination; it must name at least one existing block.

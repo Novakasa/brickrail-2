@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::state::{Plan, StrategyState};
+use super::state::{Notice, Plan, StrategyState};
 use crate::primitives::{LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID};
 use crate::route::RouteLeg;
 
@@ -15,6 +15,8 @@ pub enum StateEvent {
         train: TrainID,
         block: LogicalBlockID,
     },
+    /// A standing train leaves the track: it has no position any more.
+    RemoveTrain { train: TrainID },
     /// Append built route legs to a train's queue.
     AppendLegs { train: TrainID, legs: Vec<RouteLeg> },
     /// The train passed the next marker of its front leg; `marker_index` is
@@ -41,4 +43,8 @@ pub enum StateEvent {
         train: TrainID,
         state: Option<StrategyState>,
     },
+    /// A notice now stands.
+    RaiseNotice(Notice),
+    /// A standing notice was resolved or dismissed.
+    ClearNotice(Notice),
 }

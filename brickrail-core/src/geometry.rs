@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::layout::Layout;
 use crate::layout::switch::SwitchPositions;
 use crate::primitives::{
-    BlockID, Cardinal, CellID, DirectedTrackID, MarkerColor, Orientation, SwitchID,
-    TrackConnectionID, TrackID,
+    BlockID, Cardinal, CellID, DirectedBlockID, DirectedTrackID, MarkerColor, Orientation,
+    SwitchID, TrackConnectionID, TrackID, TrainID,
 };
 
 pub type Point = [f32; 2];
@@ -333,6 +333,72 @@ pub struct MarkerView {
     pub color: MarkerColor,
 }
 
+/// How long a train's body is drawn, along the rail.
+const TRAIN_BODY_LENGTH: f32 = 0.6;
+
+/// How far past its marker the sensor of a standing train is drawn: a train
+/// that has entered a block has its sensor beyond the enter marker.
+const SENSOR_PAST_MARKER: f32 = 0.2;
+
+/// How many lines stand in for the arc of a bending connection.
+const ARC_STEPS: usize = 8;
+
+/// A placed train as a renderer draws it, standing in its home block.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct TrainView {
+    pub id: TrainID,
+    pub name: String,
+    pub home: DirectedBlockID,
+    /// The centreline of the body along the rail, from its leading end to
+    /// its trailing end. The sensor is at the leading end, just past the
+    /// home block's canonical enter marker.
+    pub body: Vec<Point>,
+}
+
+/// The rail of a connection as a line: its shape with the arc in steps.
+fn rail_line(shape: &ConnectionShape) -> Vec<Vec2> {
+    let (from, corner, to) = (
+        Vec2::from(shape.from),
+        Vec2::from(shape.corner),
+        Vec2::from(shape.to),
+    );
+    let mut line = vec![from];
+    if shape.radius > 0.0 {
+        let (before, after) = ((corner - from).normalize(), (to - corner).normalize());
+        let turn = before.angle_to(after);
+        let start = corner - shape.radius * (turn.abs() / 2.0).tan() * before;
+        let centre = start + shape.radius * turn.signum() * before.perp();
+        for step in 0..=ARC_STEPS {
+            let angle = turn * step as f32 / ARC_STEPS as f32;
+            line.push(centre + Vec2::from_angle(angle).rotate(start - centre));
+        }
+    }
+    // An arc that takes all of a half-chord starts or ends on a track's
+    // centre, which is the point to keep.
+    line.dedup_by(|a, b| a.distance(*b) < 1e-4);
+    if line.len() > 1 && line[line.len() - 1].distance(to) < 1e-4 {
+        line.pop();
+    }
+    line.push(to);
+    line
+}
+
+/// A line cut off `length` along it from its start.
+fn cut(line: &[Vec2], length: f32) -> Vec<Vec2> {
+    let mut left = length;
+    let mut out = vec![line[0]];
+    for pair in line.windows(2) {
+        let step = pair[0].distance(pair[1]);
+        if step >= left {
+            out.push(pair[0].lerp(pair[1], left / step));
+            break;
+        }
+        out.push(pair[1]);
+        left -= step;
+    }
+    out
+}
+
 /// The layout as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct LayoutView {
@@ -341,9 +407,44 @@ pub struct LayoutView {
     pub dead_ends: Vec<DeadEnd>,
     pub blocks: Vec<BlockView>,
     pub markers: Vec<MarkerView>,
+    /// The placed trains.
+    pub trains: Vec<TrainView>,
 }
 
 impl Layout {
+    /// The body of a train standing in `home`, as a `TrainView` has it: from
+    /// the sensor just past the canonical enter marker back into the block,
+    /// along its rail as far as the next portal.
+    fn home_body(&self, home: DirectedBlockID) -> Option<Vec<Point>> {
+        let data = self.blocks.get(&home.block)?;
+        // The section from the sensor's end inward, each track heading in:
+        // the sensor of a train facing forward is at the far end of its
+        // travel direction.
+        let inward = data.directed_section(home.direction.opposite());
+        let first = *inward.first()?;
+        let marker = track_centre(first.track);
+        // The chord goes on past its midpoint as it came to it.
+        let onward = marker - SlotID::new(first.track.cell, first.to_cardinal()).position();
+        let mut line = vec![marker + SENSOR_PAST_MARKER * onward.normalize(), marker];
+        for pair in inward.windows(2) {
+            let conn = TrackConnectionID::new(pair[0], pair[1].opposite());
+            let Some(shape) = connection_shape(conn) else {
+                break;
+            };
+            let mut rail = rail_line(&shape);
+            if conn.track_a != pair[0] {
+                rail.reverse();
+            }
+            line.extend(rail.into_iter().skip(1));
+        }
+        if line.len() == 2 {
+            // No rail to follow: along the first track's own chord.
+            line.push(SlotID::new(first.track.cell, first.to_cardinal()).position());
+        }
+        let body = cut(&line, TRAIN_BODY_LENGTH);
+        Some(body.into_iter().map(Point::from).collect())
+    }
+
     /// The layout as a renderer draws it, with its switches set as
     /// `positions` has them.
     pub fn view(&self, positions: &SwitchPositions) -> LayoutView {
@@ -408,10 +509,24 @@ impl Layout {
                 color: data.color,
             })
             .collect();
+        let trains = self
+            .trains
+            .iter()
+            .filter_map(|(&id, data)| {
+                let home = data.home?;
+                Some(TrainView {
+                    id,
+                    name: data.name.clone(),
+                    home,
+                    body: self.home_body(home)?,
+                })
+            })
+            .collect();
         LayoutView {
             dead_ends,
             blocks,
             markers,
+            trains,
             tracks: self
                 .tracks
                 .iter()
@@ -815,6 +930,77 @@ mod tests {
                     && marker.at == <[f32; 2]>::from(track_centre(end))));
             }
         }
+    }
+
+    #[test]
+    fn a_placed_train_lies_in_its_home_block_with_its_sensor_on_the_enter_marker() {
+        use crate::testing::{against, aligned};
+        // Block `a` is tracks 0..=2, stored eastbound.
+        let fixture = crate::testing::straight_two_blocks();
+        let view = fixture.layout.view(&SwitchPositions::new());
+        assert_eq!(view.trains, vec![]);
+        let (west, east, length) = (0.0, 2.0, TRAIN_BODY_LENGTH);
+        // The leading end and the trailing end of the body, on y = 0: the
+        // leading end is past the enter marker the way the train travels.
+        let past = SENSOR_PAST_MARKER;
+        let cases = [
+            (aligned(fixture.a), east + past, east + past - length),
+            (against(fixture.a), west - past, west - past + length),
+        ];
+        for (home, leading, trailing) in cases {
+            let mut layout = fixture.layout.clone();
+            crate::testing::home(&mut layout, fixture.train, home);
+            let view = layout.view(&SwitchPositions::new());
+            let [train] = &view.trains[..] else {
+                panic!("one train is placed");
+            };
+            assert_eq!((train.id, train.home), (fixture.train, home));
+            let (first, last) = (train.body[0], train.body[train.body.len() - 1]);
+            assert!((Vec2::from(last) - Vec2::new(trailing, 0.0)).length() < 1e-4);
+            assert!((Vec2::from(first) - Vec2::new(leading, 0.0)).length() < 1e-4);
+            // The sensor's end is just past the enter marker.
+            let marker = layout.enter_logical_track(home.forward()).unwrap().track();
+            let from_marker = Vec2::from(first).distance(track_centre(marker));
+            assert!((from_marker - past).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_train_on_a_diagonal_has_its_sensor_past_the_marker_along_the_track() {
+        use crate::testing::{add_chain, aligned, block, home, toward, train};
+        // East along a straight, then south-east down a diagonal.
+        let mut layout = Layout::default();
+        let diagonal = track(1, 0, Orientation::SW);
+        add_chain(&mut layout, &[ew(0, 0), diagonal]);
+        let section = vec![toward(ew(0, 0), Cardinal::E), toward(diagonal, Cardinal::S)];
+        let id = block(&mut layout, "a", section);
+        let placed = train(&mut layout, 1, "red");
+        home(&mut layout, placed, aligned(id));
+        let body = &layout.view(&SwitchPositions::new()).trains[0].body;
+        let past = Vec2::from(body[0]) - track_centre(diagonal);
+        let along = Vec2::new(1.0, -1.0).normalize();
+        assert!((past - SENSOR_PAST_MARKER * along).length() < 1e-4);
+        assert_eq!(body[1], <[f32; 2]>::from(track_centre(diagonal)));
+    }
+
+    #[test]
+    fn the_rail_as_a_line_follows_the_arc() {
+        let quarter = connection_shape(
+            track(0, 0, Orientation::NE)
+                .get_connection_to(track(1, 0, Orientation::NW))
+                .unwrap(),
+        )
+        .unwrap();
+        let line = rail_line(&quarter);
+        let (from, to) = (Vec2::from(quarter.from), Vec2::from(quarter.to));
+        assert_eq!((line[0], line[line.len() - 1]), (from, to));
+        let length: f32 = line.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
+        let arc = core::f32::consts::FRAC_PI_2 * quarter.radius;
+        assert!(length <= arc && length > 0.99 * arc);
+        let short = cut(&line, 0.2);
+        let length: f32 = short.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
+        assert_eq!(short[0], from);
+        assert!((length - 0.2).abs() < 1e-4);
     }
 
     #[test]

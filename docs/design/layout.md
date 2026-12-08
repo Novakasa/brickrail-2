@@ -120,7 +120,7 @@ commands, changes and history.
 A **train definition** is a train's entry in the layout: its name, its
 hardware configuration, the strategy assigned to it, if any, and its home
 block, if any. A train exists from its definition and is placed on the track
-by its home block, a logical block whose block is no other train's home; where
-it stands and what it drives are simulation state. Destinations and
-strategies, and what a train and its home block are, are defined in the
+by its home block, a block with a travel direction that is no other train's
+home; where it stands and what it drives are simulation state. Destinations
+and strategies, and what a train and its home block are, are defined in the
 [train simulation](train-simulation.md) design.

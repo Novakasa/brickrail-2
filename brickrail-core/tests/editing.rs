@@ -13,7 +13,9 @@ use brickrail_core::layout::strategy::{Policy, Strategy};
 use brickrail_core::layout::train::TrainData;
 use brickrail_core::layout::{ApplyError, Layout, LayoutChange};
 use brickrail_core::primitives::*;
-use brickrail_core::testing::{EditClient, ew, ns, straight_two_blocks, toward, track};
+use brickrail_core::testing::{
+    EditClient, against, aligned, ew, ns, straight_two_blocks, toward, track,
+};
 use brickrail_core::time::Duration;
 
 fn east(x: i32) -> DirectedTrackID {
@@ -50,7 +52,7 @@ fn straight_by_commands() -> EditClient {
         train: TrainID(1),
         data: Some(TrainData {
             name: "red".to_string(),
-            strategy: None,
+            ..TrainData::default()
         }),
     });
     client
@@ -440,7 +442,7 @@ fn a_train_definition_is_added_changed_and_removed() {
     let data = |name: &str| {
         Some(TrainData {
             name: name.to_string(),
-            strategy: None,
+            ..TrainData::default()
         })
     };
     client.must(LayoutCommand::SetTrain {
@@ -646,6 +648,7 @@ fn set_train(id: u32, name: &str, strategy: Option<StrategyID>) -> LayoutCommand
         data: Some(TrainData {
             name: name.to_string(),
             strategy,
+            home: None,
         }),
     }
 }
@@ -924,4 +927,64 @@ fn a_block_has_a_track_for_each_of_its_two_endpoint_markers() {
         "c",
         vec![east(4), east(5)],
     )));
+}
+
+// ---- home blocks ---------------------------------------------------------
+
+fn set_home(id: u32, home: Option<DirectedBlockID>) -> LayoutCommand {
+    LayoutCommand::SetTrain {
+        train: TrainID(id),
+        data: Some(TrainData {
+            name: format!("train {id}"),
+            strategy: None,
+            home,
+        }),
+    }
+}
+
+#[test]
+fn a_home_block_exists_and_is_no_other_trains_home() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    let home_a = aligned(f.a);
+    let ghost = BlockID::new(ew(3, 0), ew(5, 0));
+    assert_eq!(
+        client.command(set_home(1, Some(aligned(ghost)))),
+        Err(Rejection::UnknownBlock(ghost))
+    );
+    client.must(set_home(1, Some(home_a)));
+    assert_eq!(client.layout().trains[&TrainID(1)].home, Some(home_a));
+
+    // The block is taken whatever the travel direction.
+    let other_way = against(f.a);
+    assert_eq!(
+        client.command(set_home(2, Some(other_way))),
+        Err(Rejection::HomeTaken {
+            block: f.a,
+            by: TrainID(1)
+        })
+    );
+    // A train may turn round in its own home, and move to a free block.
+    client.must(set_home(1, Some(other_way)));
+    client.must(set_home(2, Some(aligned(f.b))));
+    client.must(set_home(1, None));
+    client.must(set_home(2, Some(home_a)));
+}
+
+#[test]
+fn removing_a_block_clears_it_as_a_trains_home() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    let home = aligned(f.a);
+    client.must(set_home(1, Some(home)));
+
+    // Removing a track of the block removes the block, and the home with it.
+    client.must(LayoutCommand::RemoveTracks(vec![ew(1, 0)]));
+    assert!(!client.layout().blocks.contains_key(&f.a));
+    assert_eq!(client.layout().trains[&TrainID(1)].home, None);
+    assert!(client.layout().trains.contains_key(&TrainID(1)));
+
+    client.undo();
+    assert_eq!(client.layout().trains[&TrainID(1)].home, Some(home));
+    assert!(client.layout().blocks.contains_key(&f.a));
 }

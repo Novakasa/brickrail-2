@@ -19,6 +19,8 @@ import type {
   TrackEnd,
   StrokeGuides,
   TrackID,
+  TrainData,
+  TrainID,
 } from "./types";
 
 /**
@@ -132,6 +134,14 @@ export class Session {
       this.rejection = result.Err;
     }
     this.onChange();
+  }
+
+  /** The train definitions, placed or not, by id. */
+  trains(): Map<TrainID, TrainData> {
+    const trains: Record<string, TrainData> = JSON.parse(this.mirror.trains());
+    return new Map(
+      Object.entries(trains).map(([id, data]) => [Number(id), data]),
+    );
   }
 
   /** The slots a straight pointer movement crosses, in order. */

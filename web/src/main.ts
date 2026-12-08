@@ -4,7 +4,15 @@ import { BrowserHost } from "./host";
 import { Session } from "./session";
 import { startPerf, type Timed } from "./perf";
 import { DrawTool, EraseTool, SelectTool, type Tool } from "./tools";
-import type { DirectedTrackID, LayoutCommand, Point } from "./types";
+import type {
+  BlockID,
+  DirectedTrackID,
+  LayoutCommand,
+  DirectedBlockID,
+  Point,
+  TrainData,
+  TrainID,
+} from "./types";
 
 await init();
 const session = await Session.connect(new BrowserHost());
@@ -77,6 +85,40 @@ const removeBlock = button("Remove block", async () => {
   await session.command({ RemoveBlock: selection.block });
   render();
 });
+
+// A selected block that is no train's home takes one: a train that has no
+// home yet, or else a new one. The train whose home the selected block is
+// can be reversed, which swaps its travel direction, or removed.
+const selectedBlock = (): BlockID | null => {
+  const selection = select.selection();
+  return selection?.kind === "block" ? selection.block : null;
+};
+const homeTrain = (block: BlockID | null): [TrainID, TrainData] | null =>
+  [...session.trains()].find(([, data]) => data.home?.block === block) ?? null;
+const placeTrain = button("Place train", () => {
+  const block = selectedBlock();
+  if (block === null) return;
+  const trains = session.trains();
+  const [train, data] = [...trains].find(([, data]) => !data.home) ?? [
+    Math.max(-1, ...trains.keys()) + 1,
+    { name: `Train ${trains.size + 1}`, strategy: null },
+  ];
+  const home: DirectedBlockID = { block, direction: "Aligned" };
+  void session.command({ SetTrain: { train, data: { ...data, home } } });
+});
+const reverseTrain = button("Reverse train", () => {
+  const [train, data] = homeTrain(selectedBlock()) ?? [];
+  if (train === undefined || !data?.home) return;
+  const home: DirectedBlockID = {
+    block: data.home.block,
+    direction: data.home.direction === "Aligned" ? "Against" : "Aligned",
+  };
+  void session.command({ SetTrain: { train, data: { ...data, home } } });
+});
+const removeTrain = button("Remove train", () => {
+  const placed = homeTrain(selectedBlock());
+  if (placed) void session.command({ SetTrain: { train: placed[0], data: null } });
+});
 const status = document.createElement("span");
 status.id = "status";
 toolbar.append(status);
@@ -102,6 +144,9 @@ function render() {
     addBlock.disabled = Boolean(refused);
     addBlock.title = refused ? `Rejected: ${JSON.stringify(refused)}` : "";
     removeBlock.hidden = selection?.kind !== "block";
+    const placed = homeTrain(selectedBlock());
+    placeTrain.hidden = selection?.kind !== "block" || placed !== null;
+    reverseTrain.hidden = removeTrain.hidden = placed === null;
     undo.disabled = !session.canUndo;
     redo.disabled = !session.canRedo;
     status.textContent = session.rejection

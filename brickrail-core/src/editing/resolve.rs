@@ -8,7 +8,7 @@ use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
 use crate::layout::switch::SwitchData;
 use crate::layout::{
-    DestinationError, Entry, Layout, LayoutChange, SectionError, Set, StrategyError,
+    DestinationError, Entry, Layout, LayoutChange, SectionError, Set, StrategyError, TrainError,
 };
 use crate::primitives::{BlockID, DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID};
 
@@ -102,10 +102,8 @@ impl Resolver {
                 Ok(())
             }
             LayoutCommand::SetTrain { train, data } => {
-                if let Some(strategy) = data.as_ref().and_then(|d| d.strategy)
-                    && !self.layout.strategies.contains_key(&strategy)
-                {
-                    return Err(Rejection::UnknownStrategy(strategy));
+                if let Some(data) = data {
+                    self.layout.check_train(*train, data)?;
                 }
                 self.set(*train, data.clone());
                 Ok(())
@@ -275,8 +273,13 @@ impl Resolver {
 
     /// Removes a block and takes it out of every destination that names it;
     /// a destination left with no block goes, and with it its schedule
-    /// entries.
+    /// entries. A train whose home it is loses its home.
     fn remove_block(&mut self, block: BlockID) {
+        if let Some(train) = self.layout.home_of(block) {
+            let mut data = self.layout.trains[&train].clone();
+            data.home = None;
+            self.set(train, Some(data));
+        }
         let naming: Vec<(DestinationID, Destination)> = self
             .layout
             .destinations
@@ -373,6 +376,16 @@ impl From<DestinationError> for Rejection {
         match error {
             DestinationError::Empty => Rejection::EmptyDestination,
             DestinationError::UnknownBlock(block) => Rejection::UnknownBlock(block),
+        }
+    }
+}
+
+impl From<TrainError> for Rejection {
+    fn from(error: TrainError) -> Self {
+        match error {
+            TrainError::UnknownStrategy(id) => Rejection::UnknownStrategy(id),
+            TrainError::UnknownBlock(block) => Rejection::UnknownBlock(block),
+            TrainError::HomeTaken { block, by } => Rejection::HomeTaken { block, by },
         }
     }
 }

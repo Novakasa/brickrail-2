@@ -10,12 +10,12 @@ pub mod planner;
 pub mod state;
 pub mod strategy;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 pub use event::StateEvent;
-pub use state::{ApplyError, Plan, SimulationState, StrategyState, TrainState};
+pub use state::{ApplyError, Notice, Plan, SimulationState, StrategyState, TrainState};
 
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
@@ -38,11 +38,14 @@ pub struct Output {
 /// response.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlCommand {
-    /// Put a standing train in a block. How a train enters the layout.
-    PlaceTrain {
+    /// Set the position block of a placed, standing train: the user has
+    /// moved it by hand. Resolves the train's displaced notice.
+    RelocateTrain {
         train: TrainID,
         block: LogicalBlockID,
     },
+    /// Dismiss a standing notice.
+    DismissNotice { notice: Notice },
     /// Give a train a destination directly; replaces its current plan.
     SetDestination {
         train: TrainID,
@@ -68,7 +71,7 @@ pub enum CommandError {
     UnknownTrain(TrainID),
     UnknownBlock(BlockID),
     TrainNotPlaced(TrainID),
-    /// Placement needs an empty leg queue.
+    /// Relocation needs an empty leg queue.
     TrainMoving(TrainID),
     BlockHeld {
         block: BlockID,
@@ -88,6 +91,8 @@ pub enum CommandError {
     },
     /// The train has no strategy assigned in the layout.
     NoStrategy(TrainID),
+    /// No such notice stands.
+    UnknownNotice(Notice),
 }
 
 /// A marker hit the simulation cannot account for: a safety fault.
@@ -105,8 +110,11 @@ pub enum ChangeRefusal {
     /// A change to tracks, connections, switches, markers or blocks, which the leg
     /// graph, the lock table and every committed leg are built on.
     Structural(Box<LayoutChange>),
-    /// Removing a train that stands on the layout.
-    TrainPlaced(TrainID),
+    /// Taking a moving train off the track, by removing it or clearing its
+    /// home block.
+    TrainMoving(TrainID),
+    /// Placing a train in a block another train holds.
+    BlockHeld { block: BlockID, by: TrainID },
 }
 
 /// The simulation component. Holds a mirror of the layout, the leg graph
@@ -119,14 +127,72 @@ pub struct Simulation {
 }
 
 impl Simulation {
-    /// Begins control mode on `layout` with fresh control state: no train
-    /// placed, no plan, every assigned strategy fresh and not running.
-    pub fn new(layout: Layout) -> Self {
+    /// Begins control mode on `layout`, a valid layout, with fresh control
+    /// state: no plan, every assigned strategy fresh and not running, and
+    /// every placed train standing where `recorded`, the positions kept from
+    /// an earlier run, has it, or else in its home block. A record counts
+    /// only for a placed train and an existing block no earlier record
+    /// holds.
+    ///
+    /// A train with nothing recorded whose home block a recorded train
+    /// stands in is displaced: it takes the home block of the train in its
+    /// way, or of the train in the way there, and so on to the first that is
+    /// free, and a notice is raised for it. Homes being one to a block, that
+    /// search ends and no two displaced trains end in the same block.
+    pub fn new(layout: Layout, recorded: &BTreeMap<TrainID, LogicalBlockID>) -> Self {
         let leg_graph = LegGraph::build(&layout);
-        Simulation {
+        let mut simulation = Simulation {
             layout,
             leg_graph,
             state: SimulationState::default(),
+        };
+        simulation.seed(recorded);
+        simulation
+    }
+
+    fn seed(&mut self, recorded: &BTreeMap<TrainID, LogicalBlockID>) {
+        // Nobody holds a mirror yet: the seeded state is the snapshot.
+        let mut out = Output::default();
+        let homes: BTreeMap<TrainID, LogicalBlockID> = self
+            .layout
+            .trains
+            .iter()
+            .filter_map(|(id, data)| Some((*id, data.home?.forward())))
+            .collect();
+        let mut recorded_in: BTreeMap<BlockID, TrainID> = BTreeMap::new();
+        for (&train, &block) in recorded {
+            if homes.contains_key(&train)
+                && self.layout.blocks.contains_key(&block.block)
+                && !recorded_in.contains_key(&block.block)
+            {
+                recorded_in.insert(block.block, train);
+                self.stand(train, block, &mut out);
+            }
+        }
+        for (&train, &home) in &homes {
+            if self.state.train(train).is_some() {
+                continue;
+            }
+            let mut block = home;
+            // In a valid layout the search ends within as many steps as
+            // there are recorded trains.
+            for _ in 0..recorded_in.len() {
+                match recorded_in.get(&block.block) {
+                    Some(in_the_way) => block = homes[in_the_way],
+                    None => break,
+                }
+            }
+            if self.holder(block.block, train).is_some() {
+                // Only where two trains share a home: an invalid layout.
+                continue;
+            }
+            self.stand(train, block, &mut out);
+            if block != home {
+                self.emit(
+                    &mut out,
+                    StateEvent::RaiseNotice(Notice::Displaced { train, block }),
+                );
+            }
         }
     }
 
@@ -164,29 +230,32 @@ impl Simulation {
     pub fn command(&mut self, now: Time, command: ControlCommand) -> Result<Output, CommandError> {
         let mut out = Output::default();
         match command {
-            ControlCommand::PlaceTrain { train, block } => {
-                if let Some(TrainState::Driving { .. }) = self.train(train)? {
-                    return Err(CommandError::TrainMoving(train));
+            ControlCommand::RelocateTrain { train, block } => {
+                match self.train(train)? {
+                    None => return Err(CommandError::TrainNotPlaced(train)),
+                    Some(TrainState::Driving { .. }) => {
+                        return Err(CommandError::TrainMoving(train));
+                    }
+                    Some(TrainState::Standing(_)) => {}
                 }
-                let data = self
-                    .layout
-                    .blocks
-                    .get(&block.block)
-                    .ok_or(CommandError::UnknownBlock(block.block))?;
-                let section: BTreeSet<TrackID> = data.section.iter().map(|d| d.track).collect();
-                if let Some(held) = section
-                    .iter()
-                    .find_map(|t| self.state.locks.get(t).filter(|&&h| h != train))
-                {
+                if !self.layout.blocks.contains_key(&block.block) {
+                    return Err(CommandError::UnknownBlock(block.block));
+                }
+                if let Some(by) = self.holder(block.block, train) {
                     return Err(CommandError::BlockHeld {
                         block: block.block,
-                        by: *held,
+                        by,
                     });
                 }
-                self.emit(&mut out, StateEvent::PlaceTrain { train, block });
-                self.acquire(train, &section, &mut out);
-                self.release_unneeded(train, &mut out);
+                self.stand(train, block, &mut out);
                 self.set_plan(train, None, &mut out);
+                self.clear_displaced(train, &mut out);
+            }
+            ControlCommand::DismissNotice { notice } => {
+                if !self.state.notices.contains(&notice) {
+                    return Err(CommandError::UnknownNotice(notice));
+                }
+                self.emit(&mut out, StateEvent::ClearNotice(notice));
             }
             ControlCommand::SetDestination { train, destination } => {
                 let root = self
@@ -295,8 +364,10 @@ impl Simulation {
 
     /// Whether the simulation can take `changes` while it runs: a query,
     /// nothing changes. Changes to tracks, connections, switches, markers and
-    /// blocks are refused, and so is removing a placed train; changes to trains,
-    /// destinations and strategies are taken.
+    /// blocks are refused. Changes to trains, destinations and strategies are
+    /// taken, except one that takes a moving train off the track, by removing
+    /// it or clearing its home block, and one that places a train in a block
+    /// another train holds.
     pub fn can_take(&self, changes: &[LayoutChange]) -> Result<(), ChangeRefusal> {
         for change in changes {
             match change {
@@ -309,24 +380,34 @@ impl Simulation {
                 | LayoutChange::SetBlock(_) => {
                     return Err(ChangeRefusal::Structural(Box::new(change.clone())));
                 }
-                LayoutChange::SetTrain(Set {
-                    id: train,
-                    to: None,
-                    ..
-                }) if self.state.train(*train).is_some() => {
-                    return Err(ChangeRefusal::TrainPlaced(*train));
+                LayoutChange::SetTrain(Set { id: train, to, .. }) => {
+                    let home = to.as_ref().and_then(|data| data.home);
+                    match (self.state.train(*train), home) {
+                        (Some(TrainState::Driving { .. }), None) => {
+                            return Err(ChangeRefusal::TrainMoving(*train));
+                        }
+                        (None, Some(home)) => {
+                            if let Some(by) = self.holder(home.block, *train) {
+                                return Err(ChangeRefusal::BlockHeld {
+                                    block: home.block,
+                                    by,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
                 }
-                LayoutChange::SetTrain(_)
-                | LayoutChange::SetDestination(_)
-                | LayoutChange::SetStrategy(_) => {}
+                LayoutChange::SetDestination(_) | LayoutChange::SetStrategy(_) => {}
             }
         }
         Ok(())
     }
 
     /// Takes layout changes the editor has applied, after `can_take` accepted
-    /// them: applies them to the layout mirror and reacts. A train whose
-    /// assignment changed, or whose strategy was edited, gets a fresh
+    /// them: applies them to the layout mirror and reacts. A train given a
+    /// home block stands in it, and one whose home block is cleared leaves
+    /// the track; a new home block for a placed train moves nothing. A train
+    /// whose assignment changed, or whose strategy was edited, gets a fresh
     /// strategy; a plan whose destination was edited is rebuilt against it,
     /// and dropped when the destination is gone. A change `can_take` refuses
     /// is a host bug.
@@ -344,8 +425,13 @@ impl Simulation {
                     from,
                     to,
                 }) => {
+                    let home = to.as_ref().and_then(|data| data.home);
+                    match (self.state.train(*train).is_some(), home) {
+                        (true, None) => self.take_off(*train, &mut out),
+                        (false, Some(home)) => self.stand(*train, home.forward(), &mut out),
+                        _ => {}
+                    }
                     if to.is_none() {
-                        self.set_plan(*train, None, &mut out);
                         self.set_strategy_state(*train, None, &mut out);
                     } else if from.as_ref().and_then(|t| t.strategy)
                         != to.as_ref().and_then(|t| t.strategy)
@@ -400,6 +486,54 @@ impl Simulation {
             return Err(CommandError::UnknownTrain(train));
         }
         Ok(self.state.train(train))
+    }
+
+    /// The train other than `train` that holds a track of `block`'s section.
+    fn holder(&self, block: BlockID, train: TrainID) -> Option<TrainID> {
+        let data = self.layout.blocks.get(&block)?;
+        data.section
+            .iter()
+            .find_map(|d| self.state.locks.get(&d.track).filter(|&&h| h != train))
+            .copied()
+    }
+
+    /// Stands a train that is not driving in `block`, which no other train
+    /// holds: sets its position block and has it hold that block's section
+    /// and nothing else.
+    fn stand(&mut self, train: TrainID, block: LogicalBlockID, out: &mut Output) {
+        let section: BTreeSet<TrackID> = self.layout.blocks[&block.block]
+            .section
+            .iter()
+            .map(|d| d.track)
+            .collect();
+        self.emit(out, StateEvent::PlaceTrain { train, block });
+        self.acquire(train, &section, out);
+        self.release_unneeded(train, out);
+    }
+
+    /// Takes a standing train off the track: its plan, its notice and its
+    /// holdings go, then the train.
+    fn take_off(&mut self, train: TrainID, out: &mut Output) {
+        self.set_plan(train, None, out);
+        self.clear_displaced(train, out);
+        for track in self.state.holdings(train) {
+            self.emit(out, StateEvent::LockReleased { track });
+        }
+        self.emit(out, StateEvent::RemoveTrain { train });
+    }
+
+    /// Clears the train's displaced notice, if one stands.
+    fn clear_displaced(&mut self, train: TrainID, out: &mut Output) {
+        let notices: Vec<Notice> = self
+            .state
+            .notices
+            .iter()
+            .filter(|notice| matches!(notice, Notice::Displaced { train: t, .. } if *t == train))
+            .copied()
+            .collect();
+        for notice in notices {
+            self.emit(out, StateEvent::ClearNotice(notice));
+        }
     }
 
     /// Applies an event to the simulation's own state and records it in the

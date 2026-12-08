@@ -288,9 +288,24 @@ fn train(layout: &Layout, draws: &mut Draws) -> TrainData {
         1 => Some(StrategyID(draws.id())),
         _ => draws.pick(layout.strategies.keys()).copied(),
     };
+    // A home in any block, another train's now and then, or in none.
+    let home = match draws.below(3) {
+        0 => None,
+        _ => draws
+            .pick(layout.blocks.keys())
+            .map(|&block| DirectedBlockID {
+                block,
+                direction: if draws.below(2) == 0 {
+                    BlockDirection::Aligned
+                } else {
+                    BlockDirection::Against
+                },
+            }),
+    };
     TrainData {
         name: format!("train {}", draws.below(100)),
         strategy,
+        home,
     }
 }
 

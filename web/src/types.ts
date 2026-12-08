@@ -4,6 +4,7 @@
 
 export type TrackID = string;
 export type BlockID = string;
+export type TrainID = number;
 /** A track with the end it heads toward; only its track is read here. */
 export type DirectedTrackID = { track: TrackID; direction: string };
 export type Point = [number, number];
@@ -30,6 +31,7 @@ export type LayoutCommand =
   | { RemoveTracks: TrackID[] }
   | { AddBlock: BlockData }
   | { RemoveBlock: BlockID }
+  | { SetTrain: { train: TrainID; data: TrainData | null } }
   | { Batch: LayoutCommand[] }
   | "Undo"
   | "Redo";
@@ -40,6 +42,17 @@ export type BlockData = {
   section: DirectedTrackID[];
   aligned: DirectedBlockConfig;
   against: DirectedBlockConfig;
+};
+
+/** A block with a travel direction: a train's home. */
+export type DirectedBlockID = {
+  block: BlockID;
+  direction: "Aligned" | "Against";
+};
+export type TrainData = {
+  name: string;
+  strategy: number | null;
+  home: DirectedBlockID | null;
 };
 
 export type Result<T, E> = { Ok: T } | { Err: E };
@@ -69,4 +82,10 @@ export type LayoutView = {
     rail: ConnectionShape[];
   }[];
   markers: { track: TrackID; at: Point; color: string }[];
+  /**
+   * The placed trains, each standing in its home block. A body runs along
+   * the rail from the train's leading end, where its sensor is, just past
+   * the block's enter marker, to its trailing end.
+   */
+  trains: { id: TrainID; name: string; home: DirectedBlockID; body: Point[] }[];
 };

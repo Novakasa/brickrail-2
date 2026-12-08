@@ -101,6 +101,11 @@ impl LayoutMirror {
         json(&self.layout.view(&SwitchPositions::new()))
     }
 
+    /// The train definitions: a map from `TrainID` to `TrainData`.
+    pub fn trains(&self) -> String {
+        json(&self.layout.trains)
+    }
+
     /// The `GestureEnd` at a point: its cell and the track under it, if any.
     #[wasm_bindgen(js_name = gestureEnd)]
     pub fn gesture_end(&self, x: f32, y: f32, layer: i32) -> String {

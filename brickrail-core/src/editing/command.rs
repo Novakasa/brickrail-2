@@ -45,10 +45,11 @@ pub enum LayoutCommand {
         block: BlockID,
         data: BlockData,
     },
-    /// Remove a block. Its markers stay.
+    /// Remove a block. Its markers stay; a train whose home it is loses its
+    /// home.
     RemoveBlock(BlockID),
     /// Add, change or remove a train definition. An assigned strategy must
-    /// exist.
+    /// exist, and so must a home block, which is no other train's home.
     SetTrain {
         train: TrainID,
         data: Option<TrainData>,
@@ -111,6 +112,11 @@ pub enum Rejection {
         last: DirectedTrackID,
     },
     DuplicateBlock(BlockID),
+    /// The block is another train's home.
+    HomeTaken {
+        block: BlockID,
+        by: TrainID,
+    },
     NothingToUndo,
     NothingToRedo,
     /// Undo and redo stand on their own, never inside a batch.

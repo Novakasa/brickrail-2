@@ -97,9 +97,23 @@ pub struct StrategyState {
     pub due: Option<Time>,
 }
 
+/// Something the user should know about and may have to act on. It says what
+/// it is about and leaves the wording to the UI, and it stands until what
+/// raised it is resolved or the user dismisses it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Notice {
+    /// When control began the train had no recorded position and a recorded
+    /// train stood in its home block, so it was put in `block`, the home of
+    /// a train in its way. Relocating the train resolves it.
+    Displaced {
+        train: TrainID,
+        block: LogicalBlockID,
+    },
+}
+
 /// Control state: the positions and leg queues of the placed trains, the
-/// lock table, the switch positions, where each train is going and how its
-/// strategy runs. Which
+/// lock table, the switch positions, where each train is going, how its
+/// strategy runs and the notices that stand. Which
 /// trains exist, and which strategy each is assigned, is the layout's
 /// business.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -116,6 +130,8 @@ pub struct SimulationState {
     /// since control began or since its assignment last changed. A train
     /// whose strategy is fresh has no entry.
     pub strategies: BTreeMap<TrainID, StrategyState>,
+    /// The notices that stand.
+    pub notices: BTreeSet<Notice>,
 }
 
 /// An event that does not fit the state it was applied to. Applying an event
@@ -139,6 +155,8 @@ pub enum ApplyError {
     NoPlan(TrainID),
     /// The train's strategy is fresh already.
     StrategyFresh(TrainID),
+    NoticeStands(Notice),
+    NoSuchNotice(Notice),
 }
 
 impl SimulationState {
@@ -165,6 +183,12 @@ impl SimulationState {
                     return Err(ApplyError::TrainDriving(*train));
                 }
                 self.trains.insert(*train, TrainState::Standing(*block));
+            }
+            StateEvent::RemoveTrain { train } => {
+                if !self.train_mut(*train)?.is_standing() {
+                    return Err(ApplyError::TrainDriving(*train));
+                }
+                self.trains.remove(train);
             }
             StateEvent::AppendLegs { train, legs } => {
                 let state = self.train_mut(*train)?;
@@ -267,6 +291,16 @@ impl SimulationState {
                         .ok_or(ApplyError::StrategyFresh(*train))?;
                 }
             },
+            StateEvent::RaiseNotice(notice) => {
+                if !self.notices.insert(*notice) {
+                    return Err(ApplyError::NoticeStands(*notice));
+                }
+            }
+            StateEvent::ClearNotice(notice) => {
+                if !self.notices.remove(notice) {
+                    return Err(ApplyError::NoSuchNotice(*notice));
+                }
+            }
         }
         Ok(())
     }

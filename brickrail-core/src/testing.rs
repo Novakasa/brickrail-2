@@ -71,7 +71,7 @@ pub fn train(layout: &mut Layout, id: u32, name: &str) -> TrainID {
             id,
             TrainData {
                 name: name.to_string(),
-                strategy: None,
+                ..TrainData::default()
             },
         )
         .unwrap();
@@ -273,6 +273,28 @@ pub fn oval_with_siding() -> OvalWithSiding {
     }
 }
 
+/// Gives a defined train its home block.
+pub fn home(layout: &mut Layout, train: TrainID, block: DirectedBlockID) {
+    let mut data = layout.trains[&train].clone();
+    data.home = Some(block);
+    layout.check_train(train, &data).unwrap();
+    layout.trains.insert(train, data);
+}
+
+pub fn aligned(block: BlockID) -> DirectedBlockID {
+    DirectedBlockID {
+        block,
+        direction: BlockDirection::Aligned,
+    }
+}
+
+pub fn against(block: BlockID) -> DirectedBlockID {
+    DirectedBlockID {
+        block,
+        direction: BlockDirection::Against,
+    }
+}
+
 pub fn aligned_forward(block: BlockID) -> LogicalBlockID {
     LogicalBlockID {
         block,
@@ -288,19 +310,29 @@ pub struct Harness {
     pub drivers: BTreeMap<TrainID, VirtualDriver>,
     pub now: Time,
     pub wake_at: Option<Time>,
+    /// The state control began with: what a client's snapshot holds.
+    pub initial: SimulationState,
     pub events: Vec<StateEvent>,
     pub faults: Vec<MarkerHitError>,
 }
 
 impl Harness {
+    /// Begins control with no recorded positions.
     pub fn new(layout: Layout) -> Self {
+        Self::with_recorded(layout, &BTreeMap::new())
+    }
+
+    /// Begins control with the positions recorded in an earlier run.
+    pub fn with_recorded(layout: Layout, recorded: &BTreeMap<TrainID, LogicalBlockID>) -> Self {
         let drivers = layout
             .trains
             .keys()
             .map(|&id| (id, VirtualDriver::new(id, SpeedProfile::default())))
             .collect();
+        let sim = Simulation::new(layout, recorded);
         Harness {
-            sim: Simulation::new(layout),
+            initial: sim.state().clone(),
+            sim,
             drivers,
             now: Time::ZERO,
             wake_at: None,
@@ -397,10 +429,10 @@ impl Harness {
         }
     }
 
-    /// A fresh mirror brought up to date by replaying every recorded event:
-    /// must equal the simulation's own state.
+    /// A mirror of the state control began with, brought up to date by
+    /// replaying every recorded event: must equal the simulation's own state.
     pub fn mirror(&self) -> SimulationState {
-        let mut mirror = SimulationState::default();
+        let mut mirror = self.initial.clone();
         for event in &self.events {
             mirror
                 .apply(event)
@@ -414,6 +446,23 @@ impl Harness {
         assert_eq!(self.mirror(), *self.sim.state(), "mirror diverged");
         assert!(self.faults.is_empty(), "safety faults: {:?}", self.faults);
         let state = self.sim.state();
+        let placed: BTreeSet<TrainID> = self
+            .sim
+            .layout()
+            .trains
+            .iter()
+            .filter(|(_, data)| data.home.is_some())
+            .map(|(id, _)| *id)
+            .collect();
+        assert_eq!(
+            state.trains.keys().copied().collect::<BTreeSet<_>>(),
+            placed,
+            "the trains with a position are the trains with a home block"
+        );
+        for notice in &state.notices {
+            let crate::simulation::Notice::Displaced { train, .. } = notice;
+            assert!(placed.contains(train), "a notice for a train off the track");
+        }
         for (&train, train_state) in &state.trains {
             let needed: BTreeSet<TrackID> = match train_state {
                 TrainState::Standing(block) => self.sim.layout().blocks[&block.block]

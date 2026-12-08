@@ -100,11 +100,12 @@ definition in the layout holds its name, hardware configuration, assigned
 strategy and home block; its position, speed and leg queue are simulation
 state.
 
-A train's **home block** is the logical block it stands in when nothing else
-is known about where it is: the block, travel direction and facing the user
-sets it on the track with. A train is **placed** exactly while it has a home
-block; a train without one is defined and off the track. A block is the home
-of at most one train.
+A train's **home block** is the block it stands in when nothing else is known
+about where it is, together with the travel direction the user sets it on the
+track with. A train stands in its home block facing forward; one set on the
+track the other way round is relocated once control runs. A train is
+**placed** exactly while it has a home block; a train without one is defined
+and off the track. A block is the home of at most one train.
 
 A train's **facing** says whether its sensor sits on the leading or trailing
 side relative to its travel direction. Facing determines the canonical enter
@@ -257,10 +258,11 @@ train with nothing recorded stands in its home block if that block is free.
 If a recorded train stands there, the train is **displaced**: it looks to the
 home block of the train in its way, and if a recorded train stands there too,
 to that train's home block, and so on until it reaches a home block that is
-free, where it stands with that block's travel direction and facing. Homes
+free, where it stands with that home's travel direction, facing forward. Homes
 being one to a block, this search always ends, and no two displaced trains end
-in the same block. The user is warned of every displaced train, since where it
-really stands is theirs to check.
+in the same block. Every displaced train raises a [notice](#notices), since
+where it really stands is the user's to check; relocating the train resolves
+it.
 
 From then on the position block changes when a leg completes, becoming the
 completed leg's target, and by **relocation**, which sets it directly while
@@ -373,6 +375,13 @@ leaving the switch's track end takes. Every switch has a position at all
 times; until it is first set, that is the switch's default branch. The
 position is set directly, on request, to any of the switch's branches. A
 switch whose track a train holds keeps its position.
+
+## Notices
+
+A **notice** is something the user should know about and may have to act on,
+such as a displaced train. A notice says what it is about and leaves the
+wording to the UI. It stands until what raised it is resolved or the user
+dismisses it, so a user who looks later still finds it.
 
 ## Train Driver
 
