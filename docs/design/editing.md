@@ -59,6 +59,14 @@ gives the UI a **preview**: the layout as it would be after the edit, drawn in
 place of the true layout while the gesture lasts and discarded when the
 command is flushed. The editor and its history never see a preview.
 
+A preview's **difference** is what tells it from the true layout: the
+[elements](interaction.md) it adds and those it removes, the removed ones with
+the shapes they had. The core derives it by comparing the elements of the two
+layouts. An element is the same in both where the same ID names it, which for
+all but a train is where it sits; a train that stands elsewhere is removed
+where it stood and added where it stands. Open ends are no part of the
+difference: one comes and goes with the tracks around it.
+
 ## The editor and its mirrors
 
 The **editor** is the core component that holds the authoritative layout and

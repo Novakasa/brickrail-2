@@ -3,6 +3,7 @@ import { DrawTool, RequestTool, SelectTool } from "./tools";
 import type {
   CellID,
   Element,
+  ElementShape,
   LayoutCommand,
   Point,
   Selection,
@@ -22,8 +23,11 @@ export function same(a: Element, b: Element): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** An element together with the role it is drawn in. */
-export type Role = "selected" | "hovered" | "candidate";
+/**
+ * An element together with the role it is drawn in. Added is what the
+ * preview of an edit adds to the layout.
+ */
+export type Role = "selected" | "hovered" | "candidate" | "added";
 export type Highlight = { element: Element; role: Role };
 
 /**
@@ -154,6 +158,7 @@ export class Interaction {
 
   /** Ends the pick request that stands; the selection is as it was. */
   cancelRequest() {
+    this.request?.tool.hover(null);
     this.request = null;
     this.onChange();
   }
@@ -202,7 +207,10 @@ export class Interaction {
     this.request = {
       prompt: pick.prompt,
       candidates,
-      tool: new RequestTool(this.session, candidates, chosen),
+      tool: new RequestTool(this.session, candidates, chosen, (element) => {
+        const effect = pick.next(element);
+        return effect && "command" in effect ? effect.command : null;
+      }),
     };
   }
 
@@ -216,11 +224,17 @@ export class Interaction {
         : selection.Tracks.map((track) => ({ Track: track }));
     const as = (role: Role) => (element: Element) => ({ element, role });
     return [
+      ...this.session.difference().added.map(as("added")),
       ...(this.request?.candidates ?? []).map(as("candidate")),
       ...selected.map(as("selected")),
       ...this.pointedAt.map(as("hovered")),
       ...(this.active()?.highlights() ?? []),
     ];
+  }
+
+  /** What the preview of an edit removes, to mark where it was. */
+  removed(): ElementShape[] {
+    return this.session.difference().removed;
   }
 
   overlay(): Overlay {

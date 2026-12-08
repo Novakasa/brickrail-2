@@ -91,7 +91,7 @@ export type LayoutView = {
    */
   trains: { id: TrainID; name: string; home: DirectedBlockID; body: Point[] }[];
   /** Every element with its shape, in element order from the bottom. */
-  elements: { element: Element; shape: Shape }[];
+  elements: ElementShape[];
 };
 
 export type SwitchID = string;
@@ -117,6 +117,19 @@ export type Part =
 
 /** The area an element takes on the canvas, in layout coordinates. */
 export type Shape = { parts: Part[] };
+
+export type ElementShape = { element: Element; shape: Shape };
+
+/**
+ * What one layout shows that another does not. A train that stands
+ * elsewhere is both removed, where it stood, and added; open ends are left
+ * out.
+ */
+export type ElementDifference = {
+  added: Element[];
+  /** The elements that are gone, with the shapes they had. */
+  removed: ElementShape[];
+};
 
 /** What the user has chosen to inspect or act on. */
 export type Selection = { Element: Element } | { Tracks: TrackID[] };

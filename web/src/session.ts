@@ -8,6 +8,7 @@ import type { Host } from "./host";
 import type {
   DirectedTrackID,
   Element,
+  ElementDifference,
   GestureEnd,
   LayoutChange,
   LayoutCommand,
@@ -43,6 +44,7 @@ export class Session {
 
   private preview: LayoutMirror | null = null;
   private cachedView: LayoutView | null = null;
+  private cachedDifference: ElementDifference | null = null;
   /** The track end the previewed edit may still go on from. */
   private open: TrackEnd | null = null;
 
@@ -67,7 +69,7 @@ export class Session {
   private apply(changes: LayoutChange[]) {
     this.mirror.apply(JSON.stringify(changes));
     this.version += 1;
-    this.cachedView = null;
+    this.cachedView = this.cachedDifference = null;
     this.onChange();
   }
 
@@ -86,6 +88,17 @@ export class Session {
       );
     }
     return (this.cachedView = view);
+  }
+
+  /**
+   * What the preview adds to the true layout and what it removes from it:
+   * nothing while no edit is previewed.
+   */
+  difference(): ElementDifference {
+    if (!this.preview) return { added: [], removed: [] };
+    return (this.cachedDifference ??= JSON.parse(
+      this.mirror.elementDifference(this.preview),
+    ));
   }
 
   /**
@@ -126,7 +139,7 @@ export class Session {
         this.rejection = resolved.Err;
       }
     }
-    this.cachedView = null;
+    this.cachedView = this.cachedDifference = null;
     this.onChange();
   }
 

@@ -33,7 +33,14 @@ function render() {
   requestAnimationFrame(() => {
     scheduled = false;
     timed("draw", () =>
-      draw(canvas, viewport, session.view(), ui.highlights(), ui.overlay()),
+      draw(
+        canvas,
+        viewport,
+        session.view(),
+        ui.highlights(),
+        ui.removed(),
+        ui.overlay(),
+      ),
     );
     const shown = JSON.stringify([
       session.version,

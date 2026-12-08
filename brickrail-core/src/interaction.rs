@@ -196,6 +196,18 @@ pub fn created(changes: &[LayoutChange]) -> Vec<Element> {
     changes.iter().filter_map(element).collect()
 }
 
+/// What one layout shows that another does not: the elements a preview
+/// marks. A train that stands elsewhere is both removed, where it stood,
+/// and added.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct ElementDifference {
+    /// The elements only the later layout has.
+    pub added: Vec<Element>,
+    /// The elements only the earlier layout has, with the shapes they had
+    /// there.
+    pub removed: Vec<ElementShape>,
+}
+
 fn points(line: Vec<Vec2>) -> Vec<Point> {
     line.into_iter().map(Point::from).collect()
 }
@@ -405,6 +417,37 @@ impl Layout {
             }
         }
         elements
+    }
+
+    /// What `after` shows that this layout does not, and what this layout
+    /// shows that `after` does not. Elements are told apart by what names
+    /// them, which for all but a train is where they sit; a train counts as
+    /// another where its shape differs. Open ends are left out: one comes
+    /// and goes with the tracks around it and is no part of the layout.
+    pub fn element_difference(&self, after: &Layout) -> ElementDifference {
+        let listed = |layout: &Layout| -> Vec<ElementShape> {
+            let mut elements = layout.elements();
+            elements.retain(|shape| !matches!(shape.element, Element::OpenEnd(_)));
+            elements
+        };
+        let (before, after) = (listed(self), listed(after));
+        let missing_from = |others: &[ElementShape], one: &ElementShape| {
+            !others.iter().any(|other| match one.element {
+                Element::Train(_) => other == one,
+                _ => other.element == one.element,
+            })
+        };
+        ElementDifference {
+            added: after
+                .iter()
+                .filter(|one| missing_from(&before, one))
+                .map(|one| one.element)
+                .collect(),
+            removed: before
+                .into_iter()
+                .filter(|one| missing_from(&after, one))
+                .collect(),
+        }
     }
 
     /// The pick stack for `point` on `layer`: see [`pick`].
@@ -877,6 +920,60 @@ mod tests {
         assert_eq!(context.related, [Element::Block(fixture.a)]);
         // Tracks the layout lacks drop out.
         assert_eq!(of(&[4, 40]).covered, [Element::Track(ew(4, 0))]);
+    }
+
+    #[test]
+    fn the_difference_is_what_only_one_of_two_layouts_shows() {
+        use crate::editing::{LayoutCommand, resolve};
+        let fixture = straight_two_blocks();
+        let mut before = fixture.layout.clone();
+        home(&mut before, fixture.train, aligned(fixture.a));
+        let after = |command: LayoutCommand| {
+            let changes = resolve(&before, &command).unwrap();
+            before.preview(&changes).unwrap()
+        };
+        let removed = |difference: &ElementDifference| -> Vec<Element> {
+            difference.removed.iter().map(|one| one.element).collect()
+        };
+        assert_eq!(
+            before.element_difference(&before),
+            ElementDifference::default()
+        );
+
+        // A track laid on from an open end is all that is added: the track
+        // it connects to stays the one it was, and no open end counts.
+        let laid = before.element_difference(&after(LayoutCommand::AddTracks(vec![ew(10, 0)])));
+        assert_eq!(laid.added, [Element::Track(ew(10, 0))]);
+        assert_eq!(removed(&laid), []);
+
+        // A removed track takes its block, its marker and the train there;
+        // the block's other endpoint marker stays on its track.
+        let gone = before.element_difference(&after(LayoutCommand::RemoveTracks(vec![ew(0, 0)])));
+        assert_eq!(gone.added, []);
+        assert_eq!(
+            removed(&gone),
+            [
+                Element::Block(fixture.a),
+                Element::Track(ew(0, 0)),
+                Element::Marker(ew(0, 0)),
+                Element::Train(fixture.train),
+            ]
+        );
+
+        // A train that moves is removed where it stood and added.
+        let mut data = before.trains[&fixture.train].clone();
+        data.home = Some(aligned(fixture.b));
+        let moved = before.element_difference(&after(LayoutCommand::SetTrain {
+            train: fixture.train,
+            data: Some(data),
+        }));
+        assert_eq!(moved.added, [Element::Train(fixture.train)]);
+        assert_eq!(removed(&moved), [Element::Train(fixture.train)]);
+        let stood = before.elements();
+        let stood = stood
+            .iter()
+            .find(|one| one.element == Element::Train(fixture.train));
+        assert_eq!(moved.removed.first(), stood);
     }
 
     #[test]

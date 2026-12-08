@@ -1,5 +1,5 @@
 import type { Highlight, Overlay, Role } from "./interaction";
-import type { LayoutView, Point, Shape } from "./types";
+import type { ElementShape, LayoutView, Point, Shape } from "./types";
 
 /**
  * Where the layout sits on the screen. Layout coordinates have north as +y;
@@ -94,6 +94,7 @@ const RIM = 0.04;
  * later over the earlier.
  */
 const RIMS: [look: Role | "both", color: string][] = [
+  ["added", "#2f9e8f"],
   ["candidate", "#8cc594"],
   ["hovered", "#eaa58c"],
   ["selected", "#d2542c"],
@@ -159,11 +160,35 @@ function drawRims(
   ctx.lineJoin = "miter";
 }
 
+/** The colour of what the preview of an edit removes. */
+const REMOVED = "#c9566f";
+
+/**
+ * Marks what the preview of an edit removes: each element's shape, grown as
+ * a rim is, where it was. The layout drawn no longer has the element, so
+ * all of the shape shows but what still lies over it. `blocks` says whether
+ * to do the blocks or the rest, as for the rims.
+ */
+function drawRemoved(
+  ctx: CanvasRenderingContext2D,
+  removed: ElementShape[],
+  blocks: boolean,
+) {
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.strokeStyle = ctx.fillStyle = REMOVED;
+  for (const { element, shape } of removed) {
+    if ("Block" in element === blocks) trace(ctx, shape, RIM);
+  }
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
 export function draw(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
   view: LayoutView,
   highlights: Highlight[],
+  removed: ElementShape[],
   overlay: Overlay,
 ) {
   const width = canvas.clientWidth;
@@ -208,6 +233,7 @@ export function draw(
   }
   ctx.stroke();
 
+  drawRemoved(ctx, removed, true);
   drawRims(ctx, view, highlights, true);
 
   // Blocks: a band under the rail of each section, from the centre of its
@@ -228,6 +254,7 @@ export function draw(
   ctx.stroke();
   ctx.lineCap = "butt";
 
+  drawRemoved(ctx, removed, false);
   drawRims(ctx, view, highlights, false);
 
   // The cells the active tool marks, as a wash.

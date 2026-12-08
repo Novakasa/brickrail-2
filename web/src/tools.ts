@@ -255,7 +255,8 @@ export class SelectTool implements Tool {
 /**
  * Answers a pick request: a press on a candidate chooses it, and a press
  * anywhere else ends the request with nothing chosen. Hover is the candidate
- * a press would choose.
+ * a press would choose, and with it goes the preview of the command that
+ * choosing it gives.
  */
 export class RequestTool implements Tool {
   private hovered: Element | null = null;
@@ -265,6 +266,8 @@ export class RequestTool implements Tool {
     private session: Session,
     private candidates: Element[],
     private chosen: (element: Element | null) => void,
+    /** The command choosing a candidate gives, if it gives one at once. */
+    private commandOf: (element: Element) => LayoutCommand | null,
   ) {}
 
   /** The first candidate in the pick stack at the pointer. */
@@ -276,7 +279,11 @@ export class RequestTool implements Tool {
   }
 
   hover(at: Pointer | null) {
-    this.hovered = at && this.candidateAt(at);
+    const hovered = at && this.candidateAt(at);
+    const was = this.hovered;
+    this.hovered = hovered;
+    if (hovered ? was && same(hovered, was) : !was) return;
+    this.session.setPreview(hovered && this.commandOf(hovered));
   }
 
   down(at: Pointer) {

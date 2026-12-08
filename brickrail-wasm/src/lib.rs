@@ -96,6 +96,13 @@ impl LayoutMirror {
         Ok(LayoutMirror { layout })
     }
 
+    /// The `ElementDifference` from this layout to `after`: the elements
+    /// `after` adds and those it removes, the latter with their shapes.
+    #[wasm_bindgen(js_name = elementDifference)]
+    pub fn element_difference(&self, after: &LayoutMirror) -> String {
+        json(&self.layout.element_difference(&after.layout))
+    }
+
     /// The layout as a renderer draws it: a `LayoutView`, with every switch
     /// at its default branch.
     pub fn view(&self) -> String {
@@ -213,6 +220,9 @@ mod tests {
             2
         );
         assert_eq!(value(&mirror.view())["tracks"].as_array().unwrap().len(), 0);
+        let difference = value(&mirror.element_difference(&preview));
+        assert_eq!(difference["added"].as_array().unwrap().len(), 2);
+        assert_eq!(difference["removed"], json!([]));
 
         let response = value(&editor.command(&command).unwrap());
         assert_eq!(response["Ok"]["can_undo"], true);

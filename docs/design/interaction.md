@@ -102,9 +102,15 @@ nothing but the preview. Over the canvas the active tool takes it from the
 pick stack; a panel sets it for the element one of its controls stands for. A
 gesture in progress shows its own preview and no hover.
 
-A **highlight** is an element together with a role: selected, hovered, or
-[candidate](#actions). The canvas draws an element by its roles, each role
-with a look of its own, and an element can carry several.
+A **highlight** is an element together with a role: selected, hovered,
+[candidate](#actions) or added. The canvas draws an element by its roles, each
+role with a look of its own, and an element can carry several.
+
+A [preview](editing.md) is drawn as the layout it gives, marked by its
+difference so that it reads as not yet done: what it adds carries the role
+added, and what it removes shows as its shape, where it was, in a look of its
+own. Every preview is marked alike, that of a gesture in progress and that of
+an action pointed at.
 
 Feedback that names no element belongs to the tool that gives it and is that
 tool's **overlay**: the cell and the ways on that the draw tool marks, the box
@@ -145,7 +151,8 @@ block a train moves to, the open end a portal leads to. It names the kinds of
 element it takes. While it stands, the **candidates** are highlighted: the
 elements with which the action's command would be accepted. A press on a
 candidate gives the action's next effect, a command or a further pick request;
-a press anywhere else ends the request. The selection stays as it was
+a press anywhere else ends the request. Hovering a candidate whose effect is a
+command shows that command's preview. The selection stays as it was
 throughout.
 
 ## The inspector
