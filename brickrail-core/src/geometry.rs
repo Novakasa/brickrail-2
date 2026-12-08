@@ -3,12 +3,18 @@
 //! cell units with cell centres on integer coordinates and north as +y. See
 //! the "Grid", "Tracks" and "Connections" sections of `docs/design/layout.md`.
 
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, VecDeque};
+
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::layout::Layout;
 use crate::layout::switch::SwitchPositions;
-use crate::primitives::{Cardinal, CellID, Orientation, TrackConnectionID, TrackID};
+use crate::primitives::{
+    BlockID, Cardinal, CellID, DirectedTrackID, MarkerColor, Orientation, SwitchID,
+    TrackConnectionID, TrackID,
+};
 
 pub type Point = [f32; 2];
 
@@ -306,12 +312,35 @@ pub struct DeadEnd {
     pub to: Point,
 }
 
+/// A block as a renderer draws it.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct BlockView {
+    pub id: BlockID,
+    pub name: Option<String>,
+    /// The tracks of the section, in its stored order.
+    pub tracks: Vec<TrackID>,
+    /// The rail of the section, from its first track's centre to its last's:
+    /// the shapes of the connections between consecutive tracks. A portal
+    /// leaves a gap.
+    pub rail: Vec<ConnectionShape>,
+}
+
+/// A marker as a renderer draws it, at its track's centre.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct MarkerView {
+    pub track: TrackID,
+    pub at: Point,
+    pub color: MarkerColor,
+}
+
 /// The layout as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct LayoutView {
     pub tracks: Vec<TrackView>,
     pub connections: Vec<ConnectionView>,
     pub dead_ends: Vec<DeadEnd>,
+    pub blocks: Vec<BlockView>,
+    pub markers: Vec<MarkerView>,
 }
 
 impl Layout {
@@ -354,8 +383,35 @@ impl Layout {
                 }
             })
             .collect();
+        let blocks = self
+            .blocks
+            .iter()
+            .map(|(&id, data)| BlockView {
+                id,
+                name: data.name.clone(),
+                tracks: data.section.iter().map(|directed| directed.track).collect(),
+                rail: data
+                    .section
+                    .windows(2)
+                    .filter_map(|pair| {
+                        connection_shape(TrackConnectionID::new(pair[0], pair[1].opposite()))
+                    })
+                    .collect(),
+            })
+            .collect();
+        let markers = self
+            .markers
+            .iter()
+            .map(|(&track, data)| MarkerView {
+                track,
+                at: track_centre(track).into(),
+                color: data.color,
+            })
+            .collect();
         LayoutView {
             dead_ends,
+            blocks,
+            markers,
             tracks: self
                 .tracks
                 .iter()
@@ -378,6 +434,51 @@ impl Layout {
                 })
                 .collect(),
         }
+    }
+
+    /// The section between two tracks: the shortest chain of connected
+    /// directed tracks from `from` to `to`, the kind of list a block's
+    /// section is. For one track it is that track alone. `None` if either
+    /// track is missing or no chain joins them.
+    pub fn section_between(&self, from: TrackID, to: TrackID) -> Option<Vec<DirectedTrackID>> {
+        if !self.tracks.contains(&from) || !self.tracks.contains(&to) {
+            return None;
+        }
+        let (first, second) = from.orientation.get_cardinals();
+        let starts = [first, second].map(|side| {
+            from.get_directed_to(side)
+                .expect("a track faces both its cardinals")
+        });
+        // Breadth first over directed tracks, from both ways out of `from`:
+        // a chain goes on from a track by a connection at the end it heads
+        // toward, into the far track heading away from that connection.
+        let branches = self.branches_by_end();
+        let mut came_from: BTreeMap<DirectedTrackID, Option<DirectedTrackID>> =
+            starts.iter().map(|&start| (start, None)).collect();
+        let mut queue: VecDeque<DirectedTrackID> = starts.into();
+        while let Some(directed) = queue.pop_front() {
+            if directed.track == to {
+                let mut section = vec![directed];
+                while let Some(&Some(previous)) = came_from.get(section.last()?) {
+                    section.push(previous);
+                }
+                section.reverse();
+                return Some(section);
+            }
+            for conn in branches.get(&SwitchID(directed)).into_iter().flatten() {
+                let far = if conn.track_a == directed {
+                    conn.track_b
+                } else {
+                    conn.track_a
+                };
+                let next = far.opposite();
+                if let Entry::Vacant(unseen) = came_from.entry(next) {
+                    unseen.insert(Some(directed));
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
     }
 
     /// The end of a drawing gesture at `point`: its cell, and the track of
@@ -422,7 +523,6 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::primitives::SwitchID;
     use crate::testing::{ew, ns, track};
 
     #[test]
@@ -652,6 +752,69 @@ mod tests {
             .find(|end| end.from == [0.75, 0.25])
             .unwrap();
         assert!((Vec2::from(north.to) - Vec2::new(0.75 + along, 0.25 + along)).length() < 1e-5);
+    }
+
+    #[test]
+    fn the_section_between_two_tracks_is_the_shortest_chain_in_that_order() {
+        use crate::testing::{oval_with_siding, straight_two_blocks, toward};
+        let layout = straight_two_blocks().layout;
+        let east: Vec<_> = (2..=5).map(|x| toward(ew(x, 0), Cardinal::E)).collect();
+        assert_eq!(layout.section_between(ew(2, 0), ew(5, 0)), Some(east));
+        let west: Vec<_> = (2..=5)
+            .rev()
+            .map(|x| toward(ew(x, 0), Cardinal::W))
+            .collect();
+        assert_eq!(layout.section_between(ew(5, 0), ew(2, 0)), Some(west));
+        assert_eq!(
+            layout.section_between(ew(4, 0), ew(4, 0)).map(|s| s.len()),
+            Some(1)
+        );
+        assert_eq!(layout.section_between(ew(4, 0), ns(40, 0)), None);
+
+        // Around a ring the shorter way wins, and what comes back is a
+        // section a block can be made of.
+        let layout = oval_with_siding().layout;
+        let stem = track(0, 0, Orientation::NE);
+        let section = layout.section_between(ew(2, 1), stem).unwrap();
+        let tracks: Vec<TrackID> = section.iter().map(|directed| directed.track).collect();
+        assert_eq!(
+            tracks,
+            [
+                ew(2, 1),
+                track(1, 1, Orientation::SE),
+                track(1, 0, Orientation::NW),
+                stem
+            ]
+        );
+        // A chain never turns back at a switch: from the siding to the
+        // other branch it goes all the way round.
+        let round = layout.section_between(ew(2, 1), ew(1, 0)).unwrap();
+        assert!(round.len() > 10);
+        // Both are chains, though no block's section: each crosses a switch.
+        for chain in [&round, &section] {
+            assert!(matches!(
+                layout.check_section(chain),
+                Err(crate::layout::SectionError::CrossesSwitch(_))
+            ));
+        }
+        // The lone straight has no chain to anything.
+        let mut layout = layout;
+        layout.add_track(ns(40, 0));
+        assert_eq!(layout.section_between(ew(2, 1), ns(40, 0)), None);
+    }
+
+    #[test]
+    fn the_view_shows_blocks_along_their_rail_and_markers_at_centres() {
+        let fixture = crate::testing::straight_two_blocks();
+        let view = fixture.layout.view(&SwitchPositions::new());
+        assert_eq!(view.blocks.len(), 2);
+        for block in &view.blocks {
+            assert_eq!(block.rail.len(), block.tracks.len() - 1);
+            for end in [block.id.track_a, block.id.track_b] {
+                assert!(view.markers.iter().any(|marker| marker.track == end
+                    && marker.at == <[f32; 2]>::from(track_centre(end))));
+            }
+        }
     }
 
     #[test]

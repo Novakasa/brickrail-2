@@ -107,6 +107,14 @@ impl LayoutMirror {
         json(&self.layout.gesture_end(Vec2::new(x, y), layer))
     }
 
+    /// The section between two `TrackID`s: the shortest chain of connected
+    /// directed tracks from one to the other. Answers an
+    /// `Option<Vec<DirectedTrackID>>`.
+    #[wasm_bindgen(js_name = sectionBetween)]
+    pub fn section_between(&self, from: &str, to: &str) -> Result<String, String> {
+        Ok(json(&self.layout.section_between(parse(from)?, parse(to)?)))
+    }
+
     /// The id of the track nearest a point, within `max_distance`.
     #[wasm_bindgen(js_name = nearestTrack)]
     pub fn nearest_track(&self, x: f32, y: f32, layer: i32, max_distance: f32) -> Option<String> {

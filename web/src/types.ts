@@ -3,6 +3,9 @@
 // rejections are passed on and shown, never taken apart.
 
 export type TrackID = string;
+export type BlockID = string;
+/** A track with the end it heads toward; only its track is read here. */
+export type DirectedTrackID = { track: TrackID; direction: string };
 export type Point = [number, number];
 export type CellID = { x: number; y: number; l: number };
 export type SlotID = { cell: CellID; side: string };
@@ -25,9 +28,19 @@ export type Rejection = unknown;
 export type LayoutCommand =
   | { AddTracks: TrackID[] }
   | { RemoveTracks: TrackID[] }
+  | { AddBlock: BlockData }
+  | { RemoveBlock: BlockID }
   | { Batch: LayoutCommand[] }
   | "Undo"
   | "Redo";
+
+export type DirectedBlockConfig = { passthrough_speed: string | null };
+export type BlockData = {
+  name: string | null;
+  section: DirectedTrackID[];
+  aligned: DirectedBlockConfig;
+  against: DirectedBlockConfig;
+};
 
 export type Result<T, E> = { Ok: T } | { Err: E };
 
@@ -49,4 +62,11 @@ export type LayoutView = {
   tracks: { id: TrackID; centre: Point; ends: [Point, Point] }[];
   connections: { id: unknown; shape: ConnectionShape | null; set: boolean }[];
   dead_ends: { track: TrackID; slot: SlotID; from: Point; to: Point }[];
+  blocks: {
+    id: BlockID;
+    name: string | null;
+    tracks: TrackID[];
+    rail: ConnectionShape[];
+  }[];
+  markers: { track: TrackID; at: Point; color: string }[];
 };

@@ -6,6 +6,7 @@ import {
 } from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
 import type {
+  DirectedTrackID,
   GestureEnd,
   LayoutChange,
   LayoutCommand,
@@ -89,6 +90,14 @@ export class Session {
     return resolved(a) !== resolved(b);
   }
 
+  /** Why `command` would be rejected as the layout stands, or `null`. */
+  check(command: LayoutCommand): Rejection | null {
+    const resolved: Result<LayoutChange[], Rejection> = JSON.parse(
+      this.mirror.resolve(JSON.stringify(command)),
+    );
+    return "Err" in resolved ? resolved.Err : null;
+  }
+
   /**
    * Shows the layout as `command` would leave it, or the true layout for
    * `null` or a command that would be rejected. An edit that may still go
@@ -158,6 +167,16 @@ export class Session {
   strokeGuides(point: Point, entered: SlotID | null, layer = 0): StrokeGuides {
     return JSON.parse(
       strokeGuides(point[0], point[1], layer, JSON.stringify(entered)),
+    );
+  }
+
+  /**
+   * The section between two tracks: the shortest chain of connected tracks
+   * from one to the other, or `null` if none joins them.
+   */
+  sectionBetween(from: TrackID, to: TrackID): DirectedTrackID[] | null {
+    return JSON.parse(
+      this.mirror.sectionBetween(JSON.stringify(from), JSON.stringify(to)),
     );
   }
 

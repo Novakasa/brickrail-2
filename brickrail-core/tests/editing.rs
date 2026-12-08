@@ -832,3 +832,94 @@ fn a_track_end_is_a_switch_exactly_while_it_has_several_connections() {
     ));
     assert!(client.layout().switches.is_empty());
 }
+
+#[test]
+fn a_block_shares_no_track_with_another() {
+    let mut client = straight_by_commands();
+    let a = BlockID::new(ew(0, 0), ew(2, 0));
+    // Block `a` is tracks 0..=2: a section that touches it is refused,
+    // whichever way it runs, and so is moving `b` onto it.
+    for section in [
+        (2..=4).map(east).collect::<Vec<_>>(),
+        (1..=4).rev().map(|x| east(x).opposite()).collect(),
+        vec![east(1), east(2)],
+    ] {
+        assert_eq!(
+            client.command(LayoutCommand::AddBlock(block_data("c", section))),
+            Err(Rejection::BlockOverlap(a))
+        );
+    }
+    // Beside it is fine, and a block may be set to its own section.
+    client.must(LayoutCommand::AddBlock(block_data(
+        "c",
+        (3..=5).map(east).collect(),
+    )));
+    client.must(LayoutCommand::SetBlock {
+        block: a,
+        data: block_data("renamed", (0..=2).map(east).collect()),
+    });
+}
+
+#[test]
+fn a_block_section_crosses_no_switch() {
+    let mut client = straight_by_commands();
+    let a = BlockID::new(ew(0, 0), ew(2, 0));
+    let switch = SwitchID(east(4));
+    let diverging = track(5, 0, Orientation::NW);
+
+    // A branch off the open line between the blocks makes a switch there,
+    // and a section across it is refused.
+    client.must(LayoutCommand::AddTracks(vec![ew(4, 0), diverging]));
+    assert!(client.layout().switches.contains_key(&switch));
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data(
+            "c",
+            (3..=5).map(east).collect()
+        ))),
+        Err(Rejection::SwitchInSection(switch))
+    );
+    // Up to the switch, with every branch outside the section, is fine.
+    client.must(LayoutCommand::AddBlock(block_data(
+        "c",
+        (3..=4).map(east).collect(),
+    )));
+
+    // A branch off the middle of a block would put a switch inside its
+    // section: it is refused, and the block and the layout stay as they are.
+    assert_eq!(
+        client.command(LayoutCommand::AddTracks(vec![
+            ew(1, 0),
+            track(2, 0, Orientation::NW),
+        ])),
+        Err(Rejection::SwitchInBlock {
+            switch: SwitchID(east(1)),
+            block: a
+        })
+    );
+    assert!(client.layout().blocks.contains_key(&a));
+    assert!(
+        !client
+            .layout()
+            .tracks
+            .contains(&track(2, 0, Orientation::NW))
+    );
+    // A branch off a block's outer end leaves it alone.
+    client.must(LayoutCommand::AddTracks(vec![
+        ew(2, 0),
+        track(3, 0, Orientation::NW),
+    ]));
+    assert!(client.layout().blocks.contains_key(&a));
+}
+
+#[test]
+fn a_block_has_a_track_for_each_of_its_two_endpoint_markers() {
+    let mut client = straight_by_commands();
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data("c", vec![east(4)]))),
+        Err(Rejection::SectionTooShort)
+    );
+    client.must(LayoutCommand::AddBlock(block_data(
+        "c",
+        vec![east(4), east(5)],
+    )));
+}

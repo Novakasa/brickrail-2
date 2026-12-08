@@ -29,16 +29,18 @@ state, and are a vocabulary of their own.
 or rejects it with the reason. Resolution is a pure function of the layout and
 the command and has no state of its own. It validates: a command that names a
 track the layout does not have, or asks for a block whose section is not a
-chain of connected tracks, is rejected. It cascades: a command's changes
-include whatever keeps the layout valid after it. A connection that gives a
-track end its second branch adds that end's switch, and removing a connection
-that leaves a switch one branch removes the switch. Adding a block sets its
-endpoint markers where none sit. Removing a track removes its connections, its
-marker, and every block whose section runs through it. Removing a block takes
-it out of every destination that names it, and a strategy loses the
-destinations that are gone. Removing a strategy unassigns it from every train
-and as the default. A command is rejected only when its own intent cannot be
-met, never because of what depends on it.
+chain of at least two connected tracks, crosses a switch or shares a track with
+another block, is rejected, and so is a connection that would make a switch
+between two tracks of a block's section: the block and its configuration stay.
+It cascades: a command's changes include whatever keeps the layout valid after
+it. A connection that gives a track end its second branch adds that end's
+switch, and removing a connection that leaves a switch one branch removes the
+switch. Adding a block sets its endpoint markers where none sit. Removing a
+track removes its connections, its marker, and every block whose section runs
+through it. Removing a block takes it out of every destination that names it,
+and a strategy loses the destinations that are gone. Removing a strategy
+unassigns it from every train and as the default. A command is rejected only
+when its own intent cannot be met, never because of what depends on it.
 
 A batch resolves in order, each command seeing the changes of those before it.
 If any command in it is rejected, the batch is rejected and nothing is applied.

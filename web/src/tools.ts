@@ -1,6 +1,8 @@
 import type { Session } from "./session";
 import type {
+  BlockID,
   CellID,
+  DirectedTrackID,
   GestureEnd,
   LayoutCommand,
   Point,
@@ -197,5 +199,107 @@ export class EraseTool implements Tool {
   highlight(): Highlight {
     const hovered = this.tracks === null && this.hovered;
     return { cells: [], tracks: hovered ? [hovered] : [] };
+  }
+}
+
+/** What is selected: a section of track, or a block. */
+export type Selection =
+  | { kind: "section"; section: DirectedTrackID[] }
+  | { kind: "block"; block: BlockID };
+
+/**
+ * Tap or drag along track to select. A drag selects the section between the
+ * track it started on and the track under the pointer, in that order. A tap
+ * selects the block the track under it belongs to, or that track alone if it
+ * belongs to none, and a tap on no track selects nothing. The selection
+ * stays until the next one; what is done with it is up to the buttons.
+ */
+export class SelectTool implements Tool {
+  private hovered: TrackID | null = null;
+  private selected: Selection | null = null;
+  private gesture: { start: TrackID | null; dragged: boolean } | null = null;
+
+  constructor(private session: Session) {}
+
+  /** The selection, or `null` once the layout no longer has what it names. */
+  selection(): Selection | null {
+    const selected = this.selected;
+    if (!selected) return null;
+    const view = this.session.view();
+    if (selected.kind === "block") {
+      return view.blocks.some((block) => block.id === selected.block)
+        ? selected
+        : null;
+    }
+    const tracks = new Set(view.tracks.map((track) => track.id));
+    return selected.section.every(({ track }) => tracks.has(track))
+      ? selected
+      : null;
+  }
+
+  select(selection: Selection | null) {
+    this.selected = selection;
+  }
+
+  hover(point: Point | null) {
+    this.hovered = point && this.trackAt(point);
+  }
+
+  down(point: Point) {
+    this.gesture = { start: this.trackAt(point), dragged: false };
+  }
+
+  move(point: Point) {
+    const gesture = this.gesture;
+    if (!gesture || gesture.start === null) return;
+    const track = this.trackAt(point);
+    // Off the track the selection stays as it was, and a pointer that has
+    // not left the track it went down on is still a tap.
+    if (track === null || (track === gesture.start && !gesture.dragged)) return;
+    gesture.dragged = true;
+    const section = this.session.sectionBetween(gesture.start, track);
+    if (section) this.selected = { kind: "section", section };
+  }
+
+  up() {
+    const gesture = this.gesture;
+    this.gesture = null;
+    if (!gesture || gesture.dragged) return;
+    const track = gesture.start;
+    if (track === null) {
+      this.selected = null;
+      return;
+    }
+    const block = this.session
+      .view()
+      .blocks.find((block) => block.tracks.includes(track));
+    const section = this.session.sectionBetween(track, track);
+    if (block) this.selected = { kind: "block", block: block.id };
+    else if (section) this.selected = { kind: "section", section };
+  }
+
+  cancel() {
+    this.gesture = null;
+  }
+
+  highlight(): Highlight {
+    const selection = this.selection();
+    const tracks =
+      selection?.kind === "section"
+        ? selection.section.map(({ track }) => track)
+        : (this.session
+            .view()
+            .blocks.find((block) => block.id === selection?.block)?.tracks ??
+          []);
+    const hovered = this.gesture === null ? this.hovered : null;
+    return { cells: [], tracks: hovered ? [...tracks, hovered] : tracks };
+  }
+
+  /** The track under a point, or failing that the one nearest it. */
+  private trackAt(point: Point): TrackID | null {
+    return (
+      this.session.gestureEnd(point).track ??
+      this.session.nearestTrack(point, 0.4)
+    );
   }
 }

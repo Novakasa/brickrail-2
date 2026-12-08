@@ -3,8 +3,8 @@ import { draw, Viewport } from "./canvas";
 import { BrowserHost } from "./host";
 import { Session } from "./session";
 import { startPerf, type Timed } from "./perf";
-import { DrawTool, EraseTool, type Tool } from "./tools";
-import type { Point } from "./types";
+import { DrawTool, EraseTool, SelectTool, type Tool } from "./tools";
+import type { DirectedTrackID, LayoutCommand, Point } from "./types";
 
 await init();
 const session = await Session.connect(new BrowserHost());
@@ -16,7 +16,9 @@ const timed: Timed = new URLSearchParams(location.search).has("perf")
   ? startPerf(canvas)
   : (_, work) => work();
 
+const select = new SelectTool(session);
 const tools: Record<string, Tool | null> = {
+  Select: select,
   Draw: new DrawTool(session),
   Erase: new EraseTool(session),
   // Panning moves the view, not the layout, so it is no tool of the core's.
@@ -36,12 +38,45 @@ const toolButtons = Object.keys(tools).map((name) =>
   button(name, () => {
     tools[active]?.cancel();
     tools[active]?.hover(null);
+    // The selection belongs to the Select tool and goes when it is put down.
+    select.select(null);
     active = name;
     render();
   }),
 );
 const undo = button("Undo", () => void session.command("Undo"));
 const redo = button("Redo", () => void session.command("Redo"));
+
+// What can be done with the selection: a section becomes a block, a block
+// is removed. Each shows only while there is something for it to act on.
+const addBlockCommand = (section: DirectedTrackID[]): LayoutCommand => ({
+  AddBlock: {
+    name: null,
+    section,
+    aligned: { passthrough_speed: null },
+    against: { passthrough_speed: null },
+  },
+});
+const addBlock = button("Add block", async () => {
+  const selection = select.selection();
+  if (selection?.kind !== "section") return;
+  const { section } = selection;
+  await session.command(addBlockCommand(section));
+  // The section is a block now: keep it selected as one.
+  const ends = [section[0].track, section[section.length - 1].track];
+  const added = session.view().blocks.find((block) => {
+    const { tracks } = block;
+    return ends.includes(tracks[0]) && ends.includes(tracks[tracks.length - 1]);
+  });
+  if (added) select.select({ kind: "block", block: added.id });
+  render();
+});
+const removeBlock = button("Remove block", async () => {
+  const selection = select.selection();
+  if (selection?.kind !== "block") return;
+  await session.command({ RemoveBlock: selection.block });
+  render();
+});
 const status = document.createElement("span");
 status.id = "status";
 toolbar.append(status);
@@ -60,6 +95,13 @@ function render() {
         String(element.textContent === active),
       ),
     );
+    const selection = select.selection();
+    const section = selection?.kind === "section" ? selection.section : null;
+    const refused = section && session.check(addBlockCommand(section));
+    addBlock.hidden = !section;
+    addBlock.disabled = Boolean(refused);
+    addBlock.title = refused ? `Rejected: ${JSON.stringify(refused)}` : "";
+    removeBlock.hidden = selection?.kind !== "block";
     undo.disabled = !session.canUndo;
     redo.disabled = !session.canRedo;
     status.textContent = session.rejection

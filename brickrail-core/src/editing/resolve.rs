@@ -68,6 +68,7 @@ impl Resolver {
                 if self.layout.blocks.contains_key(&id) {
                     return Err(Rejection::DuplicateBlock(id));
                 }
+                self.layout.check_block_section(&data.section, None)?;
                 for endpoint in [id.track_a, id.track_b] {
                     if !self.layout.markers.contains_key(&endpoint) {
                         self.set(endpoint, Some(MarkerData::default()));
@@ -80,7 +81,9 @@ impl Resolver {
                 if !self.layout.blocks.contains_key(block) {
                     return Err(Rejection::UnknownBlock(*block));
                 }
-                let id = self.layout.check_section(&data.section)?;
+                let id = self
+                    .layout
+                    .check_block_section(&data.section, Some(*block))?;
                 if id != *block {
                     return Err(Rejection::SectionChangesEndpoints {
                         block: *block,
@@ -170,16 +173,28 @@ impl Resolver {
             }
         }
         for conn in connections {
-            self.connect(conn);
+            self.connect(conn)?;
         }
         Ok(())
     }
 
     /// Adds a connection the layout does not have. A track end that has
-    /// several connections with it becomes a switch.
-    fn connect(&mut self, conn: TrackConnectionID) {
+    /// several connections with it becomes a switch; where a block's section
+    /// crosses what would then be a branch of it, the connection is
+    /// rejected and the block stays.
+    fn connect(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
         if self.layout.connections.contains(&conn) {
-            return;
+            return Ok(());
+        }
+        for end in [conn.track_a, conn.track_b] {
+            for branch in self.layout.branches(SwitchID(end)) {
+                if let Some(&block) = self.layout.blocks_crossing(branch).first() {
+                    return Err(Rejection::SwitchInBlock {
+                        switch: SwitchID(end),
+                        block,
+                    });
+                }
+            }
         }
         self.push(LayoutChange::AddConnection(conn));
         for end in [conn.track_a, conn.track_b] {
@@ -187,6 +202,7 @@ impl Resolver {
                 self.set(SwitchID(end), Some(SwitchData::default()));
             }
         }
+        Ok(())
     }
 
     /// Removes a connection. A switch left with a single connection goes
@@ -230,26 +246,14 @@ impl Resolver {
                 return Err(Rejection::UnknownTrack(directed.track));
             }
         }
-        self.connect(conn);
-        Ok(())
+        self.connect(conn)
     }
 
     fn remove_connection(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
         if !self.layout.connections.contains(&conn) {
             return Err(Rejection::UnknownConnection(conn));
         }
-        let crossing: Vec<BlockID> = self
-            .layout
-            .blocks
-            .iter()
-            .filter(|(_, data)| {
-                data.section
-                    .windows(2)
-                    .any(|pair| TrackConnectionID::new(pair[0], pair[1].opposite()) == conn)
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        for block in crossing {
+        for block in self.layout.blocks_crossing(conn) {
             self.remove_block(block);
         }
         self.disconnect(conn);
@@ -344,6 +348,9 @@ impl From<SectionError> for Rejection {
         match error {
             SectionError::UnknownTrack(track) => Rejection::UnknownTrack(track),
             SectionError::NotAChain => Rejection::InvalidSection,
+            SectionError::TooShort => Rejection::SectionTooShort,
+            SectionError::CrossesSwitch(switch) => Rejection::SwitchInSection(switch),
+            SectionError::Overlaps(block) => Rejection::BlockOverlap(block),
         }
     }
 }

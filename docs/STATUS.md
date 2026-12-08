@@ -27,8 +27,8 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-08 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each, and an entry per switch that follows the connections by cascade and has no configuration to set yet. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | active | 2026-12-08 | Connection shapes, the layout view with each connection marked set or not by the switch positions, the slots a pointer movement crosses, the stroke a drawing gesture lays, the track under a point and nearest-track picking exist; sections and interpolated train positions do not. | [architecture](design/architecture.md) |
+| Layout model and layout commands | active | 2026-12-08 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each, and an entry per switch that follows the connections by cascade and has no configuration to set yet; block sections share no track, cross no switch and end on two different tracks. | [editing](design/editing.md), [layout](design/layout.md) |
+| Editor geometry queries | active | 2026-12-08 | Connection shapes, the layout view with blocks, markers and each connection marked set or not by the switch positions, the slots a pointer movement crosses, the stroke a drawing gesture lays, the track under a point, nearest-track picking and the section between two tracks exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-08 | State events cover positions, legs, locks, switch positions, plans and strategy runtime, so the mirror holds all of control state; a switch is set by control command only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
@@ -43,8 +43,8 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-08 | A Vite and TypeScript page draws the layout view on Canvas2D, switches at their default branch, and edits it with experimental draw and erase tools through a host interface the browser implements; React panels wait until the gestures settle. | [architecture](design/architecture.md) |
-| wasm wrapper | active | 2026-12-07 | Exposes the editor, the layout mirror and geometry queries with JSON across the boundary; the TypeScript types are written by hand. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-08 | A Vite and TypeScript page draws the layout view on Canvas2D, switches at their default branch, and edits it with experimental select, draw and erase tools through a host interface the browser implements; a selected section becomes a block and a selected block is removed by toolbar buttons, and React panels wait until the gestures settle. | [architecture](design/architecture.md) |
+| wasm wrapper | active | 2026-12-08 | Exposes the editor, the layout mirror and geometry queries, the section between two tracks among them, with JSON across the boundary; the TypeScript types are written by hand. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
 ## Inbox
@@ -85,3 +85,7 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The web UI has no simulation, so it draws every switch at its default branch and cannot throw one; that comes with control mode in the browser | Web UI |
 | 2026-12-08 | A switch's default branch is the first in connection order; whether it should be the straight one is open | Layout model and layout commands |
 | 2026-12-08 | Switch positions are fresh with control state; whether they belong in persistent state beside train positions is open | Layout and persistent-state files |
+| 2026-12-08 | The section a drag selects is the shortest chain between its two ends; where two routes join them, as round a siding, the user cannot pick the other, and routing through the tracks the pointer passed is the likely fix | Web UI |
+| 2026-12-08 | Blocks made in the web UI have no name and default configuration; naming and per-direction configuration wait for the panels, and resizing a block is removing and adding it | Web UI |
+| 2026-12-08 | Whether deleting a selected section should remove its tracks, which would make the Erase tool redundant | Web UI |
+| 2026-12-08 | A tap on a track that belongs to a block selects the block, so a single track inside a block cannot be selected | Web UI |

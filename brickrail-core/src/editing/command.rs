@@ -6,7 +6,8 @@ use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
 use crate::layout::train::TrainData;
 use crate::primitives::{
-    BlockID, DestinationID, DirectedTrackID, StrategyID, TrackConnectionID, TrackID, TrainID,
+    BlockID, DestinationID, DirectedTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID,
+    TrainID,
 };
 
 /// A user's intent to change the layout, as large as one gesture. The editor
@@ -16,13 +17,14 @@ use crate::primitives::{
 pub enum LayoutCommand {
     /// Add a run of tracks, each connected to the one before it. Tracks the
     /// layout already has are kept; only the missing tracks and connections
-    /// are added.
+    /// are added. Rejected like the connections it adds.
     AddTracks(Vec<TrackID>),
     /// Remove tracks, together with their connections, markers, and every
     /// block whose section runs through them.
     RemoveTracks(Vec<TrackID>),
     /// Join two existing tracks end to end; a portal when they are not
-    /// adjacent.
+    /// adjacent. Rejected where it would make a switch inside a block's
+    /// section.
     AddConnection(TrackConnectionID),
     /// Remove a connection, together with every block whose section crosses
     /// it.
@@ -33,7 +35,8 @@ pub enum LayoutCommand {
         track: TrackID,
         marker: Option<MarkerData>,
     },
-    /// Add a block; its section must be a chain of connected tracks. Endpoint
+    /// Add a block; its section must be a chain of at least two connected
+    /// tracks that crosses no switch and shares no track with another block. Endpoint
     /// markers are set where none sit.
     AddBlock(BlockData),
     /// Replace a block's data. The section must keep the block's endpoints.
@@ -87,6 +90,19 @@ pub enum Rejection {
     /// A block section must be a non-empty chain of connected directed
     /// tracks.
     InvalidSection,
+    /// A block section ends on two different tracks, one for each of its
+    /// endpoint markers.
+    SectionTooShort,
+    /// A connection inside a block section is a branch of the switch.
+    SwitchInSection(SwitchID),
+    /// The section shares a track with the block.
+    BlockOverlap(BlockID),
+    /// A connection would make a switch between two tracks of the block's
+    /// section.
+    SwitchInBlock {
+        switch: SwitchID,
+        block: BlockID,
+    },
     /// A set block's section has to keep the block's endpoints.
     SectionChangesEndpoints {
         block: BlockID,

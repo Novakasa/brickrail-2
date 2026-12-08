@@ -58,6 +58,13 @@ pub enum LayoutError {
     UnknownStrategy(StrategyID),
     /// A block section must be a non-empty chain of connected directed tracks.
     InvalidSection,
+    /// A block section ends on two different tracks, one for each of its
+    /// endpoint markers.
+    SectionTooShort,
+    /// A connection inside a block section is a branch of the switch.
+    SwitchInSection(SwitchID),
+    /// The section shares a track with the block.
+    BlockOverlap(BlockID),
     /// A destination must name at least one logical block.
     EmptyDestination,
     DuplicateBlock(BlockID),
@@ -72,6 +79,13 @@ pub enum SectionError {
     UnknownTrack(TrackID),
     /// A block section must be a non-empty chain of connected directed tracks.
     NotAChain,
+    /// The section starts and ends on the same track, as a single track
+    /// does: a block has two endpoint markers, each on a track of its own.
+    TooShort,
+    /// A connection inside the section is a branch of the switch.
+    CrossesSwitch(SwitchID),
+    /// The section shares a track with the block.
+    Overlaps(BlockID),
 }
 
 impl From<SectionError> for LayoutError {
@@ -79,6 +93,9 @@ impl From<SectionError> for LayoutError {
         match error {
             SectionError::UnknownTrack(track) => LayoutError::UnknownTrack(track),
             SectionError::NotAChain => LayoutError::InvalidSection,
+            SectionError::TooShort => LayoutError::SectionTooShort,
+            SectionError::CrossesSwitch(switch) => LayoutError::SwitchInSection(switch),
+            SectionError::Overlaps(block) => LayoutError::BlockOverlap(block),
         }
     }
 }
@@ -127,6 +144,8 @@ pub enum InvalidLayout {
     BlockSection(BlockID),
     /// The section's endpoints do not name the block it is stored under.
     BlockSectionNamesAnotherBlock(BlockID),
+    /// Two blocks share a track.
+    BlocksOverlap(BlockID, BlockID),
     BlockEndpointWithoutMarker(BlockID, TrackID),
     EmptyDestination(DestinationID),
     DestinationWithoutBlock(DestinationID, BlockID),
@@ -217,8 +236,9 @@ impl Layout {
         Ok(())
     }
 
-    /// Checks that `section` is a non-empty chain of existing tracks joined
-    /// by existing connections, and names the block it would form.
+    /// Checks that `section` is a chain of existing tracks joined by existing
+    /// connections, none of them a branch of a switch, that ends on two
+    /// different tracks, and names the block it would form.
     pub fn check_section(&self, section: &[DirectedTrackID]) -> Result<BlockID, SectionError> {
         let (Some(first), Some(last)) = (section.first(), section.last()) else {
             return Err(SectionError::NotAChain);
@@ -233,12 +253,56 @@ impl Layout {
             if !self.connections.contains(&conn) {
                 return Err(SectionError::NotAChain);
             }
+            for end in [conn.track_a, conn.track_b] {
+                if self.switches.contains_key(&SwitchID(end)) {
+                    return Err(SectionError::CrossesSwitch(SwitchID(end)));
+                }
+            }
+        }
+        if first.track == last.track {
+            return Err(SectionError::TooShort);
         }
         Ok(BlockID::new(first.track, last.track))
     }
 
+    /// Checks that `section` can be the section of a block: that it passes
+    /// `check_section` and shares no track with a block other than `except`,
+    /// the block whose section it replaces, if it does. Names the block.
+    pub fn check_block_section(
+        &self,
+        section: &[DirectedTrackID],
+        except: Option<BlockID>,
+    ) -> Result<BlockID, SectionError> {
+        let id = self.check_section(section)?;
+        let overlapped = self.blocks.iter().find(|(other, data)| {
+            Some(**other) != except
+                && data
+                    .section
+                    .iter()
+                    .any(|theirs| section.iter().any(|ours| ours.track == theirs.track))
+        });
+        match overlapped {
+            Some((other, _)) => Err(SectionError::Overlaps(*other)),
+            None => Ok(id),
+        }
+    }
+
+    /// The blocks whose section crosses a connection.
+    pub fn blocks_crossing(&self, conn: TrackConnectionID) -> Vec<BlockID> {
+        self.blocks
+            .iter()
+            .filter(|(_, data)| {
+                data.section
+                    .windows(2)
+                    .any(|pair| TrackConnectionID::new(pair[0], pair[1].opposite()) == conn)
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// Adds a block. Its section must be a chain of existing tracks joined by
-    /// existing connections. The block's endpoint markers are spawned with it
+    /// existing connections, cross no switch and share no track with another
+    /// block. The block's endpoint markers are spawned with it
     /// on the first and last track of the section, unless markers already sit
     /// there.
     pub fn add_block(&mut self, data: BlockData) -> Result<BlockID, LayoutError> {
@@ -246,6 +310,7 @@ impl Layout {
         if self.blocks.contains_key(&id) {
             return Err(LayoutError::DuplicateBlock(id));
         }
+        self.check_block_section(&data.section, None)?;
         for endpoint in [id.track_a, id.track_b] {
             self.markers.entry(endpoint).or_default();
         }
@@ -255,8 +320,9 @@ impl Layout {
 
     /// Checks the invariants every layout the editor emits satisfies:
     /// connections and markers sit on existing tracks, the switches are the
-    /// track ends with several connections, every block's section
-    /// is a chain of connected tracks that names the block, every block
+    /// track ends with several connections, every block's section is a chain
+    /// of connected tracks that crosses no switch and names the block, no two
+    /// blocks share a track, every block
     /// endpoint carries a marker, and destinations, schedules and train
     /// assignments name only what exists.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
@@ -284,9 +350,12 @@ impl Layout {
             }
         }
         for (id, data) in &self.blocks {
-            match self.check_section(&data.section) {
+            match self.check_block_section(&data.section, Some(*id)) {
                 Ok(named) if named == *id => {}
                 Ok(_) => return Err(InvalidLayout::BlockSectionNamesAnotherBlock(*id)),
+                Err(SectionError::Overlaps(other)) => {
+                    return Err(InvalidLayout::BlocksOverlap(*id, other));
+                }
                 Err(_) => return Err(InvalidLayout::BlockSection(*id)),
             }
             for endpoint in [id.track_a, id.track_b] {

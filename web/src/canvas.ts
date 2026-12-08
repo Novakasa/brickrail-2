@@ -43,6 +43,18 @@ export class Viewport {
 const MAX_PIXELS =
   1e6 * Number(new URLSearchParams(location.search).get("megapixels") ?? 3);
 
+/** A marker's colour on the canvas; `None` is the wildcard. */
+const MARKER_COLORS: Record<string, string> = {
+  None: "#f4f1ea",
+  Red: "#d64533",
+  Yellow: "#e8c12f",
+  Green: "#3f9b4b",
+  Blue: "#2f6fd0",
+  Cyan: "#37b8c8",
+  White: "#ffffff",
+  Black: "#111111",
+};
+
 export function draw(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
@@ -90,6 +102,24 @@ export function draw(
     ctx.lineTo(right, y);
   }
   ctx.stroke();
+
+  // Blocks: a band under the rail of each section, from the centre of its
+  // first track to the centre of its last.
+  ctx.strokeStyle = "#5b93b866";
+  ctx.lineWidth = 0.56;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const block of view.blocks) {
+    for (const shape of block.rail) {
+      ctx.moveTo(...shape.from);
+      if (shape.radius > 0) {
+        ctx.arcTo(...shape.corner, ...shape.to, shape.radius);
+      }
+      ctx.lineTo(...shape.to);
+    }
+  }
+  ctx.stroke();
+  ctx.lineCap = "butt";
 
   // What the active tool would act on: cells as a wash, tracks as a halo
   // under their rail.
@@ -156,6 +186,16 @@ export function draw(
   ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
+
+  // Markers: a dot in the marker's colour on the centre of its track.
+  ctx.lineWidth = 0.03;
+  for (const { at, color } of view.markers) {
+    ctx.beginPath();
+    ctx.arc(at[0], at[1], 0.1, 0, 2 * Math.PI);
+    ctx.fillStyle = MARKER_COLORS[color] ?? MARKER_COLORS.None;
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // What the gesture in progress can do next: on each slot whose crossing
   // takes it on, a triangle pointing the way across. Each is a progress bar:
