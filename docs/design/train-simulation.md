@@ -372,7 +372,8 @@ whether it runs, and the train's current plan, are kept.
 
 A switch's **position** is the branch it is set to: the branch a train
 leaving the switch's track end takes. Every switch has a position at all
-times; until it is first set, that is the switch's default branch. The
+times: when control begins it is the position [persistent
+state](architecture.md) recorded, or else the switch's default branch. The
 position is set directly, on request, to any of the switch's branches. A
 switch whose track a train holds keeps its position.
 

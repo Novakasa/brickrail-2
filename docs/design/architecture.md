@@ -22,11 +22,14 @@ WebAssembly as readily as to native code. Its components:
 - the **state mirror**: simulation state together with the one function that
   applies a state event to it;
 - the virtual driver;
+- the [session](#the-session), which holds the editor, the simulation and the
+  virtual drivers of one open layout and routes between them;
 - the codec for the hub protocol.
 
 A **host** is a program that embeds some of the core's components, passes
-them time, performs all I/O, and routes: external happenings become core
-inputs, core outputs go to their consumers. Three hosts exist: the daemon,
+them time and performs all I/O: external happenings become core inputs, core
+outputs go to their consumers. A host that owns a layout embeds a session; a
+client embeds the mirrors and the geometry queries. Three hosts exist: the daemon,
 the desktop app's native side (the same code as the daemon, in one process),
 and the browser, which loads the core as WebAssembly. Bluetooth to the hubs is
 owned by the native hosts, in-process.
@@ -53,9 +56,9 @@ track](layout.md), tracks, connections, switches, markers and blocks, and the
 trains, destinations and strategies that run on it. It is a single human-readable,
 versioned file at a path the user chooses.
 
-**Persistent state** is what survives across runs but is not part of the
-layout, chiefly where each train stands. It is a sibling file beside the
-layout: a cache, not a save file.
+**Persistent state** is what is true on the table from one run to the next
+that the layout does not say: where each train stands and how each switch is
+set. It is a sibling file beside the layout: a cache, not a save file.
 
 **Control state** is the simulation's runtime state: where each train stands
 and what it has committed to, the lock table, the position of each switch, the
@@ -63,9 +66,10 @@ destination each train's plan serves or that it wanders, whether its strategy
 runs and until when it dwells, and the [notices](train-simulation.md) that
 stand. It lives inside the simulation and is created fresh when control mode
 begins, each placed train standing where persistent state recorded it or else
-in its [home block](train-simulation.md).
+in its [home block](train-simulation.md), each switch set as recorded or else
+to its default branch.
 
-The host that runs the simulation owns the layout and persistent-state files;
+The host that embeds the session owns the layout and persistent-state files;
 the UI opens and saves through it.
 
 The application is in one of two modes. In **edit mode** the user changes the
@@ -76,6 +80,9 @@ by changes the simulation can take: it holds a mirror of the layout, is asked
 before any change is applied, and takes each accepted change as an input.
 Which changes it takes, and how an edit flows in control mode, are in the
 [editing design](editing.md).
+
+Control mode begins and ends by command, and ends only while every train
+stands, so persistent state says where each train is when it ends.
 
 ## Commands, events and time
 
@@ -105,12 +112,30 @@ applies the same events holds the same state. Clients therefore embed a
 mirror and run no simulation behaviour.
 
 Time enters the simulation only as the current time carried on each input.
-The simulation may ask its host to wake it at a deadline; the host never
-exposes a clock to it.
+The simulation may ask to be woken at a deadline; it is never shown a clock.
 
-Driver instructions are routed by the host to the train's driver, the virtual
-driver or a hub; marker hits come back the same way. The simulation does not
-know which it is talking to.
+## The session
+
+The **session** is the core component that holds one layout while it is open:
+the editor, the persistent state and, in control mode, the simulation and the
+virtual drivers. Its inputs are commands, marker hits from hubs and the
+current time; its outputs are layout changes, state events, driver
+instructions for hubs and the time it next wants to be woken.
+
+What lies between is the session's own. It gates commands by mode, begins and
+ends control, and carries an edit made in control mode through the editor and
+the simulation. It routes each driver instruction to the train's driver, a
+virtual driver it holds or a hub behind its host, and each marker hit back;
+the simulation does not know which it is talking to.
+
+The session brings what it holds up to the time on an input before handling
+it, delivering each marker hit and each deadline at the instant it falls, in
+order. How often its host calls changes nothing about what happens.
+
+The session keeps persistent state current from the state events that move a
+train or set a switch, and tells its host when it has changed; the host reads
+and writes the file. Persistent state outlives control mode, so control that
+begins again finds trains and switches as they were left.
 
 ## Deployments
 
@@ -122,10 +147,11 @@ know which it is talking to.
 - **Browser only**: the browser hosts the whole core and runs virtual trains
   without any daemon.
 
-Client and simulation exchange commands, state events and responses over a
-single socket. On connect the client receives a snapshot of simulation state
-and then the live stream. The UI and the host it talks to always ship as one
-build, so the socket's protocol is not versioned; only the files are.
+A client and its host's session exchange commands, layout changes, state
+events and responses over a single socket. On connect the client receives a
+snapshot of the layout and of simulation state, then the live stream. The UI
+and the host it talks to always ship as one build, so the socket's protocol
+is not versioned; only the files are.
 
 ## The UI
 

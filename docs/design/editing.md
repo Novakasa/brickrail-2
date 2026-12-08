@@ -70,9 +70,9 @@ difference: one comes and goes with the tracks around it.
 ## The editor and its mirrors
 
 The **editor** is the core component that holds the authoritative layout and
-its history. It resolves commands, applies their changes and emits them. The
-host that owns the layout files embeds it; in the browser-only deployment that
-is the browser.
+its history. It resolves commands, applies their changes and emits them. It
+is part of the [session](architecture.md), so the host that owns the layout
+files holds it; in the browser-only deployment that is the browser.
 
 A **layout mirror** is a layout together with the one function that applies a
 layout change to it. Any holder that applies the editor's changes in order
@@ -88,7 +88,7 @@ recomputed from the layout when queried and never carried in changes.
 ## Editing in control mode
 
 Layout commands stay open while control runs, within what the simulation can
-take. Before anything is applied the host resolves the command, a query, and
+take. Before anything is applied the session resolves the command, a query, and
 asks the simulation whether it can take the resolved changes, another query.
 The simulation takes changes to trains, destinations and strategies, with two
 exceptions: one that takes a moving train off the track, by removing it or
@@ -100,9 +100,9 @@ simulation's state as well as on the changes. A refused command is rejected
 with the reason. An accepted one is applied by the editor, then by the
 simulation, whose reaction produces state events like any other input.
 Clients receive the layout changes before the state events, so an event never
-names something a client has not yet seen. The host that owns the editor and
-runs the simulation does this as one sequence, so the editor, the simulation
-and every mirror stay in step without ever rolling back.
+names something a client has not yet seen. The session does this as one
+sequence, so the editor, the simulation and every mirror stay in step without
+ever rolling back.
 
 ## History
 

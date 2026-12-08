@@ -29,9 +29,8 @@ A **fixture** is a small hand-built layout of a known shape with its blocks
 and trains: a straight with a block at each end, an oval, an oval with a
 siding. Tests start from fixtures.
 
-A **harness** is an in-memory host. The control harness wires a simulation to
-one virtual driver per train and routes between them: driver instructions to
-the drivers, marker hits back to the simulation, elapsed time to both. The
+A **harness** is an in-memory host. The control harness holds a
+[session](architecture.md) and feeds it commands and elapsed time. The
 editing harness holds an editor and a layout mirror that applies what the
 editor emits. Both record everything emitted, in order, and both check the
 invariants after every input.

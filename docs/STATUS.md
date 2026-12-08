@@ -21,7 +21,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Tech stack reset | active | 2026-12-07 | The core runs in the browser through the wasm wrapper under a first web UI that draws and erases track; control mode in the browser, then the host library and daemon, come next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
+| Tech stack reset | active | 2026-12-08 | The core runs in the browser under a web UI that edits layouts; the session and control mode in the browser come next, then the host library and daemon. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
 
 ### Core
 
@@ -32,8 +32,9 @@ Full rules: the `driftless:conventions` skill.
 | Simulation (leg queue, position, state events) | active | 2026-12-08 | State events cover positions, legs, locks, switch positions, plans, strategy runtime and notices, so the mirror holds all of control state; control begins with placed trains seeded from recorded positions or their home blocks, a displaced train raising a notice, and a switch is set by control command only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
+| Session | active | 2026-12-08 | Designed; building it over the editor, simulation and virtual drivers, with the control harness moved onto it, is next. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
-| Layout and persistent-state files | deferred | 2026-11-24 | Versioned JSON layout file with a sibling state file, owned by the simulation's host. | [architecture](design/architecture.md) |
+| Layout and persistent-state files | deferred | 2026-12-08 | Versioned JSON layout file with a sibling state file of train and switch positions, read and written by the session's host. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-06 | Fixtures, both harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, and generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
 
 ### Hosts and UI
@@ -51,7 +52,6 @@ Full rules: the `driftless:conventions` skill.
 
 | Captured | Item | Topic |
 |---|---|---|
-| 2026-10-10 | Exact scope of persistent state: just train block positions, or more? | Layout and persistent-state files |
 | 2026-10-10 | Controlled time mode for pause, slow-mo, stepping, and deterministic replay | Host library and daemon |
 | 2026-10-10 | Evaluate the handwritten Rust Pybricks protocol implementation from the previous rewrite: reuse or redo? | BLE driver |
 | 2026-11-24 | Event recording switch: dump state events to a file for replay and debugging | Host library and daemon |
@@ -61,7 +61,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
 | 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
-| 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
@@ -84,7 +83,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The planner commits a leg without setting the switches on its way, and no driver instruction throws one; a train drives its leg whatever the switch positions say | Locking and planner |
 | 2026-12-08 | The web UI has no simulation, so it draws every switch at its default branch and cannot throw one; that comes with control mode in the browser | Web UI |
 | 2026-12-08 | A switch's default branch is the first in connection order; whether it should be the straight one is open | Layout model and layout commands |
-| 2026-12-08 | Switch positions are fresh with control state; whether they belong in persistent state beside train positions is open | Layout and persistent-state files |
 | 2026-12-08 | The section a drag selects is the shortest chain between its two ends; where two routes join them, as round a siding, the user cannot pick the other, and routing through the tracks the pointer passed is the likely fix | Web UI |
 | 2026-12-08 | Blocks made in the web UI have no name and default configuration; naming and per-direction configuration wait for the panels, and resizing a block is removing and adding it | Web UI |
 | 2026-12-08 | A train's colour is derived from its id in the web UI; a colour the user chooses belongs in the train's definition | Web UI |
@@ -98,3 +96,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | A portal's link line shows only while it is hovered; whether a selected portal, or one a preview adds, should show it too is for the canvas | Web UI |
 | 2026-12-08 | Moved tracks join the layout only through a track they land on; whether an end that comes to face an open end beside it should connect to it is open | Layout model and layout commands |
 | 2026-12-08 | Moving part of a block removes the block, and a moved block that lands on another block or across a switch is dropped without a word; whether the preview says enough is for the canvas | Layout model and layout commands |
+| 2026-12-08 | The editor keeps persistent state valid under layout changes, by cascade as home blocks follow; until then a record that no longer fits is dropped | Layout and persistent-state files |
+| 2026-12-08 | A control command that pauses every strategy and drops every plan, so trains come to a stand and control can end | Simulation (leg queue, position, state events) |
+| 2026-12-08 | Persistent state marks trains that were driving when last written, so the next begin raises a notice after a crash or lost hub | Layout and persistent-state files |
+| 2026-12-08 | The web UI draws legs, locks and the last and awaited markers first; trains jump marker to marker until interpolation exists | Web UI |
+| 2026-12-08 | Interpolation needs hit times in state, the speed profile in the train definition and a clock offset for remote clients | Editor geometry queries |
+| 2026-12-08 | Manual driving for debugging: a paused clock and an action that injects a marker hit for a train, in place of a third driver | Web UI |
