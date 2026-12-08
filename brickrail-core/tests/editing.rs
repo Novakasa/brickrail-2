@@ -191,6 +191,176 @@ fn a_portal_connects_tracks_that_are_not_adjacent() {
 }
 
 #[test]
+fn moved_tracks_take_what_lies_wholly_on_them() {
+    let fixture = straight_two_blocks();
+    let mut client = EditClient::new(fixture.layout.clone());
+    let mut data = client.layout().trains[&fixture.train].clone();
+    data.home = Some(against(fixture.a));
+    client.must(LayoutCommand::SetTrain {
+        train: fixture.train,
+        data: Some(data),
+    });
+    let destination = DestinationID(1);
+    client.must(LayoutCommand::SetDestination {
+        destination,
+        data: Some(Destination::blocks([fixture.a, fixture.b])),
+    });
+    let portal = TrackConnectionID::new(toward(ew(0, 0), Cardinal::W), east(9));
+    client.must(LayoutCommand::AddConnection(portal));
+    let named = client.layout().blocks[&fixture.a].clone();
+
+    // Block `a` is tracks 0..=2; track 3 goes too, and block `b` stays.
+    let moved = client.must(LayoutCommand::MoveTracks {
+        tracks: (0..=3).map(|x| ew(x, 0)).collect(),
+        dx: 1,
+        dy: 2,
+    });
+    let layout = client.layout();
+    let a = BlockID::new(ew(1, 2), ew(3, 2));
+    assert!(
+        moved
+            .created
+            .contains(&brickrail_core::interaction::Element::Block(a))
+    );
+    for x in 0..=3 {
+        assert!(!layout.tracks.contains(&ew(x, 0)));
+        assert!(layout.tracks.contains(&ew(x + 1, 2)));
+    }
+    // The connections between them went with them; the one to track 4 did
+    // not, and the portal kept the end that stayed.
+    assert!(
+        layout
+            .connections
+            .contains(&ew(1, 2).get_connection_to(ew(2, 2)).unwrap())
+    );
+    let kept = TrackConnectionID::new(toward(ew(1, 2), Cardinal::W), east(9));
+    assert!(layout.connections.contains(&kept));
+    assert_eq!(layout.connections.len(), 3 + 1 + 5);
+    assert_eq!(layout.blocks[&a].name, named.name);
+    assert_eq!(layout.blocks[&a].section.len(), 3);
+    assert!(layout.markers.contains_key(&ew(1, 2)) && layout.markers.contains_key(&ew(3, 2)));
+    assert!(!layout.markers.contains_key(&ew(0, 0)));
+    assert_eq!(layout.trains[&fixture.train].home, Some(against(a)));
+    assert_eq!(
+        layout.destinations[&destination],
+        Destination::blocks([a, fixture.b])
+    );
+
+    // One undo puts all of it back.
+    client.undo();
+    assert_eq!(client.layout().blocks[&fixture.a], named);
+    assert!(client.layout().connections.contains(&portal));
+    assert_eq!(
+        client.layout().trains[&fixture.train].home,
+        Some(against(fixture.a))
+    );
+}
+
+#[test]
+fn a_move_onto_tracks_that_stay_keeps_them_and_joins_them() {
+    let fixture = straight_two_blocks();
+    let mut client = EditClient::new(fixture.layout.clone());
+    let tracks: Vec<TrackID> = (0..=3).map(|x| ew(x, 0)).collect();
+    let by = |dx: i32| LayoutCommand::MoveTracks {
+        tracks: tracks.clone(),
+        dx,
+        dy: 0,
+    };
+    // Onto cells its own tracks leave.
+    client.must(by(-1));
+    assert!(client.layout().tracks.contains(&ew(-1, 0)));
+    assert!(
+        client
+            .layout()
+            .blocks
+            .contains_key(&BlockID::new(ew(-1, 0), ew(1, 0)))
+    );
+    assert!(!client.layout().tracks.contains(&ew(3, 0)));
+    // Nowhere is no change, and an unknown track is rejected.
+    let nowhere = LayoutCommand::MoveTracks {
+        tracks: vec![ew(0, 0)],
+        dx: 0,
+        dy: 0,
+    };
+    assert!(client.must(nowhere).changes.is_empty());
+    let unknown = LayoutCommand::MoveTracks {
+        tracks: vec![ew(0, 7)],
+        dx: 1,
+        dy: 0,
+    };
+    assert_eq!(
+        client.command(unknown).unwrap_err(),
+        Rejection::UnknownTrack(ew(0, 7))
+    );
+}
+
+#[test]
+fn a_track_that_stays_is_kept_where_a_moved_one_lands_on_it() {
+    // Block `a` is tracks 0..=2 and block `b` tracks 7..=9.
+    let fixture = straight_two_blocks();
+    let mut client = EditClient::new(fixture.layout.clone());
+    client.must(LayoutCommand::AddTracks(vec![ew(4, 1), ew(5, 1), ew(6, 1)]));
+    client.must(LayoutCommand::SetMarker {
+        track: ew(4, 1),
+        marker: Some(MarkerData {
+            color: MarkerColor::Red,
+        }),
+    });
+    let stayed = client.layout().clone();
+
+    // A spur dropped along the line from track 6 on: its last track lands
+    // on block `b`'s first.
+    let moved = client.must(LayoutCommand::MoveTracks {
+        tracks: vec![ew(4, 1), ew(5, 1), ew(6, 1)],
+        dx: 2,
+        dy: -1,
+    });
+    let layout = client.layout();
+    // No track was laid: all three were there, and stay as they were.
+    assert!(
+        !moved
+            .changes
+            .iter()
+            .any(|c| matches!(c, LayoutChange::AddTrack(_)))
+    );
+    assert_eq!(layout.tracks.len(), 10);
+    assert_eq!(layout.blocks, stayed.blocks);
+    assert_eq!(layout.markers[&ew(7, 0)], stayed.markers[&ew(7, 0)]);
+    assert_eq!(layout.connections.len(), 9);
+    // A marker goes to a track that has none.
+    assert_eq!(layout.markers[&ew(6, 0)].color, MarkerColor::Red);
+
+    // A block that lands on another is not placed; the other stays.
+    let mut client = EditClient::new(fixture.layout.clone());
+    client.must(LayoutCommand::MoveTracks {
+        tracks: vec![ew(0, 0), ew(1, 0), ew(2, 0)],
+        dx: 7,
+        dy: 0,
+    });
+    let layout = client.layout();
+    assert_eq!(layout.blocks.keys().collect::<Vec<_>>(), [&fixture.b]);
+    assert_eq!(layout.blocks[&fixture.b], fixture.layout.blocks[&fixture.b]);
+    assert_eq!(layout.tracks.len(), 7);
+}
+
+#[test]
+fn moving_part_of_a_block_removes_the_block() {
+    let fixture = straight_two_blocks();
+    let mut client = EditClient::new(fixture.layout.clone());
+    client.must(LayoutCommand::MoveTracks {
+        tracks: vec![ew(0, 0), ew(1, 0)],
+        dx: 0,
+        dy: 1,
+    });
+    assert_eq!(
+        client.layout().blocks.keys().collect::<Vec<_>>(),
+        [&fixture.b]
+    );
+    assert!(client.layout().markers.contains_key(&ew(0, 1)));
+    assert!(client.layout().markers.contains_key(&ew(2, 0)));
+}
+
+#[test]
 fn connecting_an_unknown_track_is_rejected() {
     let mut client = EditClient::new(Layout::default());
     client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));

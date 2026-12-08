@@ -1,5 +1,5 @@
 import type { Session } from "./session";
-import { DrawTool, RequestTool, SelectTool } from "./tools";
+import { DrawTool, PlaceTool, RequestTool, SelectTool } from "./tools";
 import type {
   CellID,
   Element,
@@ -77,7 +77,8 @@ export type Effect =
     }
   | { select: Selection | null }
   | { tool: ToolName }
-  | { pick: PickRequest };
+  | { pick: PickRequest }
+  | { place: PlaceRequest };
 
 /** An action asking for one more choice on the canvas. */
 export type PickRequest = {
@@ -86,6 +87,21 @@ export type PickRequest = {
   kinds: Kind[];
   /** The action's next effect with the chosen element, or `null` for none. */
   next(element: Element): Effect | null;
+};
+
+/**
+ * An action asking where on the canvas to: how many cells east and north of
+ * where it is the pointer carries what the action moves.
+ */
+export type PlaceRequest = {
+  prompt: string;
+  /**
+   * Where what the action moves can be held: the pointer takes it by the
+   * nearest of these, so it comes to the pointer from however far off.
+   */
+  holds: Point[];
+  /** The action's next effect so many cells on, or `null` for none. */
+  next(dx: number, dy: number): Effect | null;
 };
 
 /**
@@ -106,7 +122,7 @@ export class Interaction {
   private request: {
     prompt: string;
     candidates: Element[];
-    tool: RequestTool;
+    tool: Tool;
   } | null = null;
   private tools: Record<ToolName, Tool | null>;
 
@@ -184,8 +200,10 @@ export class Interaction {
       this.selected = effect.select;
     } else if ("tool" in effect) {
       this.setTool(effect.tool);
-    } else {
+    } else if ("pick" in effect) {
       this.start(effect.pick);
+    } else {
+      this.startPlace(effect.place);
     }
     this.onChange();
   }
@@ -218,6 +236,27 @@ export class Interaction {
         const effect = pick.next(element);
         return effect && "command" in effect ? effect.command : null;
       }),
+    };
+  }
+
+  /** Starts a place request: the pointer carries the edit until a press. */
+  private startPlace(place: PlaceRequest) {
+    this.active()?.cancel();
+    this.active()?.hover(null);
+    const commandOf = (dx: number, dy: number) => {
+      const effect = place.next(dx, dy);
+      return effect && "command" in effect ? effect.command : null;
+    };
+    const placed = (at: [number, number] | null) => {
+      this.request = null;
+      const effect = at && place.next(...at);
+      if (effect) void this.perform(effect);
+      else this.onChange();
+    };
+    this.request = {
+      prompt: place.prompt,
+      candidates: [],
+      tool: new PlaceTool(this.session, place.holds, commandOf, placed),
     };
   }
 

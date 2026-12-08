@@ -148,6 +148,47 @@ export const actions: Action[] = [
     },
   },
   {
+    // The tracks the selection covers, or those of the blocks it covers
+    // where it covers no track, are carried to another place.
+    id: "track.move",
+    label: "Move",
+    shortcut: "m",
+    run: (ctx) => {
+      const wholeBlocks = new Set(blocks(ctx));
+      const moved = tracks(ctx).length
+        ? tracks(ctx)
+        : ctx.session
+            .view()
+            .blocks.filter(({ id }) => wholeBlocks.has(id))
+            .flatMap((block) => block.tracks);
+      if (moved.length === 0) return null;
+      const whole = tracks(ctx).length === 0;
+      const held = new Set(moved);
+      return {
+        place: {
+          prompt: "Move the pointer to where it goes, and press",
+          holds: ctx.session
+            .view()
+            .tracks.filter(({ id }) => held.has(id))
+            .map(({ centre }) => centre),
+          next: (dx, dy) => ({
+            command: { MoveTracks: { tracks: moved, dx, dy } },
+            // What was selected stays selected where it now is.
+            select: (created) => {
+              const made = <T>(pick: (element: Element) => T | null) =>
+                created.map(pick).filter((found): found is T => found !== null);
+              const block = created.filter((element) => "Block" in element);
+              if (whole && block.length === 1) return { Element: block[0] };
+              return {
+                Tracks: made((element) => ("Track" in element ? element.Track : null)),
+              };
+            },
+          }),
+        },
+      };
+    },
+  },
+  {
     id: "block.remove",
     label: (ctx) => `Remove ${count(blocks(ctx).length, "block")}`,
     shortcut: "Delete",
@@ -263,6 +304,7 @@ export const actions: Action[] = [
   {
     id: "train.relocate",
     label: "Move to another block",
+    shortcut: "m",
     run: (ctx) => {
       const [id, data] = train(ctx) ?? [];
       if (id === undefined || !data) return null;

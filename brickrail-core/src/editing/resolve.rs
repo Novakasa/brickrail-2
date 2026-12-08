@@ -10,7 +10,12 @@ use crate::layout::switch::SwitchData;
 use crate::layout::{
     DestinationError, Entry, Layout, LayoutChange, SectionError, Set, StrategyError, TrainError,
 };
-use crate::primitives::{BlockID, DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID};
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::primitives::{
+    BlockID, CellID, DestinationID, DirectedBlockID, DirectedTrackID, LogicalBlockID, StrategyID,
+    SwitchID, TrackConnectionID, TrackID,
+};
 
 use super::command::{LayoutCommand, Rejection};
 
@@ -49,6 +54,7 @@ impl Resolver {
                 }
                 Ok(())
             }
+            LayoutCommand::MoveTracks { tracks, dx, dy } => self.move_tracks(tracks, *dx, *dy),
             LayoutCommand::AddConnection(conn) => self.add_connection(*conn),
             LayoutCommand::RemoveConnection(conn) => self.remove_connection(*conn),
             LayoutCommand::SetMarker { track, marker } => {
@@ -246,6 +252,147 @@ impl Resolver {
             self.disconnect(conn);
         }
         self.push(LayoutChange::RemoveTrack(track));
+        Ok(())
+    }
+
+    /// Moves tracks by removing them and adding them again `dx` and `dy`
+    /// cells on, and puts back there what lay wholly on them.
+    fn move_tracks(&mut self, tracks: &[TrackID], dx: i32, dy: i32) -> Result<(), Rejection> {
+        let moved: BTreeSet<TrackID> = tracks.iter().copied().collect();
+        if let Some(unknown) = moved.iter().find(|t| !self.layout.tracks.contains(t)) {
+            return Err(Rejection::UnknownTrack(*unknown));
+        }
+        if (dx, dy) == (0, 0) {
+            return Ok(());
+        }
+        // Where a track is after the move: a moved one shifted, any other
+        // where it was.
+        let place = |track: TrackID| {
+            if !moved.contains(&track) {
+                return track;
+            }
+            let cell = CellID::new(track.cell.x + dx, track.cell.y + dy, track.cell.l);
+            TrackID::new(cell, track.orientation)
+        };
+        let place_end =
+            |end: DirectedTrackID| DirectedTrackID::new(place(end.track), end.direction);
+        // What goes with the tracks, as it is before they are removed. A
+        // connection goes if both its tracks do, or if it is a portal, whose
+        // other end need not lie beside it.
+        let before = self.layout.clone();
+        let in_move = |end: DirectedTrackID| moved.contains(&end.track);
+        let connections: Vec<TrackConnectionID> = before
+            .connections
+            .iter()
+            .filter(
+                |conn| match (in_move(conn.track_a), in_move(conn.track_b)) {
+                    (true, true) => true,
+                    (false, false) => false,
+                    _ => conn.is_portal(),
+                },
+            )
+            .map(|conn| TrackConnectionID::new(place_end(conn.track_a), place_end(conn.track_b)))
+            .collect();
+        let blocks: Vec<(BlockID, BlockData)> = before
+            .blocks
+            .iter()
+            .filter(|(_, data)| data.section.iter().all(|&end| in_move(end)))
+            .map(|(&id, data)| (id, data.clone()))
+            .collect();
+
+        for &track in &moved {
+            self.remove_track(track)?;
+        }
+        // A track that lands on one that stays is not laid: the track there
+        // stays as it is, with its marker, its switches and its block, and
+        // takes the moved track's connections. Like a run, a move lays what
+        // it can: it leaves out a connection that would make a switch inside
+        // a block's section, and a block that no longer fits where it lands.
+        let mut met: BTreeSet<TrackID> = BTreeSet::new();
+        for &track in &moved {
+            if self.layout.tracks.contains(&place(track)) {
+                met.insert(place(track));
+            } else {
+                self.push(LayoutChange::AddTrack(place(track)));
+            }
+        }
+        for conn in connections {
+            if self.switch_in_block(conn).is_none() {
+                self.connect(conn);
+            }
+        }
+        for (&switch, data) in &before.switches {
+            let to = SwitchID(place_end(switch.0));
+            let laid = in_move(switch.0) && !met.contains(&to.0.track);
+            if laid && self.layout.switches.contains_key(&to) {
+                self.set(to, Some(data.clone()));
+            }
+        }
+        for (&track, data) in &before.markers {
+            if moved.contains(&track) && !self.layout.markers.contains_key(&place(track)) {
+                self.set(place(track), Some(data.clone()));
+            }
+        }
+        let mut renamed: BTreeMap<BlockID, BlockID> = BTreeMap::new();
+        for (old, mut data) in blocks {
+            data.section = data.section.iter().map(|&end| place_end(end)).collect();
+            let data = data.normalized();
+            if let Ok(id) = self.layout.check_block_section(&data.section, None) {
+                self.set(id, Some(data));
+                renamed.insert(old, id);
+            }
+        }
+
+        // Removing the blocks took them out of destinations and train
+        // homes, and emptied destinations out of strategies: each gets back
+        // what the layout has again.
+        for (&id, destination) in &before.destinations {
+            if !renamed.keys().any(|&block| destination.names_block(block)) {
+                continue;
+            }
+            let blocks = destination
+                .blocks
+                .iter()
+                .map(|&logical| LogicalBlockID {
+                    block: *renamed.get(&logical.block).unwrap_or(&logical.block),
+                    ..logical
+                })
+                .filter(|logical| self.layout.blocks.contains_key(&logical.block))
+                .collect();
+            self.set(
+                id,
+                Some(Destination {
+                    name: destination.name.clone(),
+                    blocks,
+                }),
+            );
+        }
+        for (&id, strategy) in &before.strategies {
+            let gone: Vec<DestinationID> = strategy
+                .destinations()
+                .iter()
+                .copied()
+                .filter(|destination| {
+                    before.destinations.contains_key(destination)
+                        && !self.layout.destinations.contains_key(destination)
+                })
+                .collect();
+            let kept = gone
+                .into_iter()
+                .fold(strategy.clone(), |kept, d| kept.without_destination(d));
+            self.set(id, Some(kept));
+        }
+        for (&id, train) in &before.trains {
+            let home = train.home.and_then(|home| {
+                let block = *renamed.get(&home.block)?;
+                Some(DirectedBlockID { block, ..home })
+            });
+            if home.is_some() {
+                let mut data = self.layout.trains[&id].clone();
+                data.home = home;
+                self.set(id, Some(data));
+            }
+        }
         Ok(())
     }
 

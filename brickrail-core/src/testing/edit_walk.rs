@@ -311,7 +311,7 @@ fn train(layout: &Layout, draws: &mut Draws) -> TrainData {
 
 /// The next command of a walk over `layout`.
 pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
-    match draws.below(18) {
+    match draws.below(19) {
         0..=2 => LayoutCommand::AddTracks(run(layout, draws)),
         3 => LayoutCommand::RemoveTracks(
             (0..=draws.below(2)).map(|_| track(layout, draws)).collect(),
@@ -355,15 +355,21 @@ pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
                 .map(|_| command(layout, draws))
                 .collect(),
         ),
+        17 => LayoutCommand::MoveTracks {
+            tracks: (0..=draws.below(5)).map(|_| track(layout, draws)).collect(),
+            dx: draws.below(5) as i32 - 2,
+            dy: draws.below(5) as i32 - 2,
+        },
         _ if draws.one_in(2) => LayoutCommand::Undo,
         _ => LayoutCommand::Redo,
     }
 }
 
 /// Every kind of command a walk generates.
-pub const KINDS: [&str; 14] = [
+pub const KINDS: [&str; 15] = [
     "AddTracks",
     "RemoveTracks",
+    "MoveTracks",
     "AddConnection",
     "RemoveConnection",
     "SetMarker",
@@ -382,6 +388,7 @@ fn kind(command: &LayoutCommand) -> &'static str {
     match command {
         LayoutCommand::AddTracks(_) => "AddTracks",
         LayoutCommand::RemoveTracks(_) => "RemoveTracks",
+        LayoutCommand::MoveTracks { .. } => "MoveTracks",
         LayoutCommand::AddConnection(_) => "AddConnection",
         LayoutCommand::RemoveConnection(_) => "RemoveConnection",
         LayoutCommand::SetMarker { .. } => "SetMarker",

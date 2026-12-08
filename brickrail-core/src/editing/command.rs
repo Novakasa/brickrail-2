@@ -23,6 +23,21 @@ pub enum LayoutCommand {
     /// Remove tracks, together with their connections, markers, and every
     /// block whose section runs through them.
     RemoveTracks(Vec<TrackID>),
+    /// Move tracks `dx` cells east and `dy` cells north: their removal and
+    /// re-addition there. What lies wholly on them goes with them: the
+    /// connections between them, their markers, and every block whose whole
+    /// section they hold, with its place in destinations and as a train's
+    /// home. A portal keeps the track end that stays. Everything else that
+    /// depended on them is removed as `RemoveTracks` removes it. A track that
+    /// lands on one that stays is not laid: the track there stays as it is
+    /// and takes the moved track's connections. Like a run, a move lays
+    /// what it can: a connection that would make a switch inside a block's
+    /// section is left out, and so is a moved block that no longer fits.
+    MoveTracks {
+        tracks: Vec<TrackID>,
+        dx: i32,
+        dy: i32,
+    },
     /// Join two existing tracks end to end; a portal when they are not
     /// adjacent. The two track ends may be given either way round. Rejected
     /// where it would make a switch inside a block's section.

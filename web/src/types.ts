@@ -34,6 +34,7 @@ export type Rejection = unknown;
 export type LayoutCommand =
   | { AddTracks: TrackID[] }
   | { RemoveTracks: TrackID[] }
+  | { MoveTracks: { tracks: TrackID[]; dx: number; dy: number } }
   | { AddConnection: TrackConnectionID }
   | { RemoveConnection: TrackConnectionID }
   | { SetMarker: { track: TrackID; marker: MarkerData | null } }

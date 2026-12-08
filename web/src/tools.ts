@@ -310,3 +310,94 @@ export class RequestTool implements Tool {
     return {};
   }
 }
+
+/**
+ * Answers a place request. The pointer carries the edit by the hold nearest
+ * to where it first shows: that hold is the anchor, and the edit is
+ * previewed as many whole cells on as the pointer is from there. A pointer
+ * that shows on what it moves thus moves it from where it is, and one that
+ * shows far off brings it over. A press drops it where it is previewed, a touch
+ * by dragging and lifting. A press that has carried it nowhere ends the
+ * request, and one where the edit would be rejected leaves it standing.
+ */
+export class PlaceTool implements Tool {
+  private anchor: Point | null = null;
+  private by: [number, number] = [0, 0];
+  private pressed = false;
+  /** Whether the pointer has left the canvas, so that nothing is previewed. */
+  private away = false;
+
+  constructor(
+    private session: Session,
+    private holds: Point[],
+    /** The command that many cells east and north, if there is one. */
+    private commandOf: (dx: number, dy: number) => LayoutCommand | null,
+    private placed: (at: [number, number] | null) => void,
+  ) {}
+
+  private carry({ point }: Pointer) {
+    this.anchor ??= this.holds.reduce(
+      (nearest, hold) =>
+        distance(hold, point) < distance(nearest, point) ? hold : nearest,
+      this.holds[0] ?? point,
+    );
+    const by: [number, number] = [
+      Math.round(point[0] - this.anchor[0]),
+      Math.round(point[1] - this.anchor[1]),
+    ];
+    if (by[0] === this.by[0] && by[1] === this.by[1]) return;
+    this.by = by;
+    this.show();
+  }
+
+  private command(): LayoutCommand | null {
+    const [dx, dy] = this.by;
+    return dx === 0 && dy === 0 ? null : this.commandOf(dx, dy);
+  }
+
+  private show() {
+    this.session.setPreview(this.command());
+  }
+
+  hover(at: Pointer | null) {
+    // Off the canvas the layout shows as it is; back on it, as carried.
+    if (!at) {
+      this.away = true;
+      this.session.setPreview(null);
+      return;
+    }
+    this.carry(at);
+    if (this.away) this.show();
+    this.away = false;
+  }
+
+  down(at: Pointer) {
+    this.pressed = true;
+    this.carry(at);
+    this.show();
+  }
+
+  move(at: Pointer) {
+    this.carry(at);
+  }
+
+  up() {
+    if (!this.pressed) return;
+    this.pressed = false;
+    const command = this.command();
+    if (!command) return this.placed(null);
+    if (this.session.check(command) === null) this.placed(this.by);
+  }
+
+  cancel() {
+    this.pressed = false;
+  }
+
+  highlights(): Highlight[] {
+    return [];
+  }
+
+  overlay(): Overlay {
+    return {};
+  }
+}
