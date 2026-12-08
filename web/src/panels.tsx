@@ -12,6 +12,7 @@ const count = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`
 const KIND_NAMES: Record<Kind, string> = {
   Block: "block",
   Track: "track",
+  Portal: "portal",
   Switch: "switch",
   OpenEnd: "open end",
   Marker: "marker",
@@ -28,6 +29,10 @@ function nameOf(element: Element, session: Session): string {
     return session.trains().get(element.Train)?.name ?? `Train ${element.Train}`;
   }
   if ("Track" in element) return `Track ${element.Track}`;
+  if ("Portal" in element) {
+    const { track_a, track_b } = element.Portal;
+    return `Portal ${track_a.track} to ${track_b.track}`;
+  }
   if ("Marker" in element) return `Marker on ${element.Marker}`;
   if ("Switch" in element) return `Switch ${element.Switch}`;
   return `Open end of ${element.OpenEnd.track}`;

@@ -175,6 +175,19 @@ fn a_portal_connects_tracks_that_are_not_adjacent() {
     client.must(LayoutCommand::AddConnection(portal));
     assert!(client.layout().connections.contains(&portal));
     assert!(portal.is_portal());
+    // The two track ends may be named either way round.
+    let turned = TrackConnectionID {
+        track_a: portal.track_b,
+        track_b: portal.track_a,
+    };
+    assert!(
+        client
+            .must(LayoutCommand::AddConnection(turned))
+            .changes
+            .is_empty()
+    );
+    client.must(LayoutCommand::RemoveConnection(turned));
+    assert!(client.layout().connections.is_empty());
 }
 
 #[test]

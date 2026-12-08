@@ -295,6 +295,15 @@ export function draw(
     stops.moveTo(to[0] + across[0], to[1] + across[1]);
     stops.lineTo(to[0] - across[0], to[1] - across[1]);
   }
+  // A track end at a portal: the same piece of rail, with no stop.
+  for (const [from, to] of view.portals.flatMap(({ rails }) => rails)) {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    stubs.moveTo(
+      from[0] - ((to[0] - from[0]) / length) * 0.05,
+      from[1] - ((to[1] - from[1]) / length) * 0.05,
+    );
+    stubs.lineTo(...to);
+  }
   const strokeRail = (connections: Path2D) => {
     ctx.lineCap = "round";
     ctx.stroke(connections);
@@ -310,6 +319,24 @@ export function draw(
   ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
+
+  // Portals: at each of the two track ends a mouth the rail runs into, as
+  // large as that part of the portal's shape.
+  for (const { element, shape } of view.elements) {
+    if (!("Portal" in element)) continue;
+    for (const part of shape.parts) {
+      if (!("Disc" in part)) continue;
+      const { centre, radius } = part.Disc;
+      ctx.fillStyle = "#2b2b2b";
+      ctx.beginPath();
+      ctx.arc(centre[0], centre[1], radius, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillStyle = "#f4f1ea";
+      ctx.beginPath();
+      ctx.arc(centre[0], centre[1], radius / 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
 
   // Markers: a dot in the marker's colour, as large as the marker's shape.
   ctx.strokeStyle = "#2b2b2b";
@@ -332,6 +359,30 @@ export function draw(
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
+
+  // A hovered portal: a line linking its two parts, which lie apart.
+  const hovered = new Set(
+    highlights
+      .filter(({ element, role }) => role === "hovered" && "Portal" in element)
+      .map(({ element }) => JSON.stringify(element)),
+  );
+  if (hovered.size > 0) {
+    ctx.strokeStyle = "#d2542c";
+    ctx.lineWidth = 2 * pixel;
+    ctx.setLineDash([6 * pixel, 4 * pixel]);
+    ctx.beginPath();
+    for (const { element, shape } of view.elements) {
+      if (!hovered.has(JSON.stringify(element))) continue;
+      const [a, b] = shape.parts.flatMap((part) =>
+        "Disc" in part ? [part.Disc.centre] : [],
+      );
+      if (!a || !b) continue;
+      ctx.moveTo(...a);
+      ctx.lineTo(...b);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   // The box of a box selection.
   if (overlay.box) {

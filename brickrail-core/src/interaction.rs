@@ -20,6 +20,8 @@ use crate::primitives::{BlockID, DirectedTrackID, SwitchID, TrackConnectionID, T
 pub enum Element {
     Block(BlockID),
     Track(TrackID),
+    /// A connection between two tracks that are not adjacent.
+    Portal(TrackConnectionID),
     Switch(SwitchID),
     /// A directed track with no connection at the end it heads toward.
     OpenEnd(DirectedTrackID),
@@ -35,9 +37,10 @@ impl Element {
         match self {
             Element::Block(_) => 0,
             Element::Track(_) => 1,
-            Element::Switch(_) | Element::OpenEnd(_) => 2,
-            Element::Marker(_) => 3,
-            Element::Train(_) => 4,
+            Element::Portal(_) => 2,
+            Element::Switch(_) | Element::OpenEnd(_) => 3,
+            Element::Marker(_) => 4,
+            Element::Train(_) => 5,
         }
     }
 }
@@ -53,6 +56,7 @@ const SWITCH_RADIUS: f32 = 0.12;
 /// the switches of two track ends that meet at one slot lie apart.
 const SWITCH_INSET: f32 = 0.08;
 const OPEN_END_RADIUS: f32 = 0.12;
+const PORTAL_RADIUS: f32 = 0.14;
 /// Half the width of a train's capsule.
 const TRAIN_HALF_WIDTH: f32 = 0.13;
 /// How far beside the rail a train standing in its home block lies.
@@ -187,6 +191,7 @@ pub struct SelectionContext {
 pub fn created(changes: &[LayoutChange]) -> Vec<Element> {
     let element = |change: &LayoutChange| match change {
         LayoutChange::AddTrack(track) => Some(Element::Track(*track)),
+        LayoutChange::AddConnection(conn) if conn.is_portal() => Some(Element::Portal(*conn)),
         LayoutChange::SetSwitch(set) if set.from.is_none() => Some(Element::Switch(set.id)),
         LayoutChange::SetMarker(set) if set.from.is_none() => Some(Element::Marker(set.id)),
         LayoutChange::SetBlock(set) if set.from.is_none() => Some(Element::Block(set.id)),
@@ -231,12 +236,27 @@ fn end_position(end: DirectedTrackID) -> Vec2 {
     SlotID::new(end.track.cell, end.to_cardinal()).position()
 }
 
+/// Where the rail of a track end that no rail leads on from stops: a dead
+/// end's length from the track's centre toward the end.
+fn stub_end(end: DirectedTrackID) -> Vec2 {
+    let centre = track_centre(end.track);
+    centre + DEAD_END_LENGTH * (end_position(end) - centre).normalize()
+}
+
 impl Layout {
     /// The connections that leave a track end.
     fn connections_at(&self, end: DirectedTrackID) -> impl Iterator<Item = TrackConnectionID> + '_ {
         self.connections
             .iter()
             .filter(move |conn| conn.track_a == end || conn.track_b == end)
+            .copied()
+    }
+
+    /// The portals among the connections.
+    fn portals(&self) -> impl Iterator<Item = TrackConnectionID> + '_ {
+        self.connections
+            .iter()
+            .filter(|conn| conn.is_portal())
             .copied()
     }
 
@@ -260,6 +280,7 @@ impl Layout {
         match element {
             Element::Block(block) => self.blocks.contains_key(&block),
             Element::Track(track) => self.tracks.contains(&track),
+            Element::Portal(conn) => conn.is_portal() && self.connections.contains(&conn),
             Element::Switch(switch) => self.switches.contains_key(&switch),
             Element::OpenEnd(end) => self.is_open(end),
             Element::Marker(track) => self.markers.contains_key(&track),
@@ -291,10 +312,9 @@ impl Layout {
                 });
             }
             if parts.len() == before {
-                let toward = (end_position(end) - centre).normalize();
                 parts.push(Part::Band {
                     layer,
-                    line: points(vec![centre, centre + DEAD_END_LENGTH * toward]),
+                    line: points(vec![centre, stub_end(end)]),
                     half_width: TRACK_HALF_WIDTH,
                 });
             }
@@ -391,6 +411,18 @@ impl Layout {
         for &track in &self.tracks {
             add(Element::Track(track), self.track_shape(track));
         }
+        for conn in self.portals() {
+            // One part at each of the two track ends, where their rail stops.
+            let parts = [conn.track_a, conn.track_b].map(|end| Part::Disc {
+                layer: end.track.cell.l,
+                centre: stub_end(end).into(),
+                radius: PORTAL_RADIUS,
+            });
+            let shape = Shape {
+                parts: parts.into(),
+            };
+            add(Element::Portal(conn), shape);
+        }
         for &switch in self.switches.keys() {
             let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
             let at = slot + SWITCH_INSET * (centre - slot).normalize();
@@ -399,11 +431,9 @@ impl Layout {
         }
         for &track in &self.tracks {
             for end in ends(track).into_iter().filter(|&end| self.is_open(end)) {
-                let centre = track_centre(track);
-                let at = centre + DEAD_END_LENGTH * (end_position(end) - centre).normalize();
                 add(
                     Element::OpenEnd(end),
-                    disc(track.cell.l, at, OPEN_END_RADIUS),
+                    disc(track.cell.l, stub_end(end), OPEN_END_RADIUS),
                 );
             }
         }
@@ -536,8 +566,12 @@ impl Layout {
                     if self.is_open(end) {
                         related.push(Element::OpenEnd(end));
                     }
-                    // The switches a branch leads here from.
+                    // The portals at this end, and the switches a branch
+                    // leads here from.
                     for conn in self.connections_at(end) {
+                        if conn.is_portal() {
+                            related.push(Element::Portal(conn));
+                        }
                         let far = if conn.track_a == end {
                             conn.track_b
                         } else {
@@ -549,6 +583,10 @@ impl Layout {
                     }
                 }
                 related.extend(self.block_of(track).map(Element::Block));
+            }
+            Element::Portal(conn) => {
+                related.push(Element::Track(conn.track_a.track));
+                related.push(Element::Track(conn.track_b.track));
             }
             Element::Marker(track) => {
                 related.push(Element::Track(track));
@@ -885,6 +923,60 @@ mod tests {
                 assert!(layout.relations(related).contains(&shape.element));
             }
         }
+    }
+
+    #[test]
+    fn a_portal_is_an_element_at_both_track_ends_it_joins() {
+        use crate::editing::{Editor, LayoutCommand};
+        let mut editor = Editor::new(Layout::default());
+        for tracks in [vec![ew(0, 0), ew(1, 0)], vec![ew(5, 3)]] {
+            editor.command(LayoutCommand::AddTracks(tracks)).unwrap();
+        }
+        let (near, far) = (toward(ew(1, 0), Cardinal::E), toward(ew(5, 3), Cardinal::W));
+        let conn = TrackConnectionID::new(near, far);
+        let added = editor.command(LayoutCommand::AddConnection(conn)).unwrap();
+        let portal = Element::Portal(conn);
+        assert_eq!(added.created, [portal]);
+        let layout = editor.layout();
+
+        // It lies where the rail of each end stops, above the track there,
+        // and the two ends are open no longer.
+        let at = |x: f32, y: f32| layout.pick(Vec2::new(x, y), 0, 0.0);
+        assert_eq!(at(1.25, 0.0), [portal, Element::Track(ew(1, 0))]);
+        assert_eq!(at(4.75, 3.0), [portal, Element::Track(ew(5, 3))]);
+        assert!(!layout.has_element(Element::OpenEnd(near)));
+        assert!(!layout.has_element(Element::OpenEnd(far)));
+        // A continuous connection is no portal.
+        let joined = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
+        assert!(!layout.has_element(Element::Portal(joined)));
+
+        let context = layout.selection_context(&Selection::Element(portal));
+        assert_eq!(
+            context.related,
+            [Element::Track(ew(1, 0)), Element::Track(ew(5, 3))]
+        );
+        for shape in layout.elements() {
+            for related in layout.relations(shape.element) {
+                assert!(layout.relations(related).contains(&shape.element));
+            }
+        }
+        let order: Vec<u8> = layout
+            .elements()
+            .iter()
+            .map(|s| s.element.order())
+            .collect();
+        assert!(order.is_sorted());
+
+        // Removing it takes the element away and opens both ends again.
+        let before = layout.clone();
+        editor
+            .command(LayoutCommand::RemoveConnection(conn))
+            .unwrap();
+        let difference = before.element_difference(editor.layout());
+        assert_eq!(difference.added, []);
+        assert_eq!(difference.removed.len(), 1);
+        assert_eq!(difference.removed[0].element, portal);
+        assert!(editor.layout().has_element(Element::OpenEnd(near)));
     }
 
     #[test]

@@ -12,7 +12,14 @@ import type {
 } from "./types";
 
 /** The kinds of element, as their references are tagged. */
-export type Kind = "Block" | "Track" | "Switch" | "OpenEnd" | "Marker" | "Train";
+export type Kind =
+  | "Block"
+  | "Track"
+  | "Portal"
+  | "Switch"
+  | "OpenEnd"
+  | "Marker"
+  | "Train";
 
 export function kindOf(element: Element): Kind {
   return Object.keys(element)[0] as Kind;

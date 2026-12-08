@@ -7,6 +7,7 @@ import type {
   Element,
   LayoutCommand,
   SelectionContext,
+  TrackConnectionID,
   TrackID,
   TrainData,
   TrainID,
@@ -57,6 +58,10 @@ const tracks = (ctx: ActionContext): TrackID[] =>
   covered(ctx, (element) => ("Track" in element ? element.Track : null));
 const blocks = (ctx: ActionContext): BlockID[] =>
   covered(ctx, (element) => ("Block" in element ? element.Block : null));
+const markers = (ctx: ActionContext): TrackID[] =>
+  covered(ctx, (element) => ("Marker" in element ? element.Marker : null));
+const portals = (ctx: ActionContext): TrackConnectionID[] =>
+  covered(ctx, (element) => ("Portal" in element ? element.Portal : null));
 
 /** The one train the selection covers, with its definition. */
 function train(ctx: ActionContext): [TrainID, TrainData] | null {
@@ -79,6 +84,10 @@ const addBlock = (section: DirectedTrackID[]): LayoutCommand => ({
     aligned: { passthrough_speed: null },
     against: { passthrough_speed: null },
   },
+});
+
+const setMarker = (track: TrackID, color: string | null): LayoutCommand => ({
+  SetMarker: { track, marker: color === null ? null : { color } },
 });
 
 const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand => ({
@@ -146,6 +155,77 @@ export const actions: Action[] = [
       const removed = blocks(ctx);
       return removed.length
         ? { command: batch(removed.map((block) => ({ RemoveBlock: block }))) }
+        : null;
+    },
+  },
+  {
+    // The one track the selection covers takes a marker, if it has none.
+    id: "marker.add",
+    label: "Add marker",
+    run: (ctx) => {
+      const [track, ...more] = tracks(ctx);
+      if (track === undefined || more.length) return null;
+      const marked = [...(ctx.context?.covered ?? []), ...(ctx.context?.related ?? [])]
+        .some((element) => "Marker" in element && element.Marker === track);
+      if (marked) return null;
+      return {
+        // A marker of no colour is the wildcard.
+        command: setMarker(track, "None"),
+        select: (created) => {
+          const marker = created.find((element) => "Marker" in element);
+          return marker ? { Element: marker } : null;
+        },
+      };
+    },
+  },
+  {
+    id: "marker.remove",
+    label: (ctx) => `Remove ${count(markers(ctx).length, "marker")}`,
+    shortcut: "Delete",
+    run: (ctx) => {
+      const removed = markers(ctx);
+      return removed.length
+        ? { command: batch(removed.map((track) => setMarker(track, null))) }
+        : null;
+    },
+  },
+  {
+    // An open end leads on to another, wherever that lies.
+    id: "portal.add",
+    label: "Add portal",
+    run: (ctx) => {
+      const [from, ...more] = covered(ctx, (element) =>
+        "OpenEnd" in element ? element.OpenEnd : null,
+      );
+      if (from === undefined || more.length) return null;
+      return {
+        pick: {
+          prompt: "Choose the open end the portal leads to",
+          kinds: ["OpenEnd"],
+          next: (element) => {
+            if (!("OpenEnd" in element) || element.OpenEnd.track === from.track) {
+              return null;
+            }
+            return {
+              command: { AddConnection: { track_a: from, track_b: element.OpenEnd } },
+              select: (created) => {
+                const portal = created.find((element) => "Portal" in element);
+                return portal ? { Element: portal } : null;
+              },
+            };
+          },
+        },
+      };
+    },
+  },
+  {
+    id: "portal.remove",
+    label: "Remove portal",
+    shortcut: "Delete",
+    run: (ctx) => {
+      const removed = portals(ctx);
+      return removed.length
+        ? { command: batch(removed.map((portal) => ({ RemoveConnection: portal }))) }
         : null;
     },
   },

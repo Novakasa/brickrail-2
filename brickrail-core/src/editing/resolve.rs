@@ -250,6 +250,8 @@ impl Resolver {
     }
 
     fn add_connection(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
+        // Whichever way round the command names its two track ends.
+        let conn = TrackConnectionID::new(conn.track_a, conn.track_b);
         for directed in [conn.track_a, conn.track_b] {
             if !self.layout.tracks.contains(&directed.track) {
                 return Err(Rejection::UnknownTrack(directed.track));
@@ -263,6 +265,7 @@ impl Resolver {
     }
 
     fn remove_connection(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
+        let conn = TrackConnectionID::new(conn.track_a, conn.track_b);
         if !self.layout.connections.contains(&conn) {
             return Err(Rejection::UnknownConnection(conn));
         }

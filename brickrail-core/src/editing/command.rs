@@ -24,8 +24,8 @@ pub enum LayoutCommand {
     /// block whose section runs through them.
     RemoveTracks(Vec<TrackID>),
     /// Join two existing tracks end to end; a portal when they are not
-    /// adjacent. Rejected where it would make a switch inside a block's
-    /// section.
+    /// adjacent. The two track ends may be given either way round. Rejected
+    /// where it would make a switch inside a block's section.
     AddConnection(TrackConnectionID),
     /// Remove a connection, together with every block whose section crosses
     /// it.

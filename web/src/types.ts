@@ -10,6 +10,11 @@ export type DirectedTrackID = { track: TrackID; direction: string };
 export type Point = [number, number];
 export type CellID = { x: number; y: number; l: number };
 export type SlotID = { cell: CellID; side: string };
+/** Two track ends joined, each directed toward the other. */
+export type TrackConnectionID = {
+  track_a: DirectedTrackID;
+  track_b: DirectedTrackID;
+};
 /** One end of a track: the track and the slot the end is at. */
 export type TrackEnd = { track: TrackID; slot: SlotID };
 export type GestureEnd = { cell: CellID; track: TrackID | null };
@@ -29,6 +34,9 @@ export type Rejection = unknown;
 export type LayoutCommand =
   | { AddTracks: TrackID[] }
   | { RemoveTracks: TrackID[] }
+  | { AddConnection: TrackConnectionID }
+  | { RemoveConnection: TrackConnectionID }
+  | { SetMarker: { track: TrackID; marker: MarkerData | null } }
   | { AddBlock: BlockData }
   | { RemoveBlock: BlockID }
   | { SetTrain: { train: TrainID; data: TrainData | null } }
@@ -36,6 +44,7 @@ export type LayoutCommand =
   | "Undo"
   | "Redo";
 
+export type MarkerData = { color: string };
 export type DirectedBlockConfig = { passthrough_speed: string | null };
 export type BlockData = {
   name: string | null;
@@ -77,6 +86,11 @@ export type LayoutView = {
   tracks: { id: TrackID; centre: Point; ends: [Point, Point] }[];
   connections: { id: unknown; shape: ConnectionShape | null; set: boolean }[];
   dead_ends: { track: TrackID; slot: SlotID; from: Point; to: Point }[];
+  /**
+   * The portals, each with the rail at the two track ends it joins: from
+   * the track's centre to where the portal's part lies.
+   */
+  portals: { id: TrackConnectionID; rails: [[Point, Point], [Point, Point]] }[];
   blocks: {
     id: BlockID;
     name: string | null;
@@ -98,13 +112,14 @@ export type SwitchID = string;
 
 /**
  * Something the canvas shows of the layout that the user can point at,
- * named by the layout id of what it shows. An open end is a directed track
- * with no connection at the end it heads toward; a marker is named by its
- * track.
+ * named by the layout id of what it shows. A portal is named by its
+ * connection; an open end is a directed track with no connection at the end
+ * it heads toward; a marker is named by its track.
  */
 export type Element =
   | { Block: BlockID }
   | { Track: TrackID }
+  | { Portal: TrackConnectionID }
   | { Switch: SwitchID }
   | { OpenEnd: DirectedTrackID }
   | { Marker: TrackID }

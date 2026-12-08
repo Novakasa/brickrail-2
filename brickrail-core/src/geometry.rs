@@ -313,6 +313,15 @@ pub struct DeadEnd {
     pub to: Point,
 }
 
+/// A portal as a renderer draws it: at each of the two track ends it joins,
+/// rail from the track's centre along the chord to where the portal's part
+/// lies.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PortalView {
+    pub id: TrackConnectionID,
+    pub rails: [[Point; 2]; 2],
+}
+
 /// A block as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct BlockView {
@@ -406,6 +415,7 @@ pub struct LayoutView {
     pub tracks: Vec<TrackView>,
     pub connections: Vec<ConnectionView>,
     pub dead_ends: Vec<DeadEnd>,
+    pub portals: Vec<PortalView>,
     pub blocks: Vec<BlockView>,
     pub markers: Vec<MarkerView>,
     /// The placed trains.
@@ -488,6 +498,20 @@ impl Layout {
                 }
             })
             .collect();
+        let portals = self
+            .connections
+            .iter()
+            .filter(|conn| conn.is_portal())
+            .map(|&id| PortalView {
+                id,
+                rails: [id.track_a, id.track_b].map(|end| {
+                    let from = track_centre(end.track);
+                    let slot = SlotID::new(end.track.cell, end.to_cardinal());
+                    let to = from + DEAD_END_LENGTH * (slot.position() - from).normalize();
+                    [from.into(), to.into()]
+                }),
+            })
+            .collect();
         let blocks = self
             .blocks
             .iter()
@@ -529,6 +553,7 @@ impl Layout {
         LayoutView {
             elements: self.elements(),
             dead_ends,
+            portals,
             blocks,
             markers,
             trains,
