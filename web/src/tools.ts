@@ -113,7 +113,7 @@ export class DrawTool implements Tool {
 
   highlight(): Highlight {
     const gesture = this.gesture;
-    if (!gesture) return markEnd(this.hovered, this.hovered?.track ?? null);
+    if (!gesture) return markEnd(this.hovered, this.open(this.hovered?.track));
     const { start, crossed, at, joined, laid } = gesture;
     // The ways on from the pointer's cell mark that cell; the cells
     // themselves are not washed while a gesture lasts.
@@ -123,9 +123,21 @@ export class DrawTool implements Tool {
     );
     // The track the stroke starts from shows until it lays its first track,
     // and the track a release would run into while the pointer is on it.
-    const from = laid ? null : start.track;
+    const from = laid ? null : this.open(start.track);
     const tracks = [from, joined].filter((track) => track !== null);
     return { cells: [], tracks, guides };
+  }
+
+  /**
+   * The track if a stroke can connect to it: not one between the two
+   * endpoint tracks of a block, whose ends both lie inside the section.
+   */
+  private open(track: TrackID | null | undefined): TrackID | null {
+    if (track == null) return null;
+    const enclosed = this.session
+      .view()
+      .blocks.some((block) => block.tracks.slice(1, -1).includes(track));
+    return enclosed ? null : track;
   }
 
   /** The stroke so far as a command, as a release now would make it. */
