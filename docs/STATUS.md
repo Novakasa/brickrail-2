@@ -89,5 +89,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | Blocks made in the web UI have no name and default configuration; naming and per-direction configuration wait for the panels, and resizing a block is removing and adding it | Web UI |
 | 2026-12-08 | Whether deleting a selected section should remove its tracks, which would make the Erase tool redundant | Web UI |
 | 2026-12-08 | A tap on a track that belongs to a block selects the block, so a single track inside a block cannot be selected | Web UI |
-| 2026-12-08 | Build home blocks: the train definition's home block with its resolve rules and cascade, positions seeded from homes when control begins, placing and unplacing by layout change in control mode, and relocation in place of the place command | Layout model and layout commands |
-| 2026-12-08 | A train's recorded position may sit in the home block of a train with no recorded position; which of the two yields when control begins is open | Layout and persistent-state files |
+| 2026-12-08 | Build home blocks: the train definition's home block with its resolve rules and cascade, positions seeded from homes when control begins with the warning for a train displaced from its home, placing and unplacing by layout change in control mode, and relocation in place of the place command | Layout model and layout commands |

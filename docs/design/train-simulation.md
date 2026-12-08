@@ -247,19 +247,32 @@ Train behavior is driven by a layered model, from low level to high.
 ### Train Position
 
 Every placed train has a **position block**: the logical block it last fully
-entered. A train takes its position on being placed. When control begins it
-stands where [persistent state](architecture.md) recorded it, or in its home
-block when nothing is recorded; a train given a home block while control runs
-stands in that home block. From then on the position block changes when a leg
-completes, becoming the completed leg's target, and by **relocation**, which
-sets it directly while the train's leg queue is empty, for a train the user
-has moved by hand. A new home block for a placed train leaves its position
-where it is. A train whose home block is cleared leaves the track with its
-position, which it can only do standing still. The position block is always
-the start block
-of the front leg: appending to an empty queue requires the leg's start block
-to equal the position block, and appending to a non-empty queue requires it to
-equal the last queued leg's target.
+entered. A train takes its position on being placed: when control begins, or
+when it is given a home block while control runs, in which case it stands in
+that home block.
+
+When control begins, a train stands where [persistent
+state](architecture.md) recorded it, and a recorded position always holds. A
+train with nothing recorded stands in its home block if that block is free.
+If a recorded train stands there, the train is **displaced**: it looks to the
+home block of the train in its way, and if a recorded train stands there too,
+to that train's home block, and so on until it reaches a home block that is
+free, where it stands with that block's travel direction and facing. Homes
+being one to a block, this search always ends, and no two displaced trains end
+in the same block. The user is warned of every displaced train, since where it
+really stands is theirs to check.
+
+From then on the position block changes when a leg completes, becoming the
+completed leg's target, and by **relocation**, which sets it directly while
+the train's leg queue is empty, for a train the user has moved by hand. A new
+home block for a placed train leaves its position where it is. A train whose
+home block is cleared leaves the track with its position, which it can only do
+standing still.
+
+The position block is always the start block of the front leg: appending to
+an empty queue requires the leg's start block to equal the position block, and
+appending to a non-empty queue requires it to equal the last queued leg's
+target.
 
 A train with an empty queue is standing still in its position block. A train
 with a non-empty queue is executing the front leg, and its **leg progress** is
