@@ -64,6 +64,7 @@ impl Resolver {
                 Ok(())
             }
             LayoutCommand::AddBlock(data) => {
+                let data = data.clone().normalized();
                 let id = self.layout.check_section(&data.section)?;
                 if self.layout.blocks.contains_key(&id) {
                     return Err(Rejection::DuplicateBlock(id));
@@ -74,13 +75,14 @@ impl Resolver {
                         self.set(endpoint, Some(MarkerData::default()));
                     }
                 }
-                self.set(id, Some(data.clone()));
+                self.set(id, Some(data));
                 Ok(())
             }
             LayoutCommand::SetBlock { block, data } => {
                 if !self.layout.blocks.contains_key(block) {
                     return Err(Rejection::UnknownBlock(*block));
                 }
+                let data = data.clone().normalized();
                 let id = self
                     .layout
                     .check_block_section(&data.section, Some(*block))?;
@@ -91,7 +93,7 @@ impl Resolver {
                         last: data.section[data.section.len() - 1],
                     });
                 }
-                self.set(*block, Some(data.clone()));
+                self.set(*block, Some(data));
                 Ok(())
             }
             LayoutCommand::RemoveBlock(block) => {

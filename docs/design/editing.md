@@ -32,6 +32,9 @@ track the layout does not have, or asks for a block whose section is not a
 chain of at least two connected tracks, crosses a switch or shares a track with
 another block, is rejected, and so is a connection that would make a switch
 between two tracks of a block's section: the block and its configuration stay.
+A block's section may be given either way round: it is stored in the one
+order the [layout](layout.md) design names, each direction's configuration
+staying with its way of travelling.
 A home block the layout does not have, or whose block is another train's home,
 is rejected.
 A run of tracks lays what it can: it leaves such a connection out and keeps the

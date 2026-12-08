@@ -929,6 +929,36 @@ fn a_block_has_a_track_for_each_of_its_two_endpoint_markers() {
     )));
 }
 
+#[test]
+fn a_block_is_stored_the_same_whichever_way_round_its_section_is_given() {
+    let slow = DirectedBlockConfig {
+        passthrough_speed: Some(TrainSpeed::Slow),
+    };
+    // Eastbound slow, westbound as it comes.
+    let eastbound = BlockData {
+        aligned: slow.clone(),
+        ..block_data("c", (4..=5).map(east).collect())
+    };
+    // The same block given westbound: the section the other way round, and
+    // with it the configurations.
+    let westbound = BlockData {
+        section: eastbound.directed_section(BlockDirection::Against),
+        aligned: DirectedBlockConfig::default(),
+        against: slow,
+        ..eastbound.clone()
+    };
+    let id = BlockID::new(ew(4, 0), ew(5, 0));
+
+    let mut client = straight_by_commands();
+    client.must(LayoutCommand::AddBlock(westbound.clone()));
+    assert_eq!(client.layout().blocks[&id], eastbound);
+    client.must(LayoutCommand::SetBlock {
+        block: id,
+        data: westbound,
+    });
+    assert_eq!(client.layout().blocks[&id], eastbound);
+}
+
 // ---- home blocks ---------------------------------------------------------
 
 fn set_home(id: u32, home: Option<DirectedBlockID>) -> LayoutCommand {

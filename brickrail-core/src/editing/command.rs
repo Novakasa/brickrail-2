@@ -38,9 +38,12 @@ pub enum LayoutCommand {
     },
     /// Add a block; its section must be a chain of at least two connected
     /// tracks that crosses no switch and shares no track with another block. Endpoint
-    /// markers are set where none sit.
+    /// markers are set where none sit. The section is stored from the lesser
+    /// endpoint track to the greater, whichever way round it is given, each
+    /// direction's configuration staying with its way of travelling.
     AddBlock(BlockData),
-    /// Replace a block's data. The section must keep the block's endpoints.
+    /// Replace a block's data. The section must keep the block's endpoints,
+    /// and is stored as `AddBlock` stores it.
     SetBlock {
         block: BlockID,
         data: BlockData,

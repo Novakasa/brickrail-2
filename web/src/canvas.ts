@@ -74,12 +74,12 @@ const TRAIN_BESIDE = 0.48;
  * with a dot at its leading end for its sensor, just past the block's enter
  * marker. The end the dot is at is the way the train travels. Where the rail
  * bends under the train it is on the outside of the bend, where there is
- * room for it; along straight rail it is on the left of the section's own
- * direction, whichever way the train travels.
+ * room for it; along straight rail it is above the rail, or left of it where
+ * the rail runs straight up, whichever way the train travels.
  */
 function drawHomeTrain(
   ctx: CanvasRenderingContext2D,
-  { id, home, body }: LayoutView["trains"][number],
+  { id, body }: LayoutView["trains"][number],
 ) {
   if (body.length < 2) return;
   const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -91,7 +91,9 @@ function drawHomeTrain(
   const turn =
     (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
   const straight = Math.abs(turn) < 1e-6 * distance(a, b) * distance(c, d);
-  const left = straight ? home.direction === "Against" : turn < 0;
+  // Above straight rail is on the left of a body that runs westward.
+  const westward = Math.abs(b[0] - a[0]) > 1e-6 ? b[0] < a[0] : b[1] < a[1];
+  const left = straight ? westward : turn < 0;
   const side = left ? TRAIN_BESIDE : -TRAIN_BESIDE;
   const beside = body.map((point, at): Point => {
     const from = body[Math.max(at - 1, 0)];

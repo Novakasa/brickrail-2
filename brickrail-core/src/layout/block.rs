@@ -20,6 +20,23 @@ pub struct BlockData {
 }
 
 impl BlockData {
+    /// The same block with its section in the order its id has its
+    /// endpoints, from the lesser endpoint track to the greater: a section
+    /// given the other way round is reversed, and the two directions'
+    /// configurations change places with it, so that each still belongs to
+    /// the same way of travelling.
+    pub fn normalized(self) -> Self {
+        match (self.section.first(), self.section.last()) {
+            (Some(first), Some(last)) if first.track > last.track => BlockData {
+                section: self.directed_section(BlockDirection::Against),
+                aligned: self.against,
+                against: self.aligned,
+                name: self.name,
+            },
+            _ => self,
+        }
+    }
+
     /// The configuration for travel in `direction`.
     pub fn config(&self, direction: BlockDirection) -> &DirectedBlockConfig {
         match direction {
