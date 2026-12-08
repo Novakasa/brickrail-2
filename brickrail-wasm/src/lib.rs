@@ -121,14 +121,6 @@ impl LayoutMirror {
         Ok(json(&self.layout.section_between(parse(from)?, parse(to)?)))
     }
 
-    /// The id of the track nearest a point, within `max_distance`.
-    #[wasm_bindgen(js_name = nearestTrack)]
-    pub fn nearest_track(&self, x: f32, y: f32, layer: i32, max_distance: f32) -> Option<String> {
-        self.layout
-            .nearest_track(Vec2::new(x, y), layer, max_distance)
-            .map(|track| track.to_string())
-    }
-
     /// The pick stack at a point: every `Element` whose shape lies within
     /// `tolerance` of it, those that hold the point first, each group
     /// topmost in element order first.
@@ -236,8 +228,8 @@ mod tests {
             1
         );
 
-        let picked = mirror.nearest_track(0.1, 0.1, 0, 0.5).unwrap();
-        assert_eq!(picked, tracks[0]);
+        let picked = value(&mirror.pick(0.1, 0.05, 0, 0.0));
+        assert_eq!(picked[0]["Track"], tracks[0]);
     }
 
     #[test]

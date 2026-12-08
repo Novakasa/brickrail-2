@@ -626,18 +626,6 @@ impl Layout {
         .map(|(track, _)| track);
         GestureEnd { cell, track }
     }
-
-    /// The track on `layer` whose centre is nearest `point`, within
-    /// `max_distance`.
-    pub fn nearest_track(&self, point: Vec2, layer: i32, max_distance: f32) -> Option<TrackID> {
-        self.tracks
-            .iter()
-            .filter(|track| track.cell.l == layer)
-            .map(|&track| (track, track_centre(track).distance(point)))
-            .filter(|&(_, distance)| distance <= max_distance)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(track, _)| track)
-    }
 }
 
 #[cfg(test)]
@@ -1080,18 +1068,5 @@ mod tests {
         let portal =
             TrackConnectionID::new(toward(ew(0, 0), Cardinal::E), toward(ew(5, 5), Cardinal::W));
         assert_eq!(connection_shape(portal), None);
-    }
-
-    #[test]
-    fn the_nearest_track_is_picked_within_reach() {
-        let mut layout = Layout::default();
-        layout.add_track(ew(0, 0));
-        layout.add_track(ns(3, 0));
-        assert_eq!(
-            layout.nearest_track(Vec2::new(0.2, 0.1), 0, 0.5),
-            Some(ew(0, 0))
-        );
-        assert_eq!(layout.nearest_track(Vec2::new(1.5, 0.0), 0, 0.5), None);
-        assert_eq!(layout.nearest_track(Vec2::new(0.2, 0.1), 1, 0.5), None);
     }
 }

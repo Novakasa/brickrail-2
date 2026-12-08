@@ -1,5 +1,5 @@
-import type { Highlight } from "./tools";
-import type { LayoutView, Point } from "./types";
+import type { Highlight, Overlay, Role } from "./interaction";
+import type { LayoutView, Point, Shape } from "./types";
 
 /**
  * Where the layout sits on the screen. Layout coordinates have north as +y;
@@ -63,89 +63,108 @@ function trainColor(id: number, lightness: number): string {
   return `hsl(${(200 + id * 137.508) % 360} 70% ${lightness}%)`;
 }
 
-/** How wide a train's body is. */
-const TRAIN_WIDTH = 0.26;
-/** How far beside the rail a train standing in its home block is drawn. */
-const TRAIN_BESIDE = 0.48;
+/** A shape's parts as a path, each band along its line and each disc whole. */
+function trace(ctx: CanvasRenderingContext2D, shape: Shape, grow: number) {
+  for (const part of shape.parts) {
+    if ("Disc" in part) {
+      const { centre, radius } = part.Disc;
+      ctx.beginPath();
+      ctx.arc(centre[0], centre[1], radius + grow, 0, 2 * Math.PI);
+      ctx.fill();
+      continue;
+    }
+    const { line, half_width } = part.Band;
+    ctx.lineWidth = 2 * (half_width + grow);
+    ctx.beginPath();
+    ctx.moveTo(...line[0]);
+    // A line of one point is a dot: a round cap needs somewhere to go.
+    for (const point of line.length > 1 ? line.slice(1) : line) {
+      ctx.lineTo(...point);
+    }
+    ctx.stroke();
+  }
+}
+
+/** How far beyond its shape the rim that marks an element reaches. */
+const RIM = 0.04;
+/**
+ * The colour of the rim for each role, and for an element that is selected
+ * and hovered at once. Opaque, so that where the rims of two elements
+ * overlap nothing shows of it. Listed in the order they are painted, the
+ * later over the earlier.
+ */
+const RIMS: [look: Role | "both", color: string][] = [
+  ["candidate", "#8cc594"],
+  ["hovered", "#eaa58c"],
+  ["selected", "#d2542c"],
+  ["both", "#9c3413"],
+];
 
 /**
- * A train standing in its home block, drawn beside the block so that it
- * hides none of it: a capsule in the train's colour that follows the rail,
- * with a dot at its leading end for its sensor, just past the block's enter
- * marker. The end the dot is at is the way the train travels. Where the rail
- * bends under the train it is on the outside of the bend, where there is
- * room for it; along straight rail it is above the rail, or left of it where
- * the rail runs straight up, whichever way the train travels.
+ * A train standing in its home block: its shape, a capsule beside the block,
+ * in the train's colour, with a dot at its leading end for its sensor, just
+ * past the block's enter marker. The end the dot is at is the way the train
+ * travels.
  */
 function drawHomeTrain(
   ctx: CanvasRenderingContext2D,
-  { id, body }: LayoutView["trains"][number],
+  id: number,
+  shape: Shape,
 ) {
-  if (body.length < 2) return;
-  const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
-  // The body runs from the leading end back, against the travel direction.
-  // How far it turns on the way, to the left counted positive, is the angle
-  // from its first piece to its last.
-  const [a, b] = [body[0], body[1]];
-  const [c, d] = [body[body.length - 2], body[body.length - 1]];
-  const turn =
-    (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
-  const straight = Math.abs(turn) < 1e-6 * distance(a, b) * distance(c, d);
-  // Above straight rail is on the left of a body that runs westward.
-  const westward = Math.abs(b[0] - a[0]) > 1e-6 ? b[0] < a[0] : b[1] < a[1];
-  const left = straight ? westward : turn < 0;
-  const side = left ? TRAIN_BESIDE : -TRAIN_BESIDE;
-  const beside = body.map((point, at): Point => {
-    const from = body[Math.max(at - 1, 0)];
-    const to = body[Math.min(at + 1, body.length - 1)];
-    const length = distance(from, to);
-    return [
-      point[0] - ((to[1] - from[1]) / length) * side,
-      point[1] + ((to[0] - from[0]) / length) * side,
-    ];
-  });
-  // Round the outside of a bend the line beside the rail is longer than the
-  // rail: it is cut off at the length of the body.
-  let remaining = body
-    .slice(1)
-    .reduce((sum, point, at) => sum + distance(body[at], point), 0);
-  const line = [beside[0]];
-  for (const point of beside.slice(1)) {
-    const last = line[line.length - 1];
-    const step = distance(last, point);
-    if (step >= remaining) {
-      const share = remaining / step;
-      line.push([
-        last[0] + (point[0] - last[0]) * share,
-        last[1] + (point[1] - last[1]) * share,
-      ]);
-      break;
-    }
-    line.push(point);
-    remaining -= step;
-  }
-
-  ctx.strokeStyle = trainColor(id, 45);
-  ctx.lineWidth = TRAIN_WIDTH;
-  ctx.lineJoin = ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(...line[0]);
-  for (const point of line.slice(1)) ctx.lineTo(...point);
-  ctx.stroke();
-  ctx.lineJoin = "miter";
-  ctx.lineCap = "butt";
-
+  ctx.strokeStyle = ctx.fillStyle = trainColor(id, 45);
+  trace(ctx, shape, 0);
+  const [part] = shape.parts;
+  if (!part || !("Band" in part)) return;
+  const [x, y] = part.Band.line[0];
   ctx.fillStyle = "#f4f1ea";
   ctx.beginPath();
-  ctx.arc(line[0][0], line[0][1], 0.07, 0, 2 * Math.PI);
+  ctx.arc(x, y, 0.07, 0, 2 * Math.PI);
   ctx.fill();
+}
+
+/**
+ * Marks elements with a rim around their shape, in the colour of the role
+ * they carry: the shape grown a little, painted before the element itself,
+ * which then covers all of it but the rim. Neighbouring elements cover one
+ * another's rims where they meet, so one line runs around them all. An
+ * element with no drawing of its own, a switch or an open end, shows as its
+ * whole shape. Blocks lie under everything else and are rimmed before the
+ * rest: `blocks` says which of the two to do.
+ */
+function drawRims(
+  ctx: CanvasRenderingContext2D,
+  view: LayoutView,
+  highlights: Highlight[],
+  blocks: boolean,
+) {
+  const roles = new Map<string, Set<Role>>();
+  for (const { element, role } of highlights) {
+    if ("Block" in element !== blocks) continue;
+    const key = JSON.stringify(element);
+    roles.set(key, (roles.get(key) ?? new Set()).add(role));
+  }
+  if (roles.size === 0) return;
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const [look, color] of RIMS) {
+    ctx.strokeStyle = ctx.fillStyle = color;
+    for (const { element, shape } of view.elements) {
+      const carried = roles.get(JSON.stringify(element));
+      if (!carried) continue;
+      const both = carried.has("selected") && carried.has("hovered");
+      const shown = look === "both" ? both : carried.has(look) && !both;
+      if (shown) trace(ctx, shape, RIM);
+    }
+  }
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
 }
 
 export function draw(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
   view: LayoutView,
-  highlight: Highlight,
+  highlights: Highlight[],
+  overlay: Overlay,
 ) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -189,9 +208,11 @@ export function draw(
   }
   ctx.stroke();
 
+  drawRims(ctx, view, highlights, true);
+
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
-  ctx.strokeStyle = "#5b93b866";
+  ctx.strokeStyle = "#b7cbd6";
   ctx.lineWidth = 0.56;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -207,23 +228,13 @@ export function draw(
   ctx.stroke();
   ctx.lineCap = "butt";
 
-  // What the active tool would act on: cells as a wash, tracks as a halo
-  // under their rail.
+  drawRims(ctx, view, highlights, false);
+
+  // The cells the active tool marks, as a wash.
   ctx.fillStyle = "#d2542c33";
-  for (const cell of highlight.cells) {
+  for (const cell of overlay.cells ?? []) {
     ctx.fillRect(cell.x - 0.5, cell.y - 0.5, 1, 1);
   }
-  ctx.strokeStyle = "#d2542c";
-  ctx.lineWidth = 0.4;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  for (const track of view.tracks) {
-    if (!highlight.tracks.includes(track.id)) continue;
-    ctx.moveTo(...track.ends[0]);
-    ctx.lineTo(...track.ends[1]);
-  }
-  ctx.stroke();
-  ctx.lineCap = "butt";
 
   // Connections are the rail: an outer part, and an inner part over it. All
   // outer parts go below all inner ones, so that where connections share a
@@ -273,26 +284,45 @@ export function draw(
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
 
-  // Markers: a dot in the marker's colour on the centre of its track.
+  // Markers: a dot in the marker's colour, as large as the marker's shape.
   ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.03;
-  for (const { at, color } of view.markers) {
+  for (const { element, shape } of view.elements) {
+    const part = shape.parts[0];
+    if (!("Marker" in element) || !part || !("Disc" in part)) continue;
+    const { centre, radius } = part.Disc;
+    const marker = view.markers.find(({ track }) => track === element.Marker);
     ctx.beginPath();
-    ctx.arc(at[0], at[1], 0.1, 0, 2 * Math.PI);
-    ctx.fillStyle = MARKER_COLORS[color] ?? MARKER_COLORS.None;
+    ctx.arc(centre[0], centre[1], radius, 0, 2 * Math.PI);
+    ctx.fillStyle = MARKER_COLORS[marker?.color ?? "None"] ?? MARKER_COLORS.None;
     ctx.fill();
     ctx.stroke();
   }
 
-  for (const train of view.trains) drawHomeTrain(ctx, train);
+  ctx.lineCap = ctx.lineJoin = "round";
+  for (const { element, shape } of view.elements) {
+    if ("Train" in element) drawHomeTrain(ctx, element.Train, shape);
+  }
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+
+  // The box of a box selection.
+  if (overlay.box) {
+    const [[x0, y0], [x1, y1]] = overlay.box;
+    ctx.fillStyle = "#d2542c1a";
+    ctx.strokeStyle = "#d2542c";
+    ctx.lineWidth = pixel;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
 
   // What the gesture in progress can do next: on each slot whose crossing
   // takes it on, a triangle pointing the way across. Each is a progress bar:
   // faint, and filled from its base as far as the pointer has come toward
   // crossing there.
-  if (highlight.guides) {
+  if (overlay.guides) {
     const size = 16 * pixel;
-    for (const { at, toward, progress } of highlight.guides.exits) {
+    for (const { at, toward, progress } of overlay.guides.exits) {
       // The base, its long side, lies on the cell side, centred on the
       // slot; the tip points across.
       const along = [toward[0] * size, toward[1] * size];

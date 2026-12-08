@@ -1,127 +1,30 @@
 import init from "./wasm/brickrail_wasm";
+import { offers, shortcutOf } from "./actions";
 import { draw, Viewport } from "./canvas";
 import { BrowserHost } from "./host";
+import { Interaction, type Pointer } from "./interaction";
+import { mountPanels } from "./panels";
 import { Session } from "./session";
 import { startPerf, type Timed } from "./perf";
-import { DrawTool, EraseTool, SelectTool, type Tool } from "./tools";
-import type {
-  BlockID,
-  DirectedTrackID,
-  LayoutCommand,
-  DirectedBlockID,
-  Point,
-  TrainData,
-  TrainID,
-} from "./types";
+import type { Point } from "./types";
 
 await init();
 const session = await Session.connect(new BrowserHost());
+const ui = new Interaction(session);
 
 const canvas = document.getElementById("canvas") as HTMLCanvasElement;
-const toolbar = document.getElementById("toolbar")!;
 const viewport = new Viewport();
 const timed: Timed = new URLSearchParams(location.search).has("perf")
   ? startPerf(canvas)
   : (_, work) => work();
 
-const select = new SelectTool(session);
-const tools: Record<string, Tool | null> = {
-  Select: select,
-  Draw: new DrawTool(session),
-  Erase: new EraseTool(session),
-  // Panning moves the view, not the layout, so it is no tool of the core's.
-  Pan: null,
-};
-let active = "Draw";
-
-function button(label: string, onClick: () => void): HTMLButtonElement {
-  const element = document.createElement("button");
-  element.textContent = label;
-  element.addEventListener("click", onClick);
-  toolbar.append(element);
-  return element;
-}
-
-const toolButtons = Object.keys(tools).map((name) =>
-  button(name, () => {
-    tools[active]?.cancel();
-    tools[active]?.hover(null);
-    // The selection belongs to the Select tool and goes when it is put down.
-    select.select(null);
-    active = name;
-    render();
-  }),
-);
-const undo = button("Undo", () => void session.command("Undo"));
-const redo = button("Redo", () => void session.command("Redo"));
-
-// What can be done with the selection: a section becomes a block, a block
-// is removed. Each shows only while there is something for it to act on.
-const addBlockCommand = (section: DirectedTrackID[]): LayoutCommand => ({
-  AddBlock: {
-    name: null,
-    section,
-    aligned: { passthrough_speed: null },
-    against: { passthrough_speed: null },
-  },
+const panelsChanged = mountPanels(document.getElementById("panels")!, {
+  session,
+  interaction: ui,
 });
-const addBlock = button("Add block", async () => {
-  const selection = select.selection();
-  if (selection?.kind !== "section") return;
-  const { section } = selection;
-  await session.command(addBlockCommand(section));
-  // The section is a block now: keep it selected as one.
-  const ends = [section[0].track, section[section.length - 1].track];
-  const added = session.view().blocks.find((block) => {
-    const { tracks } = block;
-    return ends.includes(tracks[0]) && ends.includes(tracks[tracks.length - 1]);
-  });
-  if (added) select.select({ kind: "block", block: added.id });
-  render();
-});
-const removeBlock = button("Remove block", async () => {
-  const selection = select.selection();
-  if (selection?.kind !== "block") return;
-  await session.command({ RemoveBlock: selection.block });
-  render();
-});
-
-// A selected block that is no train's home takes one: a train that has no
-// home yet, or else a new one. The train whose home the selected block is
-// can be reversed, which swaps its travel direction, or removed.
-const selectedBlock = (): BlockID | null => {
-  const selection = select.selection();
-  return selection?.kind === "block" ? selection.block : null;
-};
-const homeTrain = (block: BlockID | null): [TrainID, TrainData] | null =>
-  [...session.trains()].find(([, data]) => data.home?.block === block) ?? null;
-const placeTrain = button("Place train", () => {
-  const block = selectedBlock();
-  if (block === null) return;
-  const trains = session.trains();
-  const [train, data] = [...trains].find(([, data]) => !data.home) ?? [
-    Math.max(-1, ...trains.keys()) + 1,
-    { name: `Train ${trains.size + 1}`, strategy: null },
-  ];
-  const home: DirectedBlockID = { block, direction: "Aligned" };
-  void session.command({ SetTrain: { train, data: { ...data, home } } });
-});
-const reverseTrain = button("Reverse train", () => {
-  const [train, data] = homeTrain(selectedBlock()) ?? [];
-  if (train === undefined || !data?.home) return;
-  const home: DirectedBlockID = {
-    block: data.home.block,
-    direction: data.home.direction === "Aligned" ? "Against" : "Aligned",
-  };
-  void session.command({ SetTrain: { train, data: { ...data, home } } });
-});
-const removeTrain = button("Remove train", () => {
-  const placed = homeTrain(selectedBlock());
-  if (placed) void session.command({ SetTrain: { train: placed[0], data: null } });
-});
-const status = document.createElement("span");
-status.id = "status";
-toolbar.append(status);
+// What the panels show is decided from this much, and they are told only
+// when it changes: a pointer moving over the canvas leaves them be.
+let panelsShow = "";
 
 let scheduled = false;
 function render() {
@@ -129,33 +32,97 @@ function render() {
   scheduled = true;
   requestAnimationFrame(() => {
     scheduled = false;
-    const highlight = tools[active]?.highlight() ?? { cells: [], tracks: [] };
-    timed("draw", () => draw(canvas, viewport, session.view(), highlight));
-    toolButtons.forEach((element) =>
-      element.setAttribute(
-        "aria-pressed",
-        String(element.textContent === active),
-      ),
+    timed("draw", () =>
+      draw(canvas, viewport, session.view(), ui.highlights(), ui.overlay()),
     );
-    const selection = select.selection();
-    const section = selection?.kind === "section" ? selection.section : null;
-    const refused = section && session.check(addBlockCommand(section));
-    addBlock.hidden = !section;
-    addBlock.disabled = Boolean(refused);
-    addBlock.title = refused ? `Rejected: ${JSON.stringify(refused)}` : "";
-    removeBlock.hidden = selection?.kind !== "block";
-    const placed = homeTrain(selectedBlock());
-    placeTrain.hidden = selection?.kind !== "block" || placed !== null;
-    reverseTrain.hidden = removeTrain.hidden = placed === null;
-    undo.disabled = !session.canUndo;
-    redo.disabled = !session.canRedo;
-    status.textContent = session.rejection
-      ? `Rejected: ${JSON.stringify(session.rejection)}`
-      : "";
+    const shown = JSON.stringify([
+      session.version,
+      ui.selection(),
+      ui.tool,
+      ui.prompt(),
+      session.canUndo,
+      session.canRedo,
+      session.rejection,
+    ]);
+    if (shown !== panelsShow) {
+      panelsShow = shown;
+      panelsChanged();
+    }
   });
 }
-session.onChange = render;
+session.onChange = ui.onChange = render;
 window.addEventListener("resize", render);
+
+// How far off an element a press still reaches it, on the screen: a finger
+// covers more than a mouse pointer points at.
+const REACH = { mouse: 4, touch: 14 };
+const pointer = (event: PointerEvent | WheelEvent, at: Point): Pointer => {
+  const touch = "pointerType" in event && event.pointerType === "touch";
+  return {
+    point: viewport.toLayout(at),
+    tolerance: (touch ? REACH.touch : REACH.mouse) / viewport.scale,
+  };
+};
+
+// Keys run the actions that name them as their shortcut, where the context
+// offers them. Escape takes back the nearest thing: a pick request, else the
+// selection. W, A, S and D move the view for as long as they are held, at a
+// steady speed whatever the frame rate: the keys held are what counts, not
+// the key events, which repeat in steps.
+const PAN_SPEED = 700;
+const PAN_KEYS: Record<string, Point> = {
+  w: [0, 1],
+  s: [0, -1],
+  a: [1, 0],
+  d: [-1, 0],
+};
+const held = new Set<string>();
+let panning: number | null = null;
+function panStep(now: number) {
+  const seconds = Math.min((now - (panning ?? now)) / 1000, 0.1);
+  const [dx, dy] = [...held].reduce<Point>(
+    ([x, y], key) => [x + PAN_KEYS[key][0], y + PAN_KEYS[key][1]],
+    [0, 0],
+  );
+  if (held.size === 0) {
+    panning = null;
+    return;
+  }
+  panning = now;
+  if (dx !== 0 || dy !== 0) {
+    viewport.pan(dx * PAN_SPEED * seconds, dy * PAN_SPEED * seconds);
+    render();
+  }
+  requestAnimationFrame(panStep);
+}
+window.addEventListener("keyup", (event) => held.delete(event.key.toLowerCase()));
+window.addEventListener("blur", () => held.clear());
+window.addEventListener("keydown", (event) => {
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select")) return;
+  const shortcut = shortcutOf(event);
+  if (shortcut === "Escape") {
+    ui.active()?.cancel();
+    if (ui.prompt() !== null) ui.cancelRequest();
+    else ui.select(null);
+    return;
+  }
+  if (shortcut in PAN_KEYS) {
+    held.add(shortcut);
+    if (panning === null) {
+      panning = performance.now();
+      requestAnimationFrame(panStep);
+    }
+    return;
+  }
+  const offered = offers({ context: ui.context(), session, interaction: ui });
+  const offer = offered.find(
+    ({ action, reason }) => action.shortcut === shortcut && reason === null,
+  );
+  if (!offer || ui.prompt() !== null) return;
+  event.preventDefault();
+  void ui.perform(offer.effect);
+});
 
 const screenPoint = (event: PointerEvent | WheelEvent): Point => [
   event.offsetX,
@@ -197,8 +164,8 @@ canvas.addEventListener("pointerdown", (event) => {
     touches.set(event.pointerId, screenPoint(event));
     if (touches.size === 2) {
       canvas.setPointerCapture(event.pointerId);
-      if (gesture?.kind === "tool") tools[active]?.cancel();
-      tools[active]?.hover(null);
+      if (gesture?.kind === "tool") ui.active()?.cancel();
+      ui.active()?.hover(null);
       gesture = { kind: "pinch", last: screenPoint(event) };
       pinch = pinchNow();
       render();
@@ -209,9 +176,9 @@ canvas.addEventListener("pointerdown", (event) => {
   // The middle button would otherwise start the browser's autoscroll.
   event.preventDefault();
   canvas.setPointerCapture(event.pointerId);
-  const tool = event.button === 0 ? tools[active] : null;
+  const tool = event.button === 0 ? ui.active() : null;
   gesture = { kind: tool ? "tool" : "pan", last: screenPoint(event) };
-  if (tool) timed("input", () => tool.down(viewport.toLayout(gesture!.last)));
+  if (tool) timed("input", () => tool.down(pointer(event, gesture!.last)));
   render();
 });
 // A middle button pressed during a gesture raises no pointerdown of its own.
@@ -237,7 +204,7 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
   if (!gesture) {
-    timed("input", () => tools[active]?.hover(viewport.toLayout(point)));
+    timed("input", () => ui.active()?.hover(pointer(event, point)));
     render();
     return;
   }
@@ -245,11 +212,11 @@ canvas.addEventListener("pointermove", (event) => {
     // The primary button was let go while the middle one is still held: no
     // pointerup comes yet, so the tool's gesture ends here and panning goes
     // on.
-    timed("input", () => tools[active]?.up());
+    timed("input", () => ui.active()?.up());
     gesture.kind = "pan";
   }
   if (gesture.kind === "tool" && !(event.buttons & MIDDLE)) {
-    timed("input", () => tools[active]?.move(viewport.toLayout(point)));
+    timed("input", () => ui.active()?.move(pointer(event, point)));
   } else {
     viewport.pan(point[0] - gesture.last[0], point[1] - gesture.last[1]);
   }
@@ -258,17 +225,17 @@ canvas.addEventListener("pointermove", (event) => {
 });
 canvas.addEventListener("pointerup", (event) => {
   if (touchLifted(event)) return;
-  if (gesture?.kind === "tool") timed("input", () => tools[active]?.up());
+  if (gesture?.kind === "tool") timed("input", () => ui.active()?.up());
   gesture = null;
   render();
 });
 canvas.addEventListener("pointerleave", () => {
-  tools[active]?.hover(null);
+  ui.active()?.hover(null);
   render();
 });
 canvas.addEventListener("pointercancel", (event) => {
   if (touchLifted(event)) return;
-  if (gesture?.kind === "tool") tools[active]?.cancel();
+  if (gesture?.kind === "tool") ui.active()?.cancel();
   gesture = null;
   render();
 });
@@ -308,11 +275,11 @@ canvas.addEventListener(
       viewport.zoom(Math.exp(-event.deltaY / (touchpad ? 100 : 400)), point);
     }
     // The layout moved under a pointer that stayed where it was.
-    const tool = tools[active];
+    const tool = ui.active();
     if (gesture?.kind === "tool") {
-      timed("input", () => tool?.move(viewport.toLayout(point)));
+      timed("input", () => tool?.move(pointer(event, point)));
     } else if (!gesture) {
-      timed("input", () => tool?.hover(viewport.toLayout(point)));
+      timed("input", () => tool?.hover(pointer(event, point)));
     }
     render();
   },

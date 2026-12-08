@@ -1,0 +1,229 @@
+import type { Session } from "./session";
+import { DrawTool, RequestTool, SelectTool } from "./tools";
+import type {
+  CellID,
+  Element,
+  LayoutCommand,
+  Point,
+  Selection,
+  SelectionContext,
+  StrokeGuides,
+} from "./types";
+
+/** The kinds of element, as their references are tagged. */
+export type Kind = "Block" | "Track" | "Switch" | "OpenEnd" | "Marker" | "Train";
+
+export function kindOf(element: Element): Kind {
+  return Object.keys(element)[0] as Kind;
+}
+
+/** Whether two references name the same element. */
+export function same(a: Element, b: Element): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** An element together with the role it is drawn in. */
+export type Role = "selected" | "hovered" | "candidate";
+export type Highlight = { element: Element; role: Role };
+
+/**
+ * Feedback of a tool that names no element: the cell a stroke would start
+ * in, the ways on from where it is, the box of a box selection.
+ */
+export type Overlay = {
+  cells?: CellID[];
+  guides?: StrokeGuides;
+  box?: [Point, Point];
+};
+
+/** Where the pointer is, and how far off an element it still reaches it. */
+export type Pointer = { point: Point; tolerance: number };
+
+/**
+ * A tool decides what a pointer gesture on the canvas does. Points are in
+ * layout coordinates.
+ */
+export interface Tool {
+  /** The pointer moves with no gesture going on, or has left for `null`. */
+  hover(at: Pointer | null): void;
+  down(at: Pointer): void;
+  move(at: Pointer): void;
+  up(): void;
+  cancel(): void;
+  highlights(): Highlight[];
+  overlay(): Overlay;
+}
+
+/** Pan moves the view, not the layout, and is no tool with gestures of its own. */
+export type ToolName = "Select" | "Draw" | "Pan";
+
+/** What an action does. */
+export type Effect =
+  | {
+      command: LayoutCommand;
+      /** What to select once the command is applied, given what it created. */
+      select?: (created: Element[]) => Selection | null;
+    }
+  | { select: Selection | null }
+  | { tool: ToolName }
+  | { pick: PickRequest };
+
+/** An action asking for one more choice on the canvas. */
+export type PickRequest = {
+  prompt: string;
+  /** The kinds of element it takes. */
+  kinds: Kind[];
+  /** The action's next effect with the chosen element, or `null` for none. */
+  next(element: Element): Effect | null;
+};
+
+/**
+ * The interaction state: the active tool, the selection, hover and the pick
+ * request that stands, held apart from any tool. See
+ * `docs/design/interaction.md`.
+ */
+export class Interaction {
+  tool: ToolName = "Select";
+  /** Called whenever what the UI shows may have changed. */
+  onChange: () => void = () => {};
+
+  private selected: Selection | null = null;
+  private cached: { key: string; context: SelectionContext | null } | null =
+    null;
+  /** The elements a panel's control stands for, while it is pointed at. */
+  private pointedAt: Element[] = [];
+  private request: {
+    prompt: string;
+    candidates: Element[];
+    tool: RequestTool;
+  } | null = null;
+  private tools: Record<ToolName, Tool | null>;
+
+  constructor(private session: Session) {
+    this.tools = {
+      Select: new SelectTool(session, this),
+      Draw: new DrawTool(session),
+      Pan: null,
+    };
+  }
+
+  /** The tool pointer gestures go to: a pick request takes them all. */
+  active(): Tool | null {
+    return this.request?.tool ?? this.tools[this.tool];
+  }
+
+  setTool(tool: ToolName) {
+    this.active()?.cancel();
+    this.active()?.hover(null);
+    this.request = null;
+    this.tool = tool;
+    this.onChange();
+  }
+
+  /** The selection, or `null` once the layout has nothing of what it names. */
+  selection(): Selection | null {
+    return this.context() ? this.selected : null;
+  }
+
+  select(selection: Selection | null) {
+    this.selected = selection;
+    this.onChange();
+  }
+
+  /** What the selection means in the layout, or `null` with none. */
+  context(): SelectionContext | null {
+    if (!this.selected) return null;
+    const key = `${this.session.version}:${JSON.stringify(this.selected)}`;
+    if (this.cached?.key !== key) {
+      const context = this.session.context(this.selected);
+      this.cached = { key, context: context.covered.length ? context : null };
+    }
+    return this.cached.context;
+  }
+
+  /** Hovers the elements a panel's control stands for. */
+  pointAt(elements: Element[]) {
+    this.pointedAt = elements;
+    this.onChange();
+  }
+
+  /** The prompt of the pick request that stands, if one does. */
+  prompt(): string | null {
+    return this.request?.prompt ?? null;
+  }
+
+  /** Ends the pick request that stands; the selection is as it was. */
+  cancelRequest() {
+    this.request = null;
+    this.onChange();
+  }
+
+  /** Whether an effect can be had: a command only if it is not rejected. */
+  rejection(effect: Effect): unknown {
+    return "command" in effect ? this.session.check(effect.command) : null;
+  }
+
+  async perform(effect: Effect) {
+    this.pointedAt = [];
+    if ("command" in effect) {
+      const created = await this.session.command(effect.command);
+      if (created && effect.select) this.selected = effect.select(created);
+    } else if ("select" in effect) {
+      this.selected = effect.select;
+    } else if ("tool" in effect) {
+      this.setTool(effect.tool);
+    } else {
+      this.start(effect.pick);
+    }
+    this.onChange();
+  }
+
+  /**
+   * Starts a pick request. Its candidates are the elements of its kinds with
+   * which its next effect can be had.
+   */
+  private start(pick: PickRequest) {
+    this.active()?.cancel();
+    this.active()?.hover(null);
+    const candidates = this.session
+      .view()
+      .elements.map(({ element }) => element)
+      .filter((element) => {
+        if (!pick.kinds.includes(kindOf(element))) return false;
+        const effect = pick.next(element);
+        return effect !== null && this.rejection(effect) === null;
+      });
+    const chosen = (element: Element | null) => {
+      this.request = null;
+      const effect = element && pick.next(element);
+      if (effect) void this.perform(effect);
+      else this.onChange();
+    };
+    this.request = {
+      prompt: pick.prompt,
+      candidates,
+      tool: new RequestTool(this.session, candidates, chosen),
+    };
+  }
+
+  /** Every element to mark on the canvas, with the role to mark it in. */
+  highlights(): Highlight[] {
+    const selection = this.selection();
+    const selected: Element[] = !selection
+      ? []
+      : "Element" in selection
+        ? [selection.Element]
+        : selection.Tracks.map((track) => ({ Track: track }));
+    const as = (role: Role) => (element: Element) => ({ element, role });
+    return [
+      ...(this.request?.candidates ?? []).map(as("candidate")),
+      ...selected.map(as("selected")),
+      ...this.pointedAt.map(as("hovered")),
+      ...(this.active()?.highlights() ?? []),
+    ];
+  }
+
+  overlay(): Overlay {
+    return this.active()?.overlay() ?? {};
+  }
+}

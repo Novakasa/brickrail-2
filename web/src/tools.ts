@@ -1,39 +1,15 @@
+import type { Highlight, Interaction, Overlay, Pointer, Tool } from "./interaction";
+import { same } from "./interaction";
 import type { Session } from "./session";
 import type {
-  BlockID,
-  CellID,
-  DirectedTrackID,
+  Element,
   GestureEnd,
   LayoutCommand,
   Point,
+  Selection,
   SlotID,
-  StrokeGuides,
   TrackID,
 } from "./types";
-
-/**
- * What a tool wants marked on the canvas: what it would act on, and for a
- * gesture in progress what it can do next.
- */
-export type Highlight = {
-  cells: CellID[];
-  tracks: TrackID[];
-  guides?: StrokeGuides;
-};
-
-/**
- * A tool turns one pointer gesture into one layout command. Points are in
- * layout coordinates. These are experiments: expect them to be rewritten.
- */
-export interface Tool {
-  /** The pointer moves with no gesture going on, or has left for `null`. */
-  hover(point: Point | null): void;
-  down(point: Point): void;
-  move(point: Point): void;
-  up(): void;
-  cancel(): void;
-  highlight(): Highlight;
-}
 
 /**
  * Drag across cells. The pointer picks every slot whose cell side it crosses,
@@ -61,11 +37,11 @@ export class DrawTool implements Tool {
 
   constructor(private session: Session) {}
 
-  hover(point: Point | null) {
-    this.hovered = point && this.session.gestureEnd(point);
+  hover(at: Pointer | null) {
+    this.hovered = at && this.session.gestureEnd(at.point);
   }
 
-  down(point: Point) {
+  down({ point }: Pointer) {
     const start = this.session.gestureEnd(point);
     this.gesture = {
       start,
@@ -79,7 +55,7 @@ export class DrawTool implements Tool {
     };
   }
 
-  move(point: Point) {
+  move({ point }: Pointer) {
     const gesture = this.gesture;
     if (!gesture) return;
     gesture.crossed.push(...this.session.slotsCrossed(gesture.at, point));
@@ -111,21 +87,29 @@ export class DrawTool implements Tool {
     this.session.setPreview(null);
   }
 
-  highlight(): Highlight {
+  highlights(): Highlight[] {
     const gesture = this.gesture;
-    if (!gesture) return markEnd(this.hovered, this.open(this.hovered?.track));
-    const { start, crossed, at, joined, laid } = gesture;
-    // The ways on from the pointer's cell mark that cell; the cells
-    // themselves are not washed while a gesture lasts.
-    const guides = this.session.strokeGuides(
-      at,
-      crossed[crossed.length - 1] ?? null,
-    );
+    // The track a stroke would go on from, where the pointer is on one.
+    if (!gesture) return hovered([this.open(this.hovered?.track)]);
     // The track the stroke starts from shows until it lays its first track,
     // and the track a release would run into while the pointer is on it.
-    const from = laid ? null : this.open(start.track);
-    const tracks = [from, joined].filter((track) => track !== null);
-    return { cells: [], tracks, guides };
+    const from = gesture.laid ? null : this.open(gesture.start.track);
+    return hovered([from, gesture.joined]);
+  }
+
+  overlay(): Overlay {
+    const gesture = this.gesture;
+    if (!gesture) {
+      // The cell a stroke would start in, where the pointer is on no track.
+      const end = this.hovered;
+      return end && !this.open(end.track) ? { cells: [end.cell] } : {};
+    }
+    // The ways on from the pointer's cell mark that cell; the cells
+    // themselves are not washed while a gesture lasts.
+    const { crossed, at } = gesture;
+    return {
+      guides: this.session.strokeGuides(at, crossed[crossed.length - 1] ?? null),
+    };
   }
 
   /**
@@ -166,152 +150,156 @@ function asCommand(runs: TrackID[][]): LayoutCommand | null {
   return { Batch: runs.map((run) => ({ AddTracks: run })) };
 }
 
-/** The mark for one end of a stroke: its track if given, its cell if not. */
-function markEnd(end: GestureEnd | null, track: TrackID | null): Highlight {
-  if (!end) return { cells: [], tracks: [] };
-  return track ? { cells: [], tracks: [track] } : { cells: [end.cell], tracks: [] };
+/** Tracks as hovered elements, those that are `null` left out. */
+function hovered(tracks: (TrackID | null | undefined)[]): Highlight[] {
+  return tracks
+    .filter((track) => track != null)
+    .map((track) => ({ element: { Track: track }, role: "hovered" }));
 }
 
-/** Drag over tracks to remove them. */
-export class EraseTool implements Tool {
-  private hovered: TrackID | null = null;
-  private tracks: TrackID[] | null = null;
+const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-  constructor(private session: Session) {}
-
-  hover(point: Point | null) {
-    this.hovered = point && this.session.nearestTrack(point, 0.4);
-  }
-
-  down(point: Point) {
-    this.tracks = [];
-    this.move(point);
-  }
-
-  move(point: Point) {
-    if (!this.tracks) return;
-    const track = this.session.nearestTrack(point, 0.4);
-    if (track === null || this.tracks.includes(track)) return;
-    this.tracks.push(track);
-    this.session.setPreview({ RemoveTracks: this.tracks });
-  }
-
-  up() {
-    const tracks = this.tracks ?? [];
-    this.hovered = null;
-    this.cancel();
-    if (tracks.length > 0) void this.session.command({ RemoveTracks: tracks });
-  }
-
-  cancel() {
-    this.tracks = null;
-    this.session.setPreview(null);
-  }
-
-  highlight(): Highlight {
-    const hovered = this.tracks === null && this.hovered;
-    return { cells: [], tracks: hovered ? [hovered] : [] };
-  }
+/** The first track in a pick stack, whatever lies above it. */
+function trackIn(stack: Element[]): TrackID | null {
+  for (const element of stack) if ("Track" in element) return element.Track;
+  return null;
 }
-
-/** What is selected: a section of track, or a block. */
-export type Selection =
-  | { kind: "section"; section: DirectedTrackID[] }
-  | { kind: "block"; block: BlockID };
 
 /**
- * Tap or drag along track to select. A drag selects the section between the
- * track it started on and the track under the pointer, in that order. A tap
- * selects the block the track under it belongs to, or that track alone if it
- * belongs to none, and a tap on no track selects nothing. The selection
- * stays until the next one; what is done with it is up to the buttons.
+ * Tap or drag to select. A tap selects the top of the pick stack, and a tap
+ * on nothing clears the selection. A drag that starts on a track selects the
+ * tracks from that one to the one under the pointer; one that starts where
+ * there is no track selects every track inside the box it spans. The
+ * selection itself belongs to the interaction state, not to this tool.
  */
 export class SelectTool implements Tool {
-  private hovered: TrackID | null = null;
-  private selected: Selection | null = null;
-  private gesture: { start: TrackID | null; dragged: boolean } | null = null;
+  private hovered: Element | null = null;
+  private gesture: {
+    start: Point;
+    stack: Element[];
+    track: TrackID | null;
+    at: Point;
+    dragged: boolean;
+    /** The selection as it was, for a cancelled drag to go back to. */
+    before: Selection | null;
+  } | null = null;
 
-  constructor(private session: Session) {}
+  constructor(
+    private session: Session,
+    private interaction: Interaction,
+  ) {}
 
-  /** The selection, or `null` once the layout no longer has what it names. */
-  selection(): Selection | null {
-    const selected = this.selected;
-    if (!selected) return null;
-    const view = this.session.view();
-    if (selected.kind === "block") {
-      return view.blocks.some((block) => block.id === selected.block)
-        ? selected
-        : null;
-    }
-    const tracks = new Set(view.tracks.map((track) => track.id));
-    return selected.section.every(({ track }) => tracks.has(track))
-      ? selected
-      : null;
+  hover(at: Pointer | null) {
+    this.hovered = (at && this.session.pick(at.point, at.tolerance)[0]) ?? null;
   }
 
-  select(selection: Selection | null) {
-    this.selected = selection;
+  down({ point, tolerance }: Pointer) {
+    const stack = this.session.pick(point, tolerance);
+    this.gesture = {
+      start: point,
+      stack,
+      track: trackIn(stack),
+      at: point,
+      dragged: false,
+      before: this.interaction.selection(),
+    };
   }
 
-  hover(point: Point | null) {
-    this.hovered = point && this.trackAt(point);
-  }
-
-  down(point: Point) {
-    this.gesture = { start: this.trackAt(point), dragged: false };
-  }
-
-  move(point: Point) {
+  move({ point, tolerance }: Pointer) {
     const gesture = this.gesture;
-    if (!gesture || gesture.start === null) return;
-    const track = this.trackAt(point);
-    // Off the track the selection stays as it was, and a pointer that has
-    // not left the track it went down on is still a tap.
-    if (track === null || (track === gesture.start && !gesture.dragged)) return;
+    if (!gesture) return;
+    gesture.at = point;
+    // A pointer that has stayed where it went down is still a tap.
+    if (!gesture.dragged && distance(gesture.start, point) <= tolerance) return;
     gesture.dragged = true;
-    const section = this.session.sectionBetween(gesture.start, track);
-    if (section) this.selected = { kind: "section", section };
+    if (gesture.track === null) {
+      const tracks = this.session.tracksInBox(gesture.start, point);
+      this.interaction.select(tracks.length ? { Tracks: tracks } : null);
+      return;
+    }
+    // Off the track the selection stays as it was.
+    const track = trackIn(this.session.pick(point, tolerance));
+    const section = track && this.session.sectionBetween(gesture.track, track);
+    if (section) {
+      this.interaction.select({ Tracks: section.map(({ track }) => track) });
+    }
   }
 
   up() {
     const gesture = this.gesture;
     this.gesture = null;
     if (!gesture || gesture.dragged) return;
-    const track = gesture.start;
-    if (track === null) {
-      this.selected = null;
-      return;
-    }
-    const block = this.session
-      .view()
-      .blocks.find((block) => block.tracks.includes(track));
-    const section = this.session.sectionBetween(track, track);
-    if (block) this.selected = { kind: "block", block: block.id };
-    else if (section) this.selected = { kind: "section", section };
+    const top = gesture.stack[0];
+    this.interaction.select(top ? { Element: top } : null);
+    this.hovered = top ?? null;
   }
 
   cancel() {
+    const gesture = this.gesture;
     this.gesture = null;
+    if (gesture?.dragged) this.interaction.select(gesture.before);
   }
 
-  highlight(): Highlight {
-    const selection = this.selection();
-    const tracks =
-      selection?.kind === "section"
-        ? selection.section.map(({ track }) => track)
-        : (this.session
-            .view()
-            .blocks.find((block) => block.id === selection?.block)?.tracks ??
-          []);
+  highlights(): Highlight[] {
     const hovered = this.gesture === null ? this.hovered : null;
-    return { cells: [], tracks: hovered ? [...tracks, hovered] : tracks };
+    return hovered ? [{ element: hovered, role: "hovered" }] : [];
   }
 
-  /** The track under a point, or failing that the one nearest it. */
-  private trackAt(point: Point): TrackID | null {
-    return (
-      this.session.gestureEnd(point).track ??
-      this.session.nearestTrack(point, 0.4)
-    );
+  overlay(): Overlay {
+    const gesture = this.gesture;
+    const boxing = gesture?.dragged && gesture.track === null;
+    return boxing ? { box: [gesture.start, gesture.at] } : {};
+  }
+}
+
+/**
+ * Answers a pick request: a press on a candidate chooses it, and a press
+ * anywhere else ends the request with nothing chosen. Hover is the candidate
+ * a press would choose.
+ */
+export class RequestTool implements Tool {
+  private hovered: Element | null = null;
+  private pressed: Element | null | undefined = undefined;
+
+  constructor(
+    private session: Session,
+    private candidates: Element[],
+    private chosen: (element: Element | null) => void,
+  ) {}
+
+  /** The first candidate in the pick stack at the pointer. */
+  private candidateAt({ point, tolerance }: Pointer): Element | null {
+    const stack = this.session.pick(point, tolerance);
+    const candidate = (element: Element) =>
+      this.candidates.some((other) => same(element, other));
+    return stack.find(candidate) ?? null;
+  }
+
+  hover(at: Pointer | null) {
+    this.hovered = at && this.candidateAt(at);
+  }
+
+  down(at: Pointer) {
+    this.pressed = this.candidateAt(at);
+  }
+
+  move() {}
+
+  up() {
+    const pressed = this.pressed;
+    this.pressed = undefined;
+    if (pressed !== undefined) this.chosen(pressed);
+  }
+
+  cancel() {
+    this.pressed = undefined;
+  }
+
+  highlights(): Highlight[] {
+    return this.hovered ? [{ element: this.hovered, role: "hovered" }] : [];
+  }
+
+  overlay(): Overlay {
+    return {};
   }
 }

@@ -7,12 +7,15 @@ import {
 import type { Host } from "./host";
 import type {
   DirectedTrackID,
+  Element,
   GestureEnd,
   LayoutChange,
   LayoutCommand,
   LayoutView,
   Point,
   Rejection,
+  Selection,
+  SelectionContext,
   Result,
   SlotID,
   Stroke,
@@ -33,6 +36,8 @@ export class Session {
   canRedo = false;
   /** The last rejection, for the UI to show. */
   rejection: Rejection | null = null;
+  /** Counts the changes applied: what was asked of the layout before one may no longer hold. */
+  version = 0;
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
 
@@ -61,6 +66,7 @@ export class Session {
 
   private apply(changes: LayoutChange[]) {
     this.mirror.apply(JSON.stringify(changes));
+    this.version += 1;
     this.cachedView = null;
     this.onChange();
   }
@@ -124,7 +130,11 @@ export class Session {
     this.onChange();
   }
 
-  async command(command: LayoutCommand) {
+  /**
+   * Sends a command to the host. Answers the elements it created, or `null`
+   * if it was rejected.
+   */
+  async command(command: LayoutCommand): Promise<Element[] | null> {
     this.setPreview(null);
     const result = await this.host.layoutCommand(command);
     if ("Ok" in result) {
@@ -134,6 +144,7 @@ export class Session {
       this.rejection = result.Err;
     }
     this.onChange();
+    return "Ok" in result ? result.Ok.created : null;
   }
 
   /** The train definitions, placed or not, by id. */
@@ -190,9 +201,21 @@ export class Session {
     );
   }
 
-  nearestTrack(point: Point, maxDistance: number, layer = 0): TrackID | null {
-    return (
-      this.mirror.nearestTrack(point[0], point[1], layer, maxDistance) ?? null
-    );
+  /**
+   * The pick stack at a point: every element within `tolerance` of it, those
+   * that hold the point first, each group topmost first.
+   */
+  pick(point: Point, tolerance: number, layer = 0): Element[] {
+    return JSON.parse(this.mirror.pick(point[0], point[1], layer, tolerance));
+  }
+
+  /** The tracks whose centre lies in the box two corners span. */
+  tracksInBox(a: Point, b: Point, layer = 0): TrackID[] {
+    return JSON.parse(this.mirror.tracksInBox(a[0], a[1], b[0], b[1], layer));
+  }
+
+  /** What a selection means in the layout as it truly stands. */
+  context(selection: Selection): SelectionContext {
+    return JSON.parse(this.mirror.selectionContext(JSON.stringify(selection)));
   }
 }

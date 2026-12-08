@@ -7,15 +7,23 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; }
       #toolbar { position: fixed; top: 8px; left: 8px; display: flex; gap: 4px; align-items: center; }
-      #toolbar button { padding: 6px 12px; }
-      #toolbar button[aria-pressed="true"] { background: #234; color: #fff; }
+      button { padding: 6px 12px; font: inherit; }
+      button[aria-pressed="true"] { background: #234; color: #fff; }
       #status { margin-left: 8px; color: #a33; }
+      #inspector { position: fixed; top: 8px; right: 8px; width: 220px; max-height: calc(100% - 48px); overflow: auto; padding: 12px; background: #fffdf8; border: 1px solid #ddd6c8; border-radius: 6px; }
+      #inspector h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
+      #inspector h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: #777; }
+      #inspector p { margin: 0 0 8px; color: #555; }
+      #inspector .actions, #inspector .related, #inspector .prompt { display: flex; flex-direction: column; gap: 4px; }
+      #inspector .actions { margin-top: 8px; }
+      #inspector button.link { padding: 3px 6px; text-align: left; background: none; border: none; color: #1d5a8a; cursor: pointer; overflow-wrap: anywhere; }
+      #inspector button.link:hover { background: #d2542c22; }
       canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     </style>
   </head>
   <body>
     <canvas id="canvas"></canvas>
-    <div id="toolbar"></div>
+    <div id="panels"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
