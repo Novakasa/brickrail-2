@@ -13,7 +13,7 @@ rewrite, never append. Spec: `driftless:design`.
 ## Systems
 
 - **Architecture** — a core of pure components embedded by native and browser
-  hosts, one web UI, and the files, modes, commands and events that connect
+  hosts, one web UI, and the layout store, modes, commands and events that connect
   them. ([architecture.md](architecture.md))
 - **Layout** — the grid of cells and layers, tracks and their orientations,
   connections and the switches they form, the logical graph that pathfinding

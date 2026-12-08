@@ -71,8 +71,8 @@ difference: one comes and goes with the tracks around it.
 
 The **editor** is the core component that holds the authoritative layout and
 its history. It resolves commands, applies their changes and emits them. It
-is part of the [session](architecture.md), so the host that owns the layout
-files holds it; in the browser-only deployment that is the browser.
+is part of the [session](architecture.md), so the host that keeps the layout
+store holds it; in the browser-only deployment that is the browser.
 
 A **layout mirror** is a layout together with the one function that applies a
 layout change to it. Any holder that applies the editor's changes in order

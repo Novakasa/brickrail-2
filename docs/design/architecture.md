@@ -53,12 +53,12 @@ flowchart TD
 
 The **layout** is everything the user authors: the [model of the physical
 track](layout.md), tracks, connections, switches, markers and blocks, and the
-trains, destinations and strategies that run on it. It is a single human-readable,
-versioned file at a path the user chooses.
+trains, destinations and strategies that run on it. Its stored form is a
+single human-readable, versioned document.
 
 **Persistent state** is what is true on the table from one run to the next
 that the layout does not say: where each train stands and how each switch is
-set. It is a sibling file beside the layout: a cache, not a save file.
+set. It is kept with its layout: a cache, not a save file.
 
 **Control state** is the simulation's runtime state: where each train stands
 and what it has committed to, the lock table, the position of each switch, the
@@ -68,9 +68,6 @@ stand. It lives inside the simulation and is created fresh when control mode
 begins, each placed train standing where persistent state recorded it or else
 in its [home block](train-simulation.md), each switch set as recorded or else
 to its default branch.
-
-The host that embeds the session owns the layout and persistent-state files;
-the UI opens and saves through it.
 
 The application is in one of two modes. In **edit mode** the user changes the
 layout through layout commands and no simulation runs. In **control mode** the
@@ -83,6 +80,30 @@ Which changes it takes, and how an edit flows in control mode, are in the
 
 Control mode begins and ends by command, and ends only while every train
 stands, so persistent state says where each train is when it ends.
+
+## The layout store
+
+The host that embeds the session keeps the **layout store**: the named
+layouts it knows, each with its persistent state. Where the store lives is
+the host's own: a folder of layout documents on disk for the daemon and the
+desktop app, the browser's storage in the browser. The UI knows layouts by
+name only: it lists, opens, creates, renames and deletes them through the
+host and draws the picker itself. A host has one layout open at a time, the
+one its session holds, and opens another only in edit mode.
+
+The store holds two copies of the open layout. The **working copy** is the
+layout as the session holds it, written with its persistent state whenever
+either changes, so a host that restarts opens what was last on screen. The
+**saved copy** changes only when the user saves, which makes the working copy
+the saved one. **Reverting** discards the working copy and opens the saved
+copy again, in edit mode only. A working copy that differs from its saved
+copy shows in the UI as unsaved changes; with several clients on one host
+they are the layout's, whoever made them.
+
+**Export** hands the user a layout as a file and **import** adds a layout to
+the store from one. The file crosses where the UI runs: a download and an
+upload in a browser, the system's file dialogs in the desktop app. It holds
+the layout alone, in its stored form.
 
 ## Commands, events and time
 
@@ -133,9 +154,10 @@ it, delivering each marker hit and each deadline at the instant it falls, in
 order. How often its host calls changes nothing about what happens.
 
 The session keeps persistent state current from the state events that move a
-train or set a switch, and tells its host when it has changed; the host reads
-and writes the file. Persistent state outlives control mode, so control that
-begins again finds trains and switches as they were left.
+train or set a switch, and tells its host when it has changed; the host
+writes it to the [layout store](#the-layout-store). Persistent state outlives
+control mode, so control that begins again finds trains and switches as they
+were left.
 
 ## Deployments
 
@@ -151,7 +173,7 @@ A client and its host's session exchange commands, layout changes, state
 events and responses over a single socket. On connect the client receives a
 snapshot of the layout and of simulation state, then the live stream. The UI
 and the host it talks to always ship as one build, so the socket's protocol
-is not versioned; only the files are.
+is not versioned; only the stored form of a layout is.
 
 ## The UI
 

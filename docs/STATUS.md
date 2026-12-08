@@ -34,7 +34,7 @@ Full rules: the `driftless:conventions` skill.
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
-| Layout and persistent-state files | deferred | 2026-12-08 | Versioned JSON layout file with a sibling state file of train and switch positions, read and written by the session's host. | [architecture](design/architecture.md) |
+| Layout and persistent-state files | deferred | 2026-12-08 | The layout store with working and saved copies, save, revert, import and export is designed; the browser host's store is the first to build. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-06 | Fixtures, both harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, and generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
 
 ### Hosts and UI
@@ -106,3 +106,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The browser host keeps neither the layout nor persistent state across a reload | Web UI |
 | 2026-12-08 | Ending control needs every train standing, and the UI offers no way to stop them all at once | Web UI |
 | 2026-12-08 | In control mode a train's home capsule shows faintly beside its home block; whether homes should show there at all is open | Web UI |
+| 2026-12-08 | Offer the test fixtures as ready-made layouts in the browser host's store, to try the UI on a built layout | Layout and persistent-state files |
