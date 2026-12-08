@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
+use crate::interaction::ElementShape;
 use crate::layout::Layout;
 use crate::layout::switch::SwitchPositions;
 use crate::primitives::{
@@ -299,7 +300,7 @@ pub struct ConnectionView {
 }
 
 /// How far a dead end's rail runs from its track's centre.
-const DEAD_END_LENGTH: f32 = 0.25;
+pub(crate) const DEAD_END_LENGTH: f32 = 0.25;
 
 /// An end of a track with no connection, as a renderer draws it: rail from
 /// the track's centre at `from` along the chord toward `slot`, to a buffer
@@ -356,7 +357,7 @@ pub struct TrainView {
 }
 
 /// The rail of a connection as a line: its shape with the arc in steps.
-fn rail_line(shape: &ConnectionShape) -> Vec<Vec2> {
+pub(crate) fn rail_line(shape: &ConnectionShape) -> Vec<Vec2> {
     let (from, corner, to) = (
         Vec2::from(shape.from),
         Vec2::from(shape.corner),
@@ -384,7 +385,7 @@ fn rail_line(shape: &ConnectionShape) -> Vec<Vec2> {
 }
 
 /// A line cut off `length` along it from its start.
-fn cut(line: &[Vec2], length: f32) -> Vec<Vec2> {
+pub(crate) fn cut(line: &[Vec2], length: f32) -> Vec<Vec2> {
     let mut left = length;
     let mut out = vec![line[0]];
     for pair in line.windows(2) {
@@ -409,13 +410,16 @@ pub struct LayoutView {
     pub markers: Vec<MarkerView>,
     /// The placed trains.
     pub trains: Vec<TrainView>,
+    /// Every element with its shape, in element order from the bottom: what
+    /// is drawn of each and what a pointer picks it by.
+    pub elements: Vec<ElementShape>,
 }
 
 impl Layout {
     /// The body of a train standing in `home`, as a `TrainView` has it: from
     /// the sensor just past the canonical enter marker back into the block,
     /// along its rail as far as the next portal.
-    fn home_body(&self, home: DirectedBlockID) -> Option<Vec<Point>> {
+    pub(crate) fn home_body(&self, home: DirectedBlockID) -> Option<Vec<Point>> {
         let data = self.blocks.get(&home.block)?;
         // The section from the sensor's end inward, each track heading in:
         // the sensor of a train facing forward is at the far end of its
@@ -523,6 +527,7 @@ impl Layout {
             })
             .collect();
         LayoutView {
+            elements: self.elements(),
             dead_ends,
             blocks,
             markers,

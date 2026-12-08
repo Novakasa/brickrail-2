@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 pub use command::{LayoutCommand, Rejection};
 pub use resolve::resolve;
 
+use crate::interaction::{self, Element};
 use crate::layout::{Layout, LayoutChange};
 
 /// What the editor answers a command with: the changes it applied, for every
@@ -17,6 +18,8 @@ use crate::layout::{Layout, LayoutChange};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EditResponse {
     pub changes: Vec<LayoutChange>,
+    /// The elements the changes created, for a selection to move to.
+    pub created: Vec<Element>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub dirty: bool,
@@ -129,6 +132,7 @@ impl Editor {
 
     fn response(&self, changes: Vec<LayoutChange>) -> EditResponse {
         EditResponse {
+            created: interaction::created(&changes),
             changes,
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),

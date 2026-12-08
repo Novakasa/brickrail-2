@@ -59,6 +59,8 @@ export type Result<T, E> = { Ok: T } | { Err: E };
 
 export type EditResponse = {
   changes: LayoutChange[];
+  /** The elements the changes created, for a selection to move to. */
+  created: Element[];
   can_undo: boolean;
   can_redo: boolean;
   dirty: boolean;
@@ -88,4 +90,43 @@ export type LayoutView = {
    * the block's enter marker, to its trailing end.
    */
   trains: { id: TrainID; name: string; home: DirectedBlockID; body: Point[] }[];
+  /** Every element with its shape, in element order from the bottom. */
+  elements: { element: Element; shape: Shape }[];
+};
+
+export type SwitchID = string;
+
+/**
+ * Something the canvas shows of the layout that the user can point at,
+ * named by the layout id of what it shows. An open end is a directed track
+ * with no connection at the end it heads toward; a marker is named by its
+ * track.
+ */
+export type Element =
+  | { Block: BlockID }
+  | { Track: TrackID }
+  | { Switch: SwitchID }
+  | { OpenEnd: DirectedTrackID }
+  | { Marker: TrackID }
+  | { Train: TrainID };
+
+/** One piece of a shape, on one layer. */
+export type Part =
+  | { Band: { layer: number; line: Point[]; half_width: number } }
+  | { Disc: { layer: number; centre: Point; radius: number } };
+
+/** The area an element takes on the canvas, in layout coordinates. */
+export type Shape = { parts: Part[] };
+
+/** What the user has chosen to inspect or act on. */
+export type Selection = { Element: Element } | { Tracks: TrackID[] };
+
+/** What a selection means in the layout. */
+export type SelectionContext = {
+  /** The elements the selection covers; nothing the layout lacks. */
+  covered: Element[];
+  /** The section a selected set of tracks forms, if it is one chain. */
+  section: DirectedTrackID[] | null;
+  /** The elements one relation away from a covered one. */
+  related: Element[];
 };

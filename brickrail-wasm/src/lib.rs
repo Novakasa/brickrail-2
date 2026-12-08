@@ -7,6 +7,7 @@
 
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{self, GestureEnd, SlotID};
+use brickrail_core::interaction::Selection;
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
 use glam::Vec2;
@@ -126,6 +127,31 @@ impl LayoutMirror {
         self.layout
             .nearest_track(Vec2::new(x, y), layer, max_distance)
             .map(|track| track.to_string())
+    }
+
+    /// The pick stack at a point: every `Element` whose shape lies within
+    /// `tolerance` of it, those that hold the point first, each group
+    /// topmost in element order first.
+    pub fn pick(&self, x: f32, y: f32, layer: i32, tolerance: f32) -> String {
+        json(&self.layout.pick(Vec2::new(x, y), layer, tolerance))
+    }
+
+    /// The ids of the tracks whose centre lies in the box two corners span.
+    #[wasm_bindgen(js_name = tracksInBox)]
+    pub fn tracks_in_box(&self, x0: f32, y0: f32, x1: f32, y1: f32, layer: i32) -> String {
+        json(
+            &self
+                .layout
+                .tracks_in_box(Vec2::new(x0, y0), Vec2::new(x1, y1), layer),
+        )
+    }
+
+    /// The `SelectionContext` of a `Selection`: what it covers, the section
+    /// its tracks form, and what is related to it.
+    #[wasm_bindgen(js_name = selectionContext)]
+    pub fn selection_context(&self, selection: &str) -> Result<String, String> {
+        let selection: Selection = parse(selection)?;
+        Ok(json(&self.layout.selection_context(&selection)))
     }
 }
 
