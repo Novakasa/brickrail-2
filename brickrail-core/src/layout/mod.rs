@@ -171,6 +171,8 @@ pub enum InvalidLayout {
     BlockSection(BlockID),
     /// The section's endpoints do not name the block it is stored under.
     BlockSectionNamesAnotherBlock(BlockID),
+    /// The section runs from the greater endpoint track to the lesser.
+    BlockSectionReversed(BlockID),
     /// Two blocks share a track.
     BlocksOverlap(BlockID, BlockID),
     BlockEndpointWithoutMarker(BlockID, TrackID),
@@ -334,8 +336,10 @@ impl Layout {
     /// existing connections, cross no switch and share no track with another
     /// block. The block's endpoint markers are spawned with it
     /// on the first and last track of the section, unless markers already sit
-    /// there.
+    /// there. The section is stored from the lesser endpoint track to the
+    /// greater, whichever way round it is given.
     pub fn add_block(&mut self, data: BlockData) -> Result<BlockID, LayoutError> {
+        let data = data.normalized();
         let id = self.check_section(&data.section)?;
         if self.blocks.contains_key(&id) {
             return Err(LayoutError::DuplicateBlock(id));
@@ -351,7 +355,8 @@ impl Layout {
     /// Checks the invariants every layout the editor emits satisfies:
     /// connections and markers sit on existing tracks, the switches are the
     /// track ends with several connections, every block's section is a chain
-    /// of connected tracks that crosses no switch and names the block, no two
+    /// of connected tracks that crosses no switch, names the block and runs
+    /// from the lesser of its endpoint tracks to the greater, no two
     /// blocks share a track, every block
     /// endpoint carries a marker, destinations, schedules, train assignments
     /// and home blocks name only what exists, and no two trains have their
@@ -382,8 +387,13 @@ impl Layout {
         }
         for (id, data) in &self.blocks {
             match self.check_block_section(&data.section, Some(*id)) {
-                Ok(named) if named == *id => {}
-                Ok(_) => return Err(InvalidLayout::BlockSectionNamesAnotherBlock(*id)),
+                Ok(named) if named != *id => {
+                    return Err(InvalidLayout::BlockSectionNamesAnotherBlock(*id));
+                }
+                Ok(_) if data.section[0].track != id.track_a => {
+                    return Err(InvalidLayout::BlockSectionReversed(*id));
+                }
+                Ok(_) => {}
                 Err(SectionError::Overlaps(other)) => {
                     return Err(InvalidLayout::BlocksOverlap(*id, other));
                 }

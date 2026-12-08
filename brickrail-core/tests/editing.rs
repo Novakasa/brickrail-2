@@ -957,6 +957,15 @@ fn a_block_is_stored_the_same_whichever_way_round_its_section_is_given() {
         data: westbound,
     });
     assert_eq!(client.layout().blocks[&id], eastbound);
+
+    // A layout that holds the section the other way round is not valid.
+    let mut reversed = client.layout().clone();
+    reversed.blocks.get_mut(&id).unwrap().section =
+        eastbound.directed_section(BlockDirection::Against);
+    assert!(matches!(
+        reversed.validate(),
+        Err(brickrail_core::layout::InvalidLayout::BlockSectionReversed(block)) if block == id
+    ));
 }
 
 // ---- home blocks ---------------------------------------------------------

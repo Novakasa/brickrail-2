@@ -126,7 +126,7 @@ fn oval_legs_form_a_cycle_and_distances_follow_it() {
     let f = oval();
     let graph = LegGraph::build(&f.layout);
     let bottom = aligned_forward(f.bottom);
-    let top = aligned_forward(f.top);
+    let top = against_forward(f.top);
 
     let to_top: Vec<_> = graph
         .outgoing(bottom)
@@ -152,7 +152,7 @@ fn oval_legs_form_a_cycle_and_distances_follow_it() {
 fn siding_gives_two_parallel_legs_from_the_top_block() {
     let f = oval_with_siding();
     let graph = LegGraph::build(&f.layout);
-    let top = aligned_forward(f.top);
+    let top = against_forward(f.top);
     let mut targets: Vec<BlockID> = graph
         .outgoing(top)
         .iter()

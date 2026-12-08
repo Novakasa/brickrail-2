@@ -81,15 +81,15 @@ rail's inner part.
 
 A block's section is an ordered list of directed tracks; the directed section
 for travel **against** the stored order is the reverse list with every track
-flipped. The editor stores a section from the lesser of its two endpoint
-tracks to the greater, as the block's identity orders them, so the stored
-order follows from where the block lies. A section has at least two tracks and
-ends on two different ones, one for each endpoint marker, and a block is
-identified by the normalized pair of these two endpoint tracks. No track
-belongs to two blocks, and no connection inside a section is a branch of a
-switch: a switch may sit at a block's outer end, where its branches lead away
-from the section, never between two of its tracks. Everything else about
-blocks, markers and sections is in the train simulation design.
+flipped. A section runs from the lesser of its two endpoint tracks to the
+greater, as the block's identity orders them, so its order follows from where
+the block lies. A section has at least two tracks and ends on two different
+ones, one for each endpoint marker, and a block is identified by the
+normalized pair of these two endpoint tracks. No track belongs to two blocks,
+and no connection inside a section is a branch of a switch: a switch may sit
+at a block's outer end, where its branches lead away from the section, never
+between two of its tracks. Everything else about blocks, markers and sections
+is in the train simulation design.
 
 ## Logical tracks and the logical graph
 

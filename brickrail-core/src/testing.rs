@@ -122,9 +122,10 @@ pub fn straight_two_blocks() -> StraightTwoBlocks {
 }
 
 /// An oval, six cells wide and three high, with a block on the bottom
-/// straight (tracks x = 1..=4 on y = 0, stored eastbound) and one on the top
-/// straight (x = 4..=1 on y = 2, stored westbound). A train that travels
-/// aligned through both goes round clockwise forever. Two trains defined.
+/// straight (tracks x = 1..=4 on y = 0) and one on the top straight (x =
+/// 1..=4 on y = 2), both stored eastbound. A train that travels aligned
+/// through the bottom block and against through the top one goes round the
+/// oval forever. Two trains defined.
 pub struct Oval {
     pub layout: Layout,
     pub bottom: BlockID,
@@ -164,10 +165,7 @@ pub fn oval() -> Oval {
     let top = block(
         &mut layout,
         "top",
-        (1..=4)
-            .rev()
-            .map(|x| toward(ew(x, 2), Cardinal::W))
-            .collect(),
+        (1..=4).map(|x| toward(ew(x, 2), Cardinal::E)).collect(),
     );
     let train_1 = train(&mut layout, 1, "red");
     let train_2 = train(&mut layout, 2, "blue");
@@ -256,10 +254,7 @@ pub fn oval_with_siding() -> OvalWithSiding {
     let top = block(
         &mut layout,
         "top",
-        (1..=6)
-            .rev()
-            .map(|x| toward(ew(x, 3), Cardinal::W))
-            .collect(),
+        (1..=6).map(|x| toward(ew(x, 3), Cardinal::E)).collect(),
     );
     let train_1 = train(&mut layout, 1, "red");
     let train_2 = train(&mut layout, 2, "blue");
@@ -293,6 +288,10 @@ pub fn against(block: BlockID) -> DirectedBlockID {
         block,
         direction: BlockDirection::Against,
     }
+}
+
+pub fn against_forward(block: BlockID) -> LogicalBlockID {
+    against(block).forward()
 }
 
 pub fn aligned_forward(block: BlockID) -> LogicalBlockID {
