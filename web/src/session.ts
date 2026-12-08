@@ -1,20 +1,25 @@
 import {
   LayoutMirror,
+  StateMirror,
   slotsCrossed,
   stroke,
   strokeGuides,
 } from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
 import type {
+  ControlCommand,
+  ControlView,
   DirectedTrackID,
   Element,
   ElementDifference,
   GestureEnd,
+  Input,
   LayoutChange,
   LayoutCommand,
   LayoutView,
   Point,
   Rejection,
+  Reply,
   Selection,
   SelectionContext,
   Result,
@@ -25,25 +30,32 @@ import type {
   TrackID,
   TrainData,
   TrainID,
+  Update,
 } from "./types";
 
+/** Why a change to the track is not to be had while control runs. */
+const CONTROL_RUNS: Rejection = "Not while control runs";
+
 /**
- * The UI's side of a connection to a host: a layout mirror kept in step by
- * the host's changes, the preview of an edit in progress, and the geometry
- * queries, all answered by the core.
+ * The UI's side of a connection to a host: a layout mirror and, in control
+ * mode, a state mirror, kept in step by the host's updates, the preview of
+ * an edit in progress, and the geometry queries, all answered by the core.
  */
 export class Session {
   canUndo = false;
   canRedo = false;
   /** The last rejection, for the UI to show. */
   rejection: Rejection | null = null;
-  /** Counts the changes applied: what was asked of the layout before one may no longer hold. */
+  /** Counts the updates applied: what was asked of the layout or of control state before one may no longer hold. */
   version = 0;
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
 
   private preview: LayoutMirror | null = null;
+  /** Control state, in control mode. */
+  private state: StateMirror | null = null;
   private cachedView: LayoutView | null = null;
+  private cachedControl: ControlView | null = null;
   private cachedDifference: ElementDifference | null = null;
   /** The track end the previewed edit may still go on from. */
   private open: TrackEnd | null = null;
@@ -55,22 +67,51 @@ export class Session {
 
   static async connect(host: Host): Promise<Session> {
     let connected: Session | null = null;
-    const pending: LayoutChange[][] = [];
-    const layout = await host.connect((changes) => {
-      if (connected) connected.apply(changes);
-      else pending.push(changes);
+    const pending: Update[][] = [];
+    const snapshot = await host.connect((updates) => {
+      if (connected) connected.apply(updates);
+      else pending.push(updates);
     });
-    const session = new Session(host, new LayoutMirror(JSON.stringify(layout)));
-    pending.forEach((changes) => session.apply(changes));
+    const session = new Session(
+      host,
+      new LayoutMirror(JSON.stringify(snapshot.layout)),
+    );
+    if (snapshot.state !== null) session.apply([{ ControlBegan: snapshot.state }]);
+    pending.forEach((updates) => session.apply(updates));
     connected = session;
     return session;
   }
 
-  private apply(changes: LayoutChange[]) {
-    this.mirror.apply(JSON.stringify(changes));
+  private apply(updates: Update[]) {
+    for (const update of updates) {
+      if (update === "ControlEnded") {
+        this.state?.free();
+        this.state = null;
+      } else if ("Changes" in update) {
+        this.mirror.apply(JSON.stringify(update.Changes));
+      } else if ("Events" in update) {
+        this.state?.apply(JSON.stringify(update.Events));
+      } else {
+        this.state?.free();
+        this.state = new StateMirror(JSON.stringify(update.ControlBegan));
+      }
+    }
     this.version += 1;
-    this.cachedView = this.cachedDifference = null;
+    this.cachedView = this.cachedDifference = this.cachedControl = null;
     this.onChange();
+  }
+
+  /** Whether control runs: the simulation moves trains on the layout. */
+  get inControl(): boolean {
+    return this.state !== null;
+  }
+
+  /** Control state as it is drawn, or `null` in edit mode. */
+  controlView(): ControlView | null {
+    if (!this.state) return null;
+    return (this.cachedControl ??= JSON.parse(
+      this.mirror.controlView(this.state),
+    ));
   }
 
   /**
@@ -79,7 +120,12 @@ export class Session {
    */
   view(): LayoutView {
     if (this.cachedView) return this.cachedView;
-    const view = JSON.parse((this.preview ?? this.mirror).view()) as LayoutView;
+    const layout = this.preview ?? this.mirror;
+    // While control runs the switches are as control state has them set,
+    // and a train's shape reaches to where the train is.
+    const view: LayoutView = JSON.parse(
+      this.state ? layout.viewIn(this.state) : layout.view(),
+    );
     if (this.preview && this.open) {
       const { track, slot } = this.open;
       const at = JSON.stringify(slot);
@@ -111,11 +157,23 @@ export class Session {
     return resolved(a) !== resolved(b);
   }
 
-  /** Why `command` would be rejected as the layout stands, or `null`. */
-  check(command: LayoutCommand): Rejection | null {
+  /**
+   * What `command` resolves to as the layout stands. While control runs a
+   * change to the track itself is rejected here as the host would reject it.
+   */
+  private resolve(command: LayoutCommand): Result<LayoutChange[], Rejection> {
     const resolved: Result<LayoutChange[], Rejection> = JSON.parse(
       this.mirror.resolve(JSON.stringify(command)),
     );
+    if ("Err" in resolved || !this.state) return resolved;
+    return this.mirror.structural(JSON.stringify(resolved.Ok))
+      ? { Err: CONTROL_RUNS }
+      : resolved;
+  }
+
+  /** Why `command` would be rejected as the layout stands, or `null`. */
+  check(command: LayoutCommand): Rejection | null {
+    const resolved = this.resolve(command);
     return "Err" in resolved ? resolved.Err : null;
   }
 
@@ -130,9 +188,7 @@ export class Session {
     this.open = open;
     this.rejection = null;
     if (command) {
-      const resolved: Result<LayoutChange[], Rejection> = JSON.parse(
-        this.mirror.resolve(JSON.stringify(command)),
-      );
+      const resolved = this.resolve(command);
       if ("Ok" in resolved) {
         this.preview = this.mirror.preview(JSON.stringify(resolved.Ok));
       } else {
@@ -148,16 +204,31 @@ export class Session {
    * if it was rejected.
    */
   async command(command: LayoutCommand): Promise<Element[] | null> {
-    this.setPreview(null);
-    const result = await this.host.layoutCommand(command);
-    if ("Ok" in result) {
-      this.canUndo = result.Ok.can_undo;
-      this.canRedo = result.Ok.can_redo;
-    } else {
-      this.rejection = result.Err;
-    }
+    const reply = await this.send({ Layout: command });
+    if (reply === null || reply === "Done") return null;
+    this.canUndo = reply.Edit.can_undo;
+    this.canRedo = reply.Edit.can_redo;
     this.onChange();
-    return "Ok" in result ? result.Ok.created : null;
+    return reply.Edit.created;
+  }
+
+  /** Sends a control command. Answers whether it was carried out. */
+  async control(command: ControlCommand): Promise<boolean> {
+    return (await this.send({ Control: command })) !== null;
+  }
+
+  /** Begins or ends control mode. Answers whether it did. */
+  async setControl(on: boolean): Promise<boolean> {
+    return (await this.send(on ? "BeginControl" : "EndControl")) !== null;
+  }
+
+  /** Sends an input. Answers the reply, or `null` if it was rejected. */
+  private async send(input: Input): Promise<Reply | null> {
+    this.setPreview(null);
+    const result = await this.host.send(input);
+    if ("Err" in result) this.rejection = result.Err;
+    this.onChange();
+    return "Ok" in result ? result.Ok : null;
   }
 
   /** The train definitions, placed or not, by id. */
@@ -216,10 +287,16 @@ export class Session {
 
   /**
    * The pick stack at a point: every element within `tolerance` of it, those
-   * that hold the point first, each group topmost first.
+   * that hold the point first, each group topmost first. While control runs
+   * a train is picked where it is as well as by its home.
    */
   pick(point: Point, tolerance: number, layer = 0): Element[] {
-    return JSON.parse(this.mirror.pick(point[0], point[1], layer, tolerance));
+    const [x, y] = point;
+    return JSON.parse(
+      this.state
+        ? this.mirror.pickIn(this.state, x, y, layer, tolerance)
+        : this.mirror.pick(x, y, layer, tolerance),
+    );
   }
 
   /** The tracks whose centre lies in the box two corners span. */

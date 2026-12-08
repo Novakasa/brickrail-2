@@ -1,5 +1,5 @@
-//! The WebAssembly wrapper: the core's editor, layout mirror and geometry
-//! queries as the web UI calls them. Values cross the boundary as JSON, the
+//! The WebAssembly wrapper: the core's session, mirrors and geometry queries
+//! as the web UI calls them. Values cross the boundary as JSON, the
 //! same encoding the socket to a native host uses. No logic lives here.
 //!
 //! A malformed argument is an `Err` and reaches JavaScript as an exception. A
@@ -10,6 +10,10 @@ use brickrail_core::geometry::{self, GestureEnd, SlotID};
 use brickrail_core::interaction::Selection;
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
+use brickrail_core::persistent::PersistentState;
+use brickrail_core::session::{self, Input};
+use brickrail_core::simulation::{SimulationState, StateEvent};
+use brickrail_core::time::Time;
 use glam::Vec2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -23,34 +27,64 @@ fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("core values serialize to JSON")
 }
 
-/// The authoritative layout and its history: what the browser embeds when it
-/// is the host that owns the layout.
+/// The session: what the browser embeds when it is the host that owns the
+/// layout.
 #[wasm_bindgen]
-pub struct Editor {
-    inner: editing::Editor,
+pub struct Session {
+    inner: session::Session,
 }
 
 #[wasm_bindgen]
-impl Editor {
-    /// Starts editing an empty layout.
+impl Session {
+    /// Opens an empty layout in edit mode.
     #[wasm_bindgen(constructor)]
     #[allow(clippy::new_without_default)]
-    pub fn new() -> Editor {
-        Editor {
-            inner: editing::Editor::new(Layout::default()),
+    pub fn new() -> Session {
+        Session {
+            inner: session::Session::new(Layout::default(), PersistentState::default()),
         }
     }
 
-    /// The layout as it stands: the snapshot a mirror starts from.
-    pub fn layout(&self) -> String {
-        json(self.inner.layout())
+    /// The `Snapshot` a client starts its mirrors from: the layout and, in
+    /// control mode, the control state.
+    pub fn snapshot(&self) -> String {
+        json(&self.inner.snapshot())
     }
 
-    /// Resolves and applies a `LayoutCommand`. Answers a
-    /// `Result<EditResponse, Rejection>`.
-    pub fn command(&mut self, command: &str) -> Result<String, String> {
-        let command: LayoutCommand = parse(command)?;
-        Ok(json(&self.inner.command(command)))
+    /// Handles an `Input` at `now`, in milliseconds on the host's clock.
+    /// Answers the `Outcome`.
+    pub fn handle(&mut self, now: f64, input: &str) -> Result<String, String> {
+        let input: Input = parse(input)?;
+        let now = Time::from_millis(now.max(0.0) as u64);
+        Ok(json(&self.inner.handle(now, input)))
+    }
+}
+
+/// Control state that changes only by applying state events.
+#[wasm_bindgen]
+pub struct StateMirror {
+    state: SimulationState,
+}
+
+#[wasm_bindgen]
+impl StateMirror {
+    /// Starts from the control state control began with, or a snapshot's.
+    #[wasm_bindgen(constructor)]
+    pub fn new(state: &str) -> Result<StateMirror, String> {
+        Ok(StateMirror {
+            state: parse(state)?,
+        })
+    }
+
+    /// Applies a list of `StateEvent`s in order.
+    pub fn apply(&mut self, events: &str) -> Result<(), String> {
+        let events: Vec<StateEvent> = parse(events)?;
+        for event in &events {
+            self.state
+                .apply(event)
+                .map_err(|error| format!("the mirror is out of step: {error:?}"))?;
+        }
+        Ok(())
     }
 }
 
@@ -107,6 +141,45 @@ impl LayoutMirror {
     /// at its default branch.
     pub fn view(&self) -> String {
         json(&self.layout.view(&SwitchPositions::new()))
+    }
+
+    /// The layout as a renderer draws it while control runs: a `LayoutView`
+    /// with its switches as control state has them set and each train's
+    /// shape reaching to where the train is.
+    #[wasm_bindgen(js_name = viewIn)]
+    pub fn view_in(&self, state: &StateMirror) -> String {
+        json(&self.layout.view_in(&state.state))
+    }
+
+    /// The pick stack at a point while control runs: a train is picked
+    /// where it is as well as by its home.
+    #[wasm_bindgen(js_name = pickIn)]
+    pub fn pick_in(
+        &self,
+        state: &StateMirror,
+        x: f32,
+        y: f32,
+        layer: i32,
+        tolerance: f32,
+    ) -> String {
+        json(
+            &self
+                .layout
+                .pick_in(&state.state, Vec2::new(x, y), layer, tolerance),
+        )
+    }
+
+    /// Control state as a renderer draws it: a `ControlView`.
+    #[wasm_bindgen(js_name = controlView)]
+    pub fn control_view(&self, state: &StateMirror) -> String {
+        json(&self.layout.control_view(&state.state))
+    }
+
+    /// Whether any of a list of `LayoutChange`s is to the track itself,
+    /// which no simulation takes while control runs.
+    pub fn structural(&self, changes: &str) -> Result<bool, String> {
+        let changes: Vec<LayoutChange> = parse(changes)?;
+        Ok(changes.iter().any(LayoutChange::is_structural))
     }
 
     /// The train definitions: a map from `TrainID` to `TrainData`.
@@ -195,12 +268,18 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
+    fn handle(session: &mut Session, now: f64, input: Value) -> Value {
+        value(&session.handle(now, &input.to_string()).unwrap())
+    }
+
     /// A drag across two cells becomes one command; the mirror previews it,
-    /// the editor applies it, and the mirror follows by the editor's changes.
+    /// the session applies it, and the mirror follows by the session's
+    /// changes.
     #[test]
-    fn a_drawn_run_reaches_the_mirror_through_the_editor() {
-        let mut editor = Editor::new();
-        let mut mirror = LayoutMirror::new(&editor.layout()).unwrap();
+    fn a_drawn_run_reaches_the_mirror_through_the_session() {
+        let mut session = Session::new();
+        let layout = value(&session.snapshot())["layout"].to_string();
+        let mut mirror = LayoutMirror::new(&layout).unwrap();
 
         let crossed = slots_crossed(-1.0, 0.3, 2.0, 0.3, 0);
         let (start, end) = (
@@ -224,10 +303,10 @@ mod tests {
         assert_eq!(difference["added"].as_array().unwrap().len(), 2);
         assert_eq!(difference["removed"], json!([]));
 
-        let response = value(&editor.command(&command).unwrap());
-        assert_eq!(response["Ok"]["can_undo"], true);
+        let outcome = handle(&mut session, 0.0, json!({ "Layout": value(&command) }));
+        assert_eq!(outcome["reply"]["Ok"]["Edit"]["can_undo"], true);
         mirror
-            .apply(&response["Ok"]["changes"].to_string())
+            .apply(&outcome["updates"][0]["Changes"].to_string())
             .unwrap();
         assert_eq!(mirror.view(), preview.view());
         assert_eq!(
@@ -244,8 +323,92 @@ mod tests {
 
     #[test]
     fn a_rejection_is_an_answer() {
-        let mut editor = Editor::new();
-        let response = value(&editor.command("\"Undo\"").unwrap());
-        assert_eq!(response["Err"], "NothingToUndo");
+        let mut session = Session::new();
+        let outcome = handle(&mut session, 0.0, json!({ "Layout": "Undo" }));
+        assert_eq!(outcome["reply"]["Err"]["Layout"], "NothingToUndo");
+    }
+
+    /// A train sent to a block in control mode: the state mirror follows by
+    /// the session's events and the control view shows where the sensor is.
+    #[test]
+    fn a_train_driven_in_control_reaches_the_state_mirror() {
+        let mut session = Session::new();
+        let layout = value(&session.snapshot())["layout"].to_string();
+        let mut mirror = LayoutMirror::new(&layout).unwrap();
+        let edit = |session: &mut Session, mirror: &mut LayoutMirror, command: Value| {
+            let outcome = handle(session, 0.0, json!({ "Layout": command }));
+            assert!(outcome["reply"]["Ok"].is_object(), "{outcome}");
+            mirror
+                .apply(&outcome["updates"][0]["Changes"].to_string())
+                .unwrap();
+        };
+        let crossed = slots_crossed(-1.0, 0.0, 10.0, 0.0, 0);
+        let (start, end) = (
+            mirror.gesture_end(-1.0, 0.0, 0),
+            mirror.gesture_end(10.0, 0.0, 0),
+        );
+        let drawn = value(&stroke(&start, &crossed, &end).unwrap());
+        let tracks = drawn["runs"][0].as_array().unwrap().clone();
+        assert_eq!(tracks.len(), 10);
+        edit(&mut session, &mut mirror, json!({ "AddTracks": tracks }));
+        let mut block = |from: usize, to: usize| {
+            let section = mirror
+                .section_between(&tracks[from].to_string(), &tracks[to].to_string())
+                .unwrap();
+            let config = json!({ "passthrough_speed": null });
+            let data = json!({ "name": null, "section": value(&section),
+                "aligned": config, "against": config });
+            edit(&mut session, &mut mirror, json!({ "AddBlock": data }));
+        };
+        block(0, 2);
+        block(7, 9);
+        let blocks = value(&mirror.view())["blocks"].clone();
+        let (a, b) = (blocks[0]["id"].clone(), blocks[1]["id"].clone());
+        let home = json!({ "block": a, "direction": "Aligned" });
+        let data = json!({ "name": "red", "strategy": null, "home": home });
+        let train = json!({ "SetTrain": { "train": 1, "data": data } });
+        edit(&mut session, &mut mirror, train);
+
+        let began = handle(&mut session, 0.0, json!("BeginControl"));
+        let mut state = StateMirror::new(&began["updates"][0]["ControlBegan"].to_string()).unwrap();
+        let standing = value(&mirror.control_view(&state));
+        assert_eq!(standing["trains"][0]["driving"], false);
+
+        let logical = |facing: &str, direction: &str| json!({ "block": b, "direction": direction, "facing": facing });
+        let destination = json!({ "name": "", "blocks": [
+            logical("Forward", "Aligned"), logical("Backward", "Aligned"),
+            logical("Forward", "Against"), logical("Backward", "Against")] });
+        let go = json!({ "Control": { "SetDestination":
+            { "train": 1, "destination": destination } } });
+        let outcome = handle(&mut session, 0.0, go);
+        assert_eq!(outcome["reply"]["Ok"], "Done", "{outcome}");
+        state
+            .apply(&outcome["updates"][0]["Events"].to_string())
+            .unwrap();
+        let driving = value(&mirror.control_view(&state));
+        assert_eq!(driving["trains"][0]["driving"], true);
+        assert_eq!(driving["trains"][0]["range"].as_array().unwrap().len(), 1);
+        assert!(outcome["wake_at"].is_number());
+
+        // A track change is refused while control runs, and the mirror can
+        // tell beforehand that it would be.
+        let remove = json!({ "RemoveTracks": [tracks[5]] });
+        let resolved = value(&mirror.resolve(&remove.to_string()).unwrap());
+        assert!(mirror.structural(&resolved["Ok"].to_string()).unwrap());
+        let refused = handle(&mut session, 0.0, json!({ "Layout": remove }));
+        assert!(refused["reply"]["Err"]["Refused"].is_object(), "{refused}");
+
+        let arrived = handle(&mut session, 60_000.0, json!("Advance"));
+        state
+            .apply(&arrived["updates"][0]["Events"].to_string())
+            .unwrap();
+        // The train is picked where it stands now: on the rail of block b.
+        let picked = value(&mirror.pick_in(&state, 9.0, 0.0, 0, 0.0));
+        assert_eq!(picked[0], json!({ "Train": 1 }));
+        assert_eq!(value(&mirror.trains())["1"]["home"]["block"], a);
+        assert_eq!(
+            handle(&mut session, 60_000.0, json!("EndControl"))["reply"]["Ok"],
+            "Done"
+        );
     }
 }

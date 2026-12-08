@@ -383,13 +383,7 @@ impl Simulation {
     pub fn can_take(&self, changes: &[LayoutChange]) -> Result<(), ChangeRefusal> {
         for change in changes {
             match change {
-                LayoutChange::AddTrack(_)
-                | LayoutChange::RemoveTrack(_)
-                | LayoutChange::AddConnection(_)
-                | LayoutChange::RemoveConnection(_)
-                | LayoutChange::SetSwitch(_)
-                | LayoutChange::SetMarker(_)
-                | LayoutChange::SetBlock(_) => {
+                change if change.is_structural() => {
                     return Err(ChangeRefusal::Structural(Box::new(change.clone())));
                 }
                 LayoutChange::SetTrain(Set { id: train, to, .. }) => {
@@ -409,7 +403,7 @@ impl Simulation {
                         _ => {}
                     }
                 }
-                LayoutChange::SetDestination(_) | LayoutChange::SetStrategy(_) => {}
+                _ => {}
             }
         }
         Ok(())

@@ -1,6 +1,7 @@
 //! The brickrail core: pure components with no I/O, no clock and no async,
 //! embedded by hosts (daemon, desktop app, browser). See `docs/design/`.
 
+pub mod control_view;
 pub mod driver;
 pub mod editing;
 pub mod geometry;

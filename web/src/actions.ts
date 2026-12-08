@@ -2,13 +2,16 @@ import type { Effect, Interaction, ToolName } from "./interaction";
 import type { Session } from "./session";
 import type {
   BlockID,
+  Destination,
   DirectedBlockID,
   DirectedTrackID,
   Element,
   LayoutCommand,
   SelectionContext,
+  SwitchControl,
   TrackConnectionID,
   TrackID,
+  TrainControl,
   TrainData,
   TrainID,
 } from "./types";
@@ -33,6 +36,12 @@ export type Action = {
   shortcut?: string;
   /** Offered in every context: it sits in the toolbar. */
   global?: boolean;
+  /**
+   * The mode it belongs to: `edit` for what changes the track or sets a
+   * train on it, `control` for what asks something of the simulation. One
+   * with neither is offered in both.
+   */
+  mode?: "edit" | "control";
   /** Whether a control for it shows as pressed. */
   pressed?: (ctx: ActionContext) => boolean;
   /** Why it cannot be had just now though it applies, or `null`. */
@@ -72,6 +81,32 @@ function train(ctx: ActionContext): [TrainID, TrainData] | null {
   return data && more.length === 0 ? [id, data] : null;
 }
 
+/** The one train the selection covers, as control state has it. */
+function controlled(ctx: ActionContext): TrainControl | null {
+  const [id] = train(ctx) ?? [];
+  const trains = ctx.session.controlView()?.trains ?? [];
+  return trains.find((one) => one.id === id) ?? null;
+}
+
+/** The one switch the selection covers, as control state has it. */
+function controlledSwitch(ctx: ActionContext): SwitchControl | null {
+  const [id, ...more] = covered(ctx, (element) =>
+    "Switch" in element ? element.Switch : null,
+  );
+  if (id === undefined || more.length) return null;
+  const switches = ctx.session.controlView()?.switches ?? [];
+  const key = JSON.stringify(id);
+  return switches.find((one) => JSON.stringify(one.id) === key) ?? null;
+}
+
+/** A block reached any way round: in either direction, facing either way. */
+const anyWay = (block: BlockID): Destination => ({
+  name: "",
+  blocks: (["Aligned", "Against"] as const).flatMap((direction) =>
+    (["Forward", "Backward"] as const).map((facing) => ({ block, direction, facing })),
+  ),
+});
+
 const count = (n: number, one: string) => (n === 1 ? one : `${n} ${one}s`);
 
 const batch = (commands: LayoutCommand[]): LayoutCommand =>
@@ -105,8 +140,17 @@ const tool = (name: ToolName, shortcut: string): Action => ({
 
 export const actions: Action[] = [
   tool("Select", "v"),
-  tool("Draw", "b"),
+  { ...tool("Draw", "b"), mode: "edit" },
   tool("Pan", "h"),
+  {
+    // Control mode: the simulation moves the trains. It ends only once
+    // every train stands.
+    id: "mode.control",
+    label: "Control",
+    global: true,
+    pressed: ({ session }) => session.inControl,
+    run: ({ session }) => ({ mode: session.inControl ? "edit" : "control" }),
+  },
   {
     id: "undo",
     label: "Undo",
@@ -126,6 +170,7 @@ export const actions: Action[] = [
   {
     id: "block.add",
     label: "Add block",
+    mode: "edit",
     run: ({ context }) =>
       context?.section
         ? {
@@ -140,6 +185,7 @@ export const actions: Action[] = [
   },
   {
     id: "track.delete",
+    mode: "edit",
     label: (ctx) => `Delete ${count(tracks(ctx).length, "track")}`,
     shortcut: "Delete",
     run: (ctx) => {
@@ -151,6 +197,7 @@ export const actions: Action[] = [
     // The tracks the selection covers, or those of the blocks it covers
     // where it covers no track, are carried to another place.
     id: "track.move",
+    mode: "edit",
     label: "Move",
     shortcut: "m",
     run: (ctx) => {
@@ -190,6 +237,7 @@ export const actions: Action[] = [
   },
   {
     id: "block.remove",
+    mode: "edit",
     label: (ctx) => `Remove ${count(blocks(ctx).length, "block")}`,
     shortcut: "Delete",
     run: (ctx) => {
@@ -202,6 +250,7 @@ export const actions: Action[] = [
   {
     // The one track the selection covers takes a marker, if it has none.
     id: "marker.add",
+    mode: "edit",
     label: "Add marker",
     run: (ctx) => {
       const [track, ...more] = tracks(ctx);
@@ -221,6 +270,7 @@ export const actions: Action[] = [
   },
   {
     id: "marker.remove",
+    mode: "edit",
     label: (ctx) => `Remove ${count(markers(ctx).length, "marker")}`,
     shortcut: "Delete",
     run: (ctx) => {
@@ -233,6 +283,7 @@ export const actions: Action[] = [
   {
     // An open end leads on to another, wherever that lies.
     id: "portal.add",
+    mode: "edit",
     label: "Add portal",
     run: (ctx) => {
       const [from, ...more] = covered(ctx, (element) =>
@@ -261,6 +312,7 @@ export const actions: Action[] = [
   },
   {
     id: "portal.remove",
+    mode: "edit",
     label: "Remove portal",
     shortcut: "Delete",
     run: (ctx) => {
@@ -293,6 +345,7 @@ export const actions: Action[] = [
   },
   {
     id: "train.reverse",
+    mode: "edit",
     label: "Reverse train",
     run: (ctx) => {
       const [id, data] = train(ctx) ?? [];
@@ -303,6 +356,7 @@ export const actions: Action[] = [
   },
   {
     id: "train.relocate",
+    mode: "edit",
     label: "Move to another block",
     shortcut: "m",
     run: (ctx) => {
@@ -327,6 +381,108 @@ export const actions: Action[] = [
     },
   },
   {
+    // The train is given a block to drive to, reached any way round.
+    id: "train.send",
+    mode: "control",
+    label: "Send to block",
+    shortcut: "g",
+    run: (ctx) => {
+      const train = controlled(ctx);
+      if (!train) return null;
+      return {
+        pick: {
+          prompt: `Choose the block ${train.name} drives to`,
+          kinds: ["Block"],
+          next: (element) =>
+            "Block" in element
+              ? {
+                  control: {
+                    SetDestination: {
+                      train: train.id,
+                      destination: anyWay(element.Block),
+                    },
+                  },
+                }
+              : null,
+        },
+      };
+    },
+  },
+  {
+    // The legs already committed are still driven to their end.
+    id: "train.halt",
+    mode: "control",
+    label: "Clear destination",
+    run: (ctx) => {
+      const train = controlled(ctx);
+      return train?.destination
+        ? { control: { ClearDestination: { train: train.id } } }
+        : null;
+    },
+  },
+  {
+    id: "train.strategy",
+    mode: "control",
+    label: (ctx) =>
+      controlled(ctx)?.strategy_running ? "Pause strategy" : "Start strategy",
+    run: (ctx) => {
+      const train = controlled(ctx);
+      if (!train?.has_strategy) return null;
+      return {
+        control: train.strategy_running
+          ? { PauseStrategy: { train: train.id } }
+          : { StartStrategy: { train: train.id } },
+      };
+    },
+  },
+  {
+    // A train moved by hand: the simulation is told where it stands now.
+    id: "train.put",
+    mode: "control",
+    label: "Put on another block",
+    shortcut: "m",
+    disabled: (ctx) => (controlled(ctx)?.driving ? "The train is driving" : null),
+    run: (ctx) => {
+      const train = controlled(ctx);
+      if (!train) return null;
+      return {
+        pick: {
+          prompt: `Choose the block ${train.name} stands in`,
+          kinds: ["Block"],
+          next: (element) =>
+            "Block" in element && element.Block !== train.position.block
+              ? {
+                  control: {
+                    RelocateTrain: {
+                      train: train.id,
+                      block: { ...train.position, block: element.Block, facing: "Forward" },
+                    },
+                  },
+                }
+              : null,
+        },
+      };
+    },
+  },
+  {
+    // A switch goes on to its next branch.
+    id: "switch.throw",
+    mode: "control",
+    label: "Throw switch",
+    shortcut: "t",
+    disabled: (ctx) =>
+      controlledSwitch(ctx)?.held_by != null ? "A train holds the switch" : null,
+    run: (ctx) => {
+      const found = controlledSwitch(ctx);
+      if (!found) return null;
+      const at = found.branches.findIndex(
+        (branch) => JSON.stringify(branch) === JSON.stringify(found.position),
+      );
+      const position = found.branches[(at + 1) % found.branches.length];
+      return { control: { SetSwitch: { switch: found.id, position } } };
+    },
+  },
+  {
     id: "train.remove",
     label: "Remove train",
     shortcut: "Delete",
@@ -339,7 +495,9 @@ export const actions: Action[] = [
 
 /** The actions a context offers, each with what a control for it shows. */
 export function offers(ctx: ActionContext): Offer[] {
+  const mode = ctx.session.inControl ? "control" : "edit";
   return actions.flatMap((action): Offer[] => {
+    if (action.mode && action.mode !== mode) return [];
     const effect = action.run(ctx);
     if (!effect) return [];
     // An action that says for itself whether it can be had is not asked of

@@ -11,7 +11,10 @@ use crate::driver::{DriverInstruction, DriverLeg};
 use crate::layout::destination::Destination;
 use crate::leg_graph::LegIndex;
 use crate::leg_progress::Milestone;
-use crate::primitives::{DestinationID, LogicalBlockID, TrackID, TrainID};
+use crate::primitives::{
+    DestinationID, LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID,
+};
+use crate::route::RouteLeg;
 use crate::time::Time;
 
 /// The milestone of its front leg at which a train gets its next leg
@@ -113,6 +116,7 @@ impl Simulation {
 
             let leg = self.leg_graph.leg(index).clone();
             self.acquire(train, &leg.footprint(), out);
+            self.set_switches_along(&leg, out);
             self.emit(
                 out,
                 StateEvent::AppendLegs {
@@ -128,6 +132,22 @@ impl Simulation {
             self.settle(train, now, out);
         }
         committed
+    }
+
+    /// Sets every switch a leg passes to the branch the leg takes, whether
+    /// the train comes to it from the branching side or from one of the
+    /// branches. The leg's footprint is held, so they stay as set.
+    fn set_switches_along(&mut self, leg: &RouteLeg, out: &mut Output) {
+        for pair in leg.path().windows(2) {
+            let position = TrackConnectionID::new(pair[0], pair[1].opposite());
+            for switch in [SwitchID(position.track_a), SwitchID(position.track_b)] {
+                if self.layout.switches.contains_key(&switch)
+                    && self.switch_position(switch) != Some(position)
+                {
+                    self.emit(out, StateEvent::SetSwitch { switch, position });
+                }
+            }
+        }
     }
 
     /// Whether every track of `footprint` is free or already held by `train`.

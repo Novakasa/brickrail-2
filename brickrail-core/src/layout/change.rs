@@ -104,6 +104,24 @@ pub enum LayoutChange {
 }
 
 impl LayoutChange {
+    /// Whether the change is to the track itself: tracks, connections,
+    /// switches, markers or blocks, which the leg graph is built on. Trains,
+    /// destinations and strategies are not.
+    pub fn is_structural(&self) -> bool {
+        match self {
+            LayoutChange::AddTrack(_)
+            | LayoutChange::RemoveTrack(_)
+            | LayoutChange::AddConnection(_)
+            | LayoutChange::RemoveConnection(_)
+            | LayoutChange::SetSwitch(_)
+            | LayoutChange::SetMarker(_)
+            | LayoutChange::SetBlock(_) => true,
+            LayoutChange::SetTrain(_)
+            | LayoutChange::SetDestination(_)
+            | LayoutChange::SetStrategy(_) => false,
+        }
+    }
+
     /// The change that undoes this one.
     pub fn inverse(&self) -> LayoutChange {
         match self {

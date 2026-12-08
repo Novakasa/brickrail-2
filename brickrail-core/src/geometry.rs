@@ -13,8 +13,8 @@ use crate::interaction::ElementShape;
 use crate::layout::Layout;
 use crate::layout::switch::SwitchPositions;
 use crate::primitives::{
-    BlockID, Cardinal, CellID, DirectedBlockID, DirectedTrackID, MarkerColor, Orientation,
-    SwitchID, TrackConnectionID, TrackID, TrainID,
+    BlockID, Cardinal, CellID, DirectedBlockID, DirectedTrackID, Facing, LogicalBlockID,
+    MarkerColor, Orientation, SwitchID, TrackConnectionID, TrackID, TrainID,
 };
 
 pub type Point = [f32; 2];
@@ -393,6 +393,32 @@ pub(crate) fn rail_line(shape: &ConnectionShape) -> Vec<Vec2> {
     line
 }
 
+/// The rail along a chain of directed tracks, from the first track's centre
+/// to the last's: one line, or several where a portal leaves a gap.
+pub(crate) fn rail_along(path: &[DirectedTrackID]) -> Vec<Vec<Point>> {
+    let mut lines: Vec<Vec<Vec2>> = Vec::new();
+    let mut line: Vec<Vec2> = Vec::new();
+    for pair in path.windows(2) {
+        let conn = TrackConnectionID::new(pair[0], pair[1].opposite());
+        let Some(shape) = connection_shape(conn) else {
+            lines.push(std::mem::take(&mut line));
+            continue;
+        };
+        let mut rail = rail_line(&shape);
+        if conn.track_a != pair[0] {
+            rail.reverse();
+        }
+        let skip = usize::from(!line.is_empty());
+        line.extend(rail.into_iter().skip(skip));
+    }
+    lines.push(line);
+    lines
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .map(|line| line.into_iter().map(Point::from).collect())
+        .collect()
+}
+
 /// A line cut off `length` along it from its start.
 pub(crate) fn cut(line: &[Vec2], length: f32) -> Vec<Vec2> {
     let mut left = length;
@@ -430,16 +456,33 @@ impl Layout {
     /// the sensor just past the canonical enter marker back into the block,
     /// along its rail as far as the next portal.
     pub(crate) fn home_body(&self, home: DirectedBlockID) -> Option<Vec<Point>> {
-        let data = self.blocks.get(&home.block)?;
-        // The section from the sensor's end inward, each track heading in:
-        // the sensor of a train facing forward is at the far end of its
-        // travel direction.
-        let inward = data.directed_section(home.direction.opposite());
+        self.standing_body(home.forward())
+    }
+
+    /// The body of a train standing in `position`, from its sensor into the
+    /// block along its rail as far as the next portal. The sensor of a train
+    /// facing forward leads: it is just past the marker at the far end of
+    /// its travel direction. The sensor of a train facing backward trails:
+    /// it is at the marker at the near end, the body ahead of it.
+    pub(crate) fn standing_body(&self, position: LogicalBlockID) -> Option<Vec<Point>> {
+        let data = self.blocks.get(&position.block)?;
+        // The section from the sensor's end inward, each track heading in.
+        let forward = position.facing == Facing::Forward;
+        let inward = data.directed_section(if forward {
+            position.direction.opposite()
+        } else {
+            position.direction
+        });
         let first = *inward.first()?;
         let marker = track_centre(first.track);
         // The chord goes on past its midpoint as it came to it.
         let onward = marker - SlotID::new(first.track.cell, first.to_cardinal()).position();
-        let mut line = vec![marker + SENSOR_PAST_MARKER * onward.normalize(), marker];
+        let mut line = Vec::new();
+        if forward {
+            line.push(marker + SENSOR_PAST_MARKER * onward.normalize());
+        }
+        line.push(marker);
+        let lone = line.len();
         for pair in inward.windows(2) {
             let conn = TrackConnectionID::new(pair[0], pair[1].opposite());
             let Some(shape) = connection_shape(conn) else {
@@ -451,7 +494,7 @@ impl Layout {
             }
             line.extend(rail.into_iter().skip(1));
         }
-        if line.len() == 2 {
+        if line.len() == lone {
             // No rail to follow: along the first track's own chord.
             line.push(SlotID::new(first.track.cell, first.to_cardinal()).position());
         }

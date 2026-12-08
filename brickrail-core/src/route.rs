@@ -110,6 +110,22 @@ impl RouteLeg {
         self.start_block.block_id == self.target_block.block_id && self.travel.is_empty()
     }
 
+    /// The leg's tracks in travel order: its start block section, its travel
+    /// section and its target block section. A reversal leg stays in its
+    /// block.
+    pub fn path(&self) -> Vec<DirectedTrackID> {
+        if self.is_reversal() {
+            return self.start_block.section.clone();
+        }
+        self.start_block
+            .section
+            .iter()
+            .chain(&self.travel)
+            .chain(&self.target_block.section)
+            .copied()
+            .collect()
+    }
+
     /// Every track the leg needs exclusively: its start block section, its
     /// travel section and its target block section.
     pub fn footprint(&self) -> BTreeSet<TrackID> {

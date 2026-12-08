@@ -21,18 +21,18 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Tech stack reset | active | 2026-12-08 | The core runs in the browser under a web UI that edits layouts; the session and control mode in the browser come next, then the host library and daemon. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
+| Tech stack reset | active | 2026-12-08 | Edit and control mode both run in the browser on the session; the host library and daemon come next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
 
 ### Core
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-08 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each, a home block with a travel direction per placed train that no two trains share, and an entry per switch that follows the connections by cascade and has no configuration to set yet; block sections share no track, cross no switch, end on two different tracks and run from the lesser endpoint track to the greater, whichever way round a command gives them; moving tracks is one command that takes along what lies wholly on them. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | active | 2026-12-08 | Connection shapes, the layout view with blocks, markers, each connection marked set or not by the switch positions and each placed train's body in its home block, the slots a pointer movement crosses, the stroke a drawing gesture lays, the track under a point, the section between two tracks, element shapes with portals among them, picking, the selection context and the element difference between two layouts exist; interpolated train positions do not. | [architecture](design/architecture.md) |
+| Editor geometry queries | active | 2026-12-08 | The layout view, element shapes, picking, the selection context and the control view exist, a train in control mode picked where it is; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-08 | State events cover positions, legs, locks, switch positions, plans, strategy runtime and notices, so the mirror holds all of control state; control begins with placed trains seeded from recorded positions or their home blocks, a displaced train raising a notice, and a switch is set by control command only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
-| Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
+| Locking and planner | active | 2026-12-08 | Footprint locking and the commit at Approaching match the design, and a commit sets the switches on its way; deadlock and cost bounds are next. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
-| Session | active | 2026-12-08 | The session runs in the core with the control harness on it; the wasm wrapper and the web host move onto it next. | [architecture](design/architecture.md) |
+| Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | deferred | 2026-12-08 | Versioned JSON layout file with a sibling state file of train and switch positions, read and written by the session's host. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-06 | Fixtures, both harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, and generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
@@ -44,8 +44,8 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-08 | The select, draw and pan tools run over the interaction state, with an action list, pick requests, previews marked by what they add and remove, and a React inspector whose actions add and remove markers and portals, a portal by a pick request from an open end, and move tracks by a request the pointer carries them in; inspector fields come next. | [architecture](design/architecture.md) |
-| wasm wrapper | active | 2026-12-08 | Exposes the editor, the layout mirror and the geometry and interaction queries, with JSON across the boundary; the TypeScript types are written by hand. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-08 | Edit mode has its tools, actions and inspector; control mode draws what each train holds, its sensor range and the standing trains on the rail, and sends trains and throws switches. | [architecture](design/architecture.md) |
+| wasm wrapper | active | 2026-12-08 | Exposes the session, the layout and state mirrors, and the geometry, interaction and control view queries, with JSON across the boundary and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
 ## Inbox
@@ -80,8 +80,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-07 | A pointer is on a track within a quarter cell of its chord, though the rail drawn follows the connections' arcs, which leave the chord near the slots; whether picking should follow the rail is open | Editor geometry queries |
 | 2026-12-08 | A wheel event counts as a mouse wheel when it is vertical only and a whole number of 120-unit notches in `wheelDeltaY`, and as a touchpad otherwise; a mouse with a smooth-scrolling wheel would pan instead of zoom, and a setting for it may be needed | Web UI |
 | 2026-12-08 | Switch motors: a switch's layout entry names its motors, and its position is derived from the motor positions when motors are assigned and BLE mode is active, set directly otherwise | BLE driver |
-| 2026-12-08 | The planner commits a leg without setting the switches on its way, and no driver instruction throws one; a train drives its leg whatever the switch positions say | Locking and planner |
-| 2026-12-08 | The web UI has no simulation, so it draws every switch at its default branch and cannot throw one; that comes with control mode in the browser | Web UI |
 | 2026-12-08 | A switch's default branch is the first in connection order; whether it should be the straight one is open | Layout model and layout commands |
 | 2026-12-08 | The section a drag selects is the shortest chain between its two ends; where two routes join them, as round a siding, the user cannot pick the other, and routing through the tracks the pointer passed is the likely fix | Web UI |
 | 2026-12-08 | Blocks made in the web UI have no name and default configuration; naming and per-direction configuration wait for the panels, and resizing a block is removing and adding it | Web UI |
@@ -99,8 +97,12 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The editor keeps persistent state valid under layout changes, by cascade as home blocks follow; until then a record that no longer fits is dropped | Layout and persistent-state files |
 | 2026-12-08 | A control command that pauses every strategy and drops every plan, so trains come to a stand and control can end | Simulation (leg queue, position, state events) |
 | 2026-12-08 | Persistent state marks trains that were driving when last written, so the next begin raises a notice after a crash or lost hub | Layout and persistent-state files |
-| 2026-12-08 | The web UI draws legs, locks and the last and awaited markers first; trains jump marker to marker until interpolation exists | Web UI |
 | 2026-12-08 | Interpolation needs hit times in state, the speed profile in the train definition and a clock offset for remote clients | Editor geometry queries |
 | 2026-12-08 | Manual driving for debugging: a paused clock and an action that injects a marker hit for a train, in place of a third driver | Web UI |
 | 2026-12-08 | The session drives every train virtually; driver instructions for hubs leave it, and which trains a hub drives is set, with the BLE driver | Session |
 | 2026-12-08 | A host that slept long hands the session all that time at once; whether the host caps the catch-up is open | Session |
+| 2026-12-08 | A control command cannot be checked beforehand by a client, so a block another train holds is offered and then rejected | Web UI |
+| 2026-12-08 | Destinations and strategies have no panel yet; a train is sent to a single block by a pick | Web UI |
+| 2026-12-08 | The browser host keeps neither the layout nor persistent state across a reload | Web UI |
+| 2026-12-08 | Ending control needs every train standing, and the UI offers no way to stop them all at once | Web UI |
+| 2026-12-08 | In control mode a train's home capsule shows faintly beside its home block; whether homes should show there at all is open | Web UI |

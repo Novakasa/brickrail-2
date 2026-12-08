@@ -159,3 +159,96 @@ export type SelectionContext = {
   /** The elements one relation away from a covered one. */
   related: Element[];
 };
+
+/** A block with a travel direction and a facing: where a train stands. */
+export type LogicalBlockID = {
+  block: BlockID;
+  direction: "Aligned" | "Against";
+  facing: "Forward" | "Backward";
+};
+
+/** A target a train is sent to: any one of a set of logical blocks. */
+export type Destination = { name: string; blocks: LogicalBlockID[] };
+
+/** Something the user should know about and may have to act on. */
+export type Notice = { Displaced: { train: TrainID; block: LogicalBlockID } };
+
+export type ControlCommand =
+  | { RelocateTrain: { train: TrainID; block: LogicalBlockID } }
+  | { DismissNotice: { notice: Notice } }
+  | { SetDestination: { train: TrainID; destination: Destination } }
+  | { ClearDestination: { train: TrainID } }
+  | { SetSwitch: { switch: SwitchID; position: TrackConnectionID } }
+  | { StartStrategy: { train: TrainID } }
+  | { PauseStrategy: { train: TrainID } };
+
+/** Something that reaches the host's session from the UI. */
+export type Input =
+  | { Layout: LayoutCommand }
+  | { Control: ControlCommand }
+  | "BeginControl"
+  | "EndControl"
+  | "Advance";
+
+/** Control state and its events are handed to the state mirror unread. */
+export type SimulationState = unknown;
+export type StateEvent = unknown;
+
+/** One step of what the mirrors follow, in order. */
+export type Update =
+  | { Changes: LayoutChange[] }
+  | { Events: StateEvent[] }
+  | { ControlBegan: SimulationState }
+  | "ControlEnded";
+
+export type Reply = "Done" | { Edit: EditResponse };
+
+export type Outcome = {
+  updates: Update[];
+  reply: Result<Reply, Rejection>;
+  /** When the session next wants to be woken, in its host's milliseconds. */
+  wake_at: number | null;
+  persistent_changed: boolean;
+  faults: unknown[];
+};
+
+export type Snapshot = { layout: Layout; state: SimulationState | null };
+
+/** A line along the rail. */
+export type Rail = Point[];
+
+/** A placed train in control mode. */
+export type TrainControl = {
+  id: TrainID;
+  name: string;
+  position: LogicalBlockID;
+  driving: boolean;
+  /** The rail between the tracks the train holds. */
+  held: Rail[];
+  /**
+   * Where the sensor of a driving train is: from the last marker it passed
+   * to the one whose hit comes next.
+   */
+  range: Rail[];
+  /** The body of a standing train on the rail, from its sensor's end. */
+  body: Rail | null;
+  /** The blocks the train's plan leads to, if it has one. */
+  destination: BlockID[] | null;
+  has_strategy: boolean;
+  strategy_running: boolean;
+  dwells_until: number | null;
+};
+
+export type SwitchControl = {
+  id: SwitchID;
+  branches: TrackConnectionID[];
+  position: TrackConnectionID;
+  held_by: TrainID | null;
+};
+
+/** Control state as the canvas and the panels show it. */
+export type ControlView = {
+  trains: TrainControl[];
+  switches: SwitchControl[];
+  notices: Notice[];
+};

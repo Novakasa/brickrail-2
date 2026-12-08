@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { offers, type ActionContext, type Offer } from "./actions";
 import { kindOf, type Interaction, type Kind } from "./interaction";
 import type { Session } from "./session";
-import type { Element } from "./types";
+import type { Element, Notice, TrainControl } from "./types";
 
 type Props = { session: Session; interaction: Interaction };
 
@@ -36,6 +36,25 @@ function nameOf(element: Element, session: Session): string {
   if ("Marker" in element) return `Marker on ${element.Marker}`;
   if ("Switch" in element) return `Switch ${element.Switch}`;
   return `Open end of ${element.OpenEnd.track}`;
+}
+
+/** What a train is doing, as control state has it. */
+function doing(train: TrainControl, session: Session): string {
+  const block = (id: string) => nameOf({ Block: id }, session);
+  const to = train.destination?.map(block).join(" or ");
+  if (train.driving) return to ? `Driving to ${to}` : "Driving its last leg";
+  const at = `Standing in ${block(train.position.block)}`;
+  if (to) return `${at}, waiting for the way to ${to}`;
+  if (train.dwells_until !== null) return `${at}, dwelling`;
+  return at;
+}
+
+/** A notice in words. */
+function wording(notice: Notice, session: Session): string {
+  const { train, block } = notice.Displaced;
+  const name = nameOf({ Train: train }, session);
+  const where = nameOf({ Block: block.block }, session);
+  return `${name} was put in ${where}: its own block was taken. Check where it stands.`;
 }
 
 /**
@@ -116,9 +135,16 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
   const collapsed = relatedTracks.length > TRACKS_LISTED;
   const listed = context.related.filter((e) => !collapsed || !("Track" in e));
   const prompt = interaction.prompt();
+  const train =
+    "Element" in selection && "Train" in selection.Element
+      ? session
+          .controlView()
+          ?.trains.find(({ id }) => id === (selection.Element as { Train: number }).Train)
+      : undefined;
   return (
     <aside id="inspector">
       <h2>{title}</h2>
+      {train && <p className="covers">{doing(train, session)}</p>}
       {"Tracks" in selection && also.length > 0 && (
         <p className="covers">with {also.join(", ")}</p>
       )}
@@ -189,6 +215,24 @@ function Panels({ session, interaction }: Props) {
           <span id="status">Rejected: {JSON.stringify(session.rejection)}</span>
         )}
       </div>
+      {(session.controlView()?.notices.length ?? 0) > 0 && (
+        <div id="notices">
+          {session.controlView()!.notices.map((notice) => (
+            <p key={JSON.stringify(notice)}>
+              {wording(notice, session)}{" "}
+              <button
+                onClick={() =>
+                  void interaction.perform({
+                    control: { DismissNotice: { notice } },
+                  })
+                }
+              >
+                Dismiss
+              </button>
+            </p>
+          ))}
+        </div>
+      )}
       <Inspector
         session={session}
         interaction={interaction}

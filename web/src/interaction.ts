@@ -2,6 +2,7 @@ import type { Session } from "./session";
 import { DrawTool, PlaceTool, RequestTool, SelectTool } from "./tools";
 import type {
   CellID,
+  ControlCommand,
   Element,
   ElementShape,
   LayoutCommand,
@@ -76,6 +77,9 @@ export type Effect =
       select?: (created: Element[]) => Selection | null;
     }
   | { select: Selection | null }
+  | { control: ControlCommand }
+  /** Begin control mode, or end it. */
+  | { mode: "control" | "edit" }
   | { tool: ToolName }
   | { pick: PickRequest }
   | { place: PlaceRequest };
@@ -198,6 +202,12 @@ export class Interaction {
       if (created && effect.select) this.selected = effect.select(created);
     } else if ("select" in effect) {
       this.selected = effect.select;
+    } else if ("control" in effect) {
+      await this.session.control(effect.control);
+    } else if ("mode" in effect) {
+      // Drawing is for edit mode: control begins with the tool that selects.
+      if (effect.mode === "control" && this.tool === "Draw") this.setTool("Select");
+      await this.session.setControl(effect.mode === "control");
     } else if ("tool" in effect) {
       this.setTool(effect.tool);
     } else if ("pick" in effect) {

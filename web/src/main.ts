@@ -40,6 +40,7 @@ function render() {
         ui.highlights(),
         ui.removed(),
         ui.overlay(),
+        session.controlView(),
       ),
     );
     const shown = JSON.stringify([

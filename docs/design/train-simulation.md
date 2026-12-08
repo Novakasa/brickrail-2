@@ -373,9 +373,13 @@ whether it runs, and the train's current plan, are kept.
 A switch's **position** is the branch it is set to: the branch a train
 leaving the switch's track end takes. Every switch has a position at all
 times: when control begins it is the position [persistent
-state](architecture.md) recorded, or else the switch's default branch. The
-position is set directly, on request, to any of the switch's branches. A
-switch whose track a train holds keeps its position.
+state](architecture.md) recorded, or else the switch's default branch.
+
+Committing a leg sets every switch on the leg's way to the branch the leg
+takes, whether the train comes to the switch from its branching side or from
+one of its branches. The position is also set directly, on request, to any of
+the switch's branches. A switch whose track a train holds keeps its position,
+so the switches of a committed leg stay as the commit set them.
 
 ## Notices
 

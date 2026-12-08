@@ -1,5 +1,12 @@
 import type { Highlight, Overlay, Role } from "./interaction";
-import type { ElementShape, LayoutView, Point, Shape } from "./types";
+import type {
+  ControlView,
+  ElementShape,
+  LayoutView,
+  Point,
+  Rail,
+  Shape,
+} from "./types";
 
 /**
  * Where the layout sits on the screen. Layout coordinates have north as +y;
@@ -160,6 +167,39 @@ function drawRims(
   ctx.lineJoin = "miter";
 }
 
+/** Strokes lines along the rail in the context's current style. */
+function strokeRails(ctx: CanvasRenderingContext2D, rails: Rail[]) {
+  ctx.beginPath();
+  for (const [first, ...rest] of rails) {
+    ctx.moveTo(...first);
+    for (const point of rest) ctx.lineTo(...point);
+  }
+  ctx.stroke();
+}
+
+/**
+ * What control state says of each train, as bands in the train's colour
+ * under the rail. Two kinds, one stronger than the other: every track that
+ * is locked for the train, and over that the stretch the train's sensor is
+ * in. For a train that drives that is from the last marker it passed to the
+ * one it is driving toward; for one that stands it is the short stretch its
+ * body takes, at the marker it stopped past.
+ */
+function drawHeld(ctx: CanvasRenderingContext2D, control: ControlView) {
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.lineWidth = 0.44;
+  for (const train of control.trains) {
+    ctx.strokeStyle = trainColor(train.id, 84);
+    strokeRails(ctx, train.held);
+  }
+  for (const train of control.trains) {
+    ctx.strokeStyle = trainColor(train.id, 62);
+    strokeRails(ctx, train.body ? [train.body] : train.range);
+  }
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
 /** The colour of what the preview of an edit removes. */
 const REMOVED = "#c9566f";
 
@@ -190,6 +230,7 @@ export function draw(
   highlights: Highlight[],
   removed: ElementShape[],
   overlay: Overlay,
+  control: ControlView | null,
 ) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -238,7 +279,7 @@ export function draw(
 
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
-  ctx.strokeStyle = "#b7cbd6";
+  ctx.strokeStyle = "#8ea6b4";
   ctx.lineWidth = 0.56;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -253,6 +294,8 @@ export function draw(
   }
   ctx.stroke();
   ctx.lineCap = "butt";
+
+  if (control) drawHeld(ctx, control);
 
   drawRemoved(ctx, removed, false);
   drawRims(ctx, view, highlights, false);
@@ -353,10 +396,18 @@ export function draw(
     ctx.stroke();
   }
 
+  // The capsule beside a block marks it as a train's home. While control
+  // runs it says no more than that, and shows faintly: where the train is,
+  // is drawn on the rail.
   ctx.lineCap = ctx.lineJoin = "round";
+  ctx.globalAlpha = control ? 0.3 : 1;
   for (const { element, shape } of view.elements) {
-    if ("Train" in element) drawHomeTrain(ctx, element.Train, shape);
+    if (!("Train" in element)) continue;
+    drawHomeTrain(ctx, element.Train, { parts: shape.parts.slice(0, 1) });
   }
+  ctx.globalAlpha = 1;
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 
