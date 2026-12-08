@@ -1,0 +1,264 @@
+//! The session at its boundary: inputs with a time in, updates and a reply
+//! out.
+
+use brickrail_core::editing::LayoutCommand;
+use brickrail_core::layout::Layout;
+use brickrail_core::layout::destination::Destination;
+use brickrail_core::layout::strategy::{Policy, Strategy};
+use brickrail_core::persistent::PersistentState;
+use brickrail_core::primitives::*;
+use brickrail_core::session::{Input, Outcome, Rejection, Reply, Session, Update};
+use brickrail_core::simulation::{ChangeRefusal, ControlCommand, StateEvent};
+use brickrail_core::testing::*;
+use brickrail_core::time::{Duration, Time};
+
+fn at(seconds: u64) -> Time {
+    Time::from_millis(seconds * 1000)
+}
+
+fn open(layout: Layout) -> Session {
+    Session::new(layout, PersistentState::default())
+}
+
+fn begin(session: &mut Session, now: Time) -> Outcome {
+    let outcome = session.handle(now, Input::BeginControl);
+    assert_eq!(outcome.reply, Ok(Reply::Done));
+    outcome
+}
+
+fn events(outcome: &Outcome) -> Vec<StateEvent> {
+    outcome
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            Update::Events(events) => Some(events.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// The straight with its train at home in block `a`.
+fn straight() -> StraightTwoBlocks {
+    let mut f = straight_two_blocks();
+    home(&mut f.layout, f.train, aligned(f.a));
+    f
+}
+
+fn send(session: &mut Session, now: Time, train: TrainID, block: BlockID) -> Outcome {
+    let outcome = session.handle(
+        now,
+        Input::Control(ControlCommand::SetDestination {
+            train,
+            destination: Destination::block(block),
+        }),
+    );
+    assert_eq!(outcome.reply, Ok(Reply::Done));
+    outcome
+}
+
+#[test]
+fn control_inputs_wait_for_control_mode() {
+    let f = straight();
+    let mut session = open(f.layout);
+    let command = Input::Control(ControlCommand::ClearDestination { train: f.train });
+    for input in [command, Input::EndControl] {
+        let outcome = session.handle(at(0), input);
+        assert_eq!(outcome.reply, Err(Rejection::NotInControl));
+        assert!(outcome.updates.is_empty());
+    }
+    assert_eq!(session.snapshot().state, None);
+
+    let outcome = begin(&mut session, at(0));
+    let state = session.simulation().unwrap().state().clone();
+    assert_eq!(
+        outcome.updates,
+        vec![Update::ControlBegan(Box::new(state.clone()))]
+    );
+    assert_eq!(session.snapshot().state, Some(state));
+    assert_eq!(
+        session.handle(at(0), Input::BeginControl).reply,
+        Err(Rejection::AlreadyInControl)
+    );
+}
+
+#[test]
+fn control_ends_only_while_every_train_stands() {
+    let f = straight();
+    let mut session = open(f.layout);
+    begin(&mut session, at(0));
+    send(&mut session, at(0), f.train, f.b);
+
+    let outcome = session.handle(at(1), Input::EndControl);
+    assert_eq!(outcome.reply, Err(Rejection::TrainsMoving));
+    assert!(session.in_control());
+
+    let outcome = session.handle(at(60), Input::EndControl);
+    assert_eq!(outcome.reply, Ok(Reply::Done));
+    assert_eq!(outcome.updates.last(), Some(&Update::ControlEnded));
+    assert!(!session.in_control());
+    assert!(outcome.faults.is_empty());
+}
+
+#[test]
+fn trains_are_found_where_the_last_run_left_them() {
+    let f = straight();
+    let mut session = open(f.layout);
+    let outcome = begin(&mut session, at(0));
+    assert!(outcome.persistent_changed);
+    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.a));
+
+    send(&mut session, at(0), f.train, f.b);
+    let outcome = session.handle(at(60), Input::Advance);
+    assert!(outcome.persistent_changed);
+    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.b));
+    assert!(!session.handle(at(61), Input::Advance).persistent_changed);
+
+    // Edit mode keeps the record, and control begins from it.
+    session.handle(at(62), Input::EndControl).reply.unwrap();
+    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.b));
+    begin(&mut session, at(70));
+    let simulation = session.simulation().unwrap();
+    assert_eq!(
+        simulation.state().train(f.train).unwrap().position(),
+        aligned_forward(f.b)
+    );
+}
+
+#[test]
+fn switches_are_found_as_the_last_run_left_them() {
+    let f = oval_with_siding();
+    let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let branches = f.layout.branches(switch);
+    let mut session = open(f.layout);
+    begin(&mut session, at(0));
+    let outcome = session.handle(
+        at(0),
+        Input::Control(ControlCommand::SetSwitch {
+            switch,
+            position: branches[1],
+        }),
+    );
+    assert!(outcome.persistent_changed);
+    assert_eq!(session.persistent().switches[&switch], branches[1]);
+
+    session.handle(at(1), Input::EndControl).reply.unwrap();
+    begin(&mut session, at(2));
+    let simulation = session.simulation().unwrap();
+    assert_eq!(simulation.switch_position(switch), Some(branches[1]));
+}
+
+#[test]
+fn a_recorded_switch_position_that_is_no_branch_is_ignored() {
+    let f = oval_with_siding();
+    let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let branches = f.layout.branches(switch);
+    let elsewhere = ew(3, 3).get_connection_to(ew(4, 3)).unwrap();
+    let persistent = PersistentState {
+        switches: [(switch, elsewhere)].into(),
+        ..PersistentState::default()
+    };
+    let mut session = Session::new(f.layout, persistent);
+    begin(&mut session, at(0));
+    let simulation = session.simulation().unwrap();
+    assert_eq!(simulation.switch_position(switch), Some(branches[0]));
+    assert!(session.persistent().switches.is_empty());
+}
+
+/// A train circling the oval on a schedule with a dwell at each stop.
+fn circling() -> (Session, TrainID) {
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let schedule = Strategy {
+        name: "schedule".to_string(),
+        policy: Policy::Schedule {
+            destinations: vec![top, bottom],
+            dwell: Duration::from_millis(1700),
+        },
+    };
+    let s = strategy(&mut f.layout, 1, schedule);
+    assign(&mut f.layout, f.train_1, s);
+    home(&mut f.layout, f.train_1, aligned(f.bottom));
+    let mut session = open(f.layout);
+    begin(&mut session, at(0));
+    let start = Input::Control(ControlCommand::StartStrategy { train: f.train_1 });
+    session.handle(at(0), start).reply.unwrap();
+    (session, f.train_1)
+}
+
+#[test]
+fn how_often_the_host_calls_changes_nothing() {
+    let end = at(120);
+    let run = |step: u64| {
+        let (mut session, _) = circling();
+        let mut seen = Vec::new();
+        let mut now = Time::ZERO;
+        while now < end {
+            now = (now + Duration::from_millis(step)).min(end);
+            let outcome = session.handle(now, Input::Advance);
+            assert!(outcome.faults.is_empty());
+            seen.extend(events(&outcome));
+        }
+        (seen, session.snapshot())
+    };
+    let at_once = run(120_000);
+    assert!(at_once.0.len() > 50, "the train went round a few times");
+    for step in [7, 16, 1000, 2999] {
+        assert_eq!(run(step), at_once, "stepping by {step} ms");
+    }
+}
+
+#[test]
+fn the_session_asks_to_be_woken_at_the_next_happening() {
+    let (mut session, train) = circling();
+    let mut now = Time::ZERO;
+    let mut happenings = 0;
+    // Called only when it asked, the session never wakes for nothing.
+    while happenings < 40 {
+        let wake = session.handle(now, Input::Advance).wake_at;
+        now = wake.expect("a running strategy always has a next happening");
+        let outcome = session.handle(now, Input::Advance);
+        assert!(!events(&outcome).is_empty(), "woken at {now:?} for nothing");
+        happenings += 1;
+    }
+    assert!(session.driver(train).is_some());
+}
+
+#[test]
+fn an_edit_in_control_mode_passes_the_simulation_first() {
+    let f = straight();
+    let mut session = open(f.layout);
+    begin(&mut session, at(0));
+    send(&mut session, at(0), f.train, f.b);
+
+    // A track change is refused; the time that passed still shows.
+    let remove = Input::Layout(LayoutCommand::RemoveTracks(vec![ew(5, 0)]));
+    let outcome = session.handle(at(6), remove.clone());
+    assert!(matches!(
+        outcome.reply,
+        Err(Rejection::Refused(ChangeRefusal::Structural(_)))
+    ));
+    assert!(!events(&outcome).is_empty());
+    assert!(session.layout().tracks.contains(&ew(5, 0)));
+
+    // A train change is taken: changes first, then what the simulation
+    // made of them.
+    let rename = Input::Layout(LayoutCommand::SetTrain {
+        train: f.train,
+        data: Some(brickrail_core::layout::train::TrainData {
+            name: "green".to_string(),
+            ..session.layout().trains[&f.train].clone()
+        }),
+    });
+    let outcome = session.handle(at(6), rename);
+    assert!(matches!(outcome.reply, Ok(Reply::Edit(_))));
+    assert!(matches!(outcome.updates[..], [Update::Changes(_)]));
+    let simulation = session.simulation().unwrap();
+    assert_eq!(simulation.layout().trains[&f.train].name, "green");
+
+    // In edit mode the same track change goes through.
+    session.handle(at(60), Input::EndControl).reply.unwrap();
+    let outcome = session.handle(at(60), remove);
+    assert!(matches!(outcome.reply, Ok(Reply::Edit(_))));
+}

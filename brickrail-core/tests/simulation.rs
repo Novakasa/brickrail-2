@@ -63,7 +63,7 @@ fn set_home(
 ) -> Result<(), ChangeRefusal> {
     let data = TrainData {
         home,
-        ..h.sim.layout().trains[&train].clone()
+        ..h.sim().layout().trains[&train].clone()
     };
     h.edit(&LayoutCommand::SetTrain {
         train,
@@ -105,7 +105,7 @@ fn go_to(h: &mut Harness, train: TrainID, destination: Destination) {
 
 fn run_until_standing(h: &mut Harness, train: TrainID) -> bool {
     h.run_until(DT, 10_000, |h| {
-        h.train(train).is_standing() && h.sim.plan(train).is_none()
+        h.train(train).is_standing() && h.sim().plan(train).is_none()
     })
 }
 
@@ -117,7 +117,7 @@ fn placing_acquires_the_block_section_and_nothing_else() {
 
     assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.a)));
     let expected: BTreeSet<TrackID> = (0..=2).map(|x| ew(x, 0)).collect();
-    assert_eq!(h.sim.state().holdings(f.train), expected);
+    assert_eq!(h.sim().state().holdings(f.train), expected);
     assert!(matches!(h.events[0], StateEvent::PlaceTrain { .. }));
     h.check_invariants();
 }
@@ -138,8 +138,8 @@ fn placing_into_a_held_block_is_refused() {
             by: f.train_1
         })
     );
-    assert_eq!(h.sim.layout().trains[&f.train_2].home, None);
-    assert!(h.sim.state().train(f.train_2).is_none());
+    assert_eq!(h.sim().layout().trains[&f.train_2].home, None);
+    assert!(h.sim().state().train(f.train_2).is_none());
     h.check_invariants();
 }
 
@@ -153,10 +153,10 @@ fn control_begins_with_every_placed_train_in_its_home_block() {
 
     assert_eq!(h.standing_in(f.train_1), Some(against(f.bottom).forward()));
     let section: BTreeSet<TrackID> = (1..=4).map(|x| ew(x, 0)).collect();
-    assert_eq!(h.sim.state().holdings(f.train_1), section);
+    assert_eq!(h.sim().state().holdings(f.train_1), section);
     // A train with no home block is defined and off the track.
-    assert!(h.sim.state().train(f.train_2).is_none());
-    assert!(h.sim.state().notices.is_empty());
+    assert!(h.sim().state().train(f.train_2).is_none());
+    assert!(h.sim().state().notices.is_empty());
     assert!(h.events.is_empty(), "the seeded state is the snapshot");
     h.check_invariants();
 }
@@ -177,7 +177,7 @@ fn a_recorded_position_holds_over_the_home_block() {
     );
     assert_eq!(h.standing_in(f.train_1), Some(against_backward(f.bottom)));
     assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
-    assert!(h.sim.state().notices.is_empty());
+    assert!(h.sim().state().notices.is_empty());
     h.check_invariants();
 }
 
@@ -190,8 +190,8 @@ fn a_record_of_a_train_that_is_not_placed_counts_for_nothing() {
         &recorded([(f.train_2, aligned_forward(f.bottom))]),
     );
     assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.bottom)));
-    assert!(h.sim.state().train(f.train_2).is_none());
-    assert!(h.sim.state().notices.is_empty());
+    assert!(h.sim().state().train(f.train_2).is_none());
+    assert!(h.sim().state().notices.is_empty());
     h.check_invariants();
 }
 
@@ -212,13 +212,13 @@ fn a_train_whose_home_a_recorded_train_stands_in_is_displaced() {
         train: f.train_1,
         block: aligned(f.top).forward(),
     };
-    assert_eq!(h.sim.state().notices, BTreeSet::from([notice]));
+    assert_eq!(h.sim().state().notices, BTreeSet::from([notice]));
     h.check_invariants();
 
     // Relocating the train, even to where it stands, resolves the notice.
     relocate(&mut h, f.train_1, against_forward(f.top)).unwrap();
     assert_eq!(h.standing_in(f.train_1), Some(against_forward(f.top)));
-    assert!(h.sim.state().notices.is_empty());
+    assert!(h.sim().state().notices.is_empty());
     h.check_invariants();
 }
 
@@ -239,7 +239,7 @@ fn a_displaced_train_follows_the_chain_to_the_first_free_home() {
     );
     assert_eq!(h.standing_in(f.train_1), Some(against_forward(f.top)));
     assert_eq!(
-        h.sim.state().notices,
+        h.sim().state().notices,
         BTreeSet::from([Notice::Displaced {
             train: f.train_1,
             block: against_forward(f.top),
@@ -257,9 +257,9 @@ fn a_notice_is_dismissed_by_command() {
         f.layout.clone(),
         &recorded([(f.train_2, aligned_forward(f.bottom))]),
     );
-    let notice = *h.sim.state().notices.first().unwrap();
+    let notice = *h.sim().state().notices.first().unwrap();
     h.command(ControlCommand::DismissNotice { notice }).unwrap();
-    assert!(h.sim.state().notices.is_empty());
+    assert!(h.sim().state().notices.is_empty());
     assert_eq!(
         h.command(ControlCommand::DismissNotice { notice }),
         Err(CommandError::UnknownNotice(notice))
@@ -291,10 +291,10 @@ fn relocation_moves_a_standing_placed_train_to_a_free_block() {
     relocate(&mut h, f.train_1, aligned_backward(f.top)).unwrap();
     assert_eq!(h.standing_in(f.train_1), Some(aligned_backward(f.top)));
     let section: BTreeSet<TrackID> = (1..=4).map(|x| ew(x, 2)).collect();
-    assert_eq!(h.sim.state().holdings(f.train_1), section);
+    assert_eq!(h.sim().state().holdings(f.train_1), section);
     // The home block stays where the layout has it.
     assert_eq!(
-        h.sim.layout().trains[&f.train_1].home,
+        h.sim().layout().trains[&f.train_1].home,
         Some(aligned(f.bottom))
     );
 
@@ -332,10 +332,10 @@ fn clearing_the_home_block_takes_a_standing_train_off_the_track() {
 
     go_to(&mut h, f.train_1, Destination::block(f.top));
     set_home(&mut h, f.train_1, None).unwrap();
-    assert!(h.sim.state().train(f.train_1).is_none());
-    assert!(h.sim.state().holdings(f.train_1).is_empty());
-    assert!(h.sim.plan(f.train_1).is_none());
-    assert!(h.sim.layout().trains.contains_key(&f.train_1));
+    assert!(h.sim().state().train(f.train_1).is_none());
+    assert!(h.sim().state().holdings(f.train_1).is_empty());
+    assert!(h.sim().plan(f.train_1).is_none());
+    assert!(h.sim().layout().trains.contains_key(&f.train_1));
     h.check_invariants();
 
     // The block is free for another train, and the train can come back.
@@ -353,15 +353,15 @@ fn a_destination_commits_a_leg_and_the_train_arrives() {
 
     // The leg is committed with its whole footprint held and handed to the driver.
     assert_eq!(h.train(f.train).legs().count(), 1);
-    assert_eq!(h.sim.state().holdings(f.train).len(), 10);
-    assert!(h.drivers[&f.train].is_moving());
+    assert_eq!(h.sim().state().holdings(f.train).len(), 10);
+    assert!(h.is_moving(f.train));
     h.check_invariants();
 
     assert!(run_until_standing(&mut h, f.train));
     assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.b)));
     let expected: BTreeSet<TrackID> = (7..=9).map(|x| ew(x, 0)).collect();
-    assert_eq!(h.sim.state().holdings(f.train), expected);
-    assert!(!h.drivers[&f.train].is_moving());
+    assert_eq!(h.sim().state().holdings(f.train), expected);
+    assert!(!h.is_moving(f.train));
     h.check_invariants();
 
     let hits = h
@@ -391,7 +391,7 @@ fn locks_release_only_on_leg_completion() {
             TrainState::Driving { progress, .. } if progress.marker_index == 1
         )
     }));
-    assert_eq!(h.sim.state().holdings(f.train).len(), 10);
+    assert_eq!(h.sim().state().holdings(f.train).len(), 10);
     h.check_invariants();
 }
 
@@ -480,7 +480,7 @@ fn the_next_leg_is_committed_once_the_train_is_approaching() {
     };
     go_to(&mut h, f.train, Destination::logical_block(b_reversed));
     assert_eq!(h.train(f.train).legs().count(), 1);
-    assert_eq!(h.sim.state().holdings(f.train).len(), 10);
+    assert_eq!(h.sim().state().holdings(f.train).len(), 10);
     h.check_invariants();
 
     // Passing the travel marker reaches Approaching and commits the reversal.
@@ -530,7 +530,7 @@ fn a_fully_held_route_commits_nothing_until_it_frees() {
     // Train 1 wants the bottom block, which train 2 holds: nothing to commit.
     go_to(&mut h, f.train_1, Destination::block(f.bottom));
     assert!(h.train(f.train_1).is_standing());
-    assert!(h.sim.plan(f.train_1).is_some());
+    assert!(h.sim().plan(f.train_1).is_some());
     h.run_until(DT, 50, |_| false);
     assert!(h.train(f.train_1).is_standing());
 
@@ -588,7 +588,7 @@ fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
     assert_eq!(h.wake_at, None);
 
     start(&mut h, f.train_1);
-    assert!(h.drivers[&f.train_1].is_moving());
+    assert!(h.is_moving(f.train_1));
     // A client's mirror sees where the train is going and that its
     // strategy runs.
     let mirror = h.mirror();
@@ -599,18 +599,17 @@ fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
     // Arrive at the top, dwell, then leave again no earlier than the dwell.
     assert!(run_until_standing(&mut h, f.train_1));
     assert_eq!(h.standing_in(f.train_1), Some(against_forward(f.top)));
-    let arrived = h.now;
-    assert_eq!(h.wake_at, Some(arrived + Duration::from_secs(2)));
+    // The dwell counts from the instant of arrival, within the last step.
+    let due = h.wake_at.expect("a dwelling train has a deadline");
+    let dwell = Duration::from_secs(2);
+    assert!(due <= h.now + dwell && h.now + dwell < due + DT);
     // While it dwells, the mirror holds the dwell and no plan.
     let mirror = h.mirror();
     assert!(!mirror.plans.contains_key(&f.train_1));
-    assert_eq!(
-        mirror.strategies[&f.train_1].due,
-        Some(arrived + Duration::from_secs(2))
-    );
+    assert_eq!(mirror.strategies[&f.train_1].due, Some(due));
     assert!(h.run_until(DT, 1000, |h| !h.train(f.train_1).is_standing()));
-    assert!(h.now >= arrived + Duration::from_secs(2));
-    assert!(h.now < arrived + Duration::from_secs(3));
+    assert!(h.now >= due);
+    assert!(h.now < due + DT);
 
     for _ in 0..3 {
         assert!(run_until_standing(&mut h, f.train_1));
@@ -752,9 +751,9 @@ fn the_snapshot_round_trips_through_json() {
     go_to(&mut h, f.train_1, Destination::block(f.bottom));
     h.run_until(DT, 20, |_| false);
 
-    let json = serde_json::to_string(h.sim.state()).unwrap();
+    let json = serde_json::to_string(h.sim().state()).unwrap();
     let back: SimulationState = serde_json::from_str(&json).unwrap();
-    assert_eq!(&back, h.sim.state());
+    assert_eq!(&back, h.sim().state());
 
     let events = serde_json::to_string(&h.events).unwrap();
     let back: Vec<StateEvent> = serde_json::from_str(&events).unwrap();
@@ -804,7 +803,7 @@ fn a_destination_edit_reaches_the_plan_that_serves_it() {
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, against(f.top));
     start(&mut h, f.train_1);
-    assert_eq!(h.sim.plan(f.train_1).unwrap().source, Some(d));
+    assert_eq!(h.sim().plan(f.train_1).unwrap().source, Some(d));
     let TrainState::Driving { front, .. } = h.train(f.train_1) else {
         panic!("train 1 should be driving");
     };
@@ -817,7 +816,7 @@ fn a_destination_edit_reaches_the_plan_that_serves_it() {
         data: Some(Destination::block(f.siding)),
     })
     .unwrap();
-    let plan = h.sim.plan(f.train_1).unwrap();
+    let plan = h.sim().plan(f.train_1).unwrap();
     assert_eq!(plan.source, Some(d));
     assert!(plan.destination.matches(aligned_forward(f.siding)));
     assert!(run_until_standing(&mut h, f.train_1));
@@ -834,18 +833,18 @@ fn a_removed_destination_drops_the_plan_but_not_the_committed_legs() {
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, against(f.top));
     start(&mut h, f.train_1);
-    assert!(h.sim.plan(f.train_1).is_some());
+    assert!(h.sim().plan(f.train_1).is_some());
 
     h.edit(&LayoutCommand::SetDestination {
         destination: d,
         data: None,
     })
     .unwrap();
-    assert!(h.sim.plan(f.train_1).is_none());
+    assert!(h.sim().plan(f.train_1).is_none());
     assert!(!h.train(f.train_1).is_standing());
     // The schedule lost its only entry, so nothing follows the committed leg.
     assert_eq!(
-        h.sim.layout().strategies[&s],
+        h.sim().layout().strategies[&s],
         schedule(vec![], Duration::from_secs(60))
     );
     assert!(run_until_standing(&mut h, f.train_1));
@@ -872,20 +871,20 @@ fn structural_changes_and_removing_a_moving_train_are_refused() {
         remove(&mut h, f.train_1).map(|_| ()),
         Err(ChangeRefusal::TrainMoving(f.train_1))
     );
-    assert!(h.sim.layout().blocks.contains_key(&f.top));
-    assert!(h.sim.layout().trains.contains_key(&f.train_1));
+    assert!(h.sim().layout().blocks.contains_key(&f.top));
+    assert!(h.sim().layout().trains.contains_key(&f.train_1));
 
     // A train that is not placed goes, and so does one that stands.
     remove(&mut h, f.train_2).unwrap();
-    assert!(!h.sim.layout().trains.contains_key(&f.train_2));
+    assert!(!h.sim().layout().trains.contains_key(&f.train_2));
     assert_eq!(
         relocate(&mut h, f.train_2, against_forward(f.top)),
         Err(CommandError::UnknownTrain(f.train_2))
     );
     assert!(run_until_standing(&mut h, f.train_1));
     remove(&mut h, f.train_1).unwrap();
-    assert!(h.sim.state().trains.is_empty());
-    assert!(h.sim.state().locks.is_empty());
+    assert!(h.sim().state().trains.is_empty());
+    assert!(h.sim().state().locks.is_empty());
     h.check_invariants();
 }
 
@@ -927,7 +926,7 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.bottom));
     // A fresh strategy has no runtime; starting it assigns the first stop.
-    let run = |h: &Harness| h.sim.strategy(f.train_1).map(|s| (s.running, s.step));
+    let run = |h: &Harness| h.sim().strategy(f.train_1).map(|s| (s.running, s.step));
     assert_eq!(run(&h), None);
     start(&mut h, f.train_1);
     assert_eq!(run(&h), Some((true, 1)));
@@ -941,9 +940,12 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
         }),
     })
     .unwrap();
-    assert_eq!(h.sim.layout().trains[&f.train_1].strategy, Some(s2));
+    assert_eq!(h.sim().layout().trains[&f.train_1].strategy, Some(s2));
     assert_eq!(run(&h), Some((true, 0)));
-    assert!(h.sim.plan(f.train_1).is_some(), "the current plan is kept");
+    assert!(
+        h.sim().plan(f.train_1).is_some(),
+        "the current plan is kept"
+    );
 
     // Removing the strategy unassigns it, and its runtime goes too.
     h.edit(&LayoutCommand::SetStrategy {
@@ -969,13 +971,13 @@ fn a_switch_is_set_by_command_unless_a_train_holds_its_track() {
     // siding.
     let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
     let mut h = Harness::new(f.layout);
-    let branches = h.sim.layout().branches(switch);
+    let branches = h.sim().layout().branches(switch);
     assert_eq!(branches.len(), 2);
-    assert_eq!(h.sim.switch_position(switch), Some(branches[0]));
+    assert_eq!(h.sim().switch_position(switch), Some(branches[0]));
 
     let set = |h: &mut Harness, position| h.command(ControlCommand::SetSwitch { switch, position });
     set(&mut h, branches[1]).unwrap();
-    assert_eq!(h.sim.switch_position(switch), Some(branches[1]));
+    assert_eq!(h.sim().switch_position(switch), Some(branches[1]));
     assert_eq!(
         h.events.last(),
         Some(&StateEvent::SetSwitch {

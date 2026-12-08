@@ -69,6 +69,14 @@ impl TrainState {
     pub fn is_standing(&self) -> bool {
         matches!(self, TrainState::Standing(_))
     }
+
+    /// The position block: the logical block the train last fully entered.
+    pub fn position(&self) -> LogicalBlockID {
+        match self {
+            TrainState::Standing(block) => *block,
+            TrainState::Driving { front, .. } => front.start_logical_block_id(),
+        }
+    }
 }
 
 /// Where a train is going: the destination its plan serves and, when that is

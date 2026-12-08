@@ -21,6 +21,7 @@ use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
 use crate::layout::{Layout, LayoutChange, Set};
 use crate::leg_graph::LegGraph;
+use crate::persistent::PersistentState;
 use crate::primitives::{BlockID, LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID};
 use crate::time::Time;
 
@@ -129,17 +130,18 @@ pub struct Simulation {
 impl Simulation {
     /// Begins control mode on `layout`, a valid layout, with fresh control
     /// state: no plan, every assigned strategy fresh and not running, and
-    /// every placed train standing where `recorded`, the positions kept from
-    /// an earlier run, has it, or else in its home block. A record counts
-    /// only for a placed train and an existing block no earlier record
-    /// holds.
+    /// every placed train standing where `recorded`, the persistent state
+    /// kept from an earlier run, has it, or else in its home block. A record
+    /// counts only for a placed train and an existing block no earlier
+    /// record holds. Every switch is set as recorded, or else to its default
+    /// branch; a record counts only for a branch of an existing switch.
     ///
     /// A train with nothing recorded whose home block a recorded train
     /// stands in is displaced: it takes the home block of the train in its
     /// way, or of the train in the way there, and so on to the first that is
     /// free, and a notice is raised for it. Homes being one to a block, that
     /// search ends and no two displaced trains end in the same block.
-    pub fn new(layout: Layout, recorded: &BTreeMap<TrainID, LogicalBlockID>) -> Self {
+    pub fn new(layout: Layout, recorded: &PersistentState) -> Self {
         let leg_graph = LegGraph::build(&layout);
         let mut simulation = Simulation {
             layout,
@@ -150,9 +152,19 @@ impl Simulation {
         simulation
     }
 
-    fn seed(&mut self, recorded: &BTreeMap<TrainID, LogicalBlockID>) {
+    fn seed(&mut self, recorded: &PersistentState) {
         // Nobody holds a mirror yet: the seeded state is the snapshot.
         let mut out = Output::default();
+        for (&switch, &position) in &recorded.switches {
+            let branches = self.layout.branches(switch);
+            if self.layout.switches.contains_key(&switch)
+                && branches.contains(&position)
+                && branches.first() != Some(&position)
+            {
+                self.emit(&mut out, StateEvent::SetSwitch { switch, position });
+            }
+        }
+        let recorded = &recorded.trains;
         let homes: BTreeMap<TrainID, LogicalBlockID> = self
             .layout
             .trains

@@ -103,6 +103,22 @@ impl VirtualDriver {
         self.speeds.of(level)
     }
 
+    /// How long until the train passes its next marker at its current
+    /// speed; `None` while it stands. Appending a leg may shorten it, since
+    /// a train with a next leg does not slow for a stop.
+    pub fn time_to_next_hit(&self) -> Option<Duration> {
+        let front = self.legs.front()?;
+        let Some(next) = front.markers.get(self.marker_index + 1) else {
+            return Some(Duration::ZERO);
+        };
+        let speed = self.current_speed();
+        if speed <= 0.0 {
+            return None;
+        }
+        let seconds = ((next.position - self.position) / speed).max(0.0);
+        Some(Duration::from_secs_f32(seconds))
+    }
+
     /// Advances the train by `elapsed` and returns the markers it passed, in
     /// order. A train with no leg does not move.
     pub fn advance(&mut self, elapsed: Duration) -> Vec<MarkerHit> {

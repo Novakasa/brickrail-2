@@ -1,24 +1,26 @@
 //! Fixtures and in-memory hosts for exercising the core without a real
-//! host: hand-built layouts, a harness that wires a simulation to virtual
-//! drivers and routes between them, an editing client that mirrors the
+//! host: hand-built layouts, a harness that feeds a session commands and
+//! elapsed time, an editing client that mirrors the
 //! editor and checks it stays in step, and the edit walk that drives it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::driver::{DriverInstruction, MarkerHit};
-use crate::editing::{EditResponse, Editor, LayoutCommand, Rejection, resolve};
+use crate::driver::MarkerHit;
+use crate::editing::{self, EditResponse, Editor, LayoutCommand};
 use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
 use crate::layout::strategy::Strategy;
 use crate::layout::train::TrainData;
 use crate::layout::{Layout, LayoutChange};
+use crate::persistent::PersistentState;
 use crate::primitives::*;
+use crate::session::{Input, Rejection, Reply, Session, Update};
 use crate::simulation::{
-    ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Output, Simulation,
-    SimulationState, StateEvent, TrainState,
+    ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Simulation, SimulationState,
+    StateEvent, TrainState,
 };
 use crate::time::{Duration, Time};
-use crate::virtual_driver::{SpeedProfile, VirtualDriver};
+use crate::virtual_driver::VirtualDriver;
 
 pub mod edit_walk;
 
@@ -302,12 +304,12 @@ pub fn aligned_forward(block: BlockID) -> LogicalBlockID {
     }
 }
 
-/// An in-memory host: a simulation, one virtual driver per train, and the
-/// routing between them. Records every state event in order.
+/// An in-memory host: a session in control mode, fed commands and elapsed
+/// time. Records every state event in order.
 pub struct Harness {
-    pub sim: Simulation,
-    pub drivers: BTreeMap<TrainID, VirtualDriver>,
+    pub session: Session,
     pub now: Time,
+    /// When the session next wants to be woken, as its last outcome said.
     pub wake_at: Option<Time>,
     /// The state control began with: what a client's snapshot holds.
     pub initial: SimulationState,
@@ -323,81 +325,91 @@ impl Harness {
 
     /// Begins control with the positions recorded in an earlier run.
     pub fn with_recorded(layout: Layout, recorded: &BTreeMap<TrainID, LogicalBlockID>) -> Self {
-        let drivers = layout
-            .trains
-            .keys()
-            .map(|&id| (id, VirtualDriver::new(id, SpeedProfile::default())))
-            .collect();
-        let sim = Simulation::new(layout, recorded);
+        Self::with_persistent(
+            layout,
+            PersistentState {
+                trains: recorded.clone(),
+                ..PersistentState::default()
+            },
+        )
+    }
+
+    /// Begins control with the persistent state of an earlier run.
+    pub fn with_persistent(layout: Layout, persistent: PersistentState) -> Self {
+        let mut session = Session::new(layout, persistent);
+        let outcome = session.handle(Time::ZERO, Input::BeginControl);
+        let [Update::ControlBegan(initial)] = &outcome.updates[..] else {
+            panic!("control did not begin: {outcome:?}");
+        };
         Harness {
-            initial: sim.state().clone(),
-            sim,
-            drivers,
+            initial: (**initial).clone(),
+            session,
             now: Time::ZERO,
-            wake_at: None,
+            wake_at: outcome.wake_at,
             events: Vec::new(),
             faults: Vec::new(),
         }
     }
 
-    fn route(&mut self, out: Output) {
-        self.events.extend(out.events);
-        for instruction in out.instructions {
-            match instruction {
-                DriverInstruction::AppendLeg { train, leg } => {
-                    // A train defined while control runs gets its driver on
-                    // its first leg.
-                    self.drivers
-                        .entry(train)
-                        .or_insert_with(|| VirtualDriver::new(train, SpeedProfile::default()))
-                        .append_leg(leg);
-                }
+    /// Sends an input at the harness's time and records what comes out.
+    pub fn input(&mut self, input: Input) -> Result<Reply, Rejection> {
+        let outcome = self.session.handle(self.now, input);
+        for update in outcome.updates {
+            if let Update::Events(events) = update {
+                self.events.extend(events);
             }
         }
-        self.wake_at = out.wake_at;
+        self.faults.extend(outcome.faults);
+        self.wake_at = outcome.wake_at;
+        outcome.reply
+    }
+
+    pub fn sim(&self) -> &Simulation {
+        self.session
+            .simulation()
+            .expect("the harness is in control")
+    }
+
+    /// Whether a train's virtual driver has a leg to drive.
+    pub fn is_moving(&self, train: TrainID) -> bool {
+        self.session
+            .driver(train)
+            .is_some_and(VirtualDriver::is_moving)
     }
 
     pub fn command(&mut self, command: ControlCommand) -> Result<(), CommandError> {
-        let out = self.sim.command(self.now, command)?;
-        self.route(out);
-        Ok(())
-    }
-
-    /// Edits the layout while control runs, as the host does: resolves the
-    /// command against the simulation's mirror, asks the simulation whether
-    /// it can take the changes, and only then applies them. A command the
-    /// resolver rejects is a bug in the test.
-    pub fn edit(&mut self, command: &LayoutCommand) -> Result<Vec<LayoutChange>, ChangeRefusal> {
-        let changes = resolve(self.sim.layout(), command)
-            .unwrap_or_else(|rejection| panic!("{command:?} rejected: {rejection:?}"));
-        self.sim.can_take(&changes)?;
-        let out = self.sim.layout_changed(self.now, &changes);
-        self.route(out);
-        Ok(changes)
-    }
-
-    pub fn marker_hit(&mut self, hit: MarkerHit) {
-        match self.sim.marker_hit(self.now, hit) {
-            Ok(out) => self.route(out),
-            Err(fault) => self.faults.push(fault),
+        match self.input(Input::Control(command)) {
+            Ok(_) => Ok(()),
+            Err(Rejection::Control(error)) => Err(error),
+            Err(other) => panic!("unexpected rejection: {other:?}"),
         }
     }
 
-    /// Advances time by `dt`: wakes the simulation if its deadline passed,
-    /// advances every driver and feeds the hits back.
+    /// Edits the layout while control runs. A command the resolver rejects
+    /// is a bug in the test.
+    pub fn edit(&mut self, command: &LayoutCommand) -> Result<Vec<LayoutChange>, ChangeRefusal> {
+        match self.input(Input::Layout(command.clone())) {
+            Ok(Reply::Edit(response)) => Ok(response.changes),
+            Err(Rejection::Refused(refusal)) => Err(refusal),
+            other => panic!("{command:?}: {other:?}"),
+        }
+    }
+
+    /// Injects a marker hit from outside, as a hub would send it. One the
+    /// simulation cannot account for is recorded as a fault.
+    pub fn marker_hit(&mut self, hit: MarkerHit) {
+        match self.input(Input::MarkerHit(hit)) {
+            Ok(_) => {}
+            Err(Rejection::MarkerHit(fault)) => self.faults.push(fault),
+            Err(other) => panic!("unexpected rejection: {other:?}"),
+        }
+    }
+
+    /// Advances time by `dt`.
     pub fn step(&mut self, dt: Duration) {
         self.now = self.now + dt;
-        if self.wake_at.is_some_and(|t| t <= self.now) {
-            let out = self.sim.tick(self.now);
-            self.route(out);
-        }
-        let trains: Vec<TrainID> = self.drivers.keys().copied().collect();
-        for train in trains {
-            let hits = self.drivers.get_mut(&train).unwrap().advance(dt);
-            for hit in hits {
-                self.marker_hit(hit);
-            }
-        }
+        self.input(Input::Advance)
+            .expect("time passing is never rejected");
     }
 
     /// Steps until `done` holds or `max_steps` pass; returns whether it held.
@@ -417,7 +429,7 @@ impl Harness {
     }
 
     pub fn train(&self, train: TrainID) -> &crate::simulation::TrainState {
-        self.sim.state().train(train).unwrap()
+        self.sim().state().train(train).unwrap()
     }
 
     /// The block a train stands in, if it stands.
@@ -442,11 +454,11 @@ impl Harness {
 
     /// Checks the invariants that must hold between any two inputs.
     pub fn check_invariants(&self) {
-        assert_eq!(self.mirror(), *self.sim.state(), "mirror diverged");
+        assert_eq!(self.mirror(), *self.sim().state(), "mirror diverged");
         assert!(self.faults.is_empty(), "safety faults: {:?}", self.faults);
-        let state = self.sim.state();
+        let state = self.sim().state();
         let placed: BTreeSet<TrainID> = self
-            .sim
+            .sim()
             .layout()
             .trains
             .iter()
@@ -464,7 +476,7 @@ impl Harness {
         }
         for (&train, train_state) in &state.trains {
             let needed: BTreeSet<TrackID> = match train_state {
-                TrainState::Standing(block) => self.sim.layout().blocks[&block.block]
+                TrainState::Standing(block) => self.sim().layout().blocks[&block.block]
                     .section
                     .iter()
                     .map(|d| d.track)
@@ -508,7 +520,7 @@ impl EditClient {
 
     /// Sends a command, applies the emitted changes to the mirror and checks
     /// the invariants. On a rejection, checks that nothing changed.
-    pub fn command(&mut self, command: LayoutCommand) -> Result<EditResponse, Rejection> {
+    pub fn command(&mut self, command: LayoutCommand) -> Result<EditResponse, editing::Rejection> {
         let before = self.editor.layout().clone();
         let result = self.editor.command(command);
         match &result {

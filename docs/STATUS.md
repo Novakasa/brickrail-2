@@ -32,8 +32,8 @@ Full rules: the `driftless:conventions` skill.
 | Simulation (leg queue, position, state events) | active | 2026-12-08 | State events cover positions, legs, locks, switch positions, plans, strategy runtime and notices, so the mirror holds all of control state; control begins with placed trains seeded from recorded positions or their home blocks, a displaced train raising a notice, and a switch is set by control command only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
-| Session | active | 2026-12-08 | Designed; building it over the editor, simulation and virtual drivers, with the control harness moved onto it, is next. | [architecture](design/architecture.md) |
-| Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
+| Session | active | 2026-12-08 | The session runs in the core with the control harness on it; the wasm wrapper and the web host move onto it next. | [architecture](design/architecture.md) |
+| Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | deferred | 2026-12-08 | Versioned JSON layout file with a sibling state file of train and switch positions, read and written by the session's host. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-06 | Fixtures, both harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, and generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
 
@@ -102,3 +102,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The web UI draws legs, locks and the last and awaited markers first; trains jump marker to marker until interpolation exists | Web UI |
 | 2026-12-08 | Interpolation needs hit times in state, the speed profile in the train definition and a clock offset for remote clients | Editor geometry queries |
 | 2026-12-08 | Manual driving for debugging: a paused clock and an action that injects a marker hit for a train, in place of a third driver | Web UI |
+| 2026-12-08 | The session drives every train virtually; driver instructions for hubs leave it, and which trains a hub drives is set, with the BLE driver | Session |
+| 2026-12-08 | A host that slept long hands the session all that time at once; whether the host caps the catch-up is open | Session |
