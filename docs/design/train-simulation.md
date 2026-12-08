@@ -96,8 +96,15 @@ the block.
 ## Trains
 
 A **train** (code: `TrainID`) is a physical or virtual train. Its
-definition in the layout holds its name, hardware configuration and assigned
-strategy; its position, speed and leg queue are simulation state.
+definition in the layout holds its name, hardware configuration, assigned
+strategy and home block; its position, speed and leg queue are simulation
+state.
+
+A train's **home block** is the logical block it stands in when nothing else
+is known about where it is: the block, travel direction and facing the user
+sets it on the track with. A train is **placed** exactly while it has a home
+block; a train without one is defined and off the track. A block is the home
+of at most one train.
 
 A train's **facing** says whether its sensor sits on the leading or trailing
 side relative to its travel direction. Facing determines the canonical enter
@@ -189,9 +196,9 @@ switch and crossing, conflict through their footprints and through nothing else.
 A train holds, at any moment, the section of its position block (see Train
 Position) plus the footprints of every leg in its queue. While a train is moving
 its holdings are exactly the union of its queued footprints; while it stands
-still they are exactly its block section. Placing a train in a block acquires
-that block's section; a block held by another train cannot receive a placed
-train.
+still they are exactly its block section. A train taking its position in a
+block, on being placed or by relocation, acquires that block's section; a
+block held by another train cannot receive it.
 
 A leg's footprint is held in full until the leg completes: the train has passed
 the leg's Entered marker, so its whole body is inside the target block. Only
@@ -239,10 +246,17 @@ Train behavior is driven by a layered model, from low level to high.
 
 ### Train Position
 
-Every train on the layout has a **position block**: the logical block it last
-fully entered. **Placement** sets it while the train's leg queue is empty; this
-is how a train enters the layout. From then on it changes only when a leg
-completes, becoming the completed leg's target. It is always the start block
+Every placed train has a **position block**: the logical block it last fully
+entered. A train takes its position on being placed. When control begins it
+stands where [persistent state](architecture.md) recorded it, or in its home
+block when nothing is recorded; a train given a home block while control runs
+stands in that home block. From then on the position block changes when a leg
+completes, becoming the completed leg's target, and by **relocation**, which
+sets it directly while the train's leg queue is empty, for a train the user
+has moved by hand. A new home block for a placed train leaves its position
+where it is. A train whose home block is cleared leaves the track with its
+position, which it can only do standing still. The position block is always
+the start block
 of the front leg: appending to an empty queue requires the leg's start block
 to equal the position block, and appending to a non-empty queue requires it to
 equal the last queued leg's target.

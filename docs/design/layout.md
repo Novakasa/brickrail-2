@@ -118,7 +118,9 @@ their own. These are edited like the rest of the layout, with the same
 commands, changes and history.
 
 A **train definition** is a train's entry in the layout: its name, its
-hardware configuration, and the strategy assigned to it, if any. A train
-exists on the layout from its definition; where it stands and what it drives
-are simulation state. Destinations and strategies, and what a train is, are
-defined in the [train simulation](train-simulation.md) design.
+hardware configuration, the strategy assigned to it, if any, and its home
+block, if any. A train exists from its definition and is placed on the track
+by its home block, a logical block whose block is no other train's home; where
+it stands and what it drives are simulation state. Destinations and
+strategies, and what a train and its home block are, are defined in the
+[train simulation](train-simulation.md) design.

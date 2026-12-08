@@ -32,14 +32,17 @@ track the layout does not have, or asks for a block whose section is not a
 chain of at least two connected tracks, crosses a switch or shares a track with
 another block, is rejected, and so is a connection that would make a switch
 between two tracks of a block's section: the block and its configuration stay.
+A home block the layout does not have, or whose block is another train's home,
+is rejected.
 A run of tracks lays what it can: it leaves such a connection out and keeps the
 rest. It cascades: a command's changes include whatever keeps the layout valid
 after it. A connection that gives a track end its second branch adds that end's
 switch, and removing a connection that leaves a switch one branch removes the
 switch. Adding a block sets its endpoint markers where none sit. Removing a
 track removes its connections, its marker, and every block whose section runs
-through it. Removing a block takes it out of every destination that names it,
-and a strategy loses the destinations that are gone. Removing a strategy
+through it. Removing a block takes it out of every destination that names it
+and clears it as a train's home, and a strategy loses the destinations that
+are gone. Removing a strategy
 unassigns it from every train and as the default. A command is rejected only
 when its own intent cannot be met, never because of what depends on it.
 
@@ -76,10 +79,12 @@ recomputed from the layout when queried and never carried in changes.
 Layout commands stay open while control runs, within what the simulation can
 take. Before anything is applied the host resolves the command, a query, and
 asks the simulation whether it can take the resolved changes, another query.
-The simulation takes changes to trains, destinations and strategies, except
-the removal of a train that stands on the layout, and refuses changes to
-tracks, connections, switches, markers and blocks, which its leg graph, lock
-table and committed legs are built on. The answer thus depends on the
+The simulation takes changes to trains, destinations and strategies, with two
+exceptions: one that takes a moving train off the track, by removing it or
+clearing its home block, and one that places a train in a block another train
+holds. It refuses changes to tracks, connections, switches, markers and
+blocks, which its leg graph, lock table and committed legs are built on. The
+answer thus depends on the
 simulation's state as well as on the changes. A refused command is rejected
 with the reason. An accepted one is applied by the editor, then by the
 simulation, whose reaction produces state events like any other input.
