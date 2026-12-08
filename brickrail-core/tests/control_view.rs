@@ -66,7 +66,7 @@ fn the_sensor_range_runs_from_the_last_marker_passed_to_the_one_awaited() {
     let home = h.sim().layout().pick(glam::Vec2::new(1.0, 0.0), 0, 1.0);
     assert!(home.contains(&Element::Train(f.train)));
 
-    h.step(Duration::from_secs(6));
+    h.step(Duration::from_secs(4));
     let entering = view(&h).trains.remove(0);
     assert_eq!(entering.range[0].first(), Some(&centre(ew(7, 0))));
     assert_eq!(entering.range[0].last(), Some(&centre(ew(9, 0))));

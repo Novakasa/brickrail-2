@@ -22,9 +22,9 @@ pub struct SpeedProfile {
 impl Default for SpeedProfile {
     fn default() -> Self {
         SpeedProfile {
-            slow: 0.5,
-            cruise: 1.0,
-            fast: 2.0,
+            slow: 0.75,
+            cruise: 1.5,
+            fast: 3.0,
         }
     }
 }
@@ -168,6 +168,15 @@ mod tests {
     use crate::driver::DriverMarker;
     use crate::primitives::{Facing, MarkerColor};
 
+    /// Round speeds, so that the times below are easy to follow.
+    fn speeds() -> SpeedProfile {
+        SpeedProfile {
+            slow: 0.5,
+            cruise: 1.0,
+            fast: 2.0,
+        }
+    }
+
     fn marker(speed: TrainSpeed, position: f32) -> DriverMarker {
         DriverMarker {
             color: MarkerColor::None,
@@ -190,14 +199,14 @@ mod tests {
 
     #[test]
     fn a_driver_without_legs_stands_still() {
-        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        let mut driver = VirtualDriver::new(TrainID(1), speeds());
         assert!(driver.advance(Duration::from_secs(10)).is_empty());
         assert!(!driver.is_moving());
     }
 
     #[test]
     fn hits_fall_where_distance_and_speed_say() {
-        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        let mut driver = VirtualDriver::new(TrainID(1), speeds());
         driver.append_leg(leg());
         // Cruise at 1.0: the second-to-last marker at 5.0 is reached after 5 s.
         assert!(driver.advance(Duration::from_millis(4999)).is_empty());
@@ -210,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_queued_next_leg_keeps_cruise_speed_and_continues() {
-        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        let mut driver = VirtualDriver::new(TrainID(1), speeds());
         driver.append_leg(leg());
         driver.append_leg(leg());
         // With a next leg, no slowing: 7 units at cruise, then straight on.
@@ -234,7 +243,7 @@ mod tests {
 
     #[test]
     fn a_reversal_leg_reports_its_marker_at_once_and_stops() {
-        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        let mut driver = VirtualDriver::new(TrainID(1), speeds());
         driver.append_leg(reversal());
         assert!(driver.is_moving());
         assert_eq!(driver.advance(Duration::from_millis(1)).len(), 1);
@@ -243,7 +252,7 @@ mod tests {
 
     #[test]
     fn a_reversal_leg_followed_by_a_leg_continues() {
-        let mut driver = VirtualDriver::new(TrainID(1), SpeedProfile::default());
+        let mut driver = VirtualDriver::new(TrainID(1), speeds());
         driver.append_leg(reversal());
         driver.append_leg(leg());
         let hits = driver.advance(Duration::from_secs(1));
