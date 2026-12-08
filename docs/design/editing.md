@@ -32,8 +32,9 @@ track the layout does not have, or asks for a block whose section is not a
 chain of at least two connected tracks, crosses a switch or shares a track with
 another block, is rejected, and so is a connection that would make a switch
 between two tracks of a block's section: the block and its configuration stay.
-It cascades: a command's changes include whatever keeps the layout valid after
-it. A connection that gives a track end its second branch adds that end's
+A run of tracks lays what it can: it leaves such a connection out and keeps the
+rest. It cascades: a command's changes include whatever keeps the layout valid
+after it. A connection that gives a track end its second branch adds that end's
 switch, and removing a connection that leaves a switch one branch removes the
 switch. Adding a block sets its endpoint markers where none sit. Removing a
 track removes its connections, its marker, and every block whose section runs

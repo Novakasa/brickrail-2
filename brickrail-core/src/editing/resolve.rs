@@ -172,29 +172,39 @@ impl Resolver {
                 self.push(LayoutChange::AddTrack(*track));
             }
         }
+        // A run lays what it can: a connection that would make a switch
+        // inside a block's section is left out, and the rest of the run
+        // stands.
         for conn in connections {
-            self.connect(conn)?;
+            if self.switch_in_block(conn).is_none() {
+                self.connect(conn);
+            }
         }
         Ok(())
     }
 
-    /// Adds a connection the layout does not have. A track end that has
-    /// several connections with it becomes a switch; where a block's section
-    /// crosses what would then be a branch of it, the connection is
-    /// rejected and the block stays.
-    fn connect(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
+    /// The switch a connection the layout does not have would make between
+    /// two tracks of a block's section, with that block: a track end the
+    /// connection would give a second branch, where a block's section
+    /// crosses the first.
+    fn switch_in_block(&self, conn: TrackConnectionID) -> Option<(SwitchID, BlockID)> {
         if self.layout.connections.contains(&conn) {
-            return Ok(());
+            return None;
         }
-        for end in [conn.track_a, conn.track_b] {
-            for branch in self.layout.branches(SwitchID(end)) {
-                if let Some(&block) = self.layout.blocks_crossing(branch).first() {
-                    return Err(Rejection::SwitchInBlock {
-                        switch: SwitchID(end),
-                        block,
-                    });
-                }
-            }
+        [conn.track_a, conn.track_b].into_iter().find_map(|end| {
+            let branches = self.layout.branches(SwitchID(end));
+            let crossed = branches
+                .into_iter()
+                .find_map(|branch| self.layout.blocks_crossing(branch).first().copied());
+            crossed.map(|block| (SwitchID(end), block))
+        })
+    }
+
+    /// Adds a connection the layout does not have. A track end that has
+    /// several connections with it becomes a switch.
+    fn connect(&mut self, conn: TrackConnectionID) {
+        if self.layout.connections.contains(&conn) {
+            return;
         }
         self.push(LayoutChange::AddConnection(conn));
         for end in [conn.track_a, conn.track_b] {
@@ -202,7 +212,6 @@ impl Resolver {
                 self.set(SwitchID(end), Some(SwitchData::default()));
             }
         }
-        Ok(())
     }
 
     /// Removes a connection. A switch left with a single connection goes
@@ -246,7 +255,11 @@ impl Resolver {
                 return Err(Rejection::UnknownTrack(directed.track));
             }
         }
-        self.connect(conn)
+        if let Some((switch, block)) = self.switch_in_block(conn) {
+            return Err(Rejection::SwitchInBlock { switch, block });
+        }
+        self.connect(conn);
+        Ok(())
     }
 
     fn remove_connection(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {

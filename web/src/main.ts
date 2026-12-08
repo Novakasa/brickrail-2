@@ -124,8 +124,42 @@ const screenPoint = (event: PointerEvent | WheelEvent): Point => [
 // let go: the layout stays put under the pointer while it pans.
 const PRIMARY = 1;
 const MIDDLE = 4;
-let gesture: { kind: "tool" | "pan"; last: Point } | null = null;
+let gesture: { kind: "tool" | "pan" | "pinch"; last: Point } | null = null;
+// Two fingers move the view whatever tool is active: the layout stays under
+// both, so spreading them zooms and moving them together pans. The second
+// finger takes back what the first had begun with the tool, and once two
+// have been down the tool gets nothing until all are lifted.
+const touches = new Map<number, Point>();
+let pinch: { centre: Point; spread: number } | null = null;
+function pinchNow(): { centre: Point; spread: number } | null {
+  const [a, b] = [...touches.values()];
+  if (!a || !b) return null;
+  return {
+    centre: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+    spread: Math.hypot(a[0] - b[0], a[1] - b[1]),
+  };
+}
+function touchLifted(event: PointerEvent): boolean {
+  touches.delete(event.pointerId);
+  if (gesture?.kind !== "pinch") return false;
+  pinch = pinchNow();
+  if (touches.size === 0) gesture = null;
+  render();
+  return true;
+}
 canvas.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "touch") {
+    touches.set(event.pointerId, screenPoint(event));
+    if (touches.size === 2) {
+      canvas.setPointerCapture(event.pointerId);
+      if (gesture?.kind === "tool") tools[active]?.cancel();
+      tools[active]?.hover(null);
+      gesture = { kind: "pinch", last: screenPoint(event) };
+      pinch = pinchNow();
+      render();
+      return;
+    }
+  }
   if (gesture || (event.button !== 0 && event.button !== 1)) return;
   // The middle button would otherwise start the browser's autoscroll.
   event.preventDefault();
@@ -141,6 +175,22 @@ canvas.addEventListener("mousedown", (event) => {
 });
 canvas.addEventListener("pointermove", (event) => {
   const point = screenPoint(event);
+  if (touches.has(event.pointerId)) touches.set(event.pointerId, point);
+  if (gesture?.kind === "pinch") {
+    const next = pinchNow();
+    if (pinch && next) {
+      viewport.pan(
+        next.centre[0] - pinch.centre[0],
+        next.centre[1] - pinch.centre[1],
+      );
+      if (pinch.spread > 0 && next.spread > 0) {
+        viewport.zoom(next.spread / pinch.spread, next.centre);
+      }
+      pinch = next;
+      render();
+    }
+    return;
+  }
   if (!gesture) {
     timed("input", () => tools[active]?.hover(viewport.toLayout(point)));
     render();
@@ -161,7 +211,8 @@ canvas.addEventListener("pointermove", (event) => {
   gesture.last = point;
   render();
 });
-canvas.addEventListener("pointerup", () => {
+canvas.addEventListener("pointerup", (event) => {
+  if (touchLifted(event)) return;
   if (gesture?.kind === "tool") timed("input", () => tools[active]?.up());
   gesture = null;
   render();
@@ -170,7 +221,8 @@ canvas.addEventListener("pointerleave", () => {
   tools[active]?.hover(null);
   render();
 });
-canvas.addEventListener("pointercancel", () => {
+canvas.addEventListener("pointercancel", (event) => {
+  if (touchLifted(event)) return;
   if (gesture?.kind === "tool") tools[active]?.cancel();
   gesture = null;
   render();

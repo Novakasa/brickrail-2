@@ -885,24 +885,26 @@ fn a_block_section_crosses_no_switch() {
     )));
 
     // A branch off the middle of a block would put a switch inside its
-    // section: it is refused, and the block and the layout stay as they are.
+    // section. Asked for by itself the connection is refused; a run of
+    // tracks lays what it can and leaves that connection out. The block
+    // stays either way.
+    let branch = track(2, 0, Orientation::NW);
+    let onward = track(2, 1, Orientation::SE);
+    client.must(LayoutCommand::AddTracks(vec![ew(1, 0), branch, onward]));
+    let inside = ew(1, 0).get_connection_to(branch).unwrap();
+    assert!(client.layout().tracks.contains(&branch));
+    assert!(!client.layout().connections.contains(&inside));
+    let beyond = branch.get_connection_to(onward).unwrap();
+    assert!(client.layout().connections.contains(&beyond));
     assert_eq!(
-        client.command(LayoutCommand::AddTracks(vec![
-            ew(1, 0),
-            track(2, 0, Orientation::NW),
-        ])),
+        client.command(LayoutCommand::AddConnection(inside)),
         Err(Rejection::SwitchInBlock {
             switch: SwitchID(east(1)),
             block: a
         })
     );
     assert!(client.layout().blocks.contains_key(&a));
-    assert!(
-        !client
-            .layout()
-            .tracks
-            .contains(&track(2, 0, Orientation::NW))
-    );
+    assert!(!client.layout().switches.contains_key(&SwitchID(east(1))));
     // A branch off a block's outer end leaves it alone.
     client.must(LayoutCommand::AddTracks(vec![
         ew(2, 0),

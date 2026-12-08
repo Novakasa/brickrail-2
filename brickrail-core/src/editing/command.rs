@@ -17,7 +17,8 @@ use crate::primitives::{
 pub enum LayoutCommand {
     /// Add a run of tracks, each connected to the one before it. Tracks the
     /// layout already has are kept; only the missing tracks and connections
-    /// are added. Rejected like the connections it adds.
+    /// are added, and a connection that would make a switch inside a block's
+    /// section is left out.
     AddTracks(Vec<TrackID>),
     /// Remove tracks, together with their connections, markers, and every
     /// block whose section runs through them.
