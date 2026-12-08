@@ -13,7 +13,7 @@ use brickrail_core::layout::strategy::{Policy, Strategy};
 use brickrail_core::layout::train::TrainData;
 use brickrail_core::layout::{ApplyError, Layout, LayoutChange};
 use brickrail_core::primitives::*;
-use brickrail_core::testing::{EditClient, ew, ns, straight_two_blocks, toward};
+use brickrail_core::testing::{EditClient, ew, ns, straight_two_blocks, toward, track};
 use brickrail_core::time::Duration;
 
 fn east(x: i32) -> DirectedTrackID {
@@ -792,4 +792,43 @@ fn removing_a_strategy_unassigns_it_from_every_train() {
 
     client.undo();
     assert_eq!(*client.layout(), before);
+}
+
+// ---- switches ------------------------------------------------------------
+
+#[test]
+fn a_track_end_is_a_switch_exactly_while_it_has_several_connections() {
+    let mut client = EditClient::new(Layout::default());
+    let diverging = track(1, 0, Orientation::NW);
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0)]));
+    assert!(client.layout().switches.is_empty());
+
+    // A second connection at the east end of (0,0) makes that end a switch.
+    let switch = SwitchID(east(0));
+    client.must(LayoutCommand::AddTracks(vec![ew(0, 0), diverging]));
+    assert_eq!(
+        client.layout().switches.keys().collect::<Vec<_>>(),
+        [&switch]
+    );
+    assert_eq!(client.layout().branches(switch).len(), 2);
+
+    // Undo and redo carry the switch with the connection.
+    client.undo();
+    assert!(client.layout().switches.is_empty());
+    client.redo();
+    assert!(client.layout().switches.contains_key(&switch));
+
+    // A third branch changes nothing about the entry; losing branches down
+    // to one takes it away.
+    client.must(LayoutCommand::AddTracks(vec![
+        ew(0, 0),
+        track(1, 0, Orientation::SW),
+    ]));
+    assert_eq!(client.layout().switches.len(), 1);
+    client.must(LayoutCommand::RemoveTracks(vec![diverging]));
+    assert!(client.layout().switches.contains_key(&switch));
+    client.must(LayoutCommand::RemoveConnection(
+        ew(0, 0).get_connection_to(ew(1, 0)).unwrap(),
+    ));
+    assert!(client.layout().switches.is_empty());
 }

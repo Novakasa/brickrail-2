@@ -27,9 +27,9 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-05 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | active | 2026-12-07 | Connection shapes, the layout view, the slots a pointer movement crosses, the stroke a drawing gesture lays, the track under a point and nearest-track picking exist; sections and interpolated train positions do not. | [architecture](design/architecture.md) |
-| Simulation (leg queue, position, state events) | active | 2026-12-05 | State events cover positions, legs, locks, plans and strategy runtime, so the mirror holds all of control state. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
+| Layout model and layout commands | active | 2026-12-08 | The layout holds destinations and strategies beside trains, with commands, cascades and boundary tests for each, and an entry per switch that follows the connections by cascade and has no configuration to set yet. | [editing](design/editing.md), [layout](design/layout.md) |
+| Editor geometry queries | active | 2026-12-08 | Connection shapes, the layout view with each connection marked set or not by the switch positions, the slots a pointer movement crosses, the stroke a drawing gesture lays, the track under a point and nearest-track picking exist; sections and interpolated train positions do not. | [architecture](design/architecture.md) |
+| Simulation (leg queue, position, state events) | active | 2026-12-08 | State events cover positions, legs, locks, switch positions, plans and strategy runtime, so the mirror holds all of control state; a switch is set by control command only. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-05 | Footprint locking and the commit at Approaching match the design; the deadlock and cost-bound questions are the next planner work. | [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
 | Virtual driver | active | 2026-11-25 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and skips reversal legs. | [train simulation](design/train-simulation.md) |
@@ -43,7 +43,7 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-07 | A Vite and TypeScript page draws the layout view on Canvas2D and edits it with experimental draw and erase tools through a host interface the browser implements; React panels wait until the gestures settle. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-08 | A Vite and TypeScript page draws the layout view on Canvas2D, switches at their default branch, and edits it with experimental draw and erase tools through a host interface the browser implements; React panels wait until the gestures settle. | [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-07 | Exposes the editor, the layout mirror and geometry queries with JSON across the boundary; the TypeScript types are written by hand. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
@@ -61,7 +61,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
 | 2026-11-25 | The textual forms of track and block IDs are the carried Debug forms with arrows; choose file-friendly IDs with the layout file format | Layout and persistent-state files |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
-| 2026-12-04 | Switches exist only as connection fan-out: no switch hardware configuration in the layout, no switch instruction in the driver, nothing for the editor to expose | Layout model and layout commands |
 | 2026-12-04 | Persistent state keys train positions by block ID, which edits re-key or remove; what happens to it when the layout changes is open | Layout and persistent-state files |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
@@ -81,3 +80,8 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-07 | The canvas is capped at 3 megapixels because Vivaldi (Chromium 156, hardware-accelerated canvas through ANGLE on OpenGL, Intel Arc with Mesa, Wayland at scale 1.5) stalled for up to 800 ms per frame presenting a 6.8 megapixel one while the page's own code took 2 ms; whether another browser or GPU backend stalls too, and whether the cap can rise or go, is open | Web UI |
 | 2026-12-07 | A pointer is on a track within a quarter cell of its chord, though the rail drawn follows the connections' arcs, which leave the chord near the slots; whether picking should follow the rail is open | Editor geometry queries |
 | 2026-12-08 | A wheel event counts as a mouse wheel when it is vertical only and a whole number of 120-unit notches in `wheelDeltaY`, and as a touchpad otherwise; a mouse with a smooth-scrolling wheel would pan instead of zoom, and a setting for it may be needed | Web UI |
+| 2026-12-08 | Switch motors: a switch's layout entry names its motors, and its position is derived from the motor positions when motors are assigned and BLE mode is active, set directly otherwise | BLE driver |
+| 2026-12-08 | The planner commits a leg without setting the switches on its way, and no driver instruction throws one; a train drives its leg whatever the switch positions say | Locking and planner |
+| 2026-12-08 | The web UI has no simulation, so it draws every switch at its default branch and cannot throw one; that comes with control mode in the browser | Web UI |
+| 2026-12-08 | A switch's default branch is the first in connection order; whether it should be the straight one is open | Layout model and layout commands |
+| 2026-12-08 | Switch positions are fresh with control state; whether they belong in persistent state beside train positions is open | Layout and persistent-state files |

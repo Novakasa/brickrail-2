@@ -6,10 +6,11 @@ use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
+use crate::layout::switch::SwitchData;
 use crate::layout::{
     DestinationError, Entry, Layout, LayoutChange, SectionError, Set, StrategyError,
 };
-use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID};
+use crate::primitives::{BlockID, DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID};
 
 use super::command::{LayoutCommand, Rejection};
 
@@ -169,11 +170,34 @@ impl Resolver {
             }
         }
         for conn in connections {
-            if !self.layout.connections.contains(&conn) {
-                self.push(LayoutChange::AddConnection(conn));
-            }
+            self.connect(conn);
         }
         Ok(())
+    }
+
+    /// Adds a connection the layout does not have. A track end that has
+    /// several connections with it becomes a switch.
+    fn connect(&mut self, conn: TrackConnectionID) {
+        if self.layout.connections.contains(&conn) {
+            return;
+        }
+        self.push(LayoutChange::AddConnection(conn));
+        for end in [conn.track_a, conn.track_b] {
+            if self.layout.branches(SwitchID(end)).len() > 1 {
+                self.set(SwitchID(end), Some(SwitchData::default()));
+            }
+        }
+    }
+
+    /// Removes a connection. A switch left with a single connection goes
+    /// first.
+    fn disconnect(&mut self, conn: TrackConnectionID) {
+        for end in [conn.track_a, conn.track_b] {
+            if self.layout.branches(SwitchID(end)).len() <= 2 {
+                self.set::<SwitchData>(SwitchID(end), None);
+            }
+        }
+        self.push(LayoutChange::RemoveConnection(conn));
     }
 
     fn remove_track(&mut self, track: TrackID) -> Result<(), Rejection> {
@@ -194,7 +218,7 @@ impl Resolver {
             .copied()
             .collect();
         for conn in connections {
-            self.push(LayoutChange::RemoveConnection(conn));
+            self.disconnect(conn);
         }
         self.push(LayoutChange::RemoveTrack(track));
         Ok(())
@@ -206,9 +230,7 @@ impl Resolver {
                 return Err(Rejection::UnknownTrack(directed.track));
             }
         }
-        if !self.layout.connections.contains(&conn) {
-            self.push(LayoutChange::AddConnection(conn));
-        }
+        self.connect(conn);
         Ok(())
     }
 
@@ -230,7 +252,7 @@ impl Resolver {
         for block in crossing {
             self.remove_block(block);
         }
-        self.push(LayoutChange::RemoveConnection(conn));
+        self.disconnect(conn);
         Ok(())
     }
 

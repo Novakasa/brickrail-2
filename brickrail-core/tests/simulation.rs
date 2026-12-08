@@ -716,3 +716,64 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
     );
     h.check_invariants();
 }
+
+// ---- switches ------------------------------------------------------------
+
+#[test]
+fn a_switch_is_set_by_command_unless_a_train_holds_its_track() {
+    let f = oval_with_siding();
+    let (top, siding, train) = (f.top, f.siding, f.train_1);
+    // Eastbound at (0,0) the oval goes on along the bottom or into the
+    // siding.
+    let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let mut h = Harness::new(f.layout);
+    let branches = h.sim.layout().branches(switch);
+    assert_eq!(branches.len(), 2);
+    assert_eq!(h.sim.switch_position(switch), Some(branches[0]));
+
+    let set = |h: &mut Harness, position| h.command(ControlCommand::SetSwitch { switch, position });
+    set(&mut h, branches[1]).unwrap();
+    assert_eq!(h.sim.switch_position(switch), Some(branches[1]));
+    assert_eq!(
+        h.events.last(),
+        Some(&StateEvent::SetSwitch {
+            switch,
+            position: branches[1]
+        })
+    );
+    // Setting it to where it is changes nothing.
+    let events = h.events.len();
+    set(&mut h, branches[1]).unwrap();
+    assert_eq!(h.events.len(), events);
+    h.check_invariants();
+
+    // Only a branch of the switch is a position, and only a switch has one.
+    let elsewhere = ew(3, 0).get_connection_to(ew(4, 0)).unwrap();
+    assert_eq!(
+        set(&mut h, elsewhere),
+        Err(CommandError::NotABranch {
+            switch,
+            position: elsewhere
+        })
+    );
+    let plain = SwitchID(toward(ew(3, 0), Cardinal::E));
+    assert_eq!(
+        h.command(ControlCommand::SetSwitch {
+            switch: plain,
+            position: elsewhere
+        }),
+        Err(CommandError::UnknownSwitch(plain))
+    );
+
+    // A train on its way over the switch holds it where it is.
+    place(&mut h, train, aligned_forward(top));
+    go_to(&mut h, train, Destination::block(siding));
+    assert!(!h.train(train).is_standing());
+    assert_eq!(
+        set(&mut h, branches[0]),
+        Err(CommandError::SwitchHeld { switch, by: train })
+    );
+    assert!(run_until_standing(&mut h, train));
+    set(&mut h, branches[0]).unwrap();
+    h.check_invariants();
+}

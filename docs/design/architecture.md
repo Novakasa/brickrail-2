@@ -48,8 +48,8 @@ flowchart TD
 ## Layout, state and modes
 
 The **layout** is everything the user authors: the [model of the physical
-track](layout.md), tracks, connections, markers and blocks, and the trains,
-destinations and strategies that run on it. It is a single human-readable,
+track](layout.md), tracks, connections, switches, markers and blocks, and the
+trains, destinations and strategies that run on it. It is a single human-readable,
 versioned file at a path the user chooses.
 
 **Persistent state** is what survives across runs but is not part of the
@@ -57,7 +57,8 @@ layout, chiefly where each train stands. It is a sibling file beside the
 layout: a cache, not a save file.
 
 **Control state** is the simulation's runtime state: where each train stands
-and what it has committed to, the lock table, the destination each train's
+and what it has committed to, the lock table, the position of each switch, the
+destination each train's
 plan serves or that it wanders, and whether its strategy runs and until when
 it dwells. It lives inside the simulation and is created fresh when control
 mode begins.

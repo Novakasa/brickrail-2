@@ -2,7 +2,8 @@
 
 The [layout](architecture.md) is what the user authors and the [train
 simulation](train-simulation.md) runs on: the model of the physical track,
-tracks, connections, markers and blocks, with the graphs derived from them,
+tracks, connections, switches, markers and blocks, with the graphs derived
+from them,
 and the trains, destinations and strategies that run on it. This file
 describes both; [editing](editing.md) describes how the layout changes.
 
@@ -52,15 +53,29 @@ radius, so continuous connections come in a handful of shapes. A portal has
 no shape and a fixed nominal length.
 
 Connections carry the layout's geometry: length is measured along them, from
-centre to centre, and they are what a renderer draws. A **switch** is a track
-end with several connections. Each branch is named by where its track leads
-from the shared slot, straight on, left or right, which is why orientations
-are few and bending is confined to connections.
+centre to centre, and they are what a renderer draws.
 
 Connections are identified by their two directed tracks, each pointing toward
 the other, with the pair normalized so that one connection has one identity.
 Together they form the **connection graph**, an undirected graph whose
 vertices are tracks, and every pathfinding structure is derived from it.
+
+## Switches
+
+A **switch** (code: `SwitchID`) is a track end with several connections, each
+of them one of its **branches**. Switches follow from the connections: a track
+end is a switch exactly while more than one connection leaves it, so a switch
+appears when a second connection joins a track end and goes when its branches
+fall to one. A switch is identified by its track end, the track directed
+toward it. Each branch is named by where its track leads from the shared slot,
+straight on, left or right, which is why orientations are few and bending is
+confined to connections.
+
+The layout holds an entry for every switch, carrying the switch's
+configuration. Which branch a switch is set to, its
+[position](train-simulation.md), is control state. A renderer shows it on the
+rail: of a switch's branches, only the one it is set to is drawn with the
+rail's inner part.
 
 ## Blocks on the grid
 

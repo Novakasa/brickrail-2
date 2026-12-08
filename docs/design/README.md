@@ -16,8 +16,9 @@ rewrite, never append. Spec: `driftless:design`.
   hosts, one web UI, and the files, modes, commands and events that connect
   them. ([architecture.md](architecture.md))
 - **Layout** — the grid of cells and layers, tracks and their orientations,
-  connections, the logical graph that pathfinding runs on, and the trains,
-  destinations and strategies that run on it. ([layout.md](layout.md))
+  connections and the switches they form, the logical graph that pathfinding
+  runs on, and the trains, destinations and strategies that run on it.
+  ([layout.md](layout.md))
 - **Layout editing** — layout commands resolved into primitive layout changes,
   the editor that holds the authoritative layout and its history, and the
   mirrors that follow it. ([editing.md](editing.md))

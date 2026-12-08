@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
 use crate::layout::destination::Destination;
+use crate::layout::switch::SwitchPositions;
 use crate::leg_progress::{LegProgress, Milestone};
 use crate::primitives::{DestinationID, LogicalBlockID, TrackID, TrainID};
 use crate::route::RouteLeg;
@@ -97,7 +98,8 @@ pub struct StrategyState {
 }
 
 /// Control state: the positions and leg queues of the placed trains, the
-/// lock table, where each train is going and how its strategy runs. Which
+/// lock table, the switch positions, where each train is going and how its
+/// strategy runs. Which
 /// trains exist, and which strategy each is assigned, is the layout's
 /// business.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -105,6 +107,9 @@ pub struct SimulationState {
     pub trains: BTreeMap<TrainID, TrainState>,
     /// The lock table: which train holds which track.
     pub locks: BTreeMap<TrackID, TrainID>,
+    /// The branch each switch that has been set is set to. A switch with no
+    /// entry is at its default branch.
+    pub switches: SwitchPositions,
     /// Where each placed train that has a destination is going.
     pub plans: BTreeMap<TrainID, Plan>,
     /// The strategy runtime of each train whose strategy has been started
@@ -239,6 +244,9 @@ impl SimulationState {
                 self.locks
                     .remove(track)
                     .ok_or(ApplyError::TrackNotHeld(*track))?;
+            }
+            StateEvent::SetSwitch { switch, position } => {
+                self.switches.insert(*switch, *position);
             }
             StateEvent::SetPlan { train, plan } => match plan {
                 Some(plan) => {

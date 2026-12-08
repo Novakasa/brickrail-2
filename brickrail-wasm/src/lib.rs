@@ -7,6 +7,7 @@
 
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{self, GestureEnd, SlotID};
+use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
 use glam::Vec2;
 use serde::Serialize;
@@ -94,9 +95,10 @@ impl LayoutMirror {
         Ok(LayoutMirror { layout })
     }
 
-    /// The layout as a renderer draws it: a `LayoutView`.
+    /// The layout as a renderer draws it: a `LayoutView`, with every switch
+    /// at its default branch.
     pub fn view(&self) -> String {
-        json(&self.layout.view())
+        json(&self.layout.view(&SwitchPositions::new()))
     }
 
     /// The `GestureEnd` at a point: its cell and the track under it, if any.

@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::state::{Plan, StrategyState};
-use crate::primitives::{LogicalBlockID, TrackID, TrainID};
+use crate::primitives::{LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID};
 use crate::route::RouteLeg;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -27,6 +27,11 @@ pub enum StateEvent {
     LockAcquired { track: TrackID, train: TrainID },
     /// A track's lock table entry was cleared.
     LockReleased { track: TrackID },
+    /// A switch is now set to `position`, one of its branches.
+    SetSwitch {
+        switch: SwitchID,
+        position: TrackConnectionID,
+    },
     /// A placed train's plan now serves `plan`'s destination, or the train
     /// has no plan.
     SetPlan { train: TrainID, plan: Option<Plan> },

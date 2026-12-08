@@ -16,8 +16,8 @@ changed in an inspector. A **batch** is a command made of commands that
 applies as a whole or not at all.
 
 A **layout change** is a primitive change to one entry of one of the layout's
-collections: a track or connection added or removed, or a marker, block,
-train, destination or strategy set from a previous value to a next one. A
+collections: a track or connection added or removed, or a switch, marker,
+block, train, destination or strategy set from a previous value to a next one. A
 change carries both values, so each change has an inverse that is itself a
 change. Layout changes are the only way the layout changes. They play for the
 layout the role [state events](architecture.md) play for simulation
@@ -30,7 +30,9 @@ or rejects it with the reason. Resolution is a pure function of the layout and
 the command and has no state of its own. It validates: a command that names a
 track the layout does not have, or asks for a block whose section is not a
 chain of connected tracks, is rejected. It cascades: a command's changes
-include whatever keeps the layout valid after it. Adding a block sets its
+include whatever keeps the layout valid after it. A connection that gives a
+track end its second branch adds that end's switch, and removing a connection
+that leaves a switch one branch removes the switch. Adding a block sets its
 endpoint markers where none sit. Removing a track removes its connections, its
 marker, and every block whose section runs through it. Removing a block takes
 it out of every destination that names it, and a strategy loses the
@@ -73,15 +75,15 @@ take. Before anything is applied the host resolves the command, a query, and
 asks the simulation whether it can take the resolved changes, another query.
 The simulation takes changes to trains, destinations and strategies, except
 the removal of a train that stands on the layout, and refuses changes to
-tracks, connections, markers and blocks, which its leg graph, lock table and
-committed legs are built on. The answer thus depends on the simulation's state
-as well as on the changes. A refused command is rejected with the reason. An
-accepted one is applied by the editor, then by the simulation, whose reaction
-produces state events like any other input. Clients receive the layout changes
-before the state events, so an event never names something a client has not
-yet seen. The host that owns the editor and runs the simulation does this as
-one sequence, so the editor, the simulation and every mirror stay in step
-without ever rolling back.
+tracks, connections, switches, markers and blocks, which its leg graph, lock
+table and committed legs are built on. The answer thus depends on the
+simulation's state as well as on the changes. A refused command is rejected
+with the reason. An accepted one is applied by the editor, then by the
+simulation, whose reaction produces state events like any other input.
+Clients receive the layout changes before the state events, so an event never
+names something a client has not yet seen. The host that owns the editor and
+runs the simulation does this as one sequence, so the editor, the simulation
+and every mirror stay in step without ever rolling back.
 
 ## History
 
@@ -102,7 +104,8 @@ history, shared by every client editing it.
 
 ## Identity under edit
 
-Tracks, connections, markers and blocks are identified by where they sit, so
+Tracks, connections, switches, markers and blocks are identified by where they
+sit, so
 nothing in the layout moves. Relocating tracks is their removal and
 re-addition, together with the connections, markers and blocks that depended
 on them.

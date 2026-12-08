@@ -459,6 +459,52 @@ impl<'de> Deserialize<'de> for BlockID {
     }
 }
 
+/// Identifies a switch by the track end its branches leave from: the track
+/// directed toward that end. Serializes as a string, `<track>><cardinal>`,
+/// so it can key a map.
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct SwitchID(pub DirectedTrackID);
+
+impl fmt::Display for SwitchID {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}>{:?}", self.0.track, self.0.to_cardinal())
+    }
+}
+
+impl FromStr for SwitchID {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let invalid = || format!("invalid switch id: {s}");
+        let (track, cardinal) = s.rsplit_once('>').ok_or_else(invalid)?;
+        let cardinal = match cardinal {
+            "N" => Cardinal::N,
+            "S" => Cardinal::S,
+            "E" => Cardinal::E,
+            "W" => Cardinal::W,
+            _ => return Err(invalid()),
+        };
+        let track: TrackID = track.parse()?;
+        track
+            .get_directed_to(cardinal)
+            .map(SwitchID)
+            .ok_or_else(invalid)
+    }
+}
+
+impl Serialize for SwitchID {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for SwitchID {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::from_str(&s).map_err(serde::de::Error::custom)
+    }
+}
+
 /// Travel direction through a block relative to its stored section direction.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum BlockDirection {
@@ -573,6 +619,18 @@ mod tests {
         let b = TrackID::new(CellID::new(0, 0, 0), Orientation::EW);
         let id = BlockID::new(a, b);
         assert_eq!(id, id.to_string().parse().unwrap());
+    }
+
+    #[test]
+    fn switch_id_round_trips_through_its_string_form() {
+        let track = TrackID::new(CellID::new(3, -2, 1), Orientation::SW);
+        for cardinal in [Cardinal::S, Cardinal::W] {
+            let id = SwitchID(track.get_directed_to(cardinal).unwrap());
+            assert_eq!(id, id.to_string().parse().unwrap());
+        }
+        // A track has no end at a side it does not reach.
+        let north = format!("{track}>N");
+        assert!(north.parse::<SwitchID>().is_err());
     }
 
     #[test]

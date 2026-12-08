@@ -47,6 +47,6 @@ export type ConnectionShape = {
 
 export type LayoutView = {
   tracks: { id: TrackID; centre: Point; ends: [Point, Point] }[];
-  connections: { id: unknown; shape: ConnectionShape | null }[];
+  connections: { id: unknown; shape: ConnectionShape | null; set: boolean }[];
   dead_ends: { track: TrackID; slot: SlotID; from: Point; to: Point }[];
 };

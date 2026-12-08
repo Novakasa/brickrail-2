@@ -21,7 +21,7 @@ use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
 use crate::layout::{Layout, LayoutChange, Set};
 use crate::leg_graph::LegGraph;
-use crate::primitives::{BlockID, LogicalBlockID, TrackID, TrainID};
+use crate::primitives::{BlockID, LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID};
 use crate::time::Time;
 
 /// What one input produced: the state events to apply and broadcast, the
@@ -50,6 +50,12 @@ pub enum ControlCommand {
     },
     /// Drop a train's plan. Legs already committed are still driven.
     ClearDestination { train: TrainID },
+    /// Set a switch to one of its branches. A switch on a track a train
+    /// holds stays as it is.
+    SetSwitch {
+        switch: SwitchID,
+        position: TrackConnectionID,
+    },
     /// Let the train's assigned strategy assign destinations.
     StartStrategy { train: TrainID },
     /// Stop the train's assigned strategy from assigning destinations. The
@@ -69,6 +75,17 @@ pub enum CommandError {
         by: TrainID,
     },
     Unreachable,
+    UnknownSwitch(SwitchID),
+    /// The position is none of the switch's branches.
+    NotABranch {
+        switch: SwitchID,
+        position: TrackConnectionID,
+    },
+    /// The switch's track is held by a train.
+    SwitchHeld {
+        switch: SwitchID,
+        by: TrainID,
+    },
     /// The train has no strategy assigned in the layout.
     NoStrategy(TrainID),
 }
@@ -85,7 +102,7 @@ pub enum MarkerHitError {
 /// Why the simulation cannot take a layout change while it runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChangeRefusal {
-    /// A change to tracks, connections, markers or blocks, which the leg
+    /// A change to tracks, connections, switches, markers or blocks, which the leg
     /// graph, the lock table and every committed leg are built on.
     Structural(Box<LayoutChange>),
     /// Removing a train that stands on the layout.
@@ -125,6 +142,12 @@ impl Simulation {
     /// snapshot.
     pub fn state(&self) -> &SimulationState {
         &self.state
+    }
+
+    /// The branch a switch is set to; `None` for no switch of the layout.
+    pub fn switch_position(&self, switch: SwitchID) -> Option<TrackConnectionID> {
+        self.layout.switches.get(&switch)?;
+        Layout::switch_position(switch, &self.layout.branches(switch), &self.state.switches)
     }
 
     /// Where a placed train is going, if it has a destination.
@@ -187,6 +210,20 @@ impl Simulation {
             ControlCommand::ClearDestination { train } => {
                 self.train(train)?;
                 self.set_plan(train, None, &mut out);
+            }
+            ControlCommand::SetSwitch { switch, position } => {
+                if !self.layout.switches.contains_key(&switch) {
+                    return Err(CommandError::UnknownSwitch(switch));
+                }
+                if !self.layout.branches(switch).contains(&position) {
+                    return Err(CommandError::NotABranch { switch, position });
+                }
+                if let Some(&by) = self.state.locks.get(&switch.0.track) {
+                    return Err(CommandError::SwitchHeld { switch, by });
+                }
+                if self.switch_position(switch) != Some(position) {
+                    self.emit(&mut out, StateEvent::SetSwitch { switch, position });
+                }
             }
             ControlCommand::StartStrategy { train } => {
                 self.train(train)?;
@@ -257,8 +294,8 @@ impl Simulation {
     }
 
     /// Whether the simulation can take `changes` while it runs: a query,
-    /// nothing changes. Changes to tracks, connections, markers and blocks
-    /// are refused, and so is removing a placed train; changes to trains,
+    /// nothing changes. Changes to tracks, connections, switches, markers and
+    /// blocks are refused, and so is removing a placed train; changes to trains,
     /// destinations and strategies are taken.
     pub fn can_take(&self, changes: &[LayoutChange]) -> Result<(), ChangeRefusal> {
         for change in changes {
@@ -267,6 +304,7 @@ impl Simulation {
                 | LayoutChange::RemoveTrack(_)
                 | LayoutChange::AddConnection(_)
                 | LayoutChange::RemoveConnection(_)
+                | LayoutChange::SetSwitch(_)
                 | LayoutChange::SetMarker(_)
                 | LayoutChange::SetBlock(_) => {
                     return Err(ChangeRefusal::Structural(Box::new(change.clone())));

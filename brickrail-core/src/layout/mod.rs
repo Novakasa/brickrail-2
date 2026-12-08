@@ -8,6 +8,7 @@ pub mod destination;
 pub mod logical_graph;
 pub mod marker;
 pub mod strategy;
+pub mod switch;
 pub mod train;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedTrackID, Facing, LogicalBlockID,
-    LogicalTrackID, StrategyID, TrackConnectionID, TrackID, TrainID,
+    LogicalTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
 };
 pub use change::{ApplyError, Entry, LayoutChange, Set};
 
@@ -26,11 +27,12 @@ use destination::Destination;
 use logical_graph::{LogicalGraph, build_logical_graph};
 use marker::MarkerData;
 use strategy::Strategy;
+use switch::{SwitchData, SwitchPositions};
 use train::TrainData;
 
 /// Everything the user authors: the model of the physical track, tracks,
-/// connections, markers and blocks, and the trains, destinations and
-/// strategies that run on it.
+/// connections, switches, markers and blocks, and the trains, destinations
+/// and strategies that run on it.
 ///
 /// All collections are ordered so that every derived structure and every
 /// iteration over the layout is deterministic.
@@ -38,6 +40,8 @@ use train::TrainData;
 pub struct Layout {
     pub tracks: BTreeSet<TrackID>,
     pub connections: BTreeSet<TrackConnectionID>,
+    /// One entry for every track end with several connections.
+    pub switches: BTreeMap<SwitchID, SwitchData>,
     pub markers: BTreeMap<TrackID, MarkerData>,
     pub blocks: BTreeMap<BlockID, BlockData>,
     pub trains: BTreeMap<TrainID, TrainData>,
@@ -114,6 +118,10 @@ impl From<StrategyError> for LayoutError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidLayout {
     ConnectionWithoutTrack(TrackConnectionID, TrackID),
+    /// A switch entry on a track end with fewer than two connections.
+    SwitchWithoutBranches(SwitchID),
+    /// A track end with several connections and no switch entry.
+    BranchesWithoutSwitch(SwitchID),
     MarkerWithoutTrack(TrackID),
     /// The section is empty or not a chain of existing, connected tracks.
     BlockSection(BlockID),
@@ -131,7 +139,8 @@ impl Layout {
         self.tracks.insert(track);
     }
 
-    /// Adds a connection; both tracks must exist.
+    /// Adds a connection; both tracks must exist. A track end that now has
+    /// several connections becomes a switch.
     pub fn add_connection(&mut self, conn: TrackConnectionID) -> Result<(), LayoutError> {
         for directed in [conn.track_a, conn.track_b] {
             if !self.tracks.contains(&directed.track) {
@@ -139,7 +148,54 @@ impl Layout {
             }
         }
         self.connections.insert(conn);
+        for end in [conn.track_a, conn.track_b] {
+            if self.branches(SwitchID(end)).len() > 1 {
+                self.switches.entry(SwitchID(end)).or_default();
+            }
+        }
         Ok(())
+    }
+
+    /// The connections that leave the track end a switch is identified by,
+    /// in a fixed order: the switch's branches when there are several.
+    pub fn branches(&self, switch: SwitchID) -> Vec<TrackConnectionID> {
+        self.connections
+            .iter()
+            .filter(|conn| conn.track_a == switch.0 || conn.track_b == switch.0)
+            .copied()
+            .collect()
+    }
+
+    /// The connections that leave each track end that has any.
+    pub fn branches_by_end(&self) -> BTreeMap<SwitchID, Vec<TrackConnectionID>> {
+        let mut by_end: BTreeMap<SwitchID, Vec<TrackConnectionID>> = BTreeMap::new();
+        for conn in &self.connections {
+            by_end
+                .entry(SwitchID(conn.track_a))
+                .or_default()
+                .push(*conn);
+            if conn.track_b != conn.track_a {
+                by_end
+                    .entry(SwitchID(conn.track_b))
+                    .or_default()
+                    .push(*conn);
+            }
+        }
+        by_end
+    }
+
+    /// The branch a switch is set to under `positions`: its entry there if
+    /// that is one of `branches`, and the default, the first branch, if not.
+    pub fn switch_position(
+        switch: SwitchID,
+        branches: &[TrackConnectionID],
+        positions: &SwitchPositions,
+    ) -> Option<TrackConnectionID> {
+        positions
+            .get(&switch)
+            .filter(|position| branches.contains(position))
+            .or(branches.first())
+            .copied()
     }
 
     /// Adds a track and connects it to the given neighbour; both must sit
@@ -198,7 +254,8 @@ impl Layout {
     }
 
     /// Checks the invariants every layout the editor emits satisfies:
-    /// connections and markers sit on existing tracks, every block's section
+    /// connections and markers sit on existing tracks, the switches are the
+    /// track ends with several connections, every block's section
     /// is a chain of connected tracks that names the block, every block
     /// endpoint carries a marker, and destinations, schedules and train
     /// assignments name only what exists.
@@ -208,6 +265,17 @@ impl Layout {
                 if !self.tracks.contains(&directed.track) {
                     return Err(InvalidLayout::ConnectionWithoutTrack(*conn, directed.track));
                 }
+            }
+        }
+        let branches = self.branches_by_end();
+        for switch in self.switches.keys() {
+            if branches.get(switch).is_none_or(|b| b.len() < 2) {
+                return Err(InvalidLayout::SwitchWithoutBranches(*switch));
+            }
+        }
+        for (end, branches) in &branches {
+            if branches.len() > 1 && !self.switches.contains_key(end) {
+                return Err(InvalidLayout::BranchesWithoutSwitch(*end));
             }
         }
         for track in self.markers.keys() {

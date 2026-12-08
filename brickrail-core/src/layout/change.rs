@@ -11,8 +11,11 @@ use super::block::BlockData;
 use super::destination::Destination;
 use super::marker::MarkerData;
 use super::strategy::Strategy;
+use super::switch::SwitchData;
 use super::train::TrainData;
-use crate::primitives::{BlockID, DestinationID, StrategyID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{
+    BlockID, DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
+};
 
 /// One entry of a keyed collection set from a previous value to a next one;
 /// `None` is no entry.
@@ -64,6 +67,7 @@ macro_rules! entry {
     };
 }
 
+entry!(SwitchData, SwitchID, switches, SetSwitch, SwitchMismatch);
 entry!(MarkerData, TrackID, markers, SetMarker, MarkerMismatch);
 entry!(BlockData, BlockID, blocks, SetBlock, BlockMismatch);
 entry!(TrainData, TrainID, trains, SetTrain, TrainMismatch);
@@ -91,6 +95,7 @@ pub enum LayoutChange {
     RemoveTrack(TrackID),
     AddConnection(TrackConnectionID),
     RemoveConnection(TrackConnectionID),
+    SetSwitch(Set<SwitchID, SwitchData>),
     SetMarker(Set<TrackID, MarkerData>),
     SetBlock(Set<BlockID, BlockData>),
     SetTrain(Set<TrainID, TrainData>),
@@ -106,6 +111,7 @@ impl LayoutChange {
             LayoutChange::RemoveTrack(track) => LayoutChange::AddTrack(*track),
             LayoutChange::AddConnection(conn) => LayoutChange::RemoveConnection(*conn),
             LayoutChange::RemoveConnection(conn) => LayoutChange::AddConnection(*conn),
+            LayoutChange::SetSwitch(set) => LayoutChange::SetSwitch(set.inverse()),
             LayoutChange::SetMarker(set) => LayoutChange::SetMarker(set.inverse()),
             LayoutChange::SetBlock(set) => LayoutChange::SetBlock(set.inverse()),
             LayoutChange::SetTrain(set) => LayoutChange::SetTrain(set.inverse()),
@@ -128,6 +134,8 @@ pub enum ApplyError {
     UnknownTrack(TrackID),
     ConnectionExists(TrackConnectionID),
     UnknownConnection(TrackConnectionID),
+    /// The switch entry is not the change's `from`.
+    SwitchMismatch(SwitchID),
     /// The marker on the track is not the change's `from`.
     MarkerMismatch(TrackID),
     /// The block entry is not the change's `from`.
@@ -167,6 +175,7 @@ impl Layout {
                     return Err(ApplyError::UnknownConnection(*conn));
                 }
             }
+            LayoutChange::SetSwitch(set) => self.apply_set(set)?,
             LayoutChange::SetMarker(set) => self.apply_set(set)?,
             LayoutChange::SetBlock(set) => self.apply_set(set)?,
             LayoutChange::SetTrain(set) => self.apply_set(set)?,

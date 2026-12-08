@@ -111,16 +111,20 @@ export function draw(
 
   // Connections are the rail: an outer part, and an inner part over it. All
   // outer parts go below all inner ones, so that where connections share a
-  // track, as at a switch, their inner parts run into one another with no
-  // outer edge between them.
+  // track their inner parts run into one another with no outer edge between
+  // them. A switch shows where it is set by its inner part: the branch it is
+  // set to has one, the others are outer part only.
   const rail = new Path2D();
-  for (const { shape } of view.connections) {
+  const inner = new Path2D();
+  for (const { shape, set } of view.connections) {
     if (!shape) continue;
-    rail.moveTo(...shape.from);
-    if (shape.radius > 0) {
-      rail.arcTo(...shape.corner, ...shape.to, shape.radius);
+    for (const path of set ? [rail, inner] : [rail]) {
+      path.moveTo(...shape.from);
+      if (shape.radius > 0) {
+        path.arcTo(...shape.corner, ...shape.to, shape.radius);
+      }
+      path.lineTo(...shape.to);
     }
-    rail.lineTo(...shape.to);
   }
   // A track end with no connection: a short piece of rail, cut off square
   // at a buffer stop, a bar across it.
@@ -137,18 +141,18 @@ export function draw(
     stops.moveTo(to[0] + across[0], to[1] + across[1]);
     stops.lineTo(to[0] - across[0], to[1] - across[1]);
   }
-  const strokeRail = () => {
+  const strokeRail = (connections: Path2D) => {
     ctx.lineCap = "round";
-    ctx.stroke(rail);
+    ctx.stroke(connections);
     ctx.lineCap = "butt";
     ctx.stroke(stubs);
   };
   ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.24;
-  strokeRail();
+  strokeRail(rail);
   ctx.strokeStyle = "#a9a497";
   ctx.lineWidth = 0.1;
-  strokeRail();
+  strokeRail(inner);
   ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);

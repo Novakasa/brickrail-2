@@ -339,6 +339,14 @@ destination, or sends it wandering again, once its dwell at the previous stop
 ends. When the strategy a train follows changes, the new one starts afresh;
 whether it runs, and the train's current plan, are kept.
 
+## Switch Positions
+
+A switch's **position** is the branch it is set to: the branch a train
+leaving the switch's track end takes. Every switch has a position at all
+times; until it is first set, that is the switch's default branch. The
+position is set directly, on request, to any of the switch's branches. A
+switch whose track a train holds keeps its position.
+
 ## Train Driver
 
 The **train driver** bridges the simulation and the physical or simulated

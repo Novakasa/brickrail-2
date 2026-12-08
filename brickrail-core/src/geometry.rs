@@ -7,6 +7,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::layout::Layout;
+use crate::layout::switch::SwitchPositions;
 use crate::primitives::{Cardinal, CellID, Orientation, TrackConnectionID, TrackID};
 
 pub type Point = [f32; 2];
@@ -286,6 +287,9 @@ pub struct TrackView {
 pub struct ConnectionView {
     pub id: TrackConnectionID,
     pub shape: Option<ConnectionShape>,
+    /// Whether a train can pass: every switch the connection is a branch of
+    /// is set to it. Always so for a connection that is no switch's branch.
+    pub set: bool,
 }
 
 /// How far a dead end's rail runs from its track's centre.
@@ -311,7 +315,20 @@ pub struct LayoutView {
 }
 
 impl Layout {
-    pub fn view(&self) -> LayoutView {
+    /// The layout as a renderer draws it, with its switches set as
+    /// `positions` has them.
+    pub fn view(&self, positions: &SwitchPositions) -> LayoutView {
+        let branches = self.branches_by_end();
+        let unset: Vec<TrackConnectionID> = branches
+            .iter()
+            .flat_map(|(&switch, branches)| {
+                let position = Layout::switch_position(switch, branches, positions);
+                branches
+                    .iter()
+                    .copied()
+                    .filter(move |&branch| Some(branch) != position)
+            })
+            .collect();
         let connected: Vec<(TrackID, Cardinal)> = self
             .connections
             .iter()
@@ -357,6 +374,7 @@ impl Layout {
                 .map(|&id| ConnectionView {
                     id,
                     shape: connection_shape(id),
+                    set: !unset.contains(&id),
                 })
                 .collect(),
         }
@@ -404,6 +422,7 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::primitives::SwitchID;
     use crate::testing::{ew, ns, track};
 
     #[test]
@@ -619,7 +638,7 @@ mod tests {
 
         // The two ends that meet are connected; the outer two are not, and
         // each runs a quarter cell from its track's centre toward its slot.
-        let dead_ends = layout.view().dead_ends;
+        let dead_ends = layout.view(&SwitchPositions::new()).dead_ends;
         assert_eq!(dead_ends.len(), 2);
         assert!(dead_ends.contains(&DeadEnd {
             track: ew(0, 0),
@@ -633,6 +652,43 @@ mod tests {
             .find(|end| end.from == [0.75, 0.25])
             .unwrap();
         assert!((Vec2::from(north.to) - Vec2::new(0.75 + along, 0.25 + along)).length() < 1e-5);
+    }
+
+    #[test]
+    fn a_switch_sets_one_of_its_branches() {
+        // A straight that goes on east or turns off north-east, and beyond
+        // the straight branch a plain connection.
+        let mut layout = Layout::default();
+        let straight = ew(1, 0);
+        let diverging = track(1, 0, Orientation::NW);
+        for track in [ew(0, 0), straight, diverging, ew(2, 0)] {
+            layout.add_track(track);
+        }
+        let on = ew(0, 0).get_connection_to(straight).unwrap();
+        let off = ew(0, 0).get_connection_to(diverging).unwrap();
+        let plain = straight.get_connection_to(ew(2, 0)).unwrap();
+        for conn in [on, off, plain] {
+            layout.add_connection(conn).unwrap();
+        }
+        let switch = SwitchID(crate::testing::toward(ew(0, 0), Cardinal::E));
+        assert_eq!(layout.switches.keys().collect::<Vec<_>>(), [&switch]);
+
+        let set = |positions: &SwitchPositions| -> Vec<TrackConnectionID> {
+            let view = layout.view(positions);
+            let set = view.connections.iter().filter(|conn| conn.set);
+            set.map(|conn| conn.id).collect()
+        };
+        // Until it is set a switch is at its first branch.
+        let first = layout.branches(switch)[0];
+        let other = if first == on { off } else { on };
+        let mut positions = SwitchPositions::new();
+        assert!(set(&positions).contains(&first) && !set(&positions).contains(&other));
+        assert!(set(&positions).contains(&plain));
+        positions.insert(switch, other);
+        assert!(set(&positions).contains(&other) && !set(&positions).contains(&first));
+        // A position that is no branch of the switch leaves it at its first.
+        positions.insert(switch, plain);
+        assert!(set(&positions).contains(&first) && !set(&positions).contains(&other));
     }
 
     #[test]
