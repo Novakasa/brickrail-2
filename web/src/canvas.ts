@@ -211,6 +211,8 @@ const BAND_LIGHTNESS: Record<TrainLook, [held: number, stretch: number]> = {
   selected: [74, 52],
 };
 const INK = "#2b2b2b";
+/** How wide a block's band is under the rail. */
+const BLOCK_WIDTH = 0.56;
 
 /**
  * What control state says of each train, as bands in the train's colour
@@ -222,6 +224,9 @@ const INK = "#2b2b2b";
  * stronger still, its stretch edged in ink: the mark is one of contrast, so
  * it reads against a train of any colour, and it takes no more room. Marked
  * trains are painted last, over the others.
+ *
+ * A train that stands with a plan is waiting for its way to come free, and
+ * its stretch is barred to tell it from one that stands with nowhere to go.
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
@@ -246,10 +251,71 @@ function drawHeld(
     }
     ctx.strokeStyle = trainColor(train.id, BAND_LIGHTNESS[look][1]);
     strokeRails(ctx, train.stretch);
+    if (!train.driving && train.destination) {
+      // Bars across the band, which show as ticks to either side of the rail.
+      ctx.lineCap = "butt";
+      ctx.strokeStyle = trainColor(train.id, BAND_LIGHTNESS[look][1] - 30);
+      ctx.setLineDash(WAITING_BARS);
+      strokeRails(ctx, train.stretch);
+      ctx.setLineDash([]);
+      ctx.lineCap = "round";
+    }
     ctx.lineWidth = STRETCH_WIDTH;
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
+}
+
+/** The bars across the stretch of a train that waits: bar and gap. */
+const WAITING_BARS = [0.05, 0.11];
+/** How far beyond a block's band the mark of a destination reaches. */
+const GOAL_RIM = 0.09;
+/** The dashes of that mark, along the block: dash and gap. */
+const GOAL_DASH = 0.14;
+/** How many trains' dashes fit beside one another round one block. */
+const GOAL_PHASES = 3;
+
+/**
+ * Where each train's plan leads: every block of its destination carries a
+ * broken rim in the train's colour, as the marker a train awaits carries a
+ * broken ring. Painted before the blocks, whose bands cover all but the rim.
+ * Trains that want the same block have their dashes side by side, up to
+ * three of them.
+ */
+function drawGoals(
+  ctx: CanvasRenderingContext2D,
+  view: LayoutView,
+  control: ControlView,
+  looks: Map<number, TrainLook>,
+) {
+  ctx.lineWidth = BLOCK_WIDTH + 2 * GOAL_RIM;
+  ctx.setLineDash([GOAL_DASH, GOAL_DASH * (GOAL_PHASES - 1)]);
+  for (const train of control.trains) {
+    if (!train.destination) continue;
+    const look = looks.get(train.id) ?? "plain";
+    ctx.strokeStyle = trainColor(train.id, look === "plain" ? 45 : 32);
+    ctx.lineDashOffset = (train.id % GOAL_PHASES) * GOAL_DASH;
+    ctx.beginPath();
+    for (const block of view.blocks) {
+      if (!train.destination.includes(block.id)) continue;
+      let at: Point | null = null;
+      for (const shape of block.rail) {
+        // One line through the block where its rail has no gap, so that the
+        // dashes run on evenly.
+        if (!at || at[0] !== shape.from[0] || at[1] !== shape.from[1]) {
+          ctx.moveTo(...shape.from);
+        }
+        if (shape.radius > 0) {
+          ctx.arcTo(...shape.corner, ...shape.to, shape.radius);
+        }
+        ctx.lineTo(...shape.to);
+        at = shape.to;
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
 }
 
 /** About how far apart the chevrons of a route are, along the rail. */
@@ -422,11 +488,13 @@ export function draw(
 
   drawRemoved(ctx, removed, true);
   drawRims(ctx, view, highlights, true, !control);
+  const looks = trainLooks(highlights);
+  if (control) drawGoals(ctx, view, control, looks);
 
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
   ctx.strokeStyle = "#8ea6b4";
-  ctx.lineWidth = 0.56;
+  ctx.lineWidth = BLOCK_WIDTH;
   ctx.lineCap = "round";
   ctx.beginPath();
   for (const block of view.blocks) {
@@ -441,7 +509,6 @@ export function draw(
   ctx.stroke();
   ctx.lineCap = "butt";
 
-  const looks = trainLooks(highlights);
   if (control) drawHeld(ctx, control, looks);
 
   drawRemoved(ctx, removed, false);
