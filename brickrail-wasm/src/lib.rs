@@ -440,7 +440,7 @@ mod tests {
             .unwrap();
         let driving = value(&mirror.control_view(&state));
         assert_eq!(driving["trains"][0]["driving"], true);
-        assert_eq!(driving["trains"][0]["range"].as_array().unwrap().len(), 1);
+        assert_eq!(driving["trains"][0]["stretch"].as_array().unwrap().len(), 1);
         assert!(outcome["wake_at"].is_number());
 
         // A track change is refused while control runs, and the mirror can

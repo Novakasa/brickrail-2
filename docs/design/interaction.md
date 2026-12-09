@@ -27,7 +27,10 @@ only how a shape is styled.
 - A switch's lies around the track end that identifies it.
 - An open end's lies at the end of its track's rail.
 - A block's is a wider band around its whole section.
-- A train's is a capsule beside its home block.
+- A train's is a capsule beside its home block. While control runs it is also
+  the stretch of rail the train is in, as wide as the band drawn for it: the
+  whole section of its block while it stands, and from the last marker its
+  sensor passed to the one it awaits while it drives.
 
 Elements lie in **element order**, from the bottom: block, track, portal, switch
 and open end, marker, train. They are drawn in that order, so a smaller element

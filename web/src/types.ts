@@ -237,12 +237,17 @@ export type TrainControl = {
   /** The rail between the tracks the train holds. */
   held: Rail[];
   /**
-   * Where the sensor of a driving train is: from the last marker it passed
-   * to the one whose hit comes next.
+   * The stretch of rail the train is in: the whole section of its block
+   * while it stands, and while it drives the rail from the last marker its
+   * sensor passed to the one whose hit comes next.
    */
-  range: Rail[];
-  /** The body of a standing train on the rail, from its sensor's end. */
-  body: Rail | null;
+  stretch: Rail[];
+  /** The marker the sensor passed last: the one a standing train stopped past. */
+  passed: Point | null;
+  /** The sensor as it is marked: a little past that marker, the way the train travels. */
+  sensor: Point | null;
+  /** The marker whose hit a driving train awaits next. */
+  awaited: Point | null;
   /** The blocks the train's plan leads to, if it has one. */
   destination: BlockID[] | null;
   has_strategy: boolean;

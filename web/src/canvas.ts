@@ -137,17 +137,21 @@ function drawHomeTrain(
  * another's rims where they meet, so one line runs around them all. An
  * element with no drawing of its own, a switch or an open end, shows as its
  * whole shape. Blocks lie under everything else and are rimmed before the
- * rest: `blocks` says which of the two to do.
+ * rest: `blocks` says which of the two to do. While control runs a train
+ * is marked by how strongly it is drawn and has no rim: `trains` says
+ * whether trains get one.
  */
 function drawRims(
   ctx: CanvasRenderingContext2D,
   view: LayoutView,
   highlights: Highlight[],
   blocks: boolean,
+  trains: boolean,
 ) {
   const roles = new Map<string, Set<Role>>();
   for (const { element, role } of highlights) {
     if ("Block" in element !== blocks) continue;
+    if ("Train" in element && !trains) continue;
     const key = JSON.stringify(element);
     roles.set(key, (roles.get(key) ?? new Set()).add(role));
   }
@@ -177,27 +181,112 @@ function strokeRails(ctx: CanvasRenderingContext2D, rails: Rail[]) {
   ctx.stroke();
 }
 
+/** How a train is marked while control runs. */
+type TrainLook = "plain" | "hovered" | "selected";
+
+/** The look of each train that is hovered or selected, by its id. */
+function trainLooks(highlights: Highlight[]): Map<number, TrainLook> {
+  const looks = new Map<number, TrainLook>();
+  for (const { element, role } of highlights) {
+    if (!("Train" in element)) continue;
+    if (role === "selected") looks.set(element.Train, "selected");
+    else if (role === "hovered" && !looks.has(element.Train)) {
+      looks.set(element.Train, "hovered");
+    }
+  }
+  return looks;
+}
+
+/**
+ * How wide the bands of a train are under the rail: twice the half width
+ * the core gives a train's stretch, so that all of the band picks the train.
+ */
+const STRETCH_WIDTH = 0.44;
+/** How wide the ink edge of a selected train's stretch is. */
+const STRETCH_EDGE = 0.035;
+/** How light a train's bands are, by its look: what it holds, and its stretch. */
+const BAND_LIGHTNESS: Record<TrainLook, [held: number, stretch: number]> = {
+  plain: [86, 66],
+  hovered: [80, 58],
+  selected: [74, 52],
+};
+const INK = "#2b2b2b";
+
 /**
  * What control state says of each train, as bands in the train's colour
  * under the rail. Two kinds, one stronger than the other: every track that
- * is locked for the train, and over that the stretch the train's sensor is
- * in. For a train that drives that is from the last marker it passed to the
- * one it is driving toward; for one that stands it is the short stretch its
- * body takes, at the marker it stopped past.
+ * is locked for the train, and over that the stretch the train is in. For a
+ * train that stands that is the whole section of its block; for one that
+ * drives it is from the last marker it passed to the one it is driving
+ * toward. A hovered train's bands are stronger and a selected train's
+ * stronger still, its stretch edged in ink: the mark is one of contrast, so
+ * it reads against a train of any colour, and it takes no more room. Marked
+ * trains are painted last, over the others.
  */
-function drawHeld(ctx: CanvasRenderingContext2D, control: ControlView) {
+function drawHeld(
+  ctx: CanvasRenderingContext2D,
+  control: ControlView,
+  looks: Map<number, TrainLook>,
+) {
+  const order: TrainLook[] = ["plain", "hovered", "selected"];
+  const trains = control.trains
+    .map((train) => ({ train, look: looks.get(train.id) ?? "plain" }))
+    .sort((a, b) => order.indexOf(a.look) - order.indexOf(b.look));
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.lineWidth = 0.44;
-  for (const train of control.trains) {
-    ctx.strokeStyle = trainColor(train.id, 84);
+  ctx.lineWidth = STRETCH_WIDTH;
+  for (const { train, look } of trains) {
+    ctx.strokeStyle = trainColor(train.id, BAND_LIGHTNESS[look][0]);
     strokeRails(ctx, train.held);
   }
-  for (const train of control.trains) {
-    ctx.strokeStyle = trainColor(train.id, 62);
-    strokeRails(ctx, train.body ? [train.body] : train.range);
+  for (const { train, look } of trains) {
+    if (look === "selected") {
+      ctx.strokeStyle = INK;
+      strokeRails(ctx, train.stretch);
+      ctx.lineWidth = STRETCH_WIDTH - 2 * STRETCH_EDGE;
+    }
+    ctx.strokeStyle = trainColor(train.id, BAND_LIGHTNESS[look][1]);
+    strokeRails(ctx, train.stretch);
+    ctx.lineWidth = STRETCH_WIDTH;
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
+}
+
+/**
+ * What control state knows of each train's sensor, on the markers, over the
+ * rail. The marker the sensor passed last carries a ring in the train's
+ * colour, and the sensor is marked a little past it, a light dot as on the
+ * train's capsule: the side of the marker it is on is the way the train
+ * travels. A train that stands has its sensor there; one that drives has it
+ * somewhere before the marker it awaits, which carries a broken ring.
+ */
+function drawSensors(ctx: CanvasRenderingContext2D, control: ControlView) {
+  const ring = (at: Point) => {
+    ctx.beginPath();
+    ctx.arc(at[0], at[1], 0.2, 0, 2 * Math.PI);
+    ctx.stroke();
+  };
+  for (const train of control.trains) {
+    ctx.strokeStyle = trainColor(train.id, 36);
+    if (train.passed) {
+      ctx.lineWidth = 0.06;
+      ring(train.passed);
+    }
+    if (train.awaited) {
+      ctx.lineWidth = 0.04;
+      ctx.setLineDash([0.09, 0.07]);
+      ring(train.awaited);
+      ctx.setLineDash([]);
+    }
+    if (train.sensor) {
+      ctx.lineWidth = 0.03;
+      ctx.fillStyle = "#f4f1ea";
+      ctx.beginPath();
+      ctx.arc(train.sensor[0], train.sensor[1], 0.075, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
 }
 
 /** The colour of what the preview of an edit removes. */
@@ -275,7 +364,7 @@ export function draw(
   ctx.stroke();
 
   drawRemoved(ctx, removed, true);
-  drawRims(ctx, view, highlights, true);
+  drawRims(ctx, view, highlights, true, !control);
 
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
@@ -295,10 +384,11 @@ export function draw(
   ctx.stroke();
   ctx.lineCap = "butt";
 
-  if (control) drawHeld(ctx, control);
+  const looks = trainLooks(highlights);
+  if (control) drawHeld(ctx, control, looks);
 
   drawRemoved(ctx, removed, false);
-  drawRims(ctx, view, highlights, false);
+  drawRims(ctx, view, highlights, false, !control);
 
   // The cells the active tool marks, as a wash.
   ctx.fillStyle = "#d2542c33";
@@ -353,7 +443,7 @@ export function draw(
     ctx.lineCap = "butt";
     ctx.stroke(stubs);
   };
-  ctx.strokeStyle = "#2b2b2b";
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.24;
   strokeRail(rail);
   ctx.strokeStyle = "#a9a497";
@@ -396,18 +486,19 @@ export function draw(
     ctx.stroke();
   }
 
+  if (control) drawSensors(ctx, control);
+
   // The capsule beside a block marks it as a train's home. While control
-  // runs it says no more than that, and shows faintly: where the train is,
-  // is drawn on the rail.
+  // runs it says no more than that, and shows faintly, less so for a train
+  // that is hovered or selected: where the train is, is drawn on the rail.
+  const faint: Record<TrainLook, number> = { plain: 0.3, hovered: 0.6, selected: 1 };
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.globalAlpha = control ? 0.3 : 1;
   for (const { element, shape } of view.elements) {
     if (!("Train" in element)) continue;
+    ctx.globalAlpha = control ? faint[looks.get(element.Train) ?? "plain"] : 1;
     drawHomeTrain(ctx, element.Train, { parts: shape.parts.slice(0, 1) });
   }
   ctx.globalAlpha = 1;
-  ctx.lineCap = "butt";
-  ctx.lineJoin = "miter";
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 

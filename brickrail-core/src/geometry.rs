@@ -350,6 +350,18 @@ const TRAIN_BODY_LENGTH: f32 = 0.6;
 /// that has entered a block has its sensor beyond the enter marker.
 const SENSOR_PAST_MARKER: f32 = 0.2;
 
+/// How far past the marker it passed last a train's sensor is marked on the
+/// rail: clear of the marker, so that the side it is on shows.
+const SENSOR_BESIDE_MARKER: f32 = 0.3;
+
+/// The marker on a track a train's sensor passed heading as `at` does, and
+/// the sensor as it is marked: a little past the marker that way.
+pub(crate) fn sensor_past(at: DirectedTrackID) -> (Vec2, Vec2) {
+    let marker = track_centre(at.track);
+    let travel = SlotID::new(at.track.cell, at.to_cardinal()).position() - marker;
+    (marker, marker + SENSOR_BESIDE_MARKER * travel.normalize())
+}
+
 /// How many lines stand in for the arc of a bending connection.
 const ARC_STEPS: usize = 8;
 
@@ -500,6 +512,23 @@ impl Layout {
         }
         let body = cut(&line, TRAIN_BODY_LENGTH);
         Some(body.into_iter().map(Point::from).collect())
+    }
+
+    /// The marker a train standing in `position` stopped past, and its
+    /// sensor, a little past that marker the way the train travels. Facing
+    /// forward the sensor leads, and the marker is the one at the far end of
+    /// the block; facing backward it trails, and the marker is the one at
+    /// the near end, which the sensor crossed last of all the train.
+    pub(crate) fn standing_sensor(&self, position: LogicalBlockID) -> Option<(Vec2, Vec2)> {
+        let section = self
+            .blocks
+            .get(&position.block)?
+            .directed_section(position.direction);
+        let at = match position.facing {
+            Facing::Forward => *section.last()?,
+            Facing::Backward => *section.first()?,
+        };
+        Some(sensor_past(at))
     }
 
     /// The layout as a renderer draws it, with its switches set as

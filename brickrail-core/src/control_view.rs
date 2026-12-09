@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use glam::Vec2;
 
 use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line};
+use crate::geometry::{sensor_past, track_centre};
 use crate::interaction::{Element, ElementShape, Part, pick};
 use crate::layout::Layout;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
@@ -27,12 +28,19 @@ pub struct TrainControl {
     pub driving: bool,
     /// The rail of every connection between two tracks the train holds.
     pub held: Vec<Vec<Point>>,
-    /// Where the sensor of a driving train is: the rail from the last
-    /// marker it passed to the one whose hit comes next.
-    pub range: Vec<Vec<Point>>,
-    /// The body of a standing train on the rail of its position block, from
-    /// its sensor's end.
-    pub body: Option<Vec<Point>>,
+    /// The stretch of rail the train is in: the whole section of its block
+    /// while it stands, and while it drives the rail from the last marker
+    /// its sensor passed to the one whose hit comes next.
+    pub stretch: Vec<Vec<Point>>,
+    /// The marker the train's sensor passed last: the one it stopped past
+    /// while it stands.
+    pub passed: Option<Point>,
+    /// The train's sensor as it is marked: a little past that marker the
+    /// way the train travels. A standing train's is there; a driving
+    /// train's is somewhere between that marker and the one it awaits.
+    pub sensor: Option<Point>,
+    /// The marker whose hit a driving train awaits next.
+    pub awaited: Option<Point>,
     /// The blocks the train's plan leads to, if it has one.
     pub destination: Option<Vec<BlockID>>,
     /// Whether the layout assigns the train a strategy.
@@ -61,8 +69,17 @@ pub struct ControlView {
     pub notices: Vec<Notice>,
 }
 
-/// How wide a train is on the rail, to either side.
-const ON_RAIL_HALF_WIDTH: f32 = 0.14;
+/// How wide a train's stretch is on the rail, to either side: as wide as a
+/// renderer draws it, so that it is picked by all that shows of it.
+pub const STRETCH_HALF_WIDTH: f32 = 0.22;
+
+/// Where a train is on the rail, as far as control state knows.
+struct OnRail {
+    stretch: Vec<Vec<Point>>,
+    passed: Option<Point>,
+    sensor: Option<Point>,
+    awaited: Option<Point>,
+}
 
 /// A leg's sensor trajectory cut at its markers: for each marker, its place
 /// in the leg's path.
@@ -82,26 +99,46 @@ fn marker_places(leg: &RouteLeg, path: &[DirectedTrackID]) -> Vec<usize> {
 }
 
 impl Layout {
-    /// Where a train is on the rail: its body while it stands, its sensor
-    /// range while it drives.
-    fn on_rail(&self, train: &TrainState) -> (Option<Vec<Point>>, Vec<Vec<Point>>) {
+    /// Where a train is on the rail: in the whole of its block, past its
+    /// enter marker, while it stands, and between two markers of its leg
+    /// while it drives.
+    fn on_rail(&self, train: &TrainState) -> OnRail {
         match train {
-            TrainState::Standing(block) => (self.standing_body(*block), Vec::new()),
+            TrainState::Standing(position) => {
+                let section = self
+                    .blocks
+                    .get(&position.block)
+                    .map(|block| block.directed_section(position.direction));
+                let sensor = self.standing_sensor(*position);
+                OnRail {
+                    stretch: section.map_or_else(Vec::new, |section| rail_along(&section)),
+                    passed: sensor.map(|(marker, _)| marker.into()),
+                    sensor: sensor.map(|(_, sensor)| sensor.into()),
+                    awaited: None,
+                }
+            }
             TrainState::Driving {
                 front, progress, ..
             } => {
                 let path = front.path();
                 let places = marker_places(front, &path);
                 let at = |index: usize| places[index.min(places.len() - 1)];
-                let range = &path[at(progress.marker_index)..=at(progress.marker_index + 1)];
-                (None, rail_along(range))
+                let marker = |index: usize| Point::from(track_centre(path[at(index)].track));
+                let passed = progress.marker_index;
+                let (last, sensor) = sensor_past(path[at(passed)]);
+                OnRail {
+                    stretch: rail_along(&path[at(passed)..=at(passed + 1)]),
+                    passed: Some(last.into()),
+                    sensor: Some(sensor.into()),
+                    awaited: (passed + 1 < places.len()).then(|| marker(passed + 1)),
+                }
             }
         }
     }
 
     /// Every element with its shape while control runs. A placed train's
-    /// shape is its capsule beside its home block and, where the train is,
-    /// its body or its sensor range on the rail: it is pointed at by either.
+    /// shape is its capsule beside its home block and the stretch of rail
+    /// the train is in: it is pointed at by either.
     pub fn control_elements(&self, state: &SimulationState) -> Vec<ElementShape> {
         let mut elements = self.elements();
         for one in &mut elements {
@@ -116,12 +153,11 @@ impl Layout {
                 .get(&train.position().block)
                 .and_then(|block| block.section.first())
                 .map_or(0, |first| first.track.cell.l);
-            let (body, range) = self.on_rail(train);
-            for line in body.into_iter().chain(range) {
+            for line in self.on_rail(train).stretch {
                 one.shape.parts.push(Part::Band {
                     layer,
                     line,
-                    half_width: ON_RAIL_HALF_WIDTH,
+                    half_width: STRETCH_HALF_WIDTH,
                 });
             }
         }
@@ -196,15 +232,17 @@ impl Layout {
             .map(|shape| rail_line(&shape).into_iter().map(Point::from).collect())
             .collect();
         let strategy = state.strategies.get(&id);
-        let (body, range) = self.on_rail(train);
+        let on_rail = self.on_rail(train);
         TrainControl {
             id,
             name: data.map(|data| data.name.clone()).unwrap_or_default(),
             position: train.position(),
             driving: !train.is_standing(),
             held,
-            range,
-            body,
+            stretch: on_rail.stretch,
+            passed: on_rail.passed,
+            sensor: on_rail.sensor,
+            awaited: on_rail.awaited,
             destination: state.plans.get(&id).map(|plan| {
                 let mut blocks: Vec<BlockID> =
                     plan.destination.blocks.iter().map(|b| b.block).collect();
