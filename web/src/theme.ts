@@ -20,18 +20,18 @@ const TONES = {
   /** A panel of the page: the inspector, a menu. */
   surface: [0.995, 0.25],
   /** The inside of a block's panel. */
-  panel: [0.96, 0.265],
+  panel: [0.93, 0.265],
   /** The grid of cells. */
-  grid: [0.92, 0.255],
+  grid: [0.82, 0.31],
   /** The border of a panel of the page. */
   edge: [0.88, 0.34],
   /** A block's band, and the border of its panel. */
-  band: [0.8, 0.38],
+  band: [0.72, 0.38],
   /**
    * The inner part of the rail. In the dark theme it is out of the order:
    * a groove darker than the ground, in a rail that is bright.
    */
-  inner: [0.71, 0.13],
+  inner: [0.8, 0.13],
   /** Text that is unavailable. */
   faint: [0.625, 0.52],
   /** The ring of what is hovered. */
@@ -86,7 +86,7 @@ export type Settings = {
 const STORED = "brickrail.theme";
 const defaults = (): Settings => ({
   dark: window.matchMedia("(prefers-color-scheme: dark)").matches,
-  hue: 85,
+  hue: 190,
   tint: 0.01,
   contrast: 1,
 });
