@@ -1,4 +1,4 @@
-import { putAt, sendHome, trainDrag, trainPart } from "./actions";
+import { putAt, goHome, trainDrag, trainPart } from "./actions";
 import type {
   Highlight,
   Interaction,
@@ -7,6 +7,7 @@ import type {
   Pointer,
   Tool,
 } from "./interaction";
+import { CANDIDATE_RIM } from "./canvas";
 import { same } from "./interaction";
 import type { Session } from "./session";
 import type {
@@ -355,7 +356,8 @@ export class SelectTool implements Tool {
 
   /** Follows the pointer with the train a drag carries. */
   private carry(carried: Carried, at: Pointer) {
-    const stack = this.session.pick(at.point, at.tolerance);
+    // A candidate is reached on its rim as well as on its shape.
+    const stack = this.session.pick(at.point, Math.max(at.tolerance, CANDIDATE_RIM));
     const over =
       stack.find((element) =>
         carried.candidates.some((other) => same(element, other)),
@@ -421,10 +423,10 @@ export class SelectTool implements Tool {
     if (!gesture || gesture.dragged) return;
     const top = gesture.stack[0];
     this.hovered = top ?? null;
-    // A train's home ring is a button while control runs: it sends the
-    // train home, and selects nothing.
+    // A train's home ring is a button: it sends the train home while control
+    // runs and puts it there in edit mode, and selects nothing.
     const home =
-      top && "Train" in top ? sendHome(this.session, top.Train, gesture.start) : null;
+      top && "Train" in top ? goHome(this.session, top.Train, gesture.start) : null;
     if (home) {
       void this.interaction.perform(home);
       return;
@@ -492,9 +494,12 @@ export class RequestTool implements Tool {
     private commandOf: (element: Element) => LayoutCommand | null,
   ) {}
 
-  /** The first candidate in the pick stack at the pointer. */
+  /**
+   * The first candidate in the pick stack at the pointer, which reaches a
+   * candidate on its rim as well as on its shape.
+   */
   private candidateAt({ point, tolerance }: Pointer): Element | null {
-    const stack = this.session.pick(point, tolerance);
+    const stack = this.session.pick(point, Math.max(tolerance, CANDIDATE_RIM));
     const candidate = (element: Element) =>
       this.candidates.some((other) => same(element, other));
     return stack.find(candidate) ?? null;

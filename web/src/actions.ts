@@ -277,23 +277,24 @@ export function trainPart(session: Session, id: TrainID, point: Point): "home" |
 }
 
 /**
- * What a tap on a train's home ring does while control runs: the train
- * drives home, to stand as it does there, facing forward. Nothing where the
- * point is not at the ring, or the train stands there already.
+ * What a tap on a train's home ring does: the train goes home, to stand as
+ * it does there, facing forward. While control runs it drives there; in
+ * edit mode what is recorded of where it stands is set there at once.
+ * Nothing where the point is not at the ring, or the train stands there
+ * already.
  */
-export function sendHome(session: Session, id: TrainID, point: Point): Effect | null {
-  if (!session.inControl || trainPart(session, id, point) !== "home") return null;
-  const train = session.controlView()?.trains.find((one) => one.id === id);
+export function goHome(session: Session, id: TrainID, point: Point): Effect | null {
+  if (trainPart(session, id, point) !== "home") return null;
+  const train = session.placed().find((one) => one.id === id);
   const home = session.trains().get(id)?.home;
   if (!train || !home) return null;
   const { block, direction, facing } = train.position;
   const there =
     block === home.block && direction === home.direction && facing === "Forward";
+  const at: LogicalBlockID = { ...home, facing: "Forward" };
+  if (!session.inControl) return there ? null : { relocate: { train: id, block: at } };
   if (there && !train.driving) return null;
-  const destination: Destination = {
-    name: "",
-    blocks: [{ ...home, facing: "Forward" }],
-  };
+  const destination: Destination = { name: "", blocks: [at] };
   return { control: { SetDestination: { train: id, destination } } };
 }
 

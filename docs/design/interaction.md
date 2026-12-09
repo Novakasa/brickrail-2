@@ -50,7 +50,8 @@ The home ring and the symbol are the train's two handles. Either selects the
 train. Dragged, the symbol moves the train: while control runs it is sent
 where it is let go, and in edit mode it is
 [relocated](architecture.md) there. The home ring dragged moves the train's
-home, in either mode. While control runs a tap on it sends the train home.
+home, in either mode. A tap on it takes the train home: while control runs
+the train is sent there, and in edit mode it is relocated there.
 
 On the rail, control state shows in the rail itself, a switch's branch only
 where the switch is set to it. The track a train holds
@@ -86,8 +87,8 @@ the layout loses what it names.
 The select tool makes it:
 
 - A tap selects the top of the pick stack, and a tap on nothing clears the
-  selection. While control runs, a tap on a train's home ring sends the train
-  home instead.
+  selection. A tap on a train's home ring takes the train home instead, unless
+  it stands there already.
 - A drag that starts on a train carries it by the handle it starts on, and
   answers the pick request of that drag where it is let go.
 - A drag starts on the first track in the pick stack, whatever lies above it,

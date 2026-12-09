@@ -93,12 +93,11 @@ const RIM = 0.04;
 /** The same for a block, whose band is long: a thinner rim marks it as well. */
 const BLOCK_RIM = 0.02;
 /**
- * How far the rim of a candidate reaches, which is to be seen at a glance: a
- * block's, a marker's and any other element's.
+ * How far the rim of a candidate reaches, which is to be seen at a glance:
+ * the same for every kind of element. A press on the rim chooses the
+ * candidate as one on its shape does, whatever the pointer's own reach.
  */
-const CANDIDATE_BLOCK_RIM = 0.045;
-const CANDIDATE_MARKER_RIM = 0.075;
-const CANDIDATE_RIM = 0.06;
+export const CANDIDATE_RIM = 0.06;
 
 /**
  * The ring that marks what is hovered or selected: a line around the
@@ -236,17 +235,11 @@ function drawCandidates(
   over.setTransform(ctx.getTransform());
   over.lineCap = over.lineJoin = "round";
   over.strokeStyle = over.fillStyle = color;
-  for (const { element, shape } of shapes) {
-    const grow =
-      "Block" in element
-        ? CANDIDATE_BLOCK_RIM
-        : "Marker" in element
-          ? CANDIDATE_MARKER_RIM
-          : CANDIDATE_RIM;
+  for (const { shape } of shapes) {
     // Each in turn, in element order from the bottom, so that a block cut
     // out takes nothing of the rim of a marker that lies on it.
     over.globalCompositeOperation = "source-over";
-    trace(over, shape, grow);
+    trace(over, shape, CANDIDATE_RIM);
     over.globalCompositeOperation = "destination-out";
     trace(over, shape, 0);
   }
@@ -396,29 +389,28 @@ function drawPanelMarks(ctx: CanvasRenderingContext2D, control: ControlView) {
   ctx.lineDashOffset = 0;
 }
 
-/** About how far apart the chevrons of a route are, along the rail. */
-const CHEVRON_SPACING = 0.25;
-/** How long a chevron is, from its tip back to the ends of its arms. */
-const CHEVRON_LENGTH = 0.04;
-/** How far ahead of its place on the rail a chevron's arms end. */
-const CHEVRON_AHEAD = 0.012;
+/** About how far apart the arrows of a route are, along the rail. */
+const ARROW_SPACING = 0.25;
+/** How long an arrow is, from its base to its tip. */
+const ARROW_LENGTH = 0.05;
+/** How far to either side of the rail's middle an arrow's base reaches. */
+const ARROW_HALF_WIDTH = 0.034;
 
 /**
- * The way each driving train goes, as chevrons in the colour of the rail's
+ * The way each driving train goes, as arrows in the colour of the rail's
  * outer part, pointing the way the train travels: all of its committed
  * legs from the last marker it passed, and the track behind that which it
- * still holds. They are small enough to
- * lie wholly in the inner part of the rail.
+ * still holds. They are small enough to lie wholly in the inner part of the
+ * rail.
  *
- * A connection has the same places for chevrons whichever way it is
- * travelled, spread evenly along it, and a chevron lies just ahead of its
- * place. Where a route passes a connection both ways, the two chevrons of a
- * place thus stand back to back, tips apart, and never cross.
+ * An arrow is a filled triangle, its base across the rail at its place and
+ * its tip ahead. A connection has the same places for arrows whichever way
+ * it is travelled, spread evenly along it. Where a route passes a connection
+ * both ways, the two arrows of a place thus share their base and make one
+ * diamond.
  */
 function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
-  ctx.lineCap = ctx.lineJoin = "round";
-  ctx.lineWidth = 0.022;
-  ctx.strokeStyle = tone("ink");
+  ctx.fillStyle = tone("ink");
   for (const train of control.trains) {
     ctx.beginPath();
     for (const line of train.route) {
@@ -426,32 +418,30 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
         .slice(1)
         .map((to, i) => Math.hypot(to[0] - line[i][0], to[1] - line[i][1]));
       const whole = lengths.reduce((sum, length) => sum + length, 0);
-      const count = Math.max(1, Math.round(whole / CHEVRON_SPACING));
-      // How far along the line the next chevron's tip comes.
-      const tip = (n: number) =>
-        ((n + 0.5) * whole) / count + CHEVRON_AHEAD + CHEVRON_LENGTH;
+      const count = Math.max(1, Math.round(whole / ARROW_SPACING));
+      // How far along the line the next arrow's base lies.
+      const place = (n: number) => ((n + 0.5) * whole) / count;
       let n = 0;
       let before = 0;
       for (let i = 1; i < line.length && n < count; i++) {
         const [from, length] = [line[i - 1], lengths[i - 1]];
         if (length === 0) continue;
         const [ax, ay] = [(line[i][0] - from[0]) / length, (line[i][1] - from[1]) / length];
-        for (; n < count && tip(n) <= before + length; n++) {
-          // The tip, and an arm back from it to either side.
-          const along = tip(n) - before;
-          const [x, y] = [from[0] + ax * along, from[1] + ay * along];
-          const [bx, by] = [x - ax * CHEVRON_LENGTH, y - ay * CHEVRON_LENGTH];
-          ctx.moveTo(bx - ay * 0.032, by + ax * 0.032);
-          ctx.lineTo(x, y);
-          ctx.lineTo(bx + ay * 0.032, by - ax * 0.032);
+        for (; n < count && place(n) <= before + length; n++) {
+          // The middle of the base, its two ends and the tip.
+          const along = place(n) - before;
+          const [bx, by] = [from[0] + ax * along, from[1] + ay * along];
+          const [wx, wy] = [-ay * ARROW_HALF_WIDTH, ax * ARROW_HALF_WIDTH];
+          ctx.moveTo(bx + wx, by + wy);
+          ctx.lineTo(bx + ax * ARROW_LENGTH, by + ay * ARROW_LENGTH);
+          ctx.lineTo(bx - wx, by - wy);
+          ctx.closePath();
         }
         before += length;
       }
     }
-    ctx.stroke();
+    ctx.fill();
   }
-  ctx.lineCap = "butt";
-  ctx.lineJoin = "miter";
 }
 
 /** How far behind the sensor the first mark on a train's capsule is. */
@@ -642,19 +632,22 @@ export function draw(
   const [left, top] = viewport.toLayout([0, 0]);
   const [right, bottom] = viewport.toLayout([width, height]);
 
-  // Cell borders: slots sit at the middle of each side.
-  ctx.strokeStyle = tone("grid");
-  ctx.lineWidth = pixel;
-  ctx.beginPath();
-  for (let x = Math.floor(left) + 0.5; x < right; x++) {
-    ctx.moveTo(x, bottom);
-    ctx.lineTo(x, top);
+  // Cell borders: slots sit at the middle of each side. They are for laying
+  // track by, and show in edit mode only.
+  if (!control) {
+    ctx.strokeStyle = tone("grid");
+    ctx.lineWidth = pixel;
+    ctx.beginPath();
+    for (let x = Math.floor(left) + 0.5; x < right; x++) {
+      ctx.moveTo(x, bottom);
+      ctx.lineTo(x, top);
+    }
+    for (let y = Math.floor(bottom) + 0.5; y < top; y++) {
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+    }
+    ctx.stroke();
   }
-  for (let y = Math.floor(bottom) + 0.5; y < top; y++) {
-    ctx.moveTo(left, y);
-    ctx.lineTo(right, y);
-  }
-  ctx.stroke();
 
   drawRemoved(ctx, removed, true);
   drawRims(ctx, view, highlights, true, !control);

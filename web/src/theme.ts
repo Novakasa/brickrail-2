@@ -48,13 +48,14 @@ export type Tone = keyof typeof TONES;
 /**
  * The lightness and chroma of a train's colour in each theme, by where it
  * shows: its body, the stretch of rail it is in and the rail it holds. The
- * two on the rail are set against the rail's outer part, dark in the light
- * theme and light in the dark one.
+ * body and the stretch are one colour, so that a train is the same wherever
+ * it shows, set against the rail's outer part: dark in the light theme and
+ * light in the dark one. What it holds is paler.
  */
 const TRAIN = {
-  body: [[0.55, 0.14], [0.72, 0.13]],
-  stretch: [[0.72, 0.14], [0.55, 0.15]],
-  held: [[0.88, 0.05], [0.3, 0.07]],
+  body: [[0.72, 0.14], [0.55, 0.17]],
+  stretch: [[0.72, 0.14], [0.55, 0.17]],
+  held: [[0.88, 0.05], [0.3, 0.08]],
 } as const;
 export type TrainPart = keyof typeof TRAIN;
 
