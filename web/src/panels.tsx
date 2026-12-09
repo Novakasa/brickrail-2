@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { offers, type ActionContext, type Offer } from "./actions";
+import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
 import { kindOf, type Interaction, type Kind } from "./interaction";
 import type { Session } from "./session";
 import type { Element, Listing, Notice, Result, TrainControl } from "./types";
@@ -250,7 +250,7 @@ function LayoutMenu({ session }: { session: Session }) {
     <>
       <button onClick={toggle} aria-expanded={listing !== null} title="Layouts">
         {session.name}
-        {session.dirty ? " •" : ""} ▾
+        <span style={{ visibility: session.dirty ? "visible" : "hidden" }}> •</span> ▾
       </button>
       {listing && (
         <div id="layouts">
@@ -311,17 +311,21 @@ function Panels({ session, interaction }: Props) {
   return (
     <>
       <div id="toolbar">
-        <LayoutMenu session={session} />
-        {offered
-          .filter(({ action }) => action.global)
-          .map((offer) => (
-            <ActionButton
-              key={offer.action.id}
-              offer={offer}
-              session={session}
-              interaction={interaction}
-            />
-          ))}
+        {BAR_GROUPS.map((group) => (
+          <div key={group} className="group">
+            {group === "layout" && <LayoutMenu session={session} />}
+            {offered
+              .filter(({ action }) => action.bar === group)
+              .map((offer) => (
+                <ActionButton
+                  key={offer.action.id}
+                  offer={offer}
+                  session={session}
+                  interaction={interaction}
+                />
+              ))}
+          </div>
+        ))}
         {session.rejection !== null && (
           <span id="status">Rejected: {JSON.stringify(session.rejection)}</span>
         )}
@@ -347,7 +351,7 @@ function Panels({ session, interaction }: Props) {
       <Inspector
         session={session}
         interaction={interaction}
-        shown={offered.filter(({ action }) => !action.global)}
+        shown={offered.filter(({ action }) => !action.bar)}
       />
     </>
   );

@@ -6,11 +6,12 @@
     <title>brickrail</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; }
-      #toolbar { position: fixed; top: 8px; left: 8px; display: flex; gap: 4px; align-items: center; }
+      #toolbar { position: fixed; top: 8px; left: 8px; display: flex; gap: 16px; align-items: center; }
+      #toolbar .group { position: relative; display: flex; gap: 4px; align-items: center; }
       button { padding: 6px 12px; font: inherit; }
       button[aria-pressed="true"] { background: #234; color: #fff; }
       #status { margin-left: 8px; color: #a33; }
-      #layouts { position: fixed; top: 48px; left: 8px; min-width: 280px; max-height: calc(100% - 72px); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: #fffdf8; border: 1px solid #ddd6c8; border-radius: 6px; z-index: 1; }
+      #layouts { position: absolute; top: 40px; left: 0; min-width: 280px; max-height: calc(100vh - 72px); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: #fffdf8; border: 1px solid #ddd6c8; border-radius: 6px; z-index: 1; }
       #layouts .layout { display: flex; gap: 4px; align-items: center; }
       #layouts .layout button { padding: 3px 8px; }
       #layouts button.link { flex: 1; text-align: left; background: none; border: none; color: #1d5a8a; cursor: pointer; overflow-wrap: anywhere; }

@@ -228,6 +228,8 @@ export class Interaction {
     } else if ("control" in effect) {
       await this.session.control(effect.control);
     } else if ("mode" in effect) {
+      // The mode it is in already is no change to ask of the host.
+      if ((effect.mode === "control") === this.session.inControl) return;
       // Drawing is for edit mode: control begins with the tool that selects.
       if (effect.mode === "control" && this.tool === "Draw") this.setTool("Select");
       await this.session.setControl(effect.mode === "control");

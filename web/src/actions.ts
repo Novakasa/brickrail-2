@@ -34,8 +34,11 @@ export type Action = {
   label: string | ((ctx: ActionContext) => string);
   /** A key that runs it, as `KeyboardEvent.key`, with `Mod+` and `Shift+`. */
   shortcut?: string;
-  /** Offered in every context: it sits in the toolbar. */
-  global?: boolean;
+  /**
+   * Offered in every context: it sits in the toolbar, in this group. There
+   * it keeps its place in the mode it does not belong to, disabled.
+   */
+  bar?: BarGroup;
   /**
    * The mode it belongs to: `edit` for what changes the track or sets a
    * train on it, `control` for what asks something of the simulation. One
@@ -48,6 +51,10 @@ export type Action = {
   disabled?: (ctx: ActionContext) => string | null;
   run(ctx: ActionContext): Effect | null;
 };
+
+/** The groups of the toolbar, in the order they sit in. */
+export const BAR_GROUPS = ["mode", "tool", "history", "layout"] as const;
+export type BarGroup = (typeof BAR_GROUPS)[number];
 
 /** An action as a context offers it. */
 export type Offer = {
@@ -182,29 +189,36 @@ const tool = (name: ToolName, shortcut: string): Action => ({
   id: `tool.${name}`,
   label: name,
   shortcut,
-  global: true,
+  bar: "tool",
   pressed: ({ interaction }) => interaction.tool === name,
   run: () => ({ tool: name }),
 });
 
 export const actions: Action[] = [
-  tool("Select", "v"),
-  { ...tool("Draw", "b"), mode: "edit" },
-  tool("Pan", "h"),
+  {
+    id: "mode.edit",
+    label: "Edit",
+    bar: "mode",
+    pressed: ({ session }) => !session.inControl,
+    run: () => ({ mode: "edit" }),
+  },
   {
     // Control mode: the simulation moves the trains. It ends only once
     // every train stands.
     id: "mode.control",
     label: "Control",
-    global: true,
+    bar: "mode",
     pressed: ({ session }) => session.inControl,
-    run: ({ session }) => ({ mode: session.inControl ? "edit" : "control" }),
+    run: () => ({ mode: "control" }),
   },
+  tool("Select", "v"),
+  tool("Pan", "h"),
+  { ...tool("Draw", "b"), mode: "edit" },
   {
     id: "undo",
     label: "Undo",
     shortcut: "Mod+z",
-    global: true,
+    bar: "history",
     disabled: ({ session }) => (session.canUndo ? null : "Nothing to undo"),
     run: () => ({ command: "Undo" }),
   },
@@ -212,7 +226,7 @@ export const actions: Action[] = [
     id: "redo",
     label: "Redo",
     shortcut: "Mod+Shift+z",
-    global: true,
+    bar: "history",
     disabled: ({ session }) => (session.canRedo ? null : "Nothing to redo"),
     run: () => ({ command: "Redo" }),
   },
@@ -222,13 +236,13 @@ export const actions: Action[] = [
     id: "layout.save",
     label: "Save",
     shortcut: "Mod+s",
-    global: true,
+    bar: "layout",
     run: () => ({ store: "save" }),
   },
   {
     id: "layout.revert",
     label: "Revert",
-    global: true,
+    bar: "layout",
     mode: "edit",
     disabled: ({ session }) => (session.dirty ? null : "No unsaved changes"),
     run: () => ({ store: "revert" }),
@@ -531,15 +545,20 @@ export const actions: Action[] = [
 export function offers(ctx: ActionContext): Offer[] {
   const mode = ctx.session.inControl ? "control" : "edit";
   return actions.flatMap((action): Offer[] => {
-    if (action.mode && action.mode !== mode) return [];
+    const foreign = action.mode !== undefined && action.mode !== mode;
+    if (foreign && !action.bar) return [];
     const effect = action.run(ctx);
     if (!effect) return [];
     // An action that says for itself whether it can be had is not asked of
     // the layout: undo and redo are the history's, which a mirror lacks.
-    const rejected = action.disabled ? null : ctx.interaction.rejection(effect);
-    const reason =
-      action.disabled?.(ctx) ??
-      (rejected ? `Rejected: ${JSON.stringify(rejected)}` : null);
+    const rejected =
+      foreign || action.disabled ? null : ctx.interaction.rejection(effect);
+    const reason = foreign
+      ? mode === "control"
+        ? "Not while control runs"
+        : "Only while control runs"
+      : (action.disabled?.(ctx) ??
+        (rejected ? `Rejected: ${JSON.stringify(rejected)}` : null));
     const { label } = action;
     return [
       {
