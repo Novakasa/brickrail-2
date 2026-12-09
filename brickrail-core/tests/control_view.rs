@@ -75,8 +75,8 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     let [west, east] = leaving.goals[..] else {
         panic!("two places: {:?}", leaving.goals);
     };
-    assert!((west[0] - 7.3).abs() < 1e-4 && west[1] > 0.0);
-    assert!((east[0] - 8.7).abs() < 1e-4 && east[1] > 0.0);
+    assert!((west[0] - 7.55).abs() < 1e-4 && west[1] > 0.0);
+    assert!((east[0] - 8.45).abs() < 1e-4 && east[1] > 0.0);
     let [stretch] = &leaving.stretch[..] else {
         panic!("one line: {:?}", leaving.stretch);
     };
@@ -208,7 +208,7 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     let [goal] = rounding.goals[..] else {
         panic!("one place: {:?}", rounding.goals);
     };
-    assert!((goal[0] - 0.3).abs() < 1e-4, "{goal:?}");
+    assert!((goal[0] - 0.55).abs() < 1e-4, "{goal:?}");
     // It is in the loop, from the marker on track 2 round to it again. The
     // loop's switch is set to one of the two branches the train passes, so
     // the stretch breaks at the other.
@@ -306,6 +306,6 @@ fn edit_mode_shows_the_resting_state_by_the_same_queries() {
     let view = f.layout.control_view(&in_b);
     assert_eq!(view.trains[0].position, aligned_forward(f.b));
     assert!(!view.trains[0].driving);
-    let home = f.layout.pick(glam::Vec2::new(1.7, 0.27), 0, 0.0);
+    let home = f.layout.pick(glam::Vec2::new(1.45, 0.27), 0, 0.0);
     assert_eq!(home[0], Element::Train(f.train));
 }

@@ -63,7 +63,7 @@ pub const PANEL_HALF_WIDTH: f32 = 0.13;
 /// How far beside the rail a block's panel lies.
 const PANEL_BESIDE: f32 = 0.27;
 /// How long a block's panel is at most, along the rail.
-const PANEL_LENGTH: f32 = 1.4;
+const PANEL_LENGTH: f32 = 0.9;
 /// How long a train's symbol is in a panel at most.
 const SYMBOL_LENGTH: f32 = 0.36;
 /// How much of a panel's length a train's symbol leaves free, the two ends
@@ -886,15 +886,15 @@ mod tests {
             panic!("a train's shape is one disc");
         };
         // Block a is tracks 0 to 2 heading east: its panel is above it, from
-        // 0.3 to 1.7, and a train travelling with it stops at the east end.
-        assert!((Vec2::from(*centre) - Vec2::new(1.7, PANEL_BESIDE)).length() < 1e-4);
+        // 0.55 to 1.45, and a train travelling with it stops at the east end.
+        assert!((Vec2::from(*centre) - Vec2::new(1.45, PANEL_BESIDE)).length() < 1e-4);
         assert_eq!(layout.pick(Vec2::from(*centre), 0, 0.0), [train]);
         home(&mut layout, fixture.train, against(fixture.a));
         let west = layout.train_shape(fixture.train).unwrap();
         let [Part::Disc { centre, .. }] = &west.parts[..] else {
             panic!("a train's shape is one disc");
         };
-        assert!((Vec2::from(*centre) - Vec2::new(0.3, PANEL_BESIDE)).length() < 1e-4);
+        assert!((Vec2::from(*centre) - Vec2::new(0.55, PANEL_BESIDE)).length() < 1e-4);
         let elements = layout.elements();
         // Elements come in element order from the bottom.
         let order: Vec<u8> = elements.iter().map(|shape| shape.element.order()).collect();
