@@ -248,7 +248,7 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
 }
 
 #[test]
-fn a_committed_leg_sets_the_switches_on_its_way() {
+fn a_committed_leg_sets_the_switches_it_comes_to_from_their_branching_side() {
     let mut f = oval_with_siding();
     home(&mut f.layout, f.train_1, against(f.top));
     // Eastbound at (0,0) the oval goes on along the bottom or into the
@@ -270,16 +270,18 @@ fn a_committed_leg_sets_the_switches_on_its_way() {
     assert_eq!(shown.held_by, Some(f.train_1));
     arrive(&mut h, f.train_1);
 
-    // Leaving the siding the train comes to the other switch from a branch.
+    // Leaving the siding the train comes to the other switch by a branch:
+    // the switch is sprung and stays as it was, whichever branch that is.
+    let as_it_was = leads_to(&h, converge);
     go_to(&mut h, f.train_1, f.top);
-    assert_eq!(leads_to(&h, converge), track(6, 0, Orientation::NE));
+    assert_eq!(leads_to(&h, converge), as_it_was);
     arrive(&mut h, f.train_1);
 
     go_to(&mut h, f.train_1, f.bottom);
     assert_eq!(leads_to(&h, diverge), ew(1, 0));
     arrive(&mut h, f.train_1);
     go_to(&mut h, f.train_1, f.top);
-    assert_eq!(leads_to(&h, converge), ew(6, 0));
+    assert_eq!(leads_to(&h, converge), as_it_was);
 }
 
 #[test]

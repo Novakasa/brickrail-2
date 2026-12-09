@@ -134,18 +134,19 @@ impl Simulation {
         committed
     }
 
-    /// Sets every switch a leg passes to the branch the leg takes, whether
-    /// the train comes to it from the branching side or from one of the
-    /// branches. The leg's footprint is held, so they stay as set.
+    /// Sets every switch a leg comes to from its branching side to the
+    /// branch the leg takes. One it comes to by a branch is left as it is:
+    /// a switch is sprung, and a train passes it that way however it is
+    /// set. The leg's footprint is held, so the switches stay as set.
     fn set_switches_along(&mut self, leg: &RouteLeg, out: &mut Output) {
         for pair in leg.path().windows(2) {
+            // The track end the train leaves by is the one that branches.
+            let switch = SwitchID(pair[0]);
             let position = TrackConnectionID::new(pair[0], pair[1].opposite());
-            for switch in [SwitchID(position.track_a), SwitchID(position.track_b)] {
-                if self.layout.switches.contains_key(&switch)
-                    && self.switch_position(switch) != Some(position)
-                {
-                    self.emit(out, StateEvent::SetSwitch { switch, position });
-                }
+            if self.layout.switches.contains_key(&switch)
+                && self.switch_position(switch) != Some(position)
+            {
+                self.emit(out, StateEvent::SetSwitch { switch, position });
             }
         }
     }

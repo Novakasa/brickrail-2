@@ -125,5 +125,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-09 | A global solver that knows every current plan and plans around deadlocks; random destinations might then do without a separate wander plan | Locking and planner |
 | 2026-12-09 | Tooltips on hover in the rendered layout that say which commands are on offer there | Web UI |
 | 2026-12-09 | A train's home ring is a button in control mode but looks and hovers as the train; it wants a look of its own, perhaps as its own element | Web UI |
-| 2026-12-09 | A leg that passes a switch twice by different branches, as round a reversal loop, leaves it set for the later pass alone | Simulation (leg queue, position, state events) |
 | 2026-12-09 | Edit mode shows the switches as recorded but offers no way to set one there | Web UI |

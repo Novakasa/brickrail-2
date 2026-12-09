@@ -376,9 +376,10 @@ leaving the switch's track end takes. Every switch has a position at all
 times: when control begins it is the position [persistent
 state](architecture.md) recorded, or else the switch's default branch.
 
-Committing a leg sets every switch on the leg's way to the branch the leg
-takes, whether the train comes to the switch from its branching side or from
-one of its branches. The position is also set directly, on request, to any of
+Committing a leg sets every switch the leg comes to from its branching side
+to the branch the leg takes. A switch the leg comes to by one of its branches
+is left as it is: switches are sprung, and a train passes one that way
+however it is set. The position is also set directly, on request, to any of
 the switch's branches. A switch whose track a train holds keeps its position,
 so the switches of a committed leg stay as the commit set them.
 
