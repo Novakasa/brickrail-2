@@ -59,8 +59,8 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
         standing.in_panel[0],
         standing.in_panel[standing.in_panel.len() - 1],
     );
-    assert!((sensor[0] - 1.3).abs() < 1e-4 && (rear[0] - 0.7).abs() < 1e-4);
-    assert!(sensor[1] > 0.0 && rear[1] == sensor[1]);
+    assert!((sensor[0] - 1.18).abs() < 1e-4 && (rear[0] - 0.82).abs() < 1e-4);
+    assert!(sensor[1] > 0.0 && (rear[1] - sensor[1]).abs() < 1e-4);
 
     // The leg's markers are on tracks 2, 7 and 9.
     go_to(&mut h, f.train, f.b);

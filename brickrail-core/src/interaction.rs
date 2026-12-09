@@ -65,7 +65,7 @@ const PANEL_BESIDE: f32 = 0.27;
 /// How long a block's panel is at most, along the rail.
 const PANEL_LENGTH: f32 = 1.4;
 /// How long a train's symbol is in a panel at most.
-const SYMBOL_LENGTH: f32 = 0.6;
+const SYMBOL_LENGTH: f32 = 0.36;
 /// How much of a panel's length a train's symbol leaves free, the two ends
 /// together, where the marks at the panel's ends lie.
 const SYMBOL_CLEAR: f32 = 0.4;

@@ -453,9 +453,9 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
 /** The light tone of what is marked on a train's capsule. */
 const ON_CAPSULE = "#f4f1ea";
 /** How far behind the sensor the first mark on a train's capsule is. */
-const MARKS_FROM = 0.2;
+const MARKS_FROM = 0.12;
 /** How far apart the marks on a train's capsule are. */
-const MARK_SPACING = 0.1;
+const MARK_SPACING = 0.07;
 /** How many chevrons a train has at each speed. */
 const SPEED_MARKS = { Slow: 1, Cruise: 2, Fast: 3 };
 
@@ -788,25 +788,34 @@ export function draw(
   drawSymbols(ctx, placed, looks);
   drawCandidates(ctx, view, highlights);
 
-  // A hovered portal: a line linking its two parts, which lie apart.
+  // A hovered portal: a curve linking its two parts, which lie apart. It
+  // leaves each the way the rail runs into it.
   const hovered = new Set(
     highlights
       .filter(({ element, role }) => role === "hovered" && "Portal" in element)
-      .map(({ element }) => JSON.stringify(element)),
+      .map(({ element }) => JSON.stringify((element as { Portal: unknown }).Portal)),
   );
   if (hovered.size > 0) {
     ctx.strokeStyle = "#d2542c";
     ctx.lineWidth = 2 * pixel;
     ctx.setLineDash([6 * pixel, 4 * pixel]);
     ctx.beginPath();
-    for (const { element, shape } of view.elements) {
-      if (!hovered.has(JSON.stringify(element))) continue;
-      const [a, b] = shape.parts.flatMap((part) =>
-        "Disc" in part ? [part.Disc.centre] : [],
+    for (const { id, rails } of view.portals) {
+      if (!hovered.has(JSON.stringify(id))) continue;
+      const [[a, out], [b, back]] = rails.map(([from, to]) => {
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+        return [to, [(to[0] - from[0]) / length, (to[1] - from[1]) / length]];
+      });
+      const reach = Math.max(0.6, 0.45 * Math.hypot(b[0] - a[0], b[1] - a[1]));
+      ctx.moveTo(a[0], a[1]);
+      ctx.bezierCurveTo(
+        a[0] + out[0] * reach,
+        a[1] + out[1] * reach,
+        b[0] + back[0] * reach,
+        b[1] + back[1] * reach,
+        b[0],
+        b[1],
       );
-      if (!a || !b) continue;
-      ctx.moveTo(...a);
-      ctx.lineTo(...b);
     }
     ctx.stroke();
     ctx.setLineDash([]);
