@@ -240,6 +240,11 @@ export type TrainControl = {
   name: string;
   position: LogicalBlockID;
   driving: boolean;
+  /**
+   * The speed a driving train is taken to drive at, by its driver's rule:
+   * not a measurement.
+   */
+  speed: "Slow" | "Cruise" | "Fast" | null;
   /** The rail between the tracks the train holds. */
   held: Rail[];
   /**
@@ -252,6 +257,11 @@ export type TrainControl = {
   passed: Point | null;
   /** The sensor as it is marked: a little past that marker, the way the train travels. */
   sensor: Point | null;
+  /**
+   * The train's body as it is marked: a line along the rail from the sensor
+   * toward the train's rear, of a set length. Empty with no sensor marked.
+   */
+  body: Point[];
   /** The marker whose hit a driving train awaits next. */
   awaited: Point | null;
   /**

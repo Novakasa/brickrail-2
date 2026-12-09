@@ -6,6 +6,7 @@ import type {
   Point,
   Rail,
   Shape,
+  TrainControl,
 } from "./types";
 
 /**
@@ -352,44 +353,143 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
   ctx.lineJoin = "miter";
 }
 
+/** The light tone of what is marked on a train's capsule. */
+const ON_CAPSULE = "#f4f1ea";
+/** How far behind the sensor the first mark on a train's capsule is. */
+const MARKS_FROM = 0.2;
+/** How far apart the marks on a train's capsule are. */
+const MARK_SPACING = 0.1;
+/** How many chevrons a train has at each speed. */
+const SPEED_MARKS = { Slow: 1, Cruise: 2, Fast: 3 };
+
+/** The point `length` along a line from its start, and the line's direction there. */
+function pointAlong(line: Point[], length: number): [at: Point, toward: Point] {
+  let left = length;
+  for (let i = 1; i < line.length; i++) {
+    const [from, to] = [line[i - 1], line[i]];
+    const step = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (step === 0) continue;
+    const toward: Point = [(to[0] - from[0]) / step, (to[1] - from[1]) / step];
+    if (left <= step || i === line.length - 1) {
+      return [[from[0] + toward[0] * left, from[1] + toward[1] * left], toward];
+    }
+    left -= step;
+  }
+  return [line[0], [1, 0]];
+}
+
 /**
- * What control state knows of each train's sensor, on the markers, over the
- * rail. The marker the sensor passed last carries a ring in the train's
- * colour, and the sensor is marked a little past it, a light dot as on the
- * train's capsule: the side of the marker it is on is the way the train
- * travels. A train that stands has its sensor there; one that drives has it
- * somewhere before the marker it awaits, which carries a broken ring. The
- * dot of a train that stands with a plan, waiting for its way to come free,
- * is filled in the train's colour, which tells it from one with nowhere to
- * go.
+ * A train's capsule: its body along the rail in the train's colour, from
+ * the sensor toward the train's rear, and the sensor, a light dot in its
+ * front end.
+ */
+function drawCapsule(ctx: CanvasRenderingContext2D, id: number, body: Point[]) {
+  if (body.length < 2) return;
+  ctx.strokeStyle = trainColor(id, 36);
+  ctx.lineWidth = 0.22;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(body[0][0], body[0][1]);
+  for (const [x, y] of body.slice(1)) ctx.lineTo(x, y);
+  ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+  ctx.lineWidth = 0.03;
+  ctx.fillStyle = ON_CAPSULE;
+  ctx.beginPath();
+  ctx.arc(body[0][0], body[0][1], 0.075, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.stroke();
+}
+
+/**
+ * What a train is doing, marked on its capsule behind the sensor: chevrons
+ * for the speed of one that drives, dots for one that waits.
+ */
+function drawCapsuleMarks(ctx: CanvasRenderingContext2D, train: TrainControl) {
+  if (!train.sensor || !train.passed) return;
+  const waiting = !train.driving && train.destination !== null;
+  const count = train.speed ? SPEED_MARKS[train.speed] : waiting ? 3 : 0;
+  // The sensor is marked past its marker the way the train travels.
+  const travel = [train.sensor[0] - train.passed[0], train.sensor[1] - train.passed[1]];
+  ctx.strokeStyle = ctx.fillStyle = ON_CAPSULE;
+  ctx.lineWidth = 0.028;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (let n = 0; n < count; n++) {
+    const [[x, y], [rx, ry]] = pointAlong(train.body, MARKS_FROM + n * MARK_SPACING);
+    if (train.speed) {
+      // The capsule runs rearward: that is the way of travel, or against it.
+      const way = rx * travel[0] + ry * travel[1] < 0 ? -1 : 1;
+      const [ax, ay] = [rx * way, ry * way];
+      ctx.moveTo(x - ax * 0.03 - ay * 0.05, y - ay * 0.03 + ax * 0.05);
+      ctx.lineTo(x + ax * 0.03, y + ay * 0.03);
+      ctx.lineTo(x - ax * 0.03 + ay * 0.05, y - ay * 0.03 - ax * 0.05);
+    } else {
+      ctx.moveTo(x + 0.022, y);
+      ctx.arc(x, y, 0.022, 0, 2 * Math.PI);
+    }
+  }
+  if (train.speed) ctx.stroke();
+  else ctx.fill();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
+/** How far round the passed marker each of its two brackets goes, in radians. */
+const BRACKET_SPAN = 1.7;
+
+/**
+ * What control state knows of each train, on the rail, over the markers.
+ *
+ * The marker the sensor passed last carries two brackets in the train's
+ * colour, one to either side of the rail, and the one a driving train awaits
+ * a broken ring. The train is marked a little past the marker it passed:
+ * its body, a capsule along the rail in the train's colour, and its sensor,
+ * a light dot in the capsule's front end. The body lies from the sensor
+ * toward the train's rear, so which end the dot is in is the way round the
+ * train stands on the rail: the capsule trails the dot of a train that
+ * travels facing forward and runs ahead of the dot of one that travels
+ * backward. Its length is set, not the train's.
+ *
+ * A train that stands has its sensor there; one that drives has it
+ * somewhere before the marker it awaits. Behind the dot the capsule says
+ * what the train is doing, in the light tone of the dot. A driving train
+ * has chevrons pointing the way it travels, one, two or three as it is
+ * slow, at cruise speed or fast. A train that stands with a plan, waiting
+ * for its way to come free, has three dots; one with nowhere to go has
+ * nothing.
  */
 function drawSensors(ctx: CanvasRenderingContext2D, control: ControlView) {
-  const ring = (at: Point) => {
-    ctx.beginPath();
-    ctx.arc(at[0], at[1], 0.2, 0, 2 * Math.PI);
-    ctx.stroke();
-  };
   for (const train of control.trains) {
     ctx.strokeStyle = trainColor(train.id, 36);
-    if (train.passed) {
+    if (train.passed && train.sensor) {
+      // The rail passes between the brackets: the sensor is marked along it.
+      const [x, y] = train.passed;
+      const across =
+        Math.atan2(train.sensor[1] - y, train.sensor[0] - x) + Math.PI / 2;
       ctx.lineWidth = 0.06;
-      ring(train.passed);
+      ctx.lineCap = "round";
+      for (const side of [across, across + Math.PI]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 0.2, side - BRACKET_SPAN / 2, side + BRACKET_SPAN / 2);
+        ctx.stroke();
+      }
+      ctx.lineCap = "butt";
     }
     if (train.awaited) {
       ctx.lineWidth = 0.04;
       ctx.setLineDash([0.09, 0.07]);
-      ring(train.awaited);
+      ctx.beginPath();
+      ctx.arc(train.awaited[0], train.awaited[1], 0.2, 0, 2 * Math.PI);
+      ctx.stroke();
       ctx.setLineDash([]);
     }
-    if (train.sensor) {
-      ctx.lineWidth = 0.03;
-      const waiting = !train.driving && train.destination !== null;
-      ctx.fillStyle = waiting ? trainColor(train.id, 50) : "#f4f1ea";
-      ctx.beginPath();
-      ctx.arc(train.sensor[0], train.sensor[1], 0.075, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.stroke();
-    }
+  }
+  // The trains themselves, over every marker's marks.
+  for (const train of control.trains) {
+    drawCapsule(ctx, train.id, train.body);
+    if (train.body.length > 1) drawCapsuleMarks(ctx, train);
   }
 }
 
@@ -644,9 +744,11 @@ export function draw(
   // A train being dragged: a curve in the train's colour from where it sets
   // out to where the pointer has it, leaving the way the train's front
   // points. On a candidate it ends where the train would come to stand,
-  // arriving the way its front would point there.
+  // arriving the way its front would point there. On a marker the train's
+  // capsule shows there as it would stand, and the curve ends at its sensor.
   if (overlay.link) {
-    const { train, from, out, to } = overlay.link;
+    const { train, from, out, stands } = overlay.link;
+    const to = stands?.[0] ?? overlay.link.to;
     const arrive = overlay.link.in;
     // How far the curve keeps to each way before it turns to the other end.
     const reach = Math.max(0.6, 0.45 * Math.hypot(to[0] - from[0], to[1] - from[1]));
@@ -664,9 +766,13 @@ export function draw(
     );
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.arc(to[0], to[1], 5 * pixel, 0, 2 * Math.PI);
-    ctx.fill();
+    if (stands) {
+      drawCapsule(ctx, train, stands);
+    } else {
+      ctx.beginPath();
+      ctx.arc(to[0], to[1], 5 * pixel, 0, 2 * Math.PI);
+      ctx.fill();
+    }
   }
 
   // What the gesture in progress can do next: on each slot whose crossing

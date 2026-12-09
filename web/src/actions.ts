@@ -153,16 +153,17 @@ const homePick = (id: TrainID, data: TrainData): PickRequest => ({
 });
 
 /**
- * A block reached the way round that leaves the train's sensor on one of
- * its endpoint markers: marker B, on the last track of its section, or
- * marker A, on the first. The sensor stops at B travelling with the section
- * facing forward or against it facing backward, and at A the other two ways.
+ * A block reached so that the train stands facing forward with its sensor
+ * past one of its endpoint markers, out of the block: marker B, on the last
+ * track of its section, travelling with the section, or marker A, on the
+ * first, travelling against it. A train that comes in the other way, facing
+ * backward, has its sensor at the same marker on the side inside the block,
+ * and gets there by reversing where it stands.
  */
 const sensorAt = (block: BlockID, end: "A" | "B"): Destination => ({
   name: "",
   blocks: [
-    { block, direction: "Aligned", facing: end === "B" ? "Forward" : "Backward" },
-    { block, direction: "Against", facing: end === "B" ? "Backward" : "Forward" },
+    { block, direction: end === "B" ? "Aligned" : "Against", facing: "Forward" },
   ],
 });
 
@@ -179,8 +180,8 @@ function destinationOf(session: Session, element: Element): Destination | null {
 
 /**
  * Asks where a train drives to: a block, reached any way round, or one of a
- * block's endpoint markers, for the train to stop with its sensor on that
- * marker. Where a standing train is already is nowhere to send it.
+ * block's endpoint markers, for the train to stand facing forward with its
+ * sensor past that marker. Where a standing train is already is nowhere to send it.
  */
 const sendPick = (train: TrainControl, session: Session): PickRequest => ({
   prompt: `Choose the block ${train.name} drives to, or the marker its sensor stops on`,

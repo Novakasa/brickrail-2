@@ -171,8 +171,10 @@ throughout.
 A request may take several kinds, each candidate standing for a choice of its
 own. Sending a train takes a block or one of a block's endpoint markers: the
 block is a [destination](train-simulation.md) reached any way round, the
-marker one reached so that the train stops with its sensor on that marker,
-whichever way it travels there.
+marker one reached so that the train stands facing forward with its sensor
+past that marker, out of the block. A train that arrives facing backward has
+its sensor at the same marker, inside the block, and reverses where it stands.
+Dragging a train onto a marker shows the train as it would stand there.
 
 ## The inspector
 

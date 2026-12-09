@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize};
 use glam::Vec2;
 
 use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line};
-use crate::geometry::{sensor_past, track_centre};
+use crate::geometry::{SlotID, cut, sensor_past, track_centre};
 use crate::interaction::{Element, ElementShape, PanelSlots, PanelZone, Part, pick};
 use crate::layout::Layout;
+use crate::leg_progress::Milestone;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
-use crate::primitives::{DirectedTrackID, SwitchID};
+use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrainSpeed};
 use crate::route::RouteLeg;
 use crate::simulation::{Notice, SimulationState, TrainState};
 use crate::time::Time;
@@ -28,6 +29,10 @@ pub struct TrainControl {
     pub position: LogicalBlockID,
     /// Whether the train is executing a leg.
     pub driving: bool,
+    /// The speed a driving train is taken to drive at: the speed of the
+    /// marker it passed last, or slow once it is entering the block it
+    /// stops in. What its driver does by its own rule, not a measurement.
+    pub speed: Option<TrainSpeed>,
     /// The rail of every connection between two tracks the train holds.
     pub held: Vec<Vec<Point>>,
     /// The stretch of rail the train is in: the whole section of its block
@@ -41,6 +46,12 @@ pub struct TrainControl {
     /// way the train travels. A standing train's is there; a driving
     /// train's is somewhere between that marker and the one it awaits.
     pub sensor: Option<Point>,
+    /// The train's body as it is marked: a line along the rail from the
+    /// sensor toward the train's rear, which is behind the sensor the way
+    /// the train travels while it faces forward and ahead of it while it
+    /// faces backward. How far the train really reaches is not known: the
+    /// line has a set length. Empty for a train with no sensor marked.
+    pub body: Vec<Point>,
     /// The marker whose hit a driving train awaits next.
     pub awaited: Option<Point>,
     /// The way a driving train has yet to go: the rail of its committed
@@ -90,7 +101,51 @@ struct OnRail {
     stretch: Vec<Vec<Point>>,
     passed: Option<Point>,
     sensor: Option<Point>,
+    body: Vec<Point>,
     awaited: Option<Point>,
+}
+
+/// How long a train's body is marked on the rail, from its sensor.
+const BODY_LENGTH: f32 = 0.6;
+
+/// A train's body as it is marked: see [`TrainControl::body`]. The sensor
+/// is marked past the marker on `path[at]`, and `path` is the way the
+/// sensor travels: facing forward the body lies back along it, facing
+/// backward on along it. It follows the rail as far as a portal, and the
+/// marker's own track where there is no rail to follow.
+fn body(path: &[DirectedTrackID], at: usize, facing: Facing) -> Vec<Point> {
+    let (marker, sensor) = sensor_past(path[at]);
+    let rear: Vec<DirectedTrackID> = match facing {
+        Facing::Forward => path[..=at].iter().rev().map(|d| d.opposite()).collect(),
+        Facing::Backward => path[at..].to_vec(),
+    };
+    let mut rail: Vec<Vec2> = match rail_along(&rear).into_iter().next() {
+        Some(line) => line.into_iter().map(Vec2::from).collect(),
+        None => vec![
+            marker,
+            SlotID::new(rear[0].track.cell, rear[0].to_cardinal()).position(),
+        ],
+    };
+    let line = match facing {
+        Facing::Forward => {
+            rail.insert(0, sensor);
+            rail
+        }
+        Facing::Backward => {
+            // The rail leaves the marker the way the sensor went: the body
+            // starts where the sensor is marked on it.
+            let length: f32 = rail.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
+            rail.reverse();
+            let mut ahead = cut(&rail, (length - marker.distance(sensor)).max(0.0));
+            ahead.reverse();
+            ahead[0] = sensor;
+            ahead
+        }
+    };
+    cut(&line, BODY_LENGTH)
+        .into_iter()
+        .map(Point::from)
+        .collect()
 }
 
 /// A leg's sensor trajectory cut at its markers: for each marker, its place
@@ -111,6 +166,23 @@ fn marker_places(leg: &RouteLeg, path: &[DirectedTrackID]) -> Vec<usize> {
             last
         })
         .collect()
+}
+
+/// The speed a train is taken to drive at: see [`TrainControl::speed`].
+fn speed(train: &TrainState) -> Option<TrainSpeed> {
+    let TrainState::Driving {
+        front,
+        progress,
+        queued,
+    } = train
+    else {
+        return None;
+    };
+    if queued.is_empty() && progress.reached(Milestone::Entering, front) {
+        return Some(TrainSpeed::Slow);
+    }
+    let last = front.markers.len().checked_sub(1)?;
+    Some(front.markers[progress.marker_index.min(last)].speed)
 }
 
 /// The way a train has yet to go: see [`TrainControl::route`]. A reversal
@@ -157,10 +229,20 @@ impl Layout {
                     .get(&position.block)
                     .map(|block| block.directed_section(position.direction));
                 let sensor = self.standing_sensor(*position);
+                // The sensor stopped past the marker at the far end of the
+                // section facing forward, and at the near end facing backward.
+                let body = section
+                    .as_ref()
+                    .filter(|section| !section.is_empty())
+                    .map(|section| match position.facing {
+                        Facing::Forward => body(section, section.len() - 1, position.facing),
+                        Facing::Backward => body(section, 0, position.facing),
+                    });
                 OnRail {
                     stretch: section.map_or_else(Vec::new, |section| rail_along(&section)),
                     passed: sensor.map(|(marker, _)| marker.into()),
                     sensor: sensor.map(|(_, sensor)| sensor.into()),
+                    body: body.unwrap_or_default(),
                     awaited: None,
                 }
             }
@@ -177,6 +259,7 @@ impl Layout {
                     stretch: rail_along(&path[at(passed)..=at(passed + 1)]),
                     passed: Some(last.into()),
                     sensor: Some(sensor.into()),
+                    body: body(&path, at(passed), front.facing()),
                     awaited: (passed + 1 < places.len()).then(|| marker(passed + 1)),
                 }
             }
@@ -273,8 +356,12 @@ impl Layout {
             let ways: Vec<LogicalBlockID> = plan.destination.blocks.iter().copied().collect();
             for ways in ways.chunk_by(|a, b| a.block == b.block) {
                 let block = ways[0].block;
-                let slots = panels.entry(block).or_insert_with(|| self.goal_slots(block));
-                let slot = slots.as_mut().and_then(|slots| slots.take(PanelZone::of(ways)));
+                let slots = panels
+                    .entry(block)
+                    .or_insert_with(|| self.goal_slots(block));
+                let slot = slots
+                    .as_mut()
+                    .and_then(|slots| slots.take(PanelZone::of(ways)));
                 if let Some(at) = slot {
                     goals.entry(train).or_default().push(at.into());
                 }
@@ -308,10 +395,12 @@ impl Layout {
             name: data.map(|data| data.name.clone()).unwrap_or_default(),
             position: train.position(),
             driving: !train.is_standing(),
+            speed: speed(train),
             held,
             stretch: on_rail.stretch,
             passed: on_rail.passed,
             sensor: on_rail.sensor,
+            body: on_rail.body,
             awaited: on_rail.awaited,
             route: route(train),
             goals: Vec::new(),

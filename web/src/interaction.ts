@@ -60,6 +60,11 @@ export type Overlay = {
     out: Point | null;
     to: Point;
     in: Point | null;
+    /**
+     * The train's body as it would stand with its sensor past the marker
+     * under the pointer: a line from the sensor toward the train's rear.
+     */
+    stands: Point[] | null;
   };
 };
 

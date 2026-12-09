@@ -246,7 +246,7 @@ function blockMiddle(session: Session, id: BlockID): Point | null {
 
 /**
  * Where a train dragged onto a candidate comes to stand. A marker is the
- * endpoint marker its sensor stops on. A block that becomes the train's
+ * endpoint marker its sensor stops past, facing out of the block. A block that becomes the train's
  * home keeps the direction of the home it had. A block while control runs
  * is reached either way round: its middle, and no way for the front to
  * point.
@@ -272,6 +272,26 @@ function arrives(
   }
   const against = session.trains().get(id)?.home?.direction === "Against";
   return blockEnd(session, over.Block, against ? "A" : "B");
+}
+
+/**
+ * How far past a marker a train's sensor is marked, and how long its body
+ * is from there: as the core marks a train that stands.
+ */
+const SENSOR_PAST = 0.3;
+const BODY_LENGTH = 0.6;
+
+/**
+ * A train's body as it stands at an end of a block, facing forward: from
+ * its sensor, past the endpoint marker and out of the block, back along the
+ * marker's track into the block.
+ */
+function standsAt({ at, way }: Heading): Point[] {
+  const along = (length: number): Point => [
+    at[0] + way[0] * length,
+    at[1] + way[1] * length,
+  ];
+  return [along(SENSOR_PAST), along(SENSOR_PAST - BODY_LENGTH)];
 }
 
 /** A train a drag carries, and the pick request the drag answers. */
@@ -434,6 +454,10 @@ export class SelectTool implements Tool {
           out: from?.way ?? null,
           to: to?.at ?? gesture.at,
           in: to?.way ?? null,
+          stands:
+            over && "Marker" in over && to?.way
+              ? standsAt({ at: to.at, way: to.way })
+              : null,
         },
       };
     }

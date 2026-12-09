@@ -38,6 +38,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
 
     let standing = view(&h).trains.remove(0);
     assert!(!standing.driving);
+    assert_eq!(standing.speed, None);
     // It is in all of block a, tracks 0 to 2, its sensor past the marker on
     // track 2, and awaits no marker.
     let [stretch] = &standing.stretch[..] else {
@@ -56,6 +57,9 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     go_to(&mut h, f.train, f.b);
     let leaving = view(&h).trains.remove(0);
     assert!(leaving.driving);
+    // Three markers and no leg after this one: it leaves at cruise speed
+    // and is slow from the second marker on, entering the block it stops in.
+    assert_eq!(leaving.speed, Some(TrainSpeed::Cruise));
     assert_eq!(leaving.destination, Some(vec![f.b]));
     // Either end of block b will do: its dot is in the middle of b's panel,
     // which lies above tracks 7 to 9.
@@ -224,4 +228,49 @@ fn a_committed_leg_sets_the_switches_on_its_way() {
     arrive(&mut h, f.train_1);
     go_to(&mut h, f.train_1, f.top);
     assert_eq!(leads_to(&h, converge), ew(6, 0));
+}
+
+#[test]
+fn a_trains_body_lies_from_its_sensor_toward_its_rear() {
+    let mut f = straight_two_blocks();
+    home(&mut f.layout, f.train, aligned(f.a));
+    let mut h = Harness::new(f.layout);
+    let train = |h: &Harness| {
+        let view = h.sim().layout().control_view(h.sim().state());
+        view.trains.into_iter().next().unwrap()
+    };
+    let ends = |body: &[Point]| (body[0], body[body.len() - 1]);
+
+    // Facing forward, travelling east, the sensor leads: the body trails
+    // it, back west through the marker it stopped past.
+    let forward = train(&h);
+    let (front, rear) = ends(&forward.body);
+    assert_eq!(Some(front), forward.sensor);
+    assert!(rear[0] < forward.passed.unwrap()[0] && rear[1] == 0.0);
+    assert!((front[0] - rear[0] - 0.6).abs() < 1e-4);
+
+    // Driving, it still trails the sensor.
+    go_to(&mut h, f.train, f.b);
+    let driving = train(&h);
+    let (front, rear) = ends(&driving.body);
+    assert_eq!(Some(front), driving.sensor);
+    assert!(rear[0] < front[0]);
+    arrive(&mut h, f.train);
+
+    // Facing backward, travelling east, the sensor trails: it stopped past
+    // the near marker of block a, and the body runs on east ahead of it.
+    let position = LogicalBlockID {
+        facing: Facing::Backward,
+        ..aligned(f.a).forward()
+    };
+    h.command(ControlCommand::RelocateTrain {
+        train: f.train,
+        block: position,
+    })
+    .unwrap();
+    let backward = train(&h);
+    let (front, rear) = ends(&backward.body);
+    assert_eq!(backward.passed, Some(centre(ew(0, 0))));
+    assert_eq!(Some(front), backward.sensor);
+    assert!(front[0] > 0.0 && (rear[0] - front[0] - 0.6).abs() < 1e-4);
 }
