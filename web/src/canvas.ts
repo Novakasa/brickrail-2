@@ -1,4 +1,5 @@
 import type { Highlight, Overlay, Role } from "./interaction";
+import { signal, tone, trainTone } from "./theme";
 import type {
   ControlView,
   ElementShape,
@@ -56,7 +57,6 @@ const MARKER_SHOWN = 0.07;
 
 /** A marker's colour on the canvas; `None` is the wildcard. */
 const MARKER_COLORS: Record<string, string> = {
-  None: "#f4f1ea",
   Red: "#d64533",
   Yellow: "#e8c12f",
   Green: "#3f9b4b",
@@ -65,14 +65,6 @@ const MARKER_COLORS: Record<string, string> = {
   White: "#ffffff",
   Black: "#111111",
 };
-
-/**
- * A train's colour, from its id until the user can choose one: hues a
- * golden angle apart, so that trains with neighbouring ids differ most.
- */
-function trainColor(id: number, lightness: number): string {
-  return `hsl(${(200 + id * 137.508) % 360} 70% ${lightness}%)`;
-}
 
 /** A shape's parts as a path, each band along its line and each disc whole. */
 function trace(ctx: CanvasRenderingContext2D, shape: Shape, grow: number) {
@@ -107,23 +99,20 @@ const BLOCK_RIM = 0.02;
 const CANDIDATE_BLOCK_RIM = 0.045;
 const CANDIDATE_MARKER_RIM = 0.075;
 const CANDIDATE_RIM = 0.06;
-/** The colour of a candidate's rim. */
-const CANDIDATE = "#47b656";
-/**
- * The colour of the rim for each role, and for an element that is selected
- * and hovered at once. Opaque, so that where the rims of two elements
- * overlap nothing shows of it. Listed in the order they are painted, the
- * later over the earlier.
- */
-const RIMS: [look: Exclude<Role, "candidate"> | "both", color: string][] = [
-  ["added", "#2f9e8f"],
-  ["hovered", "#eaa58c"],
-  ["selected", "#d2542c"],
-  ["both", "#9c3413"],
-];
 
-/** The colour of the inside of a block's panel. */
-const PANEL_FILL = "#e3e9ec";
+/**
+ * The ring that marks what is hovered or selected: a line around the
+ * element's shape with a gap between the two, so that it shows around a
+ * shape of any tone. How wide the gap is, and the line for each look; an
+ * element selected and hovered at once has the widest. The same for
+ * everything on the canvas, in three sizes: a block's, whose band is long,
+ * a train's capsule, which has a panel to fit in, and any other element's.
+ */
+type Ring = { gap: number; hovered: number; selected: number; both: number };
+const RING: Ring = { gap: 0.015, hovered: 0.018, selected: 0.03, both: 0.04 };
+const BLOCK_RING: Ring = { gap: 0.012, hovered: 0.015, selected: 0.025, both: 0.035 };
+const CAPSULE_RING: Ring = { gap: 0.01, hovered: 0.015, selected: 0.025, both: 0.032 };
+
 /** How wide a train's home ring is, and how wide while the train is marked. */
 const HOME_WIDTH = 0.02;
 const HOME_WIDTH_MARKED = 0.032;
@@ -144,8 +133,8 @@ function drawHomeTrain(
   if (!part || !("Disc" in part)) return;
   const { centre, radius } = part.Disc;
   const width = marked ? HOME_WIDTH_MARKED : HOME_WIDTH;
-  ctx.fillStyle = PANEL_FILL;
-  ctx.strokeStyle = trainColor(id, 45);
+  ctx.fillStyle = tone("panel");
+  ctx.strokeStyle = trainTone(id);
   ctx.lineWidth = width;
   ctx.beginPath();
   ctx.arc(centre[0], centre[1], radius - width / 2, 0, 2 * Math.PI);
@@ -153,16 +142,23 @@ function drawHomeTrain(
   ctx.stroke();
 }
 
+/** Which ring the roles an element carries give it, if any. */
+function ringLook(carried: Set<Role>): "hovered" | "selected" | "both" | null {
+  const [hovered, selected] = [carried.has("hovered"), carried.has("selected")];
+  return hovered && selected ? "both" : selected ? "selected" : hovered ? "hovered" : null;
+}
+
 /**
- * Marks elements with a rim around their shape, in the colour of the role
- * they carry: the shape grown a little, painted before the element itself,
+ * Marks the elements that carry a role, around their shape: what is hovered
+ * or selected with a ring, what an edit adds with a rim in its colour. Each is
+ * the shape grown a little, painted before the element itself,
  * which then covers all of it but the rim. Neighbouring elements cover one
  * another's rims where they meet, so one line runs around them all. An
  * element with no drawing of its own, a switch or an open end, shows as its
  * whole shape. Blocks lie under everything else and are rimmed before the
  * rest: `blocks` says which of the two to do. While control runs a train
- * is marked by how strongly it is drawn and has no rim: `trains` says
- * whether trains get one.
+ * is marked on its capsule and by its wider home ring: `trains` says
+ * whether trains get a ring here besides.
  */
 function drawRims(
   ctx: CanvasRenderingContext2D,
@@ -179,16 +175,27 @@ function drawRims(
     roles.set(key, (roles.get(key) ?? new Set()).add(role));
   }
   if (roles.size === 0) return;
+  const ring = blocks ? BLOCK_RING : RING;
+  const marked = view.elements.flatMap(({ element, shape }) => {
+    const carried = roles.get(JSON.stringify(element));
+    return carried ? [{ shape, carried, look: ringLook(carried) }] : [];
+  });
   ctx.lineCap = ctx.lineJoin = "round";
-  for (const [look, color] of RIMS) {
-    ctx.strokeStyle = ctx.fillStyle = color;
-    for (const { element, shape } of view.elements) {
-      const carried = roles.get(JSON.stringify(element));
-      if (!carried) continue;
-      const both = carried.has("selected") && carried.has("hovered");
-      const shown = look === "both" ? both : carried.has(look) && !both;
-      if (shown) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
+  ctx.strokeStyle = ctx.fillStyle = signal("added");
+  for (const { shape, carried } of marked) {
+    if (carried.has("added")) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
+  }
+  // The lines, the hovered below the selected, and then the gaps of both,
+  // which take the lines' inner part away.
+  for (const painted of ["hovered", "selected", "both"] as const) {
+    ctx.strokeStyle = ctx.fillStyle = tone(painted === "hovered" ? "hover" : "strong");
+    for (const { shape, look } of marked) {
+      if (look === painted) trace(ctx, shape, ring.gap + ring[painted]);
     }
+  }
+  ctx.strokeStyle = ctx.fillStyle = tone("ground");
+  for (const { shape, look } of marked) {
+    if (look) trace(ctx, shape, ring.gap);
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
@@ -207,6 +214,7 @@ function drawCandidates(
   ctx: CanvasRenderingContext2D,
   view: LayoutView,
   highlights: Highlight[],
+  color: string,
 ) {
   const candidates = new Set(
     highlights
@@ -227,7 +235,7 @@ function drawCandidates(
   over.clearRect(0, 0, width, height);
   over.setTransform(ctx.getTransform());
   over.lineCap = over.lineJoin = "round";
-  over.strokeStyle = over.fillStyle = CANDIDATE;
+  over.strokeStyle = over.fillStyle = color;
   for (const { element, shape } of shapes) {
     const grow =
       "Block" in element
@@ -286,10 +294,6 @@ const INNER_GROW: Record<TrainLook, number> = {
   hovered: 0.025,
   selected: 0.05,
 };
-/** How light a train's inner parts are: what it holds, and its stretch. */
-const HELD_LIGHTNESS = 80;
-const STRETCH_LIGHTNESS = 58;
-const INK = "#2b2b2b";
 /** How wide a block's band is under the rail. */
 const BLOCK_WIDTH = 0.4;
 
@@ -315,12 +319,12 @@ function drawHeld(
   ctx.lineCap = ctx.lineJoin = "round";
   for (const { train, look } of trains) {
     ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
-    ctx.strokeStyle = trainColor(train.id, HELD_LIGHTNESS);
+    ctx.strokeStyle = trainTone(train.id, "held");
     strokeRails(ctx, train.held);
   }
   for (const { train, look } of trains) {
     ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
-    ctx.strokeStyle = trainColor(train.id, STRETCH_LIGHTNESS);
+    ctx.strokeStyle = trainTone(train.id, "stretch");
     strokeRails(ctx, train.stretch);
   }
   ctx.lineCap = "butt";
@@ -346,10 +350,10 @@ const GOAL_GAP = 0.36;
 function drawPanels(ctx: CanvasRenderingContext2D, view: LayoutView) {
   const panels = view.blocks.flatMap(({ panel }) => (panel ? [panel] : []));
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.strokeStyle = "#8ea6b4";
+  ctx.strokeStyle = tone("band");
   ctx.lineWidth = PANEL_WIDTH;
   strokeRails(ctx, panels);
-  ctx.strokeStyle = PANEL_FILL;
+  ctx.strokeStyle = tone("panel");
   ctx.lineWidth = PANEL_WIDTH - 0.04;
   strokeRails(ctx, panels);
   ctx.lineCap = "butt";
@@ -380,7 +384,7 @@ function drawPanelMarks(ctx: CanvasRenderingContext2D, control: ControlView) {
     const share = (2 * Math.PI * GOAL_RADIUS) / (each * trains.length);
     const dash = share * (1 - GOAL_GAP);
     trains.forEach((id, turn) => {
-      ctx.strokeStyle = trainColor(id, 45);
+      ctx.strokeStyle = trainTone(id);
       ctx.setLineDash([dash, share * trains.length - dash]);
       ctx.lineDashOffset = -turn * share;
       ctx.beginPath();
@@ -414,7 +418,7 @@ const CHEVRON_AHEAD = 0.012;
 function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.lineWidth = 0.022;
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = tone("ink");
   for (const train of control.trains) {
     ctx.beginPath();
     for (const line of train.route) {
@@ -450,8 +454,6 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
   ctx.lineJoin = "miter";
 }
 
-/** The light tone of what is marked on a train's capsule. */
-const ON_CAPSULE = "#f4f1ea";
 /** How far behind the sensor the first mark on a train's capsule is. */
 const MARKS_FROM = 0.12;
 /** How far apart the marks on a train's capsule are. */
@@ -477,38 +479,46 @@ function pointAlong(line: Point[], length: number): [at: Point, toward: Point] {
 
 /** How wide a train's capsule is in a block's panel. */
 const SYMBOL_WIDTH = 0.18;
-/** How light a train's symbol is in a panel, by its look. */
-const SYMBOL_LIGHTNESS: Record<TrainLook, number> = {
-  plain: 36,
-  hovered: 44,
-  selected: 26,
-};
 
 /**
  * A train's capsule: its body along a line in the train's colour, from the
  * sensor toward the train's rear, and the sensor, a light dot in its front
- * end. With no `sensor` it is the body alone, which says no way round.
+ * end. With no `sensor` it is the body alone, which says no way round. A
+ * hovered or selected train's has the ring around it, the panel's tone in
+ * its gap.
  */
 function drawCapsule(
   ctx: CanvasRenderingContext2D,
   id: number,
   body: Point[],
-  lightness = 36,
+  look: TrainLook = "plain",
   sensor = true,
 ) {
   if (body.length < 2) return;
-  ctx.strokeStyle = trainColor(id, lightness);
-  ctx.lineWidth = SYMBOL_WIDTH;
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.beginPath();
-  ctx.moveTo(body[0][0], body[0][1]);
-  for (const [x, y] of body.slice(1)) ctx.lineTo(x, y);
-  ctx.stroke();
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(body[0][0], body[0][1]);
+    for (const [x, y] of body.slice(1)) ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+  if (look !== "plain") {
+    const { gap } = CAPSULE_RING;
+    ctx.strokeStyle = tone(look === "hovered" ? "hover" : "strong");
+    ctx.lineWidth = SYMBOL_WIDTH + 2 * (gap + CAPSULE_RING[look]);
+    path();
+    ctx.strokeStyle = tone("panel");
+    ctx.lineWidth = SYMBOL_WIDTH + 2 * gap;
+    path();
+  }
+  ctx.strokeStyle = trainTone(id);
+  ctx.lineWidth = SYMBOL_WIDTH;
+  path();
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
   if (!sensor) return;
   ctx.lineWidth = 0.03;
-  ctx.fillStyle = ON_CAPSULE;
+  ctx.fillStyle = tone("ground");
   ctx.beginPath();
   ctx.arc(body[0][0], body[0][1], SYMBOL_WIDTH * 0.34, 0, 2 * Math.PI);
   ctx.fill();
@@ -531,7 +541,7 @@ function drawCapsuleMarks(
   // against the way it travels forward.
   const way = train.travels === "Backward" ? 1 : -1;
   const [long, wide] = [0.025, 0.04];
-  ctx.strokeStyle = ctx.fillStyle = ON_CAPSULE;
+  ctx.strokeStyle = ctx.fillStyle = tone("ground");
   ctx.lineWidth = 0.028;
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.beginPath();
@@ -557,7 +567,7 @@ function drawCapsuleMarks(
  * Each train in the panel of the block it is in: its capsule in the middle
  * of the panel, its sensor toward the end of the block it stopped at, and on
  * it what the train is doing. It is the train to point at and to drag. A
- * hovered train's is lighter and a selected train's darker. In edit mode the
+ * hovered or selected train's has the ring of its look. In edit mode the
  * trains stand where control would begin with them.
  */
 function drawSymbols(
@@ -568,13 +578,11 @@ function drawSymbols(
   for (const train of trains) {
     if (train.in_panel.length < 2) continue;
     const look = looks.get(train.id) ?? "plain";
-    drawCapsule(ctx, train.id, train.in_panel, SYMBOL_LIGHTNESS[look]);
+    drawCapsule(ctx, train.id, train.in_panel, look);
     drawCapsuleMarks(ctx, train, train.in_panel);
   }
 }
 
-/** The colour of what the preview of an edit removes. */
-const REMOVED = "#c9566f";
 
 /**
  * Marks what the preview of an edit removes: each element's shape, grown as
@@ -588,7 +596,7 @@ function drawRemoved(
   blocks: boolean,
 ) {
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.strokeStyle = ctx.fillStyle = REMOVED;
+  ctx.strokeStyle = ctx.fillStyle = signal("removed");
   for (const { element, shape } of removed) {
     if ("Block" in element === blocks) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
   }
@@ -624,7 +632,7 @@ export function draw(
   // which is most of its per-frame cost on a large screen.
   const ctx = canvas.getContext("2d", { alpha: false })!;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.fillStyle = "#f4f1ea";
+  ctx.fillStyle = tone("ground");
   ctx.fillRect(0, 0, width, height);
 
   // From here on the context draws in layout coordinates.
@@ -635,7 +643,7 @@ export function draw(
   const [right, bottom] = viewport.toLayout([width, height]);
 
   // Cell borders: slots sit at the middle of each side.
-  ctx.strokeStyle = "#ddd6c8";
+  ctx.strokeStyle = tone("grid");
   ctx.lineWidth = pixel;
   ctx.beginPath();
   for (let x = Math.floor(left) + 0.5; x < right; x++) {
@@ -653,7 +661,7 @@ export function draw(
 
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
-  ctx.strokeStyle = "#8ea6b4";
+  ctx.strokeStyle = tone("band");
   ctx.lineWidth = BLOCK_WIDTH;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -676,7 +684,7 @@ export function draw(
   drawRims(ctx, view, highlights, false, !control);
 
   // The cells the active tool marks, as a wash.
-  ctx.fillStyle = "#d2542c33";
+  ctx.fillStyle = tone("strong", 0.12);
   for (const cell of overlay.cells ?? []) {
     ctx.fillRect(cell.x - 0.5, cell.y - 0.5, 1, 1);
   }
@@ -728,15 +736,15 @@ export function draw(
     ctx.lineCap = "butt";
     ctx.stroke(stubs);
   };
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.24;
   strokeRail(rail);
-  ctx.strokeStyle = "#a9a497";
+  ctx.strokeStyle = tone("inner");
   ctx.lineWidth = INNER_WIDTH;
   strokeRail(inner);
   // What each train holds takes the inner part's place, in its colour.
   if (control) drawHeld(ctx, control, looks);
-  ctx.strokeStyle = "#2b2b2b";
+  ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
 
@@ -749,11 +757,11 @@ export function draw(
     for (const part of shape.parts) {
       if (!("Disc" in part)) continue;
       const { centre, radius } = part.Disc;
-      ctx.fillStyle = "#2b2b2b";
+      ctx.fillStyle = tone("ink");
       ctx.beginPath();
       ctx.arc(centre[0], centre[1], radius, 0, 2 * Math.PI);
       ctx.fill();
-      ctx.fillStyle = "#f4f1ea";
+      ctx.fillStyle = tone("ground");
       ctx.beginPath();
       ctx.arc(centre[0], centre[1], radius / 2, 0, 2 * Math.PI);
       ctx.fill();
@@ -762,7 +770,7 @@ export function draw(
 
   // Markers: a dot in the marker's colour, a little smaller than the
   // marker's shape, which is what is pointed at.
-  ctx.strokeStyle = "#2b2b2b";
+  ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.03;
   for (const { element, shape } of view.elements) {
     const part = shape.parts[0];
@@ -771,7 +779,7 @@ export function draw(
     const marker = view.markers.find(({ track }) => track === element.Marker);
     ctx.beginPath();
     ctx.arc(centre[0], centre[1], MARKER_SHOWN, 0, 2 * Math.PI);
-    ctx.fillStyle = MARKER_COLORS[marker?.color ?? "None"] ?? MARKER_COLORS.None;
+    ctx.fillStyle = MARKER_COLORS[marker?.color ?? "None"] ?? tone("ground");
     ctx.fill();
     ctx.stroke();
   }
@@ -786,7 +794,13 @@ export function draw(
   }
   if (control) drawPanelMarks(ctx, control);
   drawSymbols(ctx, placed, looks);
-  drawCandidates(ctx, view, highlights);
+  // What a dragged train may be dropped on is marked in the train's colour.
+  drawCandidates(
+    ctx,
+    view,
+    highlights,
+    overlay.link ? trainTone(overlay.link.train) : signal("candidate"),
+  );
 
   // A hovered portal: a curve linking its two parts, which lie apart. It
   // leaves each the way the rail runs into it.
@@ -796,7 +810,7 @@ export function draw(
       .map(({ element }) => JSON.stringify((element as { Portal: unknown }).Portal)),
   );
   if (hovered.size > 0) {
-    ctx.strokeStyle = "#d2542c";
+    ctx.strokeStyle = tone("hover");
     ctx.lineWidth = 2 * pixel;
     ctx.setLineDash([6 * pixel, 4 * pixel]);
     ctx.beginPath();
@@ -824,8 +838,8 @@ export function draw(
   // The box of a box selection.
   if (overlay.box) {
     const [[x0, y0], [x1, y1]] = overlay.box;
-    ctx.fillStyle = "#d2542c1a";
-    ctx.strokeStyle = "#d2542c";
+    ctx.fillStyle = tone("strong", 0.08);
+    ctx.strokeStyle = tone("hover");
     ctx.lineWidth = pixel;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
@@ -844,7 +858,7 @@ export function draw(
     const arrive = overlay.link.in;
     // How far the curve keeps to each way before it turns to the other end.
     const reach = Math.max(0.6, 0.45 * Math.hypot(to[0] - from[0], to[1] - from[1]));
-    ctx.strokeStyle = ctx.fillStyle = trainColor(train, 40);
+    ctx.strokeStyle = ctx.fillStyle = trainTone(train);
     ctx.lineWidth = 2.5 * pixel;
     ctx.setLineDash([6 * pixel, 4 * pixel]);
     ctx.beginPath();
@@ -859,7 +873,7 @@ export function draw(
     ctx.stroke();
     ctx.setLineDash([]);
     if (stands) {
-      drawCapsule(ctx, train, stands.line, 36, stands.sensor);
+      drawCapsule(ctx, train, stands.line, "plain", stands.sensor);
     } else {
       ctx.beginPath();
       ctx.arc(to[0], to[1], 5 * pixel, 0, 2 * Math.PI);
@@ -894,9 +908,9 @@ export function draw(
         ctx.closePath();
         ctx.fill();
       };
-      ctx.fillStyle = "#d2542c40";
+      ctx.fillStyle = tone("strong", 0.22);
       upTo(1);
-      ctx.fillStyle = "#d2542c";
+      ctx.fillStyle = tone("strong");
       if (progress > 0) upTo(progress);
     }
   }

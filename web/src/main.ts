@@ -6,6 +6,7 @@ import { Interaction, type Pointer } from "./interaction";
 import { mountPanels } from "./panels";
 import { Session } from "./session";
 import { startPerf, type Timed } from "./perf";
+import { onThemeChange, showThemeKnobs } from "./theme";
 import type { Point } from "./types";
 
 await init();
@@ -66,6 +67,8 @@ function render() {
   });
 }
 session.onChange = ui.onChange = render;
+onThemeChange(render);
+if (new URLSearchParams(location.search).has("theme")) showThemeKnobs();
 window.addEventListener("resize", render);
 
 // How far off an element a press still reaches it, on the screen: a finger
