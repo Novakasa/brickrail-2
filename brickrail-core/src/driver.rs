@@ -42,6 +42,28 @@ impl DriverLeg {
     }
 }
 
+/// The speed a driver aims for past a marker of its front leg: the driver's
+/// one speed rule, which every driver follows and the control view shows.
+///
+/// It is the marker's baked-in speed, unless the train comes to a stand at
+/// the end of the leg and `remaining` is at most one, where it is slow. A
+/// train comes to a stand when no next leg is queued, since it stops there,
+/// and when the next leg has another facing, since it turns around there.
+/// `remaining` is the number of the leg's markers the train has yet to pass.
+pub fn target_speed(
+    baked_in: TrainSpeed,
+    remaining: usize,
+    facing: Facing,
+    next_facing: Option<Facing>,
+) -> TrainSpeed {
+    let comes_to_a_stand = next_facing != Some(facing);
+    if comes_to_a_stand && remaining <= 1 {
+        TrainSpeed::Slow
+    } else {
+        baked_in
+    }
+}
+
 /// Simulation → driver.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DriverInstruction {

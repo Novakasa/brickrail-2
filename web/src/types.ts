@@ -265,6 +265,12 @@ export type TrainControl = {
   /** The marker whose hit a driving train awaits next. */
   awaited: Point | null;
   /**
+   * The way a driving train travels at its sensor, as a unit vector: on from
+   * the marker it passed last, or back toward it while the train turns
+   * around.
+   */
+  heading: Point | null;
+  /**
    * The way a driving train has yet to go: the rail of its committed legs
    * from the last marker it passed, one line for each connection, from track
    * centre to track centre, in travel order. Rail the legs pass twice is in

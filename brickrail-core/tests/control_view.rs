@@ -123,6 +123,46 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
 }
 
 #[test]
+fn a_train_turning_around_is_where_it_stood_and_heads_back() {
+    let mut f = straight_two_blocks();
+    home(&mut f.layout, f.train, aligned(f.a));
+    let mut h = Harness::new(f.layout);
+    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+    let standing = view(&h).trains.remove(0);
+
+    h.command(ControlCommand::SetDestination {
+        train: f.train,
+        destination: Destination::logical_block(LogicalBlockID {
+            block: f.a,
+            direction: BlockDirection::Against,
+            facing: Facing::Backward,
+        }),
+    })
+    .unwrap();
+    let turning = view(&h).trains.remove(0);
+    assert!(turning.driving);
+    // It stops once it has turned, so it is slow.
+    assert_eq!(turning.speed, Some(TrainSpeed::Slow));
+    // It awaits the marker on track 2 again and has yet to cross it: its
+    // sensor and body are where they stood, east of the marker, and it
+    // heads back west.
+    assert_eq!(turning.passed, Some(centre(ew(2, 0))));
+    assert_eq!(turning.awaited, Some(centre(ew(2, 0))));
+    assert!(standing.sensor.unwrap()[0] > 2.0);
+    assert_eq!(turning.sensor, standing.sensor);
+    assert_eq!(turning.body, standing.body);
+    assert_eq!(turning.heading, Some([-1.0, 0.0]));
+
+    // The second hit takes the sensor across: it stands west of the marker,
+    // its body west of it still.
+    arrive(&mut h, f.train);
+    let turned = view(&h).trains.remove(0);
+    assert_eq!(turned.heading, None);
+    assert!(turned.sensor.unwrap()[0] < 2.0);
+    assert!(turned.body.last().unwrap()[0] < turned.sensor.unwrap()[0]);
+}
+
+#[test]
 fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_marker_again() {
     // Block a on a straight, tracks 0 to 2, whose east end is a switch into
     // a loop with no marker of its own: up through cell 3, round and back.

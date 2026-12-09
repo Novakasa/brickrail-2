@@ -453,11 +453,9 @@ function drawCapsule(ctx: CanvasRenderingContext2D, id: number, body: Point[]) {
  * for the speed of one that drives, dots for one that waits.
  */
 function drawCapsuleMarks(ctx: CanvasRenderingContext2D, train: TrainControl) {
-  if (!train.sensor || !train.passed) return;
   const waiting = !train.driving && train.destination !== null;
   const count = train.speed ? SPEED_MARKS[train.speed] : waiting ? 3 : 0;
-  // The sensor is marked past its marker the way the train travels.
-  const travel = [train.sensor[0] - train.passed[0], train.sensor[1] - train.passed[1]];
+  const travel = train.heading ?? [0, 0];
   ctx.strokeStyle = ctx.fillStyle = ON_CAPSULE;
   ctx.lineWidth = 0.028;
   ctx.lineCap = ctx.lineJoin = "round";

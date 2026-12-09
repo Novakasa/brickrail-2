@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use glam::Vec2;
 
+use crate::driver::target_speed;
 use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line};
 use crate::geometry::{SlotID, cut, sensor_past, track_centre};
 use crate::interaction::{Element, ElementShape, PanelZone, Part, pick};
 use crate::layout::Layout;
-use crate::leg_progress::Milestone;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
 use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrainSpeed};
 use crate::route::RouteLeg;
@@ -29,9 +29,9 @@ pub struct TrainControl {
     pub position: LogicalBlockID,
     /// Whether the train is executing a leg.
     pub driving: bool,
-    /// The speed a driving train is taken to drive at: the speed of the
-    /// marker it passed last, or slow once it is entering the block it
-    /// stops in. What its driver does by its own rule, not a measurement.
+    /// The speed a driving train's driver aims for, along
+    /// [`TrainControl::heading`]: its [`target_speed`] as the train's legs
+    /// and progress give it, not a measurement.
     pub speed: Option<TrainSpeed>,
     /// The rail of every connection between two tracks the train holds.
     pub held: Vec<Vec<Point>>,
@@ -54,6 +54,10 @@ pub struct TrainControl {
     pub body: Vec<Point>,
     /// The marker whose hit a driving train awaits next.
     pub awaited: Option<Point>,
+    /// The way a driving train travels at its sensor, as a unit vector:
+    /// on from the marker it passed last, or back toward it while the train
+    /// turns around, since it awaits that marker again.
+    pub heading: Option<Point>,
     /// The way a driving train has yet to go: the rail of its committed
     /// legs from the last marker it passed, one line for each connection,
     /// from track centre to track centre, in travel order. Rail the legs
@@ -106,6 +110,7 @@ struct OnRail {
     sensor: Option<Point>,
     body: Vec<Point>,
     awaited: Option<Point>,
+    heading: Option<Point>,
 }
 
 /// How long a train's body is marked on the rail, from its sensor.
@@ -181,11 +186,14 @@ fn speed(train: &TrainState) -> Option<TrainSpeed> {
     else {
         return None;
     };
-    if queued.is_empty() && progress.reached(Milestone::Entering, front) {
-        return Some(TrainSpeed::Slow);
-    }
     let last = front.markers.len().checked_sub(1)?;
-    Some(front.markers[progress.marker_index.min(last)].speed)
+    let passed = progress.marker_index.min(last);
+    Some(target_speed(
+        front.markers[passed].speed,
+        last - passed,
+        front.facing(),
+        queued.front().map(RouteLeg::facing),
+    ))
 }
 
 /// The way a train has yet to go: see [`TrainControl::route`]. A reversal
@@ -223,7 +231,8 @@ fn route(train: &TrainState) -> Vec<Vec<Point>> {
 impl Layout {
     /// Where a train is on the rail: in the whole of its block, past its
     /// enter marker, while it stands, and between two markers of its leg
-    /// while it drives.
+    /// while it drives. One that turns around is where it stood, past the
+    /// marker it stopped past and awaits again.
     fn on_rail(&self, train: &TrainState) -> OnRail {
         match train {
             TrainState::Standing(position) => {
@@ -247,6 +256,7 @@ impl Layout {
                     sensor: sensor.map(|(_, sensor)| sensor.into()),
                     body: body.unwrap_or_default(),
                     awaited: None,
+                    heading: None,
                 }
             }
             TrainState::Driving {
@@ -258,12 +268,21 @@ impl Layout {
                 let marker = |index: usize| Point::from(track_centre(path[at(index)].track));
                 let passed = progress.marker_index;
                 let (last, sensor) = sensor_past(path[at(passed)]);
+                // A train that turns around has yet to cross back over the
+                // marker it stopped past: its sensor and body are where they
+                // stood, and it travels back toward that marker.
+                let (facing, way) = if front.is_reversal() {
+                    (front.start_block.facing, -1.0)
+                } else {
+                    (front.facing(), 1.0)
+                };
                 OnRail {
                     stretch: rail_along(&path[at(passed)..=at(passed + 1)]),
                     passed: Some(last.into()),
                     sensor: Some(sensor.into()),
-                    body: body(&path, at(passed), front.facing()),
+                    body: body(&path, at(passed), facing),
                     awaited: (passed + 1 < places.len()).then(|| marker(passed + 1)),
+                    heading: Some((way * (sensor - last).normalize()).into()),
                 }
             }
         }
@@ -401,6 +420,7 @@ impl Layout {
             sensor: on_rail.sensor,
             body: on_rail.body,
             awaited: on_rail.awaited,
+            heading: on_rail.heading,
             route: route(train),
             goals: Vec::new(),
             occupies: self

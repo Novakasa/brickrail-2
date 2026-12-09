@@ -164,10 +164,11 @@ block's from Entering on, and Cruise between. Speeds are resolved once when the
 leg is built, so the driver receives exactly the speeds it needs without
 consulting block data.
 
-When a train intends to stop at the end of its current leg, that is, no next leg
-is queued, the driver overrides the baked-in speeds: it slows after the Entering
-marker and stops after the Entered marker. Baked-in speeds apply only when
-passing through.
+When a train comes to a stand at the end of its current leg, the driver
+overrides the baked-in speeds: it slows after the Entering marker and stops
+after the Entered marker. That is so when no next leg is queued, and when the
+next leg has another facing, since the train turns around there. Baked-in speeds
+apply only when passing through.
 
 ### Travel Section Markers
 
@@ -414,8 +415,8 @@ The driver keeps a queue of legs. Each leg carries its markers, with speed and
 detection data, and a facing.
 
 1. Execute the current leg, advancing through its markers in order.
-2. Drive at each marker's speed; with no next leg queued, slow when one marker
-   remains and stop after the last.
+2. Drive at each marker's speed; with no next leg queued, or a next leg of
+   another facing, slow when one marker remains and stop after the last.
 3. When the current leg is complete, advance immediately to the next queued
    leg, or stop when there is none.
 4. Report each marker hit to the simulation.
@@ -435,9 +436,9 @@ with expected colors and speeds, and the facing.
 
 The hub's onboard logic handles sensor reading and color matching, speed control
 from marker speeds, autonomous advancement when the next leg is already queued,
-and slowing and stopping as the markers run out when none is. It reports
-asynchronously: a marker passed, with its index, or an unexpected marker, a
-color mismatch treated as a safety event.
+and slowing and stopping as the markers run out when none is or the next one
+turns the train around. It reports asynchronously: a marker passed, with its
+index, or an unexpected marker, a color mismatch treated as a safety event.
 
 Only committed legs are sent to the hub: a leg on the train is safe to traverse.
 
@@ -447,6 +448,8 @@ The **virtual driver** simulates travel without hardware. It advances a
 continuous position against the leg's marker positions at a simulated speed and
 emits a marker hit whenever the position crosses the next marker. Marker
 positions reflect actual layout distances, so simulated travel times are
-consistent across legs of different lengths. It receives the same leg data as
-the BLE driver and produces the same events; the simulation does not distinguish
-the two.
+consistent across legs of different lengths. Turning around takes a fixed time:
+two markers at the same place, as on a reversal leg, are that time apart, so a
+reversal leg is driven for a moment rather than over as it begins. It receives
+the same leg data as the BLE driver and produces the same events; the simulation
+does not distinguish the two.
