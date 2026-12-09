@@ -274,10 +274,16 @@ export type TrainControl = {
   /** The blocks the train's plan leads to, if it has one. */
   destination: BlockID[] | null;
   /**
-   * The train's dot in the panel of each of those blocks: at the end its
-   * sensor is to stop at, or in the middle where either end will do.
+   * The train's places in the panels of those blocks: in each the end its
+   * sensor is to stop at, or both ends where either will do. Trains heading
+   * for the same place of a block have the same point.
    */
   goals: Point[];
+  /**
+   * The train's place in the panel of the block it is in: at the end its
+   * sensor stopped at, or would have.
+   */
+  occupies: Point | null;
   has_strategy: boolean;
   strategy_running: boolean;
   dwells_until: number | null;

@@ -52,6 +52,10 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(standing.awaited, None);
     assert!(standing.route.is_empty(), "it has no way to go");
     assert_eq!(standing.held.len(), 2, "the two connections of block a");
+    // Its sensor stopped at the east end of block a: it is at that end of
+    // a's panel, which lies above tracks 0 to 2.
+    let occupies = standing.occupies.unwrap();
+    assert!((occupies[0] - 1.7).abs() < 1e-4 && occupies[1] > 0.0);
 
     // The leg's markers are on tracks 2, 7 and 9.
     go_to(&mut h, f.train, f.b);
@@ -61,12 +65,13 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // and is slow from the second marker on, entering the block it stops in.
     assert_eq!(leaving.speed, Some(TrainSpeed::Cruise));
     assert_eq!(leaving.destination, Some(vec![f.b]));
-    // Either end of block b will do: its dot is in the middle of b's panel,
-    // which lies above tracks 7 to 9.
-    let [goal] = leaving.goals[..] else {
-        panic!("one dot: {:?}", leaving.goals);
+    // Either end of block b will do: it has a place at both ends of b's
+    // panel, which lies above tracks 7 to 9.
+    let [west, east] = leaving.goals[..] else {
+        panic!("two places: {:?}", leaving.goals);
     };
-    assert!((goal[0] - 8.0).abs() < 1e-4 && goal[1] > 0.0);
+    assert!((west[0] - 7.3).abs() < 1e-4 && west[1] > 0.0);
+    assert!((east[0] - 8.7).abs() < 1e-4 && east[1] > 0.0);
     let [stretch] = &leaving.stretch[..] else {
         panic!("one line: {:?}", leaving.stretch);
     };
@@ -156,10 +161,10 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     .unwrap();
     let rounding = view(&h).trains.remove(0);
     assert!(rounding.driving);
-    // Its sensor is to stop on track 0, the first of block a: its dot is at
-    // that end of a's panel, next to the dot of its home at the other.
+    // Its sensor is to stop on track 0, the first of block a: its place is
+    // at that end of a's panel, its home at the other.
     let [goal] = rounding.goals[..] else {
-        panic!("one dot: {:?}", rounding.goals);
+        panic!("one place: {:?}", rounding.goals);
     };
     assert!((goal[0] - 0.3).abs() < 1e-4, "{goal:?}");
     // It is in the loop, from the marker on track 2 round to it again.

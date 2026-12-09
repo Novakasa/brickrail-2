@@ -64,10 +64,8 @@ pub const PANEL_HALF_WIDTH: f32 = 0.13;
 const PANEL_BESIDE: f32 = 0.48;
 /// How long a block's panel is at most, along the rail.
 const PANEL_LENGTH: f32 = 1.4;
-/// How close the slots of a panel lie to one another at the least.
-const PANEL_SLOT_SPACING: f32 = 0.16;
-/// The radius of a train's dot in the panel of its home block.
-const HOME_RADIUS: f32 = 0.09;
+/// The radius of a train's home ring in the panel of its home block.
+const HOME_RADIUS: f32 = 0.105;
 
 /// One piece of a shape, on one layer.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -228,70 +226,34 @@ fn length(line: &[Vec2]) -> f32 {
     line.windows(2).map(|pair| pair[0].distance(pair[1])).sum()
 }
 
-/// Where in a block's panel a train's dot goes: at the end its sensor stops
-/// at, the first or the last track of the block's section, or in the middle
-/// where either will do.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Where in a block's panel a train's mark goes: at the end its sensor stops
+/// at, the first or the last track of the block's section. A panel has these
+/// two places and no others: the marks of the trains that share one lie
+/// around one another.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum PanelZone {
     First,
-    Middle,
     Last,
 }
 
 impl PanelZone {
-    /// The zone for a train that may stand in a block any of these ways.
-    /// The sensor stops at the last track travelling with the section
-    /// facing forward or against it facing backward, and at the first the
-    /// other two ways.
-    pub(crate) fn of(positions: &[LogicalBlockID]) -> Self {
-        let at_last = |position: &LogicalBlockID| {
-            (position.direction == BlockDirection::Aligned) == (position.facing == Facing::Forward)
-        };
-        match (
-            positions.iter().any(at_last),
-            positions.iter().any(|position| !at_last(position)),
-        ) {
-            (true, false) => PanelZone::Last,
-            (false, true) => PanelZone::First,
-            _ => PanelZone::Middle,
-        }
-    }
-}
-
-/// The places for dots in a block's panel: an odd number of them, evenly
-/// along its centreline from end to end, each taken by one dot at most.
-pub(crate) struct PanelSlots {
-    free: Vec<Option<Vec2>>,
-}
-
-impl PanelSlots {
-    pub(crate) fn new(line: &[Vec2]) -> Self {
-        let whole = length(line);
-        let steps = 2 * ((whole / (2.0 * PANEL_SLOT_SPACING)) as usize).max(1);
-        let at = |slot: usize| match slot {
-            0 => line[0],
-            _ => *cut(line, whole * slot as f32 / steps as f32)
-                .last()
-                .unwrap_or(&line[0]),
-        };
-        PanelSlots {
-            free: (0..=steps).map(|slot| Some(at(slot))).collect(),
+    /// The zone for a train that stands in a block this way. The sensor
+    /// stops at the last track travelling with the section facing forward
+    /// or against it facing backward, and at the first the other two ways.
+    pub(crate) fn of(position: LogicalBlockID) -> Self {
+        if (position.direction == BlockDirection::Aligned) == (position.facing == Facing::Forward) {
+            PanelZone::Last
+        } else {
+            PanelZone::First
         }
     }
 
-    /// Takes the next free slot of a zone: from an end inward as far as the
-    /// middle one, or from the middle one outward, to the last side first.
-    /// A zone that is full has no place for another dot.
-    pub(crate) fn take(&mut self, zone: PanelZone) -> Option<Vec2> {
-        let middle = self.free.len() / 2;
-        let order: Vec<usize> = match zone {
-            PanelZone::First => (0..middle).collect(),
-            PanelZone::Last => (middle + 1..self.free.len()).rev().collect(),
-            PanelZone::Middle => (0..=middle)
-                .flat_map(|out| [middle + out, middle - out])
-                .collect(),
-        };
-        order.into_iter().find_map(|slot| self.free[slot].take())
+    /// The zone's place on a panel's centreline.
+    pub(crate) fn on(self, line: &[Vec2]) -> Vec2 {
+        match self {
+            PanelZone::First => line[0],
+            PanelZone::Last => line[line.len() - 1],
+        }
     }
 }
 
@@ -422,13 +384,12 @@ impl Layout {
         Shape { parts }
     }
 
-    /// A placed train's shape: its dot in the panel of its home block, at
-    /// the end its sensor stops at.
+    /// A placed train's shape: its home ring in the panel of its home block,
+    /// at the end its sensor stops at.
     fn train_shape(&self, train: TrainID) -> Option<Shape> {
         let home = self.trains.get(&train)?.home?;
         let layer = self.blocks.get(&home.block)?.section.first()?.track.cell.l;
-        let centre = PanelSlots::new(&self.block_panel(home.block)?)
-            .take(PanelZone::of(&[home.forward()]))?;
+        let centre = self.panel_place(home.block, PanelZone::of(home.forward()))?;
         Some(Shape {
             parts: vec![Part::Disc {
                 layer,
@@ -493,15 +454,9 @@ impl Layout {
         )
     }
 
-    /// The slots of a block's panel that trains heading there may take: all
-    /// but the one of the train whose home the block is.
-    pub(crate) fn goal_slots(&self, block: BlockID) -> Option<PanelSlots> {
-        let mut slots = PanelSlots::new(&self.block_panel(block)?);
-        let home = self.trains.values().filter_map(|train| train.home);
-        if let Some(home) = home.into_iter().find(|home| home.block == block) {
-            slots.take(PanelZone::of(&[home.forward()]));
-        }
-        Some(slots)
+    /// A zone's place in a block's panel.
+    pub(crate) fn panel_place(&self, block: BlockID, zone: PanelZone) -> Option<Vec2> {
+        Some(zone.on(&self.block_panel(block)?))
     }
 
     /// Every element of the layout with its shape, in element order from
@@ -892,7 +847,7 @@ mod tests {
             .pick(Vec2::new(0.5 - SWITCH_INSET, 0.0), 0, 0.0);
         assert_eq!(stack[0], Element::Switch(SwitchID(stem)));
 
-        // A train's dot lies in the panel of its home block, at the end its
+        // A train's ring lies in the panel of its home block, at the end its
         // sensor stops at, and nowhere before the train has a home.
         let mut layout = fixture.layout.clone();
         let train = Element::Train(fixture.train);

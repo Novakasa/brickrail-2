@@ -109,25 +109,33 @@ const RIMS: [look: Role | "both", color: string][] = [
   ["both", "#9c3413"],
 ];
 
+/** The colour of the inside of a block's panel. */
+const PANEL_FILL = "#e3e9ec";
+/** How wide a train's home ring is, and how wide while the train is marked. */
+const HOME_WIDTH = 0.02;
+const HOME_WIDTH_MARKED = 0.032;
+
 /**
- * A train's home: its dot in the panel of its home block, in the train's
- * colour with a ring of ink, which tells it from the smaller dots of the
- * trains heading there. The end of the panel it is at is the end of the
- * block the train's sensor stops at.
+ * A train's home: a ring in the train's colour in the panel of its home
+ * block, as large as the train's shape, the largest of the marks at a place
+ * in a panel. The end of the panel it is at is the end of the block the
+ * train's sensor stops at. The panel shows inside it, over any rim.
  */
 function drawHomeTrain(
   ctx: CanvasRenderingContext2D,
   id: number,
   shape: Shape,
+  marked: boolean,
 ) {
   const [part] = shape.parts;
   if (!part || !("Disc" in part)) return;
   const { centre, radius } = part.Disc;
-  ctx.fillStyle = trainColor(id, 45);
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 0.03;
+  const width = marked ? HOME_WIDTH_MARKED : HOME_WIDTH;
+  ctx.fillStyle = PANEL_FILL;
+  ctx.strokeStyle = trainColor(id, 45);
+  ctx.lineWidth = width;
   ctx.beginPath();
-  ctx.arc(centre[0], centre[1], radius - 0.015, 0, 2 * Math.PI);
+  ctx.arc(centre[0], centre[1], radius - width / 2, 0, 2 * Math.PI);
   ctx.fill();
   ctx.stroke();
 }
@@ -260,8 +268,15 @@ function drawHeld(
  * How wide a block's panel is: twice the half width the core gives it.
  */
 const PANEL_WIDTH = 0.26;
-/** The radius of the dot of a train heading for a block, in its panel. */
-const GOAL_RADIUS = 0.05;
+/** The radius of the disc of the train that is in a block, in its panel. */
+const OCCUPIED_RADIUS = 0.035;
+/** The radius of the ring of the trains heading for a block, and its width. */
+const GOAL_RADIUS = 0.06;
+const GOAL_WIDTH = 0.02;
+/** About how many dashes the ring has. */
+const GOAL_DASHES = 6;
+/** How much of each dash's share of the ring is gap. */
+const GOAL_GAP = 0.36;
 
 /**
  * Each block's panel: a pill beside the block, where the dots of the trains
@@ -273,7 +288,7 @@ function drawPanels(ctx: CanvasRenderingContext2D, view: LayoutView) {
   ctx.strokeStyle = "#8ea6b4";
   ctx.lineWidth = PANEL_WIDTH;
   strokeRails(ctx, panels);
-  ctx.strokeStyle = "#e3e9ec";
+  ctx.strokeStyle = PANEL_FILL;
   ctx.lineWidth = PANEL_WIDTH - 0.04;
   strokeRails(ctx, panels);
   ctx.lineCap = "butt";
@@ -281,18 +296,49 @@ function drawPanels(ctx: CanvasRenderingContext2D, view: LayoutView) {
 }
 
 /**
- * Where each train's plan leads: a small dot in the train's colour in the
- * panel of every block of its destination, at the end the train's sensor is
- * to stop at, or in the middle where either end will do.
+ * Where each train is and where its plan leads, in the panels.
+ *
+ * A train is a disc in its colour in the panel of the block it is in, at
+ * the end its sensor stopped at. Where its plan leads is a dashed ring
+ * around that place in the panel of every block of its destination: at the
+ * end the train's sensor is to stop at, or at both where either end will
+ * do. Trains heading for the same place share the one ring, its dashes
+ * theirs in turn, in the order of their ids. The ring has about
+ * `GOAL_DASHES` dashes however many trains share it, and one for each train
+ * at the least.
  */
-function drawGoals(ctx: CanvasRenderingContext2D, control: ControlView) {
+function drawPanelMarks(ctx: CanvasRenderingContext2D, control: ControlView) {
+  const rings = new Map<string, { at: Point; trains: number[] }>();
   for (const train of control.trains) {
-    ctx.fillStyle = trainColor(train.id, 45);
-    for (const [x, y] of train.goals) {
-      ctx.beginPath();
-      ctx.arc(x, y, GOAL_RADIUS, 0, 2 * Math.PI);
-      ctx.fill();
+    for (const at of train.goals) {
+      const key = `${at[0]},${at[1]}`;
+      const ring = rings.get(key) ?? { at, trains: [] };
+      ring.trains.push(train.id);
+      rings.set(key, ring);
     }
+  }
+  ctx.lineWidth = GOAL_WIDTH;
+  for (const { at, trains } of rings.values()) {
+    const each = Math.max(1, Math.round(GOAL_DASHES / trains.length));
+    const share = (2 * Math.PI * GOAL_RADIUS) / (each * trains.length);
+    const dash = share * (1 - GOAL_GAP);
+    trains.forEach((id, turn) => {
+      ctx.strokeStyle = trainColor(id, 45);
+      ctx.setLineDash([dash, share * trains.length - dash]);
+      ctx.lineDashOffset = -turn * share;
+      ctx.beginPath();
+      ctx.arc(at[0], at[1], GOAL_RADIUS, 0, 2 * Math.PI);
+      ctx.stroke();
+    });
+  }
+  ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
+  for (const train of control.trains) {
+    if (!train.occupies) continue;
+    ctx.fillStyle = trainColor(train.id, 45);
+    ctx.beginPath();
+    ctx.arc(train.occupies[0], train.occupies[1], OCCUPIED_RADIUS, 0, 2 * Math.PI);
+    ctx.fill();
   }
 }
 
@@ -695,17 +741,15 @@ export function draw(
 
   if (control) drawSensors(ctx, control);
 
-  // A train's home dot. While control runs it shows faintly, less so for a
-  // train that is hovered or selected: where the train is, is drawn on the
-  // rail.
-  const faint: Record<TrainLook, number> = { plain: 0.3, hovered: 0.6, selected: 1 };
+  // A train's home ring, under the other marks in its panel. While control
+  // runs a train has no rim: the ring of one that is hovered or selected is
+  // wider.
   for (const { element, shape } of view.elements) {
     if (!("Train" in element)) continue;
-    ctx.globalAlpha = control ? faint[looks.get(element.Train) ?? "plain"] : 1;
-    drawHomeTrain(ctx, element.Train, shape);
+    const marked = control !== null && looks.has(element.Train);
+    drawHomeTrain(ctx, element.Train, shape, marked);
   }
-  ctx.globalAlpha = 1;
-  if (control) drawGoals(ctx, control);
+  if (control) drawPanelMarks(ctx, control);
 
   // A hovered portal: a line linking its two parts, which lie apart.
   const hovered = new Set(

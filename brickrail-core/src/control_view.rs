@@ -2,7 +2,7 @@
 //! holds, and how the switches are set. Queries over a layout and the
 //! control state that runs on it; a client asks them of its two mirrors.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ use glam::Vec2;
 
 use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line};
 use crate::geometry::{SlotID, cut, sensor_past, track_centre};
-use crate::interaction::{Element, ElementShape, PanelSlots, PanelZone, Part, pick};
+use crate::interaction::{Element, ElementShape, PanelZone, Part, pick};
 use crate::layout::Layout;
 use crate::leg_progress::Milestone;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
@@ -62,10 +62,13 @@ pub struct TrainControl {
     pub route: Vec<Vec<Point>>,
     /// The blocks the train's plan leads to, if it has one.
     pub destination: Option<Vec<BlockID>>,
-    /// The train's dot in the panel of each of those blocks: at the end its
-    /// sensor is to stop at, or in the middle where either end will do. A
-    /// block whose panel has no room left for the dot has none.
+    /// The train's places in the panels of those blocks: in each the end
+    /// its sensor is to stop at, or both ends where either will do. Trains
+    /// heading for the same place of a block have the same point.
     pub goals: Vec<Point>,
+    /// The train's place in the panel of the block it is in: at the end its
+    /// sensor stopped at, or would have. None where the block has no panel.
+    pub occupies: Option<Point>,
     /// Whether the layout assigns the train a strategy.
     pub has_strategy: bool,
     /// Whether that strategy runs.
@@ -347,23 +350,19 @@ impl Layout {
         }
     }
 
-    /// Each train's dots in the panels of the blocks its plan leads to. The
-    /// trains take their slots in a panel in the order of their ids.
+    /// Each train's places in the panels of the blocks its plan leads to:
+    /// in each block every end its sensor may stop at.
     fn goals(&self, state: &SimulationState) -> BTreeMap<TrainID, Vec<Point>> {
-        let mut panels: BTreeMap<BlockID, Option<PanelSlots>> = BTreeMap::new();
         let mut goals: BTreeMap<TrainID, Vec<Point>> = BTreeMap::new();
         for (&train, plan) in &state.plans {
             let ways: Vec<LogicalBlockID> = plan.destination.blocks.iter().copied().collect();
             for ways in ways.chunk_by(|a, b| a.block == b.block) {
-                let block = ways[0].block;
-                let slots = panels
-                    .entry(block)
-                    .or_insert_with(|| self.goal_slots(block));
-                let slot = slots
-                    .as_mut()
-                    .and_then(|slots| slots.take(PanelZone::of(ways)));
-                if let Some(at) = slot {
-                    goals.entry(train).or_default().push(at.into());
+                let zones: BTreeSet<PanelZone> =
+                    ways.iter().map(|&way| PanelZone::of(way)).collect();
+                for zone in zones {
+                    if let Some(at) = self.panel_place(ways[0].block, zone) {
+                        goals.entry(train).or_default().push(at.into());
+                    }
                 }
             }
         }
@@ -404,6 +403,9 @@ impl Layout {
             awaited: on_rail.awaited,
             route: route(train),
             goals: Vec::new(),
+            occupies: self
+                .panel_place(train.position().block, PanelZone::of(train.position()))
+                .map(Point::from),
             destination: state.plans.get(&id).map(|plan| {
                 let mut blocks: Vec<BlockID> =
                     plan.destination.blocks.iter().map(|b| b.block).collect();
