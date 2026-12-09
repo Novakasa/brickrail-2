@@ -17,7 +17,8 @@ portal by its connection and an open end by its directed track.
 Every element has a **shape**: the area it takes on the canvas, in layout
 coordinates. The core derives the shapes from the layout and the view carries
 them, so what is drawn and what is picked are the same area; the UI chooses
-only how a shape is styled.
+only how a shape is styled. A marker is the exception: it is drawn a little
+smaller than its shape, so that it is easy to point at.
 
 - A track's shape is a band along its rail.
 - A marker's is a circle at its track's centre.
@@ -27,20 +28,30 @@ only how a shape is styled.
 - A switch's lies around the track end that identifies it.
 - An open end's lies at the end of its track's rail.
 - A block's is a wider band around its whole section.
-- A train's is its home dot in the panel of its home block. While control
-  runs it is also the stretch of rail the train is in, as wide as the band
-  drawn for it: the whole section of its block while it stands, and from the
-  last marker its sensor passed to the one it awaits while it drives.
+- A train's is its home ring in the panel of its home block. While control
+  runs it is also the train's symbol in the panel of the block it is in.
 
-Every block has a **panel**: a pill beside the middle of its rail, lying along
-it, that holds a dot for each train that has to do with the block. A dot at
-one end of the panel belongs to a train whose sensor stops at that end of the
-block, so where a dot lies says which way round the train stands there; a dot
-in the middle belongs to a train for which either end will do. The **home
-dot** is the larger, ringed dot of the train whose home the block is. While
-control runs, each train whose plan leads to the block has a smaller dot
-there. The panel is no part of the block's shape and of the dots only the home
-dot can be pointed at.
+Every block has a **panel**: a pill on the edge of the block, beside the
+middle of its rail and lying along it, that shows the trains that have to do
+with the block. An end of the panel stands for that end of the block, so a
+mark at one end belongs to a train whose sensor stops there and says which
+way round the train stands. The **home ring** of the train whose home the
+block is lies at such an end. While control runs, each train whose plan leads
+to the block has a **goal ring** there, at the end its sensor is to stop at or
+at both where either will do. The panel is no part of the block's shape, and
+of the rings only the home ring can be pointed at.
+
+While control runs, a train's **symbol** lies in the middle of the panel of
+the block the train is in: a capsule with the train's sensor as a dot in the
+end toward which the sensor stopped, marked with what the train is doing. It
+is the train to point at and to drag.
+
+On the rail, control state shows in the rail itself. The track a train holds
+has the train's colour, stronger in the stretch the train is in: the whole
+section of its block while it stands, and from the last marker its sensor
+passed to the one it awaits while it drives. Chevrons along the rail point
+the way a driving train goes: ahead over all it is committed to, and behind
+over the track it still holds.
 
 Elements lie in **element order**, from the bottom: block, track, portal, switch
 and open end, marker, train. They are drawn in that order, so a smaller element
@@ -68,7 +79,8 @@ the layout loses what it names.
 The select tool makes it:
 
 - A tap selects the top of the pick stack, and a tap on nothing clears the
-  selection.
+  selection. While control runs, a tap on a train's home ring sends the train
+  home instead.
 - A drag starts on the first track in the pick stack, whatever lies above it,
   and selects the tracks from that one to the one under the pointer.
 - A drag that starts where the pick stack has no track selects every track
@@ -174,7 +186,9 @@ block is a [destination](train-simulation.md) reached any way round, the
 marker one reached so that the train stands facing forward with its sensor
 past that marker, out of the block. A train that arrives facing backward has
 its sensor at the same marker, inside the block, and reverses where it stands.
-Dragging a train onto a marker shows the train as it would stand there.
+While a train is dragged, its symbol shows in the panel of the block it
+would come to: with its sensor on a marker, and without on a block, which
+leaves the way round open.
 
 ## The inspector
 

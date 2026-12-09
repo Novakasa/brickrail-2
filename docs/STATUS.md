@@ -110,7 +110,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | A control command cannot be checked beforehand by a client, so a block another train holds is offered and then rejected | Web UI |
 | 2026-12-08 | Destinations and strategies have no panel yet; a train is sent to a single block by a pick | Web UI |
 | 2026-12-08 | Ending control needs every train standing, and the UI offers no way to stop them all at once | Web UI |
-| 2026-12-08 | In control mode a train's home capsule shows faintly beside its home block; whether homes should show there at all is open | Web UI |
 | 2026-12-08 | Offer the test fixtures as ready-made layouts in the browser host's store, to try the UI on a built layout | Layout and persistent-state files |
 | 2026-12-08 | Unsaved changes, a save and a rename reach only the client that caused them; with several clients on one host the others need to hear of them | Host library and daemon |
 | 2026-12-08 | The layout menu asks for names and confirmations through the browser's own dialogs; whether it should have fields of its own is for the panels | Web UI |
@@ -128,3 +127,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-09 | Level crossings as a concept; the physical part rests on a shared pulse motor concept that switches use too | Layout model and layout commands |
 | 2026-12-09 | A global solver that knows every current plan and plans around deadlocks; random destinations might then do without a separate wander plan | Locking and planner |
 | 2026-12-09 | Tooltips on hover in the rendered layout that say which commands are on offer there | Web UI |
+| 2026-12-09 | A train's home ring is a button in control mode but looks and hovers as the train; it wants a look of its own, perhaps as its own element | Web UI |
+| 2026-12-09 | Track a train holds shows as the rail's inner part even on a switch branch not yet set that way, where it reads as set | Web UI |
+| 2026-12-09 | The control view's on-rail train body serves only to tell which way the symbol's speed chevrons point; give that directly | Web UI |

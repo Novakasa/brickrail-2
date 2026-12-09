@@ -52,10 +52,14 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(standing.awaited, None);
     assert!(standing.route.is_empty(), "it has no way to go");
     assert_eq!(standing.held.len(), 2, "the two connections of block a");
-    // Its sensor stopped at the east end of block a: it is at that end of
-    // a's panel, which lies above tracks 0 to 2.
-    let occupies = standing.occupies.unwrap();
-    assert!((occupies[0] - 1.7).abs() < 1e-4 && occupies[1] > 0.0);
+    // Its symbol is in the middle of a's panel, which lies above tracks 0
+    // to 2, its sensor toward the east end of block a, where it stopped.
+    let (sensor, rear) = (
+        standing.in_panel[0],
+        standing.in_panel[standing.in_panel.len() - 1],
+    );
+    assert!((sensor[0] - 1.3).abs() < 1e-4 && (rear[0] - 0.7).abs() < 1e-4);
+    assert!(sensor[1] > 0.0 && rear[1] == sensor[1]);
 
     // The leg's markers are on tracks 2, 7 and 9.
     go_to(&mut h, f.train, f.b);
@@ -82,20 +86,19 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert!(leaving.sensor.unwrap()[0] > 2.0);
     assert_eq!(leaving.awaited, Some(centre(ew(7, 0))));
     assert_eq!(leaving.held.len(), 9, "the whole straight");
-    // Its route is all of the leg from that marker on, in travel order,
-    // a line for each connection.
-    assert_eq!(leaving.route.len(), 7);
-    assert_eq!(leaving.route[0].first(), Some(&centre(ew(2, 0))));
-    assert_eq!(leaving.route[6].last(), Some(&centre(ew(9, 0))));
-    // The train is pointed at anywhere in its stretch, as wide as it is
-    // drawn, and still by its home.
+    // Its route is all of the leg from that marker on, and block a behind
+    // it, which it still holds: in travel order, a line for each connection.
+    assert_eq!(leaving.route.len(), 9);
+    assert_eq!(leaving.route[0].first(), Some(&centre(ew(0, 0))));
+    assert_eq!(leaving.route[8].last(), Some(&centre(ew(9, 0))));
+    // The train is pointed at by its symbol in the panel of the block it is
+    // in, not by the rail, and still by its home.
     let picked = |h: &Harness, x: f32, y: f32| {
         let (layout, state) = (h.sim().layout(), h.sim().state());
         layout.pick_in(state, glam::Vec2::new(x, y), 0, 0.0)
     };
-    assert_eq!(picked(&h, 5.0, 0.0)[0], Element::Train(f.train));
-    assert_eq!(picked(&h, 5.0, 0.2)[0], Element::Train(f.train));
-    assert!(!picked(&h, 8.0, 0.0).contains(&Element::Train(f.train)));
+    assert_eq!(picked(&h, 1.0, 0.27)[0], Element::Train(f.train));
+    assert!(!picked(&h, 5.0, 0.0).contains(&Element::Train(f.train)));
     let home = h.sim().layout().pick(glam::Vec2::new(1.0, 0.0), 0, 1.0);
     assert!(home.contains(&Element::Train(f.train)));
 
@@ -104,9 +107,11 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(entering.stretch[0].first(), Some(&centre(ew(7, 0))));
     assert_eq!(entering.stretch[0].last(), Some(&centre(ew(9, 0))));
     assert_eq!(entering.awaited, Some(centre(ew(9, 0))));
-    assert_eq!(entering.route[0].first(), Some(&centre(ew(7, 0))));
-    assert_eq!(entering.route.len(), 2);
-    assert_eq!(entering.route[1].last(), Some(&centre(ew(9, 0))));
+    // It holds the whole straight until it arrives: its route is still all
+    // of it.
+    assert_eq!(entering.route[0].first(), Some(&centre(ew(0, 0))));
+    assert_eq!(entering.route.len(), 9);
+    assert_eq!(entering.route[8].last(), Some(&centre(ew(9, 0))));
     let sensor = entering.sensor.unwrap();
     assert!(sensor[0] > 7.0 && sensor[0] < 8.0);
 
@@ -118,7 +123,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // It stands in block b now and is pointed at there; its home is as it was.
     assert_eq!(arrived.passed, Some(centre(ew(9, 0))));
     assert!(arrived.sensor.unwrap()[0] > 9.0);
-    assert_eq!(picked(&h, 8.5, 0.0)[0], Element::Train(f.train));
+    assert_eq!(picked(&h, 8.0, 0.27)[0], Element::Train(f.train));
     assert_eq!(h.sim().layout().trains[&f.train].home, Some(aligned(f.a)));
 }
 
@@ -215,9 +220,10 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     assert_eq!(stretch.last(), Some(&centre(ew(2, 0))));
     assert!(stretch.contains(&centre(ns(4, 0))));
     assert_eq!(rounding.awaited, Some(centre(ew(2, 0))));
-    // Its route passes the block twice, out and back.
+    // Its route passes the block twice, out and back: all of it out, for
+    // it holds the block.
     let (first, last) = (&rounding.route[0], rounding.route.last().unwrap());
-    assert_eq!(first.first(), Some(&centre(ew(2, 0))));
+    assert_eq!(first.first(), Some(&centre(ew(0, 0))));
     assert_eq!(last.last(), Some(&centre(ew(0, 0))));
 
     // Back past that marker it is in the block alone, on its way to track 0.
@@ -232,9 +238,11 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     assert_eq!(stretch.first(), Some(&centre(ew(2, 0))));
     assert_eq!(stretch.last(), Some(&centre(ew(0, 0))));
     assert!(!stretch.contains(&centre(ns(4, 0))));
-    assert_eq!(entering.route.concat().first(), stretch.first());
+    // It still holds the loop and the block: its route is all of the leg,
+    // and ends with the stretch.
+    assert_eq!(entering.route.concat().first(), Some(&centre(ew(0, 0))));
     assert_eq!(entering.route.concat().last(), stretch.last());
-    assert_eq!(entering.route.len(), 2);
+    assert_eq!(entering.route, rounding.route);
 
     arrive(&mut h, train);
     assert_eq!(h.standing_in(train), Some(against_forward(a)));

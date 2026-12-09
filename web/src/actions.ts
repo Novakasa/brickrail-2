@@ -7,6 +7,7 @@ import type {
   DirectedTrackID,
   Element,
   LayoutCommand,
+  Point,
   SelectionContext,
   SwitchControl,
   TrackConnectionID,
@@ -198,6 +199,33 @@ const sendPick = (train: TrainControl, session: Session): PickRequest => ({
       : null;
   },
 });
+
+/**
+ * What a tap on a train's home ring does while control runs: the train
+ * drives home, to stand as it does there, facing forward. Nothing where the
+ * point is not in the ring, or the train stands there already.
+ */
+export function sendHome(session: Session, id: TrainID, point: Point): Effect | null {
+  if (!session.inControl) return null;
+  const train = session.controlView()?.trains.find((one) => one.id === id);
+  const home = session.trains().get(id)?.home;
+  const ring = session
+    .view()
+    .elements.find(({ element }) => "Train" in element && element.Train === id)
+    ?.shape.parts[0];
+  if (!train || !home || !ring || !("Disc" in ring)) return null;
+  const { centre, radius } = ring.Disc;
+  if (Math.hypot(point[0] - centre[0], point[1] - centre[1]) > radius) return null;
+  const { block, direction, facing } = train.position;
+  const there =
+    block === home.block && direction === home.direction && facing === "Forward";
+  if (there && !train.driving) return null;
+  const destination: Destination = {
+    name: "",
+    blocks: [{ ...home, facing: "Forward" }],
+  };
+  return { control: { SetDestination: { train: id, destination } } };
+}
 
 /**
  * What dragging a train asks for: where it drives to while control runs,

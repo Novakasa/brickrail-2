@@ -49,9 +49,9 @@ impl Element {
 /// Half the width of a track's band: the rail as it is drawn.
 const TRACK_HALF_WIDTH: f32 = 0.12;
 /// Half the width of a block's band.
-const BLOCK_HALF_WIDTH: f32 = 0.28;
-/// A marker is wider than the rail it sits on, so it can be pointed at.
-const MARKER_RADIUS: f32 = 0.14;
+const BLOCK_HALF_WIDTH: f32 = 0.2;
+/// A marker is pointed at a little beyond what a renderer draws of it.
+const MARKER_RADIUS: f32 = 0.1;
 const SWITCH_RADIUS: f32 = 0.12;
 /// How far from its slot toward its track's centre a switch lies, so that
 /// the switches of two track ends that meet at one slot lie apart.
@@ -61,9 +61,16 @@ const PORTAL_RADIUS: f32 = 0.14;
 /// Half the width of a block's panel.
 pub const PANEL_HALF_WIDTH: f32 = 0.13;
 /// How far beside the rail a block's panel lies.
-const PANEL_BESIDE: f32 = 0.48;
+const PANEL_BESIDE: f32 = 0.27;
 /// How long a block's panel is at most, along the rail.
 const PANEL_LENGTH: f32 = 1.4;
+/// How long a train's symbol is in a panel at most.
+const SYMBOL_LENGTH: f32 = 0.6;
+/// How much of a panel's length a train's symbol leaves free, the two ends
+/// together, where the marks at the panel's ends lie.
+const SYMBOL_CLEAR: f32 = 0.4;
+/// How long a train's symbol is at the least, however short the panel.
+const SYMBOL_SHORTEST: f32 = 0.2;
 /// The radius of a train's home ring in the panel of its home block.
 const HOME_RADIUS: f32 = 0.105;
 
@@ -452,6 +459,22 @@ impl Layout {
                 })
                 .collect(),
         )
+    }
+
+    /// Where the symbol of a train in the block lies: the middle of the
+    /// centreline of the block's panel, the way the panel runs.
+    pub(crate) fn block_symbol(&self, block: BlockID) -> Option<Vec<Vec2>> {
+        let line = self.block_panel(block)?;
+        let whole = length(&line);
+        let span = (whole - SYMBOL_CLEAR)
+            .clamp(SYMBOL_SHORTEST, SYMBOL_LENGTH)
+            .min(whole);
+        // Cut off behind, turned round, cut off again, and turned back.
+        let mut middle = cut(&line, (whole + span) / 2.0);
+        middle.reverse();
+        let mut middle = cut(&middle, span);
+        middle.reverse();
+        Some(middle)
     }
 
     /// A zone's place in a block's panel.

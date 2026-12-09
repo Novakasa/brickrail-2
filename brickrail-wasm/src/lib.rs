@@ -455,8 +455,8 @@ mod tests {
         state
             .apply(&arrived["updates"][0]["Events"].to_string())
             .unwrap();
-        // The train is picked where it stands now: on the rail of block b.
-        let picked = value(&mirror.pick_in(&state, 9.0, 0.0, 0, 0.0));
+        // The train is picked where it stands now: in the panel of block b.
+        let picked = value(&mirror.pick_in(&state, 8.0, 0.27, 0, 0.0));
         assert_eq!(picked[0], json!({ "Train": 1 }));
         assert_eq!(value(&mirror.trains())["1"]["home"]["block"], a);
         assert_eq!(

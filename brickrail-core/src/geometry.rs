@@ -334,10 +334,15 @@ pub struct BlockView {
     /// leaves a gap.
     pub rail: Vec<ConnectionShape>,
     /// The centreline of the block's panel, beside the middle of its rail
-    /// the way its section runs: where the dots of the trains that have to
-    /// do with the block lie. A train whose sensor stops at one end of the
-    /// block has its dot at that end of the panel.
+    /// the way its section runs: where the trains that have to do with the
+    /// block show. A train whose sensor stops at one end of the block has
+    /// its home and its goal at that end of the panel.
     pub panel: Option<Vec<Point>>,
+    /// Where the symbol of a train in the block lies: the middle of the
+    /// panel's centreline, the way the panel runs. A train whose sensor
+    /// stops at the first track of the section has its sensor at the start
+    /// of the line, one whose sensor stops at the last at its end.
+    pub symbol: Option<Vec<Point>>,
 }
 
 /// A marker as a renderer draws it, at its track's centre.
@@ -605,6 +610,9 @@ impl Layout {
                     .collect(),
                 panel: self
                     .block_panel(id)
+                    .map(|line| line.into_iter().map(Point::from).collect()),
+                symbol: self
+                    .block_symbol(id)
                     .map(|line| line.into_iter().map(Point::from).collect()),
             })
             .collect();

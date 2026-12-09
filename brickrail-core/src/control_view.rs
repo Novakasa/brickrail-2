@@ -58,8 +58,9 @@ pub struct TrainControl {
     /// on from the marker it passed last, or back toward it while the train
     /// turns around, since it awaits that marker again.
     pub heading: Option<Point>,
-    /// The way a driving train has yet to go: the rail of its committed
-    /// legs from the last marker it passed, one line for each connection,
+    /// The way a driving train goes: the rail of its committed legs from
+    /// the last marker it passed, and before that the leg it is on as far
+    /// back as the train still holds every track. One line for each connection,
     /// from track centre to track centre, in travel order. Rail the legs
     /// pass twice, as out and back round a reversal loop, is in it twice,
     /// once each way. A portal has no line.
@@ -70,9 +71,11 @@ pub struct TrainControl {
     /// its sensor is to stop at, or both ends where either will do. Trains
     /// heading for the same place of a block have the same point.
     pub goals: Vec<Point>,
-    /// The train's place in the panel of the block it is in: at the end its
-    /// sensor stopped at, or would have. None where the block has no panel.
-    pub occupies: Option<Point>,
+    /// The train's symbol in the panel of the block it is in: a line along
+    /// the middle of the panel, from the train's sensor toward its rear. The
+    /// sensor is toward the end of the block it stopped at, or would have.
+    /// Empty where the block has no panel.
+    pub in_panel: Vec<Point>,
     /// Whether the layout assigns the train a strategy.
     pub has_strategy: bool,
     /// Whether that strategy runs.
@@ -99,9 +102,9 @@ pub struct ControlView {
     pub notices: Vec<Notice>,
 }
 
-/// How wide a train's stretch is on the rail, to either side: as wide as a
+/// How wide a train's symbol is in a panel, to either side: as wide as a
 /// renderer draws it, so that it is picked by all that shows of it.
-pub const STRETCH_HALF_WIDTH: f32 = 0.22;
+pub const SYMBOL_HALF_WIDTH: f32 = 0.09;
 
 /// Where a train is on the rail, as far as control state knows.
 struct OnRail {
@@ -196,10 +199,11 @@ fn speed(train: &TrainState) -> Option<TrainSpeed> {
     ))
 }
 
-/// The way a train has yet to go: see [`TrainControl::route`]. A reversal
-/// leg moves the train nowhere and adds nothing; the block it reverses in
-/// keeps the direction the train came into it by.
-fn route(train: &TrainState) -> Vec<Vec<Point>> {
+/// The way a train goes: see [`TrainControl::route`]. `holds` says whether
+/// the train holds a track. A reversal leg moves the train nowhere and adds
+/// nothing; the block it reverses in keeps the direction the train came
+/// into it by.
+fn route(train: &TrainState, holds: impl Fn(DirectedTrackID) -> bool) -> Vec<Vec<Point>> {
     let TrainState::Driving {
         front,
         progress,
@@ -213,7 +217,13 @@ fn route(train: &TrainState) -> Vec<Vec<Point>> {
         let path = front.path();
         let places = marker_places(front, &path);
         let from = places[progress.marker_index.min(places.len() - 1)];
-        paths.push(path[from..].to_vec());
+        // Back from the marker, as far as the train holds every track.
+        let behind = (0..from)
+            .rev()
+            .take_while(|&at| holds(path[at]) && holds(path[at + 1]))
+            .last()
+            .unwrap_or(from);
+        paths.push(path[behind..].to_vec());
     }
     paths.extend(
         queued
@@ -288,9 +298,22 @@ impl Layout {
         }
     }
 
+    /// A train's symbol in the panel of the block it is in: see
+    /// [`TrainControl::in_panel`].
+    fn in_panel(&self, position: LogicalBlockID) -> Vec<Point> {
+        let Some(mut line) = self.block_symbol(position.block) else {
+            return Vec::new();
+        };
+        // From the end the sensor is toward, back along the panel.
+        if PanelZone::of(position) == PanelZone::Last {
+            line.reverse();
+        }
+        line.into_iter().map(Point::from).collect()
+    }
+
     /// Every element with its shape while control runs. A placed train's
-    /// shape is its capsule beside its home block and the stretch of rail
-    /// the train is in: it is pointed at by either.
+    /// shape is its home ring in the panel of its home block and its symbol
+    /// in the panel of the block it is in: it is pointed at by either.
     pub fn control_elements(&self, state: &SimulationState) -> Vec<ElementShape> {
         let mut elements = self.elements();
         for one in &mut elements {
@@ -305,11 +328,12 @@ impl Layout {
                 .get(&train.position().block)
                 .and_then(|block| block.section.first())
                 .map_or(0, |first| first.track.cell.l);
-            for line in self.on_rail(train).stretch {
+            let line = self.in_panel(train.position());
+            if !line.is_empty() {
                 one.shape.parts.push(Part::Band {
                     layer,
                     line,
-                    half_width: STRETCH_HALF_WIDTH,
+                    half_width: SYMBOL_HALF_WIDTH,
                 });
             }
         }
@@ -421,11 +445,9 @@ impl Layout {
             body: on_rail.body,
             awaited: on_rail.awaited,
             heading: on_rail.heading,
-            route: route(train),
+            route: route(train, |end| state.locks.get(&end.track) == Some(&id)),
             goals: Vec::new(),
-            occupies: self
-                .panel_place(train.position().block, PanelZone::of(train.position()))
-                .map(Point::from),
+            in_panel: self.in_panel(train.position()),
             destination: state.plans.get(&id).map(|plan| {
                 let mut blocks: Vec<BlockID> =
                     plan.destination.blocks.iter().map(|b| b.block).collect();

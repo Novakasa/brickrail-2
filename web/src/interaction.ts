@@ -61,10 +61,13 @@ export type Overlay = {
     to: Point;
     in: Point | null;
     /**
-     * The train's body as it would stand with its sensor past the marker
-     * under the pointer: a line from the sensor toward the train's rear.
+     * The train's symbol as it would lie in the panel of the block it is
+     * dragged to: a line from the sensor toward the train's rear. `sensor`
+     * says whether the sensor shows: it does over a marker, which says the
+     * way round the train arrives, and not over a block, which leaves that
+     * open.
      */
-    stands: Point[] | null;
+    stands: { line: Point[]; sensor: boolean } | null;
   };
 };
 

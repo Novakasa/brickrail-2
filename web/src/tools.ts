@@ -1,4 +1,4 @@
-import { trainDrag } from "./actions";
+import { sendHome, trainDrag } from "./actions";
 import type {
   Highlight,
   Interaction,
@@ -275,23 +275,29 @@ function arrives(
 }
 
 /**
- * How far past a marker a train's sensor is marked, and how long its body
- * is from there: as the core marks a train that stands.
+ * A train's symbol as it would lie in the panel of the block it is dragged
+ * to while control runs. Over an endpoint marker the sensor is toward that
+ * end of the block; over a block the way round is open, and no sensor shows.
  */
-const SENSOR_PAST = 0.3;
-const BODY_LENGTH = 0.6;
-
-/**
- * A train's body as it stands at an end of a block, facing forward: from
- * its sensor, past the endpoint marker and out of the block, back along the
- * marker's track into the block.
- */
-function standsAt({ at, way }: Heading): Point[] {
-  const along = (length: number): Point => [
-    at[0] + way[0] * length,
-    at[1] + way[1] * length,
-  ];
-  return [along(SENSOR_PAST), along(SENSOR_PAST - BODY_LENGTH)];
+function standsIn(
+  session: Session,
+  over: Element,
+): { line: Point[]; sensor: boolean } | null {
+  if (!session.inControl) return null;
+  const blocks = session.view().blocks;
+  if ("Block" in over) {
+    const line = blocks.find((block) => block.id === over.Block)?.symbol;
+    return line ? { line, sensor: false } : null;
+  }
+  if (!("Marker" in over)) return null;
+  for (const { tracks, symbol } of blocks) {
+    if (!symbol) continue;
+    if (tracks[0] === over.Marker) return { line: symbol, sensor: true };
+    if (tracks[tracks.length - 1] === over.Marker) {
+      return { line: [...symbol].reverse(), sensor: true };
+    }
+  }
+  return null;
 }
 
 /** A train a drag carries, and the pick request the drag answers. */
@@ -417,8 +423,16 @@ export class SelectTool implements Tool {
     }
     if (!gesture || gesture.dragged) return;
     const top = gesture.stack[0];
-    this.interaction.select(top ? { Element: top } : null);
     this.hovered = top ?? null;
+    // A train's home ring is a button while control runs: it sends the
+    // train home, and selects nothing.
+    const home =
+      top && "Train" in top ? sendHome(this.session, top.Train, gesture.start) : null;
+    if (home) {
+      void this.interaction.perform(home);
+      return;
+    }
+    this.interaction.select(top ? { Element: top } : null);
   }
 
   cancel() {
@@ -454,10 +468,7 @@ export class SelectTool implements Tool {
           out: from?.way ?? null,
           to: to?.at ?? gesture.at,
           in: to?.way ?? null,
-          stands:
-            over && "Marker" in over && to?.way
-              ? standsAt({ at: to.at, way: to.way })
-              : null,
+          stands: (over && standsIn(this.session, over)) || null,
         },
       };
     }

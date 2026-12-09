@@ -99,10 +99,17 @@ export type LayoutView = {
     rail: ConnectionShape[];
     /**
      * The centreline of the block's panel, beside the middle of its rail the
-     * way its section runs: where the dots of the trains that have to do
-     * with the block lie.
+     * way its section runs: where the trains that have to do with the block
+     * show.
      */
     panel: Point[] | null;
+    /**
+     * Where the symbol of a train in the block lies: the middle of the
+     * panel's centreline, the way the panel runs. A train whose sensor stops
+     * at the first track of the section has its sensor at the start of the
+     * line, one whose sensor stops at the last at its end.
+     */
+    symbol: Point[] | null;
   }[];
   markers: { track: TrackID; at: Point; color: string }[];
   /**
@@ -271,8 +278,9 @@ export type TrainControl = {
    */
   heading: Point | null;
   /**
-   * The way a driving train has yet to go: the rail of its committed legs
-   * from the last marker it passed, one line for each connection, from track
+   * The way a driving train goes: the rail of its committed legs from the
+   * last marker it passed, and before that the leg it is on as far back as
+   * the train still holds every track. One line for each connection, from track
    * centre to track centre, in travel order. Rail the legs pass twice is in
    * it twice, once each way.
    */
@@ -286,10 +294,12 @@ export type TrainControl = {
    */
   goals: Point[];
   /**
-   * The train's place in the panel of the block it is in: at the end its
-   * sensor stopped at, or would have.
+   * The train's symbol in the panel of the block it is in: a line along the
+   * middle of the panel, from the train's sensor toward its rear. The sensor
+   * is toward the end of the block it stopped at, or would have. Empty where
+   * the block has no panel.
    */
-  occupies: Point | null;
+  in_panel: Point[];
   has_strategy: boolean;
   strategy_running: boolean;
   dwells_until: number | null;
