@@ -158,6 +158,12 @@ a press anywhere else ends the request. Hovering a candidate whose effect is a
 command shows that command's preview. The selection stays as it was
 throughout.
 
+A request may take several kinds, each candidate standing for a choice of its
+own. Sending a train takes a block or one of a block's endpoint markers: the
+block is a [destination](train-simulation.md) reached any way round, the
+marker one reached so that the train stops with its sensor on that marker,
+whichever way it travels there.
+
 ## The inspector
 
 The **inspector** is the panel that shows the selection. It holds:

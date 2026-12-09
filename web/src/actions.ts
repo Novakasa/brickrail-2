@@ -153,33 +153,59 @@ const homePick = (id: TrainID, data: TrainData): PickRequest => ({
 });
 
 /**
- * Asks for the block a train drives to, reached any way round. A standing
- * train is in its block already, which is none to send it to.
+ * A block reached the way round that leaves the train's sensor on one of
+ * its endpoint markers: marker B, on the last track of its section, or
+ * marker A, on the first. The sensor stops at B travelling with the section
+ * facing forward or against it facing backward, and at A the other two ways.
  */
-const sendPick = (train: TrainControl): PickRequest => ({
-  prompt: `Choose the block ${train.name} drives to`,
-  kinds: ["Block"],
-  next: (element) =>
-    "Block" in element && (train.driving || element.Block !== train.position.block)
-      ? {
-          control: {
-            SetDestination: {
-              train: train.id,
-              destination: anyWay(element.Block),
-            },
-          },
-        }
-      : null,
+const sensorAt = (block: BlockID, end: "A" | "B"): Destination => ({
+  name: "",
+  blocks: [
+    { block, direction: "Aligned", facing: end === "B" ? "Forward" : "Backward" },
+    { block, direction: "Against", facing: end === "B" ? "Backward" : "Forward" },
+  ],
+});
+
+/** The destination an element stands for: a block, or one of its endpoint markers. */
+function destinationOf(session: Session, element: Element): Destination | null {
+  if ("Block" in element) return anyWay(element.Block);
+  if (!("Marker" in element)) return null;
+  for (const { id, tracks } of session.view().blocks) {
+    if (tracks[0] === element.Marker) return sensorAt(id, "A");
+    if (tracks[tracks.length - 1] === element.Marker) return sensorAt(id, "B");
+  }
+  return null;
+}
+
+/**
+ * Asks where a train drives to: a block, reached any way round, or one of a
+ * block's endpoint markers, for the train to stop with its sensor on that
+ * marker. Where a standing train is already is nowhere to send it.
+ */
+const sendPick = (train: TrainControl, session: Session): PickRequest => ({
+  prompt: `Choose the block ${train.name} drives to, or the marker its sensor stops on`,
+  kinds: ["Block", "Marker"],
+  next: (element) => {
+    const destination = destinationOf(session, element);
+    const { block, direction, facing } = train.position;
+    const there = destination?.blocks.some(
+      (one) =>
+        one.block === block && one.direction === direction && one.facing === facing,
+    );
+    return destination && (train.driving || !there)
+      ? { control: { SetDestination: { train: train.id, destination } } }
+      : null;
+  },
 });
 
 /**
- * What dragging a train asks for: the block it drives to while control
- * runs, the block that becomes its home otherwise.
+ * What dragging a train asks for: where it drives to while control runs,
+ * the block that becomes its home otherwise.
  */
 export function trainDrag(session: Session, id: TrainID): PickRequest | null {
   if (session.inControl) {
     const train = session.controlView()?.trains.find((one) => one.id === id);
-    return train ? sendPick(train) : null;
+    return train ? sendPick(train, session) : null;
   }
   const data = session.trains().get(id);
   return data ? homePick(id, data) : null;
@@ -446,14 +472,15 @@ export const actions: Action[] = [
     },
   },
   {
-    // The train is given a block to drive to, reached any way round.
+    // The train is given a block to drive to, reached any way round, or a
+    // marker to stop its sensor on.
     id: "train.send",
     mode: "control",
-    label: "Send to block",
+    label: "Send to block or marker",
     shortcut: "g",
     run: (ctx) => {
       const train = controlled(ctx);
-      return train && { pick: sendPick(train) };
+      return train && { pick: sendPick(train, ctx.session) };
     },
   },
   {

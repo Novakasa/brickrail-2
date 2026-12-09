@@ -67,12 +67,11 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert!(leaving.sensor.unwrap()[0] > 2.0);
     assert_eq!(leaving.awaited, Some(centre(ew(7, 0))));
     assert_eq!(leaving.held.len(), 9, "the whole straight");
-    // Its route is all of the leg from that marker on, in travel order.
-    let [route] = &leaving.route[..] else {
-        panic!("one line: {:?}", leaving.route);
-    };
-    assert_eq!(route.first(), Some(&centre(ew(2, 0))));
-    assert_eq!(route.last(), Some(&centre(ew(9, 0))));
+    // Its route is all of the leg from that marker on, in travel order,
+    // a line for each connection.
+    assert_eq!(leaving.route.len(), 7);
+    assert_eq!(leaving.route[0].first(), Some(&centre(ew(2, 0))));
+    assert_eq!(leaving.route[6].last(), Some(&centre(ew(9, 0))));
     // The train is pointed at anywhere in its stretch, as wide as it is
     // drawn, and still by its home.
     let picked = |h: &Harness, x: f32, y: f32| {
@@ -91,7 +90,8 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(entering.stretch[0].last(), Some(&centre(ew(9, 0))));
     assert_eq!(entering.awaited, Some(centre(ew(9, 0))));
     assert_eq!(entering.route[0].first(), Some(&centre(ew(7, 0))));
-    assert_eq!(entering.route[0].last(), Some(&centre(ew(9, 0))));
+    assert_eq!(entering.route.len(), 2);
+    assert_eq!(entering.route[1].last(), Some(&centre(ew(9, 0))));
     let sensor = entering.sensor.unwrap();
     assert!(sensor[0] > 7.0 && sensor[0] < 8.0);
 
@@ -104,6 +104,78 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert!(arrived.sensor.unwrap()[0] > 9.0);
     assert_eq!(picked(&h, 8.5, 0.0)[0], Element::Train(f.train));
     assert_eq!(h.sim().layout().trains[&f.train].home, Some(aligned(f.a)));
+}
+
+#[test]
+fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_marker_again() {
+    // Block a on a straight, tracks 0 to 2, whose east end is a switch into
+    // a loop with no marker of its own: up through cell 3, round and back.
+    let mut layout = brickrail_core::layout::Layout::default();
+    let straight: Vec<TrackID> = (0..=2).map(|x| ew(x, 0)).collect();
+    add_chain(&mut layout, &straight);
+    let round = [
+        ew(2, 0),
+        track(3, 0, Orientation::NW),
+        track(3, 1, Orientation::SE),
+        track(4, 1, Orientation::SW),
+        ns(4, 0),
+        track(4, -1, Orientation::NW),
+        track(3, -1, Orientation::NE),
+        track(3, 0, Orientation::SW),
+    ];
+    add_chain(&mut layout, &round);
+    let back = round[7].get_connection_to(ew(2, 0)).unwrap();
+    layout.add_connection(back).unwrap();
+    let a = block(
+        &mut layout,
+        "a",
+        (0..=2).map(|x| toward(ew(x, 0), Cardinal::E)).collect(),
+    );
+    let train = train(&mut layout, 1, "red");
+    home(&mut layout, train, aligned(a));
+    let mut h = Harness::new(layout);
+    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+
+    // Round the loop it comes back the other way, its sensor still leading:
+    // the leg's markers are on track 2, on track 2 again and on track 0.
+    h.command(ControlCommand::SetDestination {
+        train,
+        destination: Destination::logical_block(against_forward(a)),
+    })
+    .unwrap();
+    let rounding = view(&h).trains.remove(0);
+    assert!(rounding.driving);
+    // It is in the loop, from the marker on track 2 round to it again.
+    let [stretch] = &rounding.stretch[..] else {
+        panic!("one line: {:?}", rounding.stretch);
+    };
+    assert_eq!(stretch.first(), Some(&centre(ew(2, 0))));
+    assert_eq!(stretch.last(), Some(&centre(ew(2, 0))));
+    assert!(stretch.contains(&centre(ns(4, 0))));
+    assert_eq!(rounding.awaited, Some(centre(ew(2, 0))));
+    // Its route passes the block twice, out and back.
+    let (first, last) = (&rounding.route[0], rounding.route.last().unwrap());
+    assert_eq!(first.first(), Some(&centre(ew(2, 0))));
+    assert_eq!(last.last(), Some(&centre(ew(0, 0))));
+
+    // Back past that marker it is in the block alone, on its way to track 0.
+    let back_in = h.run_until(Duration::from_millis(100), 10_000, |h| {
+        view(h).trains[0].awaited == Some(centre(ew(0, 0)))
+    });
+    assert!(back_in);
+    let entering = view(&h).trains.remove(0);
+    let [stretch] = &entering.stretch[..] else {
+        panic!("one line: {:?}", entering.stretch);
+    };
+    assert_eq!(stretch.first(), Some(&centre(ew(2, 0))));
+    assert_eq!(stretch.last(), Some(&centre(ew(0, 0))));
+    assert!(!stretch.contains(&centre(ns(4, 0))));
+    assert_eq!(entering.route.concat().first(), stretch.first());
+    assert_eq!(entering.route.concat().last(), stretch.last());
+    assert_eq!(entering.route.len(), 2);
+
+    arrive(&mut h, train);
+    assert_eq!(h.standing_in(train), Some(against_forward(a)));
 }
 
 #[test]

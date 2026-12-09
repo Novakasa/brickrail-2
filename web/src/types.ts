@@ -250,8 +250,9 @@ export type TrainControl = {
   awaited: Point | null;
   /**
    * The way a driving train has yet to go: the rail of its committed legs
-   * from the last marker it passed, each line in travel order. Rail the
-   * legs pass twice is in it once, the way the train passes it first.
+   * from the last marker it passed, one line for each connection, from track
+   * centre to track centre, in travel order. Rail the legs pass twice is in
+   * it twice, once each way.
    */
   route: Rail[];
   /** The blocks the train's plan leads to, if it has one. */

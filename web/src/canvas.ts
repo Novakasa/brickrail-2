@@ -252,14 +252,23 @@ function drawHeld(
   ctx.lineJoin = "miter";
 }
 
-/** How far apart the chevrons of a route are, along the rail. */
+/** About how far apart the chevrons of a route are, along the rail. */
 const CHEVRON_SPACING = 0.25;
+/** How long a chevron is, from its tip back to the ends of its arms. */
+const CHEVRON_LENGTH = 0.04;
+/** How far ahead of its place on the rail a chevron's arms end. */
+const CHEVRON_AHEAD = 0.012;
 
 /**
  * The way each driving train has yet to go, as chevrons in a dark tone of
  * the train's colour, pointing the way the train travels: all of its
  * committed legs, from the last marker it passed. They are small enough to
  * lie wholly in the inner part of the rail.
+ *
+ * A connection has the same places for chevrons whichever way it is
+ * travelled, spread evenly along it, and a chevron lies just ahead of its
+ * place. Where a route passes a connection both ways, the two chevrons of a
+ * place thus stand back to back, tips apart, and never cross.
  */
 function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
   ctx.lineCap = ctx.lineJoin = "round";
@@ -268,21 +277,30 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
     ctx.strokeStyle = trainColor(train.id, 30);
     ctx.beginPath();
     for (const line of train.route) {
-      // How far along the line the next chevron comes.
-      let next = CHEVRON_SPACING / 2;
-      for (let i = 1; i < line.length; i++) {
-        const [from, to] = [line[i - 1], line[i]];
-        const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      const lengths = line
+        .slice(1)
+        .map((to, i) => Math.hypot(to[0] - line[i][0], to[1] - line[i][1]));
+      const whole = lengths.reduce((sum, length) => sum + length, 0);
+      const count = Math.max(1, Math.round(whole / CHEVRON_SPACING));
+      // How far along the line the next chevron's tip comes.
+      const tip = (n: number) =>
+        ((n + 0.5) * whole) / count + CHEVRON_AHEAD + CHEVRON_LENGTH;
+      let n = 0;
+      let before = 0;
+      for (let i = 1; i < line.length && n < count; i++) {
+        const [from, length] = [line[i - 1], lengths[i - 1]];
         if (length === 0) continue;
-        const [ax, ay] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
-        for (; next <= length; next += CHEVRON_SPACING) {
+        const [ax, ay] = [(line[i][0] - from[0]) / length, (line[i][1] - from[1]) / length];
+        for (; n < count && tip(n) <= before + length; n++) {
           // The tip, and an arm back from it to either side.
-          const [x, y] = [from[0] + ax * next, from[1] + ay * next];
-          ctx.moveTo(x - ax * 0.04 - ay * 0.032, y - ay * 0.04 + ax * 0.032);
+          const along = tip(n) - before;
+          const [x, y] = [from[0] + ax * along, from[1] + ay * along];
+          const [bx, by] = [x - ax * CHEVRON_LENGTH, y - ay * CHEVRON_LENGTH];
+          ctx.moveTo(bx - ay * 0.032, by + ax * 0.032);
           ctx.lineTo(x, y);
-          ctx.lineTo(x - ax * 0.04 + ay * 0.032, y - ay * 0.04 - ax * 0.032);
+          ctx.lineTo(bx + ay * 0.032, by - ax * 0.032);
         }
-        next -= length;
+        before += length;
       }
     }
     ctx.stroke();

@@ -2,8 +2,6 @@
 //! holds, and how the switches are set. Queries over a layout and the
 //! control state that runs on it; a client asks them of its two mirrors.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
 use glam::Vec2;
@@ -44,9 +42,10 @@ pub struct TrainControl {
     /// The marker whose hit a driving train awaits next.
     pub awaited: Option<Point>,
     /// The way a driving train has yet to go: the rail of its committed
-    /// legs from the last marker it passed, each line in travel order. A
-    /// connection the legs pass twice, as round a reversal loop, is in it
-    /// once, the way the train passes it first.
+    /// legs from the last marker it passed, one line for each connection,
+    /// from track centre to track centre, in travel order. Rail the legs
+    /// pass twice, as out and back round a reversal loop, is in it twice,
+    /// once each way. A portal has no line.
     pub route: Vec<Vec<Point>>,
     /// The blocks the train's plan leads to, if it has one.
     pub destination: Option<Vec<BlockID>>,
@@ -89,18 +88,21 @@ struct OnRail {
 }
 
 /// A leg's sensor trajectory cut at its markers: for each marker, its place
-/// in the leg's path.
+/// in the leg's path. Each marker lies further along the path than the one
+/// before it, so a track the leg passes twice, out and back round a
+/// reversal loop, gives two places to the marker on it.
 fn marker_places(leg: &RouteLeg, path: &[DirectedTrackID]) -> Vec<usize> {
+    let mut last = 0;
     let mut from = 0;
     leg.markers
         .iter()
         .map(|marker| {
-            let found = path[from..]
-                .iter()
-                .position(|directed| directed.track == marker.track)
-                .map_or(from, |offset| from + offset);
-            from = found;
-            found
+            let ahead = path.get(from..).unwrap_or_default();
+            if let Some(offset) = ahead.iter().position(|d| d.track == marker.track) {
+                last = from + offset;
+                from = last + 1;
+            }
+            last
         })
         .collect()
 }
@@ -130,25 +132,11 @@ fn route(train: &TrainState) -> Vec<Vec<Point>> {
             .filter(|leg| !leg.is_reversal())
             .map(RouteLeg::path),
     );
-    let mut passed = BTreeSet::new();
-    let mut lines = Vec::new();
-    for path in paths {
-        // Each run of connections not passed before is one stretch of rail.
-        let mut run: Vec<DirectedTrackID> = Vec::new();
-        for pair in path.windows(2) {
-            let (a, b) = (pair[0].track, pair[1].track);
-            if passed.insert((a.min(b), a.max(b))) {
-                if run.is_empty() {
-                    run.push(pair[0]);
-                }
-                run.push(pair[1]);
-            } else {
-                lines.extend(rail_along(&std::mem::take(&mut run)));
-            }
-        }
-        lines.extend(rail_along(&run));
-    }
-    lines
+    paths
+        .iter()
+        .flat_map(|path| path.windows(2))
+        .flat_map(rail_along)
+        .collect()
 }
 
 impl Layout {
