@@ -333,6 +333,11 @@ pub struct BlockView {
     /// the shapes of the connections between consecutive tracks. A portal
     /// leaves a gap.
     pub rail: Vec<ConnectionShape>,
+    /// The centreline of the block's panel, beside the middle of its rail
+    /// the way its section runs: where the dots of the trains that have to
+    /// do with the block lie. A train whose sensor stops at one end of the
+    /// block has its dot at that end of the panel.
+    pub panel: Option<Vec<Point>>,
 }
 
 /// A marker as a renderer draws it, at its track's centre.
@@ -598,6 +603,9 @@ impl Layout {
                         connection_shape(TrackConnectionID::new(pair[0], pair[1].opposite()))
                     })
                     .collect(),
+                panel: self
+                    .block_panel(id)
+                    .map(|line| line.into_iter().map(Point::from).collect()),
             })
             .collect();
         let markers = self

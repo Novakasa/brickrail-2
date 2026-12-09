@@ -27,10 +27,20 @@ only how a shape is styled.
 - A switch's lies around the track end that identifies it.
 - An open end's lies at the end of its track's rail.
 - A block's is a wider band around its whole section.
-- A train's is a capsule beside its home block. While control runs it is also
-  the stretch of rail the train is in, as wide as the band drawn for it: the
-  whole section of its block while it stands, and from the last marker its
-  sensor passed to the one it awaits while it drives.
+- A train's is its home dot in the panel of its home block. While control
+  runs it is also the stretch of rail the train is in, as wide as the band
+  drawn for it: the whole section of its block while it stands, and from the
+  last marker its sensor passed to the one it awaits while it drives.
+
+Every block has a **panel**: a pill beside the middle of its rail, lying along
+it, that holds a dot for each train that has to do with the block. A dot at
+one end of the panel belongs to a train whose sensor stops at that end of the
+block, so where a dot lies says which way round the train stands there; a dot
+in the middle belongs to a train for which either end will do. The **home
+dot** is the larger, ringed dot of the train whose home the block is. While
+control runs, each train whose plan leads to the block has a smaller dot
+there. The panel is no part of the block's shape and of the dots only the home
+dot can be pointed at.
 
 Elements lie in **element order**, from the bottom: block, track, portal, switch
 and open end, marker, train. They are drawn in that order, so a smaller element

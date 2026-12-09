@@ -97,6 +97,12 @@ export type LayoutView = {
     name: string | null;
     tracks: TrackID[];
     rail: ConnectionShape[];
+    /**
+     * The centreline of the block's panel, beside the middle of its rail the
+     * way its section runs: where the dots of the trains that have to do
+     * with the block lie.
+     */
+    panel: Point[] | null;
   }[];
   markers: { track: TrackID; at: Point; color: string }[];
   /**
@@ -257,6 +263,11 @@ export type TrainControl = {
   route: Rail[];
   /** The blocks the train's plan leads to, if it has one. */
   destination: BlockID[] | null;
+  /**
+   * The train's dot in the panel of each of those blocks: at the end its
+   * sensor is to stop at, or in the middle where either end will do.
+   */
+  goals: Point[];
   has_strategy: boolean;
   strategy_running: boolean;
   dwells_until: number | null;

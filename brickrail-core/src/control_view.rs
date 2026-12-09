@@ -2,13 +2,15 @@
 //! holds, and how the switches are set. Queries over a layout and the
 //! control state that runs on it; a client asks them of its two mirrors.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use glam::Vec2;
 
 use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line};
 use crate::geometry::{sensor_past, track_centre};
-use crate::interaction::{Element, ElementShape, Part, pick};
+use crate::interaction::{Element, ElementShape, PanelSlots, PanelZone, Part, pick};
 use crate::layout::Layout;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
 use crate::primitives::{DirectedTrackID, SwitchID};
@@ -49,6 +51,10 @@ pub struct TrainControl {
     pub route: Vec<Vec<Point>>,
     /// The blocks the train's plan leads to, if it has one.
     pub destination: Option<Vec<BlockID>>,
+    /// The train's dot in the panel of each of those blocks: at the end its
+    /// sensor is to stop at, or in the middle where either end will do. A
+    /// block whose panel has no room left for the dot has none.
+    pub goals: Vec<Point>,
     /// Whether the layout assigns the train a strategy.
     pub has_strategy: bool,
     /// Whether that strategy runs.
@@ -228,10 +234,14 @@ impl Layout {
 
     /// Control state as a renderer draws it.
     pub fn control_view(&self, state: &SimulationState) -> ControlView {
+        let mut goals = self.goals(state);
         let trains = state
             .trains
             .iter()
-            .map(|(&id, train)| self.train_control(id, train, state))
+            .map(|(&id, train)| TrainControl {
+                goals: goals.remove(&id).unwrap_or_default(),
+                ..self.train_control(id, train, state)
+            })
             .collect();
         let switches = self
             .branches_by_end()
@@ -252,6 +262,25 @@ impl Layout {
             switches,
             notices: state.notices.iter().copied().collect(),
         }
+    }
+
+    /// Each train's dots in the panels of the blocks its plan leads to. The
+    /// trains take their slots in a panel in the order of their ids.
+    fn goals(&self, state: &SimulationState) -> BTreeMap<TrainID, Vec<Point>> {
+        let mut panels: BTreeMap<BlockID, Option<PanelSlots>> = BTreeMap::new();
+        let mut goals: BTreeMap<TrainID, Vec<Point>> = BTreeMap::new();
+        for (&train, plan) in &state.plans {
+            let ways: Vec<LogicalBlockID> = plan.destination.blocks.iter().copied().collect();
+            for ways in ways.chunk_by(|a, b| a.block == b.block) {
+                let block = ways[0].block;
+                let slots = panels.entry(block).or_insert_with(|| self.goal_slots(block));
+                let slot = slots.as_mut().and_then(|slots| slots.take(PanelZone::of(ways)));
+                if let Some(at) = slot {
+                    goals.entry(train).or_default().push(at.into());
+                }
+            }
+        }
+        goals
     }
 
     fn train_control(
@@ -285,6 +314,7 @@ impl Layout {
             sensor: on_rail.sensor,
             awaited: on_rail.awaited,
             route: route(train),
+            goals: Vec::new(),
             destination: state.plans.get(&id).map(|plan| {
                 let mut blocks: Vec<BlockID> =
                     plan.destination.blocks.iter().map(|b| b.block).collect();

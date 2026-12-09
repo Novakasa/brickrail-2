@@ -10,6 +10,7 @@ import type {
 import { same } from "./interaction";
 import type { Session } from "./session";
 import type {
+  BlockID,
   Element,
   GestureEnd,
   LayoutCommand,
@@ -17,6 +18,7 @@ import type {
   Selection,
   SlotID,
   TrackID,
+  TrainID,
 } from "./types";
 
 /**
@@ -173,9 +175,111 @@ function trackIn(stack: Element[]): TrackID | null {
   return null;
 }
 
+/**
+ * A place on the rail and the way a train's front points there, a unit
+ * vector: from the train toward its sensor.
+ */
+type Heading = { at: Point; way: Point };
+
+/**
+ * An end of a block as a train stands with its sensor there: the endpoint
+ * marker the sensor stops on, marker A on the first track of the section or
+ * B on the last, and the way the train's front points, out of the block.
+ */
+function blockEnd(session: Session, id: BlockID, end: "A" | "B"): Heading | null {
+  const view = session.view();
+  const tracks = view.blocks.find((block) => block.id === id)?.tracks;
+  if (!tracks || tracks.length < 2) return null;
+  const [last, before] = end === "B" ? tracks.slice(-2).reverse() : tracks;
+  const track = view.tracks.find((one) => one.id === last);
+  const inner = view.tracks.find((one) => one.id === before);
+  if (!track || !inner) return null;
+  // Along the track's chord, away from the track before it.
+  const [[ax, ay], [bx, by]] = track.ends;
+  const length = Math.hypot(bx - ax, by - ay);
+  const out =
+    (bx - ax) * (track.centre[0] - inner.centre[0]) +
+      (by - ay) * (track.centre[1] - inner.centre[1]) >
+    0
+      ? 1
+      : -1;
+  return {
+    at: track.centre,
+    way: [(out * (bx - ax)) / length, (out * (by - ay)) / length],
+  };
+}
+
+/**
+ * Where a dragged train sets out from: the marker its sensor passed last
+ * while control runs, the end of its home block it stands at otherwise, and
+ * the way its front points there. The sensor is marked past the marker the
+ * way the train travels, which is the way its front points if it faces
+ * forward and the opposite if it faces backward.
+ */
+function setsOut(session: Session, id: TrainID): Heading | null {
+  if (!session.inControl) {
+    const home = session.trains().get(id)?.home;
+    return home
+      ? blockEnd(session, home.block, home.direction === "Aligned" ? "B" : "A")
+      : null;
+  }
+  const train = session.controlView()?.trains.find((one) => one.id === id);
+  if (!train?.passed || !train.sensor) return null;
+  const [dx, dy] = [train.sensor[0] - train.passed[0], train.sensor[1] - train.passed[1]];
+  const front =
+    (train.position.facing === "Forward" ? 1 : -1) / Math.hypot(dx, dy);
+  return { at: train.passed, way: [dx * front, dy * front] };
+}
+
+/** The middle of a block, along its tracks. */
+function blockMiddle(session: Session, id: BlockID): Point | null {
+  const view = session.view();
+  const tracks = view.blocks.find((block) => block.id === id)?.tracks ?? [];
+  const centre = (at: number) =>
+    view.tracks.find((one) => one.id === tracks[at])?.centre;
+  const [a, b] = [
+    centre(Math.floor((tracks.length - 1) / 2)),
+    centre(Math.ceil((tracks.length - 1) / 2)),
+  ];
+  return a && b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : null;
+}
+
+/**
+ * Where a train dragged onto a candidate comes to stand. A marker is the
+ * endpoint marker its sensor stops on. A block that becomes the train's
+ * home keeps the direction of the home it had. A block while control runs
+ * is reached either way round: its middle, and no way for the front to
+ * point.
+ */
+function arrives(
+  session: Session,
+  id: TrainID,
+  over: Element,
+): { at: Point; way: Point | null } | null {
+  if ("Marker" in over) {
+    for (const { id: block, tracks } of session.view().blocks) {
+      if (tracks[0] === over.Marker) return blockEnd(session, block, "A");
+      if (tracks[tracks.length - 1] === over.Marker) {
+        return blockEnd(session, block, "B");
+      }
+    }
+    return null;
+  }
+  if (!("Block" in over)) return null;
+  if (session.inControl) {
+    const at = blockMiddle(session, over.Block);
+    return at && { at, way: null };
+  }
+  const against = session.trains().get(id)?.home?.direction === "Against";
+  return blockEnd(session, over.Block, against ? "A" : "B");
+}
+
 /** A train a drag carries, and the pick request the drag answers. */
 type Carried = {
   train: Element;
+  id: TrainID;
+  /** Where the train sets out from, as it was when the drag began. */
+  from: Heading | null;
   pick: PickRequest;
   candidates: Element[];
   /** The candidate a release would choose. */
@@ -251,9 +355,16 @@ export class SelectTool implements Tool {
     if (!gesture.dragged) {
       const top = gesture.stack[0];
       const pick = top && "Train" in top ? trainDrag(this.session, top.Train) : null;
-      if (top && pick) {
+      if (top && "Train" in top && pick) {
         const candidates = this.interaction.candidates(pick);
-        gesture.carried = { train: top, pick, candidates, over: null };
+        gesture.carried = {
+          train: top,
+          id: top.Train,
+          from: setsOut(this.session, top.Train),
+          pick,
+          candidates,
+          over: null,
+        };
       }
     }
     gesture.dragged = true;
@@ -312,7 +423,20 @@ export class SelectTool implements Tool {
 
   overlay(): Overlay {
     const gesture = this.gesture;
-    if (gesture?.carried) return { link: [gesture.start, gesture.at] };
+    if (gesture?.carried) {
+      const { id, from, over } = gesture.carried;
+      const start = from?.at ?? gesture.start;
+      const to = over && arrives(this.session, id, over);
+      return {
+        link: {
+          train: id,
+          from: start,
+          out: from?.way ?? null,
+          to: to?.at ?? gesture.at,
+          in: to?.way ?? null,
+        },
+      };
+    }
     const boxing = gesture?.dragged && gesture.track === null;
     return boxing ? { box: [gesture.start, gesture.at] } : {};
   }

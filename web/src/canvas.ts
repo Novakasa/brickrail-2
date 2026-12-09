@@ -109,25 +109,26 @@ const RIMS: [look: Role | "both", color: string][] = [
 ];
 
 /**
- * A train standing in its home block: its shape, a capsule beside the block,
- * in the train's colour, with a dot at its leading end for its sensor, just
- * past the block's enter marker. The end the dot is at is the way the train
- * travels.
+ * A train's home: its dot in the panel of its home block, in the train's
+ * colour with a ring of ink, which tells it from the smaller dots of the
+ * trains heading there. The end of the panel it is at is the end of the
+ * block the train's sensor stops at.
  */
 function drawHomeTrain(
   ctx: CanvasRenderingContext2D,
   id: number,
   shape: Shape,
 ) {
-  ctx.strokeStyle = ctx.fillStyle = trainColor(id, 45);
-  trace(ctx, shape, 0);
   const [part] = shape.parts;
-  if (!part || !("Band" in part)) return;
-  const [x, y] = part.Band.line[0];
-  ctx.fillStyle = "#f4f1ea";
+  if (!part || !("Disc" in part)) return;
+  const { centre, radius } = part.Disc;
+  ctx.fillStyle = trainColor(id, 45);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.03;
   ctx.beginPath();
-  ctx.arc(x, y, 0.07, 0, 2 * Math.PI);
+  ctx.arc(centre[0], centre[1], radius - 0.015, 0, 2 * Math.PI);
   ctx.fill();
+  ctx.stroke();
 }
 
 /**
@@ -224,9 +225,6 @@ const BLOCK_WIDTH = 0.56;
  * stronger still, its stretch edged in ink: the mark is one of contrast, so
  * it reads against a train of any colour, and it takes no more room. Marked
  * trains are painted last, over the others.
- *
- * A train that stands with a plan is waiting for its way to come free, and
- * its stretch is barred to tell it from one that stands with nowhere to go.
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
@@ -251,71 +249,50 @@ function drawHeld(
     }
     ctx.strokeStyle = trainColor(train.id, BAND_LIGHTNESS[look][1]);
     strokeRails(ctx, train.stretch);
-    if (!train.driving && train.destination) {
-      // Bars across the band, which show as ticks to either side of the rail.
-      ctx.lineCap = "butt";
-      ctx.strokeStyle = trainColor(train.id, BAND_LIGHTNESS[look][1] - 30);
-      ctx.setLineDash(WAITING_BARS);
-      strokeRails(ctx, train.stretch);
-      ctx.setLineDash([]);
-      ctx.lineCap = "round";
-    }
     ctx.lineWidth = STRETCH_WIDTH;
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 }
 
-/** The bars across the stretch of a train that waits: bar and gap. */
-const WAITING_BARS = [0.05, 0.11];
-/** How far beyond a block's band the mark of a destination reaches. */
-const GOAL_RIM = 0.09;
-/** The dashes of that mark, along the block: dash and gap. */
-const GOAL_DASH = 0.14;
-/** How many trains' dashes fit beside one another round one block. */
-const GOAL_PHASES = 3;
+/**
+ * How wide a block's panel is: twice the half width the core gives it.
+ */
+const PANEL_WIDTH = 0.26;
+/** The radius of the dot of a train heading for a block, in its panel. */
+const GOAL_RADIUS = 0.05;
 
 /**
- * Where each train's plan leads: every block of its destination carries a
- * broken rim in the train's colour, as the marker a train awaits carries a
- * broken ring. Painted before the blocks, whose bands cover all but the rim.
- * Trains that want the same block have their dashes side by side, up to
- * three of them.
+ * Each block's panel: a pill beside the block, where the dots of the trains
+ * that have to do with the block lie.
  */
-function drawGoals(
-  ctx: CanvasRenderingContext2D,
-  view: LayoutView,
-  control: ControlView,
-  looks: Map<number, TrainLook>,
-) {
-  ctx.lineWidth = BLOCK_WIDTH + 2 * GOAL_RIM;
-  ctx.setLineDash([GOAL_DASH, GOAL_DASH * (GOAL_PHASES - 1)]);
+function drawPanels(ctx: CanvasRenderingContext2D, view: LayoutView) {
+  const panels = view.blocks.flatMap(({ panel }) => (panel ? [panel] : []));
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.strokeStyle = "#8ea6b4";
+  ctx.lineWidth = PANEL_WIDTH;
+  strokeRails(ctx, panels);
+  ctx.strokeStyle = "#e3e9ec";
+  ctx.lineWidth = PANEL_WIDTH - 0.04;
+  strokeRails(ctx, panels);
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
+/**
+ * Where each train's plan leads: a small dot in the train's colour in the
+ * panel of every block of its destination, at the end the train's sensor is
+ * to stop at, or in the middle where either end will do.
+ */
+function drawGoals(ctx: CanvasRenderingContext2D, control: ControlView) {
   for (const train of control.trains) {
-    if (!train.destination) continue;
-    const look = looks.get(train.id) ?? "plain";
-    ctx.strokeStyle = trainColor(train.id, look === "plain" ? 45 : 32);
-    ctx.lineDashOffset = (train.id % GOAL_PHASES) * GOAL_DASH;
-    ctx.beginPath();
-    for (const block of view.blocks) {
-      if (!train.destination.includes(block.id)) continue;
-      let at: Point | null = null;
-      for (const shape of block.rail) {
-        // One line through the block where its rail has no gap, so that the
-        // dashes run on evenly.
-        if (!at || at[0] !== shape.from[0] || at[1] !== shape.from[1]) {
-          ctx.moveTo(...shape.from);
-        }
-        if (shape.radius > 0) {
-          ctx.arcTo(...shape.corner, ...shape.to, shape.radius);
-        }
-        ctx.lineTo(...shape.to);
-        at = shape.to;
-      }
+    ctx.fillStyle = trainColor(train.id, 45);
+    for (const [x, y] of train.goals) {
+      ctx.beginPath();
+      ctx.arc(x, y, GOAL_RADIUS, 0, 2 * Math.PI);
+      ctx.fill();
     }
-    ctx.stroke();
   }
-  ctx.setLineDash([]);
-  ctx.lineDashOffset = 0;
 }
 
 /** About how far apart the chevrons of a route are, along the rail. */
@@ -381,7 +358,10 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
  * colour, and the sensor is marked a little past it, a light dot as on the
  * train's capsule: the side of the marker it is on is the way the train
  * travels. A train that stands has its sensor there; one that drives has it
- * somewhere before the marker it awaits, which carries a broken ring.
+ * somewhere before the marker it awaits, which carries a broken ring. The
+ * dot of a train that stands with a plan, waiting for its way to come free,
+ * is filled in the train's colour, which tells it from one with nowhere to
+ * go.
  */
 function drawSensors(ctx: CanvasRenderingContext2D, control: ControlView) {
   const ring = (at: Point) => {
@@ -403,7 +383,8 @@ function drawSensors(ctx: CanvasRenderingContext2D, control: ControlView) {
     }
     if (train.sensor) {
       ctx.lineWidth = 0.03;
-      ctx.fillStyle = "#f4f1ea";
+      const waiting = !train.driving && train.destination !== null;
+      ctx.fillStyle = waiting ? trainColor(train.id, 50) : "#f4f1ea";
       ctx.beginPath();
       ctx.arc(train.sensor[0], train.sensor[1], 0.075, 0, 2 * Math.PI);
       ctx.fill();
@@ -488,8 +469,6 @@ export function draw(
 
   drawRemoved(ctx, removed, true);
   drawRims(ctx, view, highlights, true, !control);
-  const looks = trainLooks(highlights);
-  if (control) drawGoals(ctx, view, control, looks);
 
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
@@ -508,7 +487,9 @@ export function draw(
   }
   ctx.stroke();
   ctx.lineCap = "butt";
+  drawPanels(ctx, view);
 
+  const looks = trainLooks(highlights);
   if (control) drawHeld(ctx, control, looks);
 
   drawRemoved(ctx, removed, false);
@@ -614,19 +595,17 @@ export function draw(
 
   if (control) drawSensors(ctx, control);
 
-  // The capsule beside a block marks it as a train's home. While control
-  // runs it says no more than that, and shows faintly, less so for a train
-  // that is hovered or selected: where the train is, is drawn on the rail.
+  // A train's home dot. While control runs it shows faintly, less so for a
+  // train that is hovered or selected: where the train is, is drawn on the
+  // rail.
   const faint: Record<TrainLook, number> = { plain: 0.3, hovered: 0.6, selected: 1 };
-  ctx.lineCap = ctx.lineJoin = "round";
   for (const { element, shape } of view.elements) {
     if (!("Train" in element)) continue;
     ctx.globalAlpha = control ? faint[looks.get(element.Train) ?? "plain"] : 1;
-    drawHomeTrain(ctx, element.Train, { parts: shape.parts.slice(0, 1) });
+    drawHomeTrain(ctx, element.Train, shape);
   }
   ctx.globalAlpha = 1;
-  ctx.lineCap = "butt";
-  ctx.lineJoin = "miter";
+  if (control) drawGoals(ctx, control);
 
   // A hovered portal: a line linking its two parts, which lie apart.
   const hovered = new Set(
@@ -662,16 +641,27 @@ export function draw(
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
   }
 
-  // A train being dragged: a line from where it was taken to where the
-  // pointer has it.
+  // A train being dragged: a curve in the train's colour from where it sets
+  // out to where the pointer has it, leaving the way the train's front
+  // points. On a candidate it ends where the train would come to stand,
+  // arriving the way its front would point there.
   if (overlay.link) {
-    const [from, to] = overlay.link;
-    ctx.strokeStyle = ctx.fillStyle = "#d2542c";
-    ctx.lineWidth = 2 * pixel;
+    const { train, from, out, to } = overlay.link;
+    const arrive = overlay.link.in;
+    // How far the curve keeps to each way before it turns to the other end.
+    const reach = Math.max(0.6, 0.45 * Math.hypot(to[0] - from[0], to[1] - from[1]));
+    ctx.strokeStyle = ctx.fillStyle = trainColor(train, 40);
+    ctx.lineWidth = 2.5 * pixel;
     ctx.setLineDash([6 * pixel, 4 * pixel]);
     ctx.beginPath();
     ctx.moveTo(...from);
-    ctx.lineTo(...to);
+    ctx.bezierCurveTo(
+      from[0] + (out?.[0] ?? 0) * reach,
+      from[1] + (out?.[1] ?? 0) * reach,
+      to[0] - (arrive?.[0] ?? 0) * reach,
+      to[1] - (arrive?.[1] ?? 0) * reach,
+      ...to,
+    );
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath();

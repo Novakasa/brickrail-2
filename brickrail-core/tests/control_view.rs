@@ -57,6 +57,12 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     let leaving = view(&h).trains.remove(0);
     assert!(leaving.driving);
     assert_eq!(leaving.destination, Some(vec![f.b]));
+    // Either end of block b will do: its dot is in the middle of b's panel,
+    // which lies above tracks 7 to 9.
+    let [goal] = leaving.goals[..] else {
+        panic!("one dot: {:?}", leaving.goals);
+    };
+    assert!((goal[0] - 8.0).abs() < 1e-4 && goal[1] > 0.0);
     let [stretch] = &leaving.stretch[..] else {
         panic!("one line: {:?}", leaving.stretch);
     };
@@ -99,6 +105,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     let arrived = view(&h).trains.remove(0);
     assert!(!arrived.driving);
     assert_eq!(arrived.destination, None);
+    assert!(arrived.goals.is_empty());
     // It stands in block b now and is pointed at there; its home is as it was.
     assert_eq!(arrived.passed, Some(centre(ew(9, 0))));
     assert!(arrived.sensor.unwrap()[0] > 9.0);
@@ -145,6 +152,12 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     .unwrap();
     let rounding = view(&h).trains.remove(0);
     assert!(rounding.driving);
+    // Its sensor is to stop on track 0, the first of block a: its dot is at
+    // that end of a's panel, next to the dot of its home at the other.
+    let [goal] = rounding.goals[..] else {
+        panic!("one dot: {:?}", rounding.goals);
+    };
+    assert!((goal[0] - 0.3).abs() < 1e-4, "{goal:?}");
     // It is in the loop, from the marker on track 2 round to it again.
     let [stretch] = &rounding.stretch[..] else {
         panic!("one line: {:?}", rounding.stretch);

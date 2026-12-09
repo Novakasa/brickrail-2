@@ -7,6 +7,7 @@ import type {
   ElementShape,
   LayoutCommand,
   Point,
+  TrainID,
   Selection,
   SelectionContext,
   StrokeGuides,
@@ -47,8 +48,19 @@ export type Overlay = {
   cells?: CellID[];
   guides?: StrokeGuides;
   box?: [Point, Point];
-  /** From what a drag carries to where the pointer has it. */
-  link?: [Point, Point];
+  /**
+   * From where a dragged train sets out to where the pointer has it, or to
+   * where it comes to stand on the candidate under the pointer. `out` and
+   * `in` are the ways the train's front points at the two, toward its
+   * sensor, unit vectors, where they are known.
+   */
+  link?: {
+    train: TrainID;
+    from: Point;
+    out: Point | null;
+    to: Point;
+    in: Point | null;
+  };
 };
 
 /** Where the pointer is, and how far off an element it still reaches it. */

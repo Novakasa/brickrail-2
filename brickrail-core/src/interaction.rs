@@ -9,10 +9,11 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{
-    DEAD_END_LENGTH, Point, SlotID, connection_shape, cut, rail_line, track_centre,
+    DEAD_END_LENGTH, Point, SlotID, connection_shape, cut, rail_along, rail_line, track_centre,
 };
 use crate::layout::{Layout, LayoutChange};
-use crate::primitives::{BlockID, DirectedTrackID, SwitchID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{BlockDirection, BlockID, DirectedTrackID, Facing, LogicalBlockID};
+use crate::primitives::{SwitchID, TrackConnectionID, TrackID, TrainID};
 
 /// Something the canvas shows of the layout that the user can point at,
 /// named by the layout ID of what it shows.
@@ -57,10 +58,16 @@ const SWITCH_RADIUS: f32 = 0.12;
 const SWITCH_INSET: f32 = 0.08;
 const OPEN_END_RADIUS: f32 = 0.12;
 const PORTAL_RADIUS: f32 = 0.14;
-/// Half the width of a train's capsule.
-const TRAIN_HALF_WIDTH: f32 = 0.13;
-/// How far beside the rail a train standing in its home block lies.
-const TRAIN_BESIDE: f32 = 0.48;
+/// Half the width of a block's panel.
+pub const PANEL_HALF_WIDTH: f32 = 0.13;
+/// How far beside the rail a block's panel lies.
+const PANEL_BESIDE: f32 = 0.48;
+/// How long a block's panel is at most, along the rail.
+const PANEL_LENGTH: f32 = 1.4;
+/// How close the slots of a panel lie to one another at the least.
+const PANEL_SLOT_SPACING: f32 = 0.16;
+/// The radius of a train's dot in the panel of its home block.
+const HOME_RADIUS: f32 = 0.09;
 
 /// One piece of a shape, on one layer.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -221,6 +228,73 @@ fn length(line: &[Vec2]) -> f32 {
     line.windows(2).map(|pair| pair[0].distance(pair[1])).sum()
 }
 
+/// Where in a block's panel a train's dot goes: at the end its sensor stops
+/// at, the first or the last track of the block's section, or in the middle
+/// where either will do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PanelZone {
+    First,
+    Middle,
+    Last,
+}
+
+impl PanelZone {
+    /// The zone for a train that may stand in a block any of these ways.
+    /// The sensor stops at the last track travelling with the section
+    /// facing forward or against it facing backward, and at the first the
+    /// other two ways.
+    pub(crate) fn of(positions: &[LogicalBlockID]) -> Self {
+        let at_last = |position: &LogicalBlockID| {
+            (position.direction == BlockDirection::Aligned) == (position.facing == Facing::Forward)
+        };
+        match (
+            positions.iter().any(at_last),
+            positions.iter().any(|position| !at_last(position)),
+        ) {
+            (true, false) => PanelZone::Last,
+            (false, true) => PanelZone::First,
+            _ => PanelZone::Middle,
+        }
+    }
+}
+
+/// The places for dots in a block's panel: an odd number of them, evenly
+/// along its centreline from end to end, each taken by one dot at most.
+pub(crate) struct PanelSlots {
+    free: Vec<Option<Vec2>>,
+}
+
+impl PanelSlots {
+    pub(crate) fn new(line: &[Vec2]) -> Self {
+        let whole = length(line);
+        let steps = 2 * ((whole / (2.0 * PANEL_SLOT_SPACING)) as usize).max(1);
+        let at = |slot: usize| match slot {
+            0 => line[0],
+            _ => *cut(line, whole * slot as f32 / steps as f32)
+                .last()
+                .unwrap_or(&line[0]),
+        };
+        PanelSlots {
+            free: (0..=steps).map(|slot| Some(at(slot))).collect(),
+        }
+    }
+
+    /// Takes the next free slot of a zone: from an end inward as far as the
+    /// middle one, or from the middle one outward, to the last side first.
+    /// A zone that is full has no place for another dot.
+    pub(crate) fn take(&mut self, zone: PanelZone) -> Option<Vec2> {
+        let middle = self.free.len() / 2;
+        let order: Vec<usize> = match zone {
+            PanelZone::First => (0..middle).collect(),
+            PanelZone::Last => (middle + 1..self.free.len()).rev().collect(),
+            PanelZone::Middle => (0..=middle)
+                .flat_map(|out| [middle + out, middle - out])
+                .collect(),
+        };
+        order.into_iter().find_map(|slot| self.free[slot].take())
+    }
+}
+
 /// Both ends of a track.
 fn ends(track: TrackID) -> [DirectedTrackID; 2] {
     let (a, b) = track.orientation.get_cardinals();
@@ -348,48 +422,86 @@ impl Layout {
         Shape { parts }
     }
 
-    /// A placed train's shape: a capsule beside its home block, as long as
-    /// its body, from its leading end. Where the rail bends under the train
-    /// the capsule is on the outside of the bend, where there is room for
-    /// it; along straight rail it keeps to one side whichever way the train
-    /// travels.
+    /// A placed train's shape: its dot in the panel of its home block, at
+    /// the end its sensor stops at.
     fn train_shape(&self, train: TrainID) -> Option<Shape> {
         let home = self.trains.get(&train)?.home?;
         let layer = self.blocks.get(&home.block)?.section.first()?.track.cell.l;
-        let body: Vec<Vec2> = self.home_body(home)?.into_iter().map(Vec2::from).collect();
-        if body.len() < 2 {
-            return None;
-        }
-        // The body runs from the leading end back. How far it turns on the
-        // way, to the left counted positive, is the angle from its first
-        // piece to its last.
-        let first = body[1] - body[0];
-        let last = body[body.len() - 1] - body[body.len() - 2];
-        let turn = first.perp_dot(last);
-        let straight = turn.abs() < 1e-6 * first.length() * last.length();
-        let westward = if first.x.abs() > 1e-6 {
-            first.x < 0.0
-        } else {
-            first.y < 0.0
-        };
-        let left = if straight { westward } else { turn < 0.0 };
-        let side = if left { TRAIN_BESIDE } else { -TRAIN_BESIDE };
-        let beside: Vec<Vec2> = (0..body.len())
-            .map(|at| {
-                let from = body[at.saturating_sub(1)];
-                let to = body[(at + 1).min(body.len() - 1)];
-                body[at] + side * (to - from).normalize().perp()
-            })
-            .collect();
-        // Round the outside of a bend the line beside the rail is longer
-        // than the rail: it is cut off at the length of the body.
+        let centre = PanelSlots::new(&self.block_panel(home.block)?)
+            .take(PanelZone::of(&[home.forward()]))?;
         Some(Shape {
-            parts: vec![Part::Band {
+            parts: vec![Part::Disc {
                 layer,
-                line: points(cut(&beside, length(&body))),
-                half_width: TRAIN_HALF_WIDTH,
+                centre: centre.into(),
+                radius: HOME_RADIUS,
             }],
         })
+    }
+
+    /// The centreline of a block's panel: a line beside the middle of the
+    /// block's rail, the way its section runs, as long as the rail up to
+    /// `PANEL_LENGTH`. Where the rail bends under it the panel is on the
+    /// outside of the bend, where there is room for it; beside straight
+    /// rail it is above, or to the left of rail that runs upright. A portal
+    /// in the block cuts its rail, and the panel lies along the longest
+    /// piece; a block with no rail at all has none.
+    pub(crate) fn block_panel(&self, block: BlockID) -> Option<Vec<Vec2>> {
+        let section = &self.blocks.get(&block)?.section;
+        let rail: Vec<Vec2> = rail_along(section)
+            .into_iter()
+            .map(|line| line.into_iter().map(Vec2::from).collect::<Vec<_>>())
+            .max_by(|a, b| length(a).total_cmp(&length(b)))?;
+        let whole = length(&rail);
+        if rail.len() < 2 || whole < 1e-4 {
+            return None;
+        }
+        // The middle of the rail: cut off behind, turned round, cut off
+        // again.
+        let span = whole.min(PANEL_LENGTH);
+        let mut middle = cut(&rail, (whole + span) / 2.0);
+        middle.reverse();
+        let mut middle = cut(&middle, span);
+        middle.reverse();
+        middle.dedup_by(|a, b| a.distance(*b) < 1e-4);
+        if middle.len() < 2 {
+            return None;
+        }
+        // How far the rail turns on the way, to the left counted positive,
+        // is the angle from its first piece to its last.
+        let first = middle[1] - middle[0];
+        let last = middle[middle.len() - 1] - middle[middle.len() - 2];
+        let turn = first.perp_dot(last);
+        let left = if turn.abs() < 1e-6 * first.length() * last.length() {
+            let normal = first.perp();
+            if normal.y.abs() > 1e-6 {
+                normal.y > 0.0
+            } else {
+                normal.x < 0.0
+            }
+        } else {
+            turn < 0.0
+        };
+        let side = if left { PANEL_BESIDE } else { -PANEL_BESIDE };
+        Some(
+            (0..middle.len())
+                .map(|at| {
+                    let from = middle[at.saturating_sub(1)];
+                    let to = middle[(at + 1).min(middle.len() - 1)];
+                    middle[at] + side * (to - from).normalize().perp()
+                })
+                .collect(),
+        )
+    }
+
+    /// The slots of a block's panel that trains heading there may take: all
+    /// but the one of the train whose home the block is.
+    pub(crate) fn goal_slots(&self, block: BlockID) -> Option<PanelSlots> {
+        let mut slots = PanelSlots::new(&self.block_panel(block)?);
+        let home = self.trains.values().filter_map(|train| train.home);
+        if let Some(home) = home.into_iter().find(|home| home.block == block) {
+            slots.take(PanelZone::of(&[home.forward()]));
+        }
+        Some(slots)
     }
 
     /// Every element of the layout with its shape, in element order from
@@ -687,7 +799,7 @@ mod tests {
     use super::*;
     use crate::primitives::{Cardinal, Orientation};
     use crate::testing::{
-        aligned, ew, home, ns, oval_with_siding, straight_two_blocks, toward, track,
+        against, aligned, ew, home, ns, oval_with_siding, straight_two_blocks, toward, track,
     };
 
     #[test]
@@ -780,7 +892,8 @@ mod tests {
             .pick(Vec2::new(0.5 - SWITCH_INSET, 0.0), 0, 0.0);
         assert_eq!(stack[0], Element::Switch(SwitchID(stem)));
 
-        // A train lies beside its home block and nowhere before it has one.
+        // A train's dot lies in the panel of its home block, at the end its
+        // sensor stops at, and nowhere before the train has a home.
         let mut layout = fixture.layout.clone();
         let train = Element::Train(fixture.train);
         assert!(!layout.elements().iter().any(|shape| shape.element == train));
@@ -791,11 +904,20 @@ mod tests {
             .find(|shape| shape.element == train)
             .unwrap()
             .shape;
-        let [Part::Band { line, .. }] = &shape.parts[..] else {
-            panic!("a train's shape is one band");
+        let [Part::Disc { centre, .. }] = &shape.parts[..] else {
+            panic!("a train's shape is one disc");
         };
-        assert_eq!(line[0][1].abs(), TRAIN_BESIDE);
-        assert_eq!(layout.pick(Vec2::from(line[0]), 0, 0.0), [train]);
+        // Block a is tracks 0 to 2 heading east: its panel is above it, from
+        // 0.3 to 1.7, and a train travelling with it stops at the east end.
+        assert!((Vec2::from(*centre) - Vec2::new(1.7, PANEL_BESIDE)).length() < 1e-4);
+        assert_eq!(layout.pick(Vec2::from(*centre), 0, 0.0), [train]);
+        home(&mut layout, fixture.train, against(fixture.a));
+        let west = layout.train_shape(fixture.train).unwrap();
+        let [Part::Disc { centre, .. }] = &west.parts[..] else {
+            panic!("a train's shape is one disc");
+        };
+        assert!((Vec2::from(*centre) - Vec2::new(0.3, PANEL_BESIDE)).length() < 1e-4);
+        let elements = layout.elements();
         // Elements come in element order from the bottom.
         let order: Vec<u8> = elements.iter().map(|shape| shape.element.order()).collect();
         assert!(order.is_sorted());
