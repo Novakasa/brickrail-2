@@ -28,8 +28,8 @@ smaller than its shape, so that it is easy to point at.
 - A switch's lies around the track end that identifies it.
 - An open end's lies at the end of its track's rail.
 - A block's is a wider band around its whole section.
-- A train's is its home ring in the panel of its home block. While control
-  runs it is also the train's symbol in the panel of the block it is in.
+- A train's is in two parts: its home ring in the panel of its home block,
+  and its symbol in the panel of the block it is in.
 
 Every block has a **panel**: a pill on the edge of the block, beside the
 middle of its rail and lying along it, that shows the trains that have to do
@@ -41,12 +41,19 @@ to the block has a **goal ring** there, at the end its sensor is to stop at or
 at both where either will do. The panel is no part of the block's shape, and
 of the rings only the home ring can be pointed at.
 
-While control runs, a train's **symbol** lies in the middle of the panel of
-the block the train is in: a capsule with the train's sensor as a dot in the
-end toward which the sensor stopped, marked with what the train is doing. It
-is the train to point at and to drag.
+A train's **symbol** lies in the middle of the panel of the block the train is
+in: a capsule with the train's sensor as a dot in the end toward which the
+sensor stopped, marked while control runs with what the train is doing. In
+edit mode the train is where the [resting state](architecture.md) has it.
 
-On the rail, control state shows in the rail itself. The track a train holds
+The home ring and the symbol are the train's two handles. Either selects the
+train. Dragged, the symbol moves the train: while control runs it is sent
+where it is let go, and in edit mode it is
+[relocated](architecture.md) there. The home ring dragged moves the train's
+home, in either mode. While control runs a tap on it sends the train home.
+
+On the rail, control state shows in the rail itself, a switch's branch only
+where the switch is set to it. The track a train holds
 has the train's colour, stronger in the stretch the train is in: the whole
 section of its block while it stands, and from the last marker its sensor
 passed to the one it awaits while it drives. Chevrons along the rail point
@@ -81,6 +88,8 @@ The select tool makes it:
 - A tap selects the top of the pick stack, and a tap on nothing clears the
   selection. While control runs, a tap on a train's home ring sends the train
   home instead.
+- A drag that starts on a train carries it by the handle it starts on, and
+  answers the pick request of that drag where it is let go.
 - A drag starts on the first track in the pick stack, whatever lies above it,
   and selects the tracks from that one to the one under the pointer.
 - A drag that starts where the pick stack has no track selects every track
@@ -129,7 +138,8 @@ gesture in progress shows its own preview and no hover.
 
 A **highlight** is an element together with a role: selected, hovered,
 [candidate](#actions) or added. The canvas draws an element by its roles, each
-role with a look of its own, and an element can carry several.
+role with a look of its own, and an element can carry several. A candidate's
+look lies over everything else on the canvas.
 
 A [preview](editing.md) is drawn as the layout it gives, marked by its
 difference so that it reads as not yet done: what it adds carries the role
@@ -186,9 +196,12 @@ block is a [destination](train-simulation.md) reached any way round, the
 marker one reached so that the train stands facing forward with its sensor
 past that marker, out of the block. A train that arrives facing backward has
 its sensor at the same marker, inside the block, and reverses where it stands.
-While a train is dragged, its symbol shows in the panel of the block it
-would come to: with its sensor on a marker, and without on a block, which
-leaves the way round open.
+Relocating a train and moving its home take a marker only, which says which
+way round as it does for sending: a block alone does not.
+
+While a train is dragged to send or relocate it, its symbol shows in the
+panel of the block it would come to: with its sensor on a marker, and without
+on a block, which leaves the way round open.
 
 ## The inspector
 

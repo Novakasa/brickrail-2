@@ -541,11 +541,10 @@ impl Layout {
         Some(sensor_past(at))
     }
 
-    /// The layout as a renderer draws it, with its switches set as
-    /// `positions` has them.
-    pub fn view(&self, positions: &SwitchPositions) -> LayoutView {
-        let branches = self.branches_by_end();
-        let unset: Vec<TrackConnectionID> = branches
+    /// The branches no train can pass with the switches set as `positions`
+    /// has them: every branch of a switch but the one it is set to.
+    pub(crate) fn unset_branches(&self, positions: &SwitchPositions) -> Vec<TrackConnectionID> {
+        self.branches_by_end()
             .iter()
             .flat_map(|(&switch, branches)| {
                 let position = Layout::switch_position(switch, branches, positions);
@@ -554,7 +553,13 @@ impl Layout {
                     .copied()
                     .filter(move |&branch| Some(branch) != position)
             })
-            .collect();
+            .collect()
+    }
+
+    /// The layout as a renderer draws it, with its switches set as
+    /// `positions` has them.
+    pub fn view(&self, positions: &SwitchPositions) -> LayoutView {
+        let unset = self.unset_branches(positions);
         let connected: Vec<(TrackID, Cardinal)> = self
             .connections
             .iter()

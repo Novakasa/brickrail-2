@@ -10,6 +10,7 @@ use brickrail_core::geometry::{self, GestureEnd, SlotID};
 use brickrail_core::interaction::Selection;
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
+use brickrail_core::persistent::PersistentState;
 use brickrail_core::session::{self, Input};
 use brickrail_core::simulation::{SimulationState, StateEvent};
 use brickrail_core::stored;
@@ -158,6 +159,16 @@ impl LayoutMirror {
         })
     }
 
+    /// The control state control would begin with on this layout, given a
+    /// `PersistentState`: what edit mode shows of where the trains stand and
+    /// how the switches are set.
+    pub fn resting(&self, persistent: &str) -> Result<StateMirror, String> {
+        let persistent: PersistentState = parse(persistent)?;
+        Ok(StateMirror {
+            state: self.layout.resting(&persistent),
+        })
+    }
+
     /// Applies a list of `LayoutChange`s in order.
     pub fn apply(&mut self, changes: &str) -> Result<(), String> {
         let changes: Vec<LayoutChange> = parse(changes)?;
@@ -196,15 +207,16 @@ impl LayoutMirror {
         json(&self.layout.view(&SwitchPositions::new()))
     }
 
-    /// The layout as a renderer draws it while control runs: a `LayoutView`
-    /// with its switches as control state has them set and each train's
-    /// shape reaching to where the train is.
+    /// The layout as a renderer draws it given control state, that of
+    /// control mode or the resting one of edit mode: a `LayoutView` with its
+    /// switches as that state has them set and each train's shape reaching
+    /// to where the train is.
     #[wasm_bindgen(js_name = viewIn)]
     pub fn view_in(&self, state: &StateMirror) -> String {
         json(&self.layout.view_in(&state.state))
     }
 
-    /// The pick stack at a point while control runs: a train is picked
+    /// The pick stack at a point given control state: a train is picked
     /// where it is as well as by its home.
     #[wasm_bindgen(js_name = pickIn)]
     pub fn pick_in(

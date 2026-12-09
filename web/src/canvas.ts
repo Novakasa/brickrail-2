@@ -102,21 +102,21 @@ const RIM = 0.04;
 const BLOCK_RIM = 0.02;
 /**
  * How far the rim of a candidate reaches, which is to be seen at a glance: a
- * block's, a marker's, which the rail would else all but cover, and any
- * other element's.
+ * block's, a marker's and any other element's.
  */
 const CANDIDATE_BLOCK_RIM = 0.045;
 const CANDIDATE_MARKER_RIM = 0.075;
 const CANDIDATE_RIM = 0.06;
+/** The colour of a candidate's rim. */
+const CANDIDATE = "#47b656";
 /**
  * The colour of the rim for each role, and for an element that is selected
  * and hovered at once. Opaque, so that where the rims of two elements
  * overlap nothing shows of it. Listed in the order they are painted, the
  * later over the earlier.
  */
-const RIMS: [look: Role | "both", color: string][] = [
+const RIMS: [look: Exclude<Role, "candidate"> | "both", color: string][] = [
   ["added", "#2f9e8f"],
-  ["candidate", "#47b656"],
   ["hovered", "#eaa58c"],
   ["selected", "#d2542c"],
   ["both", "#9c3413"],
@@ -187,22 +187,66 @@ function drawRims(
       if (!carried) continue;
       const both = carried.has("selected") && carried.has("hovered");
       const shown = look === "both" ? both : carried.has(look) && !both;
-      if (!shown) continue;
-      const grow =
-        look !== "candidate"
-          ? blocks
-            ? BLOCK_RIM
-            : RIM
-          : blocks
-            ? CANDIDATE_BLOCK_RIM
-            : "Marker" in element
-              ? CANDIDATE_MARKER_RIM
-              : CANDIDATE_RIM;
-      trace(ctx, shape, grow);
+      if (shown) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
     }
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
+}
+
+/** Where the candidates' rims are painted before they go over the canvas. */
+const scratch = document.createElement("canvas");
+
+/**
+ * Marks the candidates, over everything else: each with a rim around its
+ * shape that leaves the shape itself clear, so that what is to be chosen
+ * shows through it. The rims are painted apart, each shape grown and then
+ * cut out of it, and laid over the canvas as one.
+ */
+function drawCandidates(
+  ctx: CanvasRenderingContext2D,
+  view: LayoutView,
+  highlights: Highlight[],
+) {
+  const candidates = new Set(
+    highlights
+      .filter(({ role }) => role === "candidate")
+      .map(({ element }) => JSON.stringify(element)),
+  );
+  if (candidates.size === 0) return;
+  const shapes = view.elements.filter(({ element }) =>
+    candidates.has(JSON.stringify(element)),
+  );
+  const { width, height } = ctx.canvas;
+  if (scratch.width !== width || scratch.height !== height) {
+    scratch.width = width;
+    scratch.height = height;
+  }
+  const over = scratch.getContext("2d")!;
+  over.setTransform(1, 0, 0, 1, 0, 0);
+  over.clearRect(0, 0, width, height);
+  over.setTransform(ctx.getTransform());
+  over.lineCap = over.lineJoin = "round";
+  over.strokeStyle = over.fillStyle = CANDIDATE;
+  for (const { element, shape } of shapes) {
+    const grow =
+      "Block" in element
+        ? CANDIDATE_BLOCK_RIM
+        : "Marker" in element
+          ? CANDIDATE_MARKER_RIM
+          : CANDIDATE_RIM;
+    // Each in turn, in element order from the bottom, so that a block cut
+    // out takes nothing of the rim of a marker that lies on it.
+    over.globalCompositeOperation = "source-over";
+    trace(over, shape, grow);
+    over.globalCompositeOperation = "destination-out";
+    trace(over, shape, 0);
+  }
+  over.globalCompositeOperation = "source-over";
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(scratch, 0, 0);
+  ctx.restore();
 }
 
 /** Strokes lines along the rail in the context's current style. */
@@ -483,12 +527,9 @@ function drawCapsuleMarks(
 ) {
   const waiting = !train.driving && train.destination !== null;
   const count = train.speed ? SPEED_MARKS[train.speed] : waiting ? 3 : 0;
-  // A capsule runs rearward: that is the way of travel, or against it, as
-  // the train's body on the rail has it.
-  const travel = train.heading ?? [0, 0];
-  const rear =
-    train.body.length > 1 ? pointAlong(train.body, MARKS_FROM)[1] : [0, 0];
-  const way = rear[0] * travel[0] + rear[1] * travel[1] < 0 ? -1 : 1;
+  // A capsule runs rearward: that is the way a train travels backward, and
+  // against the way it travels forward.
+  const way = train.travels === "Backward" ? 1 : -1;
   const [long, wide] = [0.025, 0.04];
   ctx.strokeStyle = ctx.fillStyle = ON_CAPSULE;
   ctx.lineWidth = 0.028;
@@ -516,14 +557,15 @@ function drawCapsuleMarks(
  * Each train in the panel of the block it is in: its capsule in the middle
  * of the panel, its sensor toward the end of the block it stopped at, and on
  * it what the train is doing. It is the train to point at and to drag. A
- * hovered train's is lighter and a selected train's darker.
+ * hovered train's is lighter and a selected train's darker. In edit mode the
+ * trains stand where control would begin with them.
  */
 function drawSymbols(
   ctx: CanvasRenderingContext2D,
-  control: ControlView,
+  trains: TrainControl[],
   looks: Map<number, TrainLook>,
 ) {
-  for (const train of control.trains) {
+  for (const train of trains) {
     if (train.in_panel.length < 2) continue;
     const look = looks.get(train.id) ?? "plain";
     drawCapsule(ctx, train.id, train.in_panel, SYMBOL_LIGHTNESS[look]);
@@ -562,6 +604,7 @@ export function draw(
   removed: ElementShape[],
   overlay: Overlay,
   control: ControlView | null,
+  placed: TrainControl[],
 ) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -742,7 +785,8 @@ export function draw(
     drawHomeTrain(ctx, element.Train, shape, marked);
   }
   if (control) drawPanelMarks(ctx, control);
-  if (control) drawSymbols(ctx, control, looks);
+  drawSymbols(ctx, placed, looks);
+  drawCandidates(ctx, view, highlights);
 
   // A hovered portal: a line linking its two parts, which lie apart.
   const hovered = new Set(

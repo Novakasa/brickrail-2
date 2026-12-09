@@ -17,6 +17,7 @@ import type {
   LayoutChange,
   LayoutCommand,
   LayoutView,
+  LogicalBlockID,
   Point,
   Listing,
   Opened,
@@ -30,6 +31,7 @@ import type {
   TrackEnd,
   StrokeGuides,
   TrackID,
+  TrainControl,
   TrainData,
   TrainID,
   Update,
@@ -66,6 +68,14 @@ export class Session {
   private preview: LayoutMirror | null = null;
   /** Control state, in control mode. */
   private state: StateMirror | null = null;
+  /** Persistent state as the host last had it, in its JSON. */
+  private persistent = "{}";
+  /**
+   * The control state control would begin with, as the layout and
+   * persistent state stand: what edit mode shows of the trains and the
+   * switches. Derived when asked for, and anew after every update.
+   */
+  private resting: StateMirror | null = null;
   private cachedView: LayoutView | null = null;
   private cachedControl: ControlView | null = null;
   private cachedDifference: ElementDifference | null = null;
@@ -95,9 +105,11 @@ export class Session {
   private start({ name, snapshot }: Opened) {
     this.preview?.free();
     this.state?.free();
+    this.resting?.free();
     this.mirror?.free();
-    this.preview = this.state = this.open = null;
+    this.preview = this.state = this.resting = this.open = null;
     this.mirror = new LayoutMirror(JSON.stringify(snapshot.layout));
+    this.persistent = JSON.stringify(snapshot.persistent);
     if (snapshot.state !== null) {
       this.state = new StateMirror(JSON.stringify(snapshot.state));
     }
@@ -120,14 +132,25 @@ export class Session {
         this.mirror.apply(JSON.stringify(update.Changes));
       } else if ("Events" in update) {
         this.state?.apply(JSON.stringify(update.Events));
+      } else if ("Recorded" in update) {
+        this.persistent = JSON.stringify(update.Recorded);
       } else {
         this.state?.free();
         this.state = new StateMirror(JSON.stringify(update.ControlBegan));
       }
     }
+    this.resting?.free();
+    this.resting = null;
     this.version += 1;
     this.cachedView = this.cachedDifference = this.cachedControl = null;
     this.onChange();
+  }
+
+  /** The control state there is to show: that of control mode, or the resting one. */
+  private shown(): StateMirror {
+    return (
+      this.state ?? (this.resting ??= this.mirror.resting(this.persistent))
+    );
   }
 
   /** Whether control runs: the simulation moves trains on the layout. */
@@ -137,9 +160,20 @@ export class Session {
 
   /** Control state as it is drawn, or `null` in edit mode. */
   controlView(): ControlView | null {
-    if (!this.state) return null;
+    return this.state ? this.shownView() : null;
+  }
+
+  /**
+   * The placed trains as they are drawn, in either mode: in edit mode each
+   * stands where control would begin with it.
+   */
+  placed(): TrainControl[] {
+    return this.shownView().trains;
+  }
+
+  private shownView(): ControlView {
     return (this.cachedControl ??= JSON.parse(
-      this.mirror.controlView(this.state),
+      this.mirror.controlView(this.shown()),
     ));
   }
 
@@ -150,11 +184,9 @@ export class Session {
   view(): LayoutView {
     if (this.cachedView) return this.cachedView;
     const layout = this.preview ?? this.mirror;
-    // While control runs the switches are as control state has them set,
-    // and a train's shape reaches to where the train is.
-    const view: LayoutView = JSON.parse(
-      this.state ? layout.viewIn(this.state) : layout.view(),
-    );
+    // The switches are as control state has them set, and a train's shape
+    // reaches to where the train is: in edit mode by the resting state.
+    const view: LayoutView = JSON.parse(layout.viewIn(this.shown()));
     if (this.preview && this.open) {
       const { track, slot } = this.open;
       const at = JSON.stringify(slot);
@@ -245,6 +277,14 @@ export class Session {
   /** Sends a control command. Answers whether it was carried out. */
   async control(command: ControlCommand): Promise<boolean> {
     return (await this.send({ Control: command })) !== null;
+  }
+
+  /**
+   * Records that a train stands in a block, in edit mode: a change to
+   * persistent state, not to the layout. Answers whether it was carried out.
+   */
+  async relocate(train: TrainID, block: LogicalBlockID): Promise<boolean> {
+    return (await this.send({ Relocate: { train, block } })) !== null;
   }
 
   /** Begins or ends control mode. Answers whether it did. */
@@ -354,15 +394,13 @@ export class Session {
 
   /**
    * The pick stack at a point: every element within `tolerance` of it, those
-   * that hold the point first, each group topmost first. While control runs
-   * a train is picked where it is as well as by its home.
+   * that hold the point first, each group topmost first. A train is picked
+   * where it is as well as by its home.
    */
   pick(point: Point, tolerance: number, layer = 0): Element[] {
     const [x, y] = point;
     return JSON.parse(
-      this.state
-        ? this.mirror.pickIn(this.state, x, y, layer, tolerance)
-        : this.mirror.pick(x, y, layer, tolerance),
+      this.mirror.pickIn(this.shown(), x, y, layer, tolerance),
     );
   }
 

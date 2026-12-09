@@ -6,6 +6,7 @@ import type {
   Element,
   ElementShape,
   LayoutCommand,
+  LogicalBlockID,
   Point,
   TrainID,
   Selection,
@@ -103,6 +104,8 @@ export type Effect =
     }
   | { select: Selection | null }
   | { control: ControlCommand }
+  /** Record that a train stands in a block, in edit mode. */
+  | { relocate: { train: TrainID; block: LogicalBlockID } }
   /** Begin control mode, or end it. */
   | { mode: "control" | "edit" }
   | { tool: ToolName }
@@ -247,6 +250,8 @@ export class Interaction {
       this.selected = effect.select;
     } else if ("control" in effect) {
       await this.session.control(effect.control);
+    } else if ("relocate" in effect) {
+      await this.session.relocate(effect.relocate.train, effect.relocate.block);
     } else if ("mode" in effect) {
       // The mode it is in already is no change to ask of the host.
       if ((effect.mode === "control") === this.session.inControl) return;

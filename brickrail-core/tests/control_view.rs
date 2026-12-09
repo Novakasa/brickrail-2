@@ -4,8 +4,9 @@
 use brickrail_core::geometry::{Point, track_centre};
 use brickrail_core::interaction::Element;
 use brickrail_core::layout::destination::Destination;
+use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
-use brickrail_core::simulation::ControlCommand;
+use brickrail_core::simulation::{ControlCommand, SimulationState};
 use brickrail_core::testing::*;
 use brickrail_core::time::Duration;
 
@@ -149,22 +150,18 @@ fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     // It stops once it has turned, so it is slow.
     assert_eq!(turning.speed, Some(TrainSpeed::Slow));
     // It awaits the marker on track 2 again and has yet to cross it: its
-    // sensor and body are where they stood, east of the marker, and it
-    // heads back west.
+    // sensor is where it stood, east of the marker, and it travels backward.
     assert_eq!(turning.passed, Some(centre(ew(2, 0))));
     assert_eq!(turning.awaited, Some(centre(ew(2, 0))));
     assert!(standing.sensor.unwrap()[0] > 2.0);
     assert_eq!(turning.sensor, standing.sensor);
-    assert_eq!(turning.body, standing.body);
-    assert_eq!(turning.heading, Some([-1.0, 0.0]));
+    assert_eq!(turning.travels, Some(Facing::Backward));
 
-    // The second hit takes the sensor across: it stands west of the marker,
-    // its body west of it still.
+    // The second hit takes the sensor across: it stands west of the marker.
     arrive(&mut h, f.train);
     let turned = view(&h).trains.remove(0);
-    assert_eq!(turned.heading, None);
+    assert_eq!(turned.travels, None);
     assert!(turned.sensor.unwrap()[0] < 2.0);
-    assert!(turned.body.last().unwrap()[0] < turned.sensor.unwrap()[0]);
 }
 
 #[test]
@@ -212,12 +209,14 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
         panic!("one place: {:?}", rounding.goals);
     };
     assert!((goal[0] - 0.3).abs() < 1e-4, "{goal:?}");
-    // It is in the loop, from the marker on track 2 round to it again.
+    // It is in the loop, from the marker on track 2 round to it again. The
+    // loop's switch is set to one of the two branches the train passes, so
+    // the stretch breaks at the other.
     let [stretch] = &rounding.stretch[..] else {
         panic!("one line: {:?}", rounding.stretch);
     };
-    assert_eq!(stretch.first(), Some(&centre(ew(2, 0))));
-    assert_eq!(stretch.last(), Some(&centre(ew(2, 0))));
+    let at_marker = |end: Option<&Point>| end == Some(&centre(ew(2, 0)));
+    assert_ne!(at_marker(stretch.first()), at_marker(stretch.last()));
     assert!(stretch.contains(&centre(ns(4, 0))));
     assert_eq!(rounding.awaited, Some(centre(ew(2, 0))));
     // Its route passes the block twice, out and back: all of it out, for
@@ -284,46 +283,27 @@ fn a_committed_leg_sets_the_switches_on_its_way() {
 }
 
 #[test]
-fn a_trains_body_lies_from_its_sensor_toward_its_rear() {
+fn edit_mode_shows_the_resting_state_by_the_same_queries() {
     let mut f = straight_two_blocks();
     home(&mut f.layout, f.train, aligned(f.a));
-    let mut h = Harness::new(f.layout);
-    let train = |h: &Harness| {
-        let view = h.sim().layout().control_view(h.sim().state());
-        view.trains.into_iter().next().unwrap()
-    };
-    let ends = |body: &[Point]| (body[0], body[body.len() - 1]);
+    let picked =
+        |state: &SimulationState, x: f32| f.layout.pick_in(state, glam::Vec2::new(x, 0.27), 0, 0.0);
 
-    // Facing forward, travelling east, the sensor leads: the body trails
-    // it, back west through the marker it stopped past.
-    let forward = train(&h);
-    let (front, rear) = ends(&forward.body);
-    assert_eq!(Some(front), forward.sensor);
-    assert!(rear[0] < forward.passed.unwrap()[0] && rear[1] == 0.0);
-    assert!((front[0] - rear[0] - 0.6).abs() < 1e-4);
+    // With nothing recorded the train stands at home: its symbol is in the
+    // panel of block a.
+    let at_home = f.layout.resting(&PersistentState::default());
+    assert_eq!(picked(&at_home, 1.0)[0], Element::Train(f.train));
+    assert!(!picked(&at_home, 8.0).contains(&Element::Train(f.train)));
 
-    // Driving, it still trails the sensor.
-    go_to(&mut h, f.train, f.b);
-    let driving = train(&h);
-    let (front, rear) = ends(&driving.body);
-    assert_eq!(Some(front), driving.sensor);
-    assert!(rear[0] < front[0]);
-    arrive(&mut h, f.train);
-
-    // Facing backward, travelling east, the sensor trails: it stopped past
-    // the near marker of block a, and the body runs on east ahead of it.
-    let position = LogicalBlockID {
-        facing: Facing::Backward,
-        ..aligned(f.a).forward()
-    };
-    h.command(ControlCommand::RelocateTrain {
-        train: f.train,
-        block: position,
-    })
-    .unwrap();
-    let backward = train(&h);
-    let (front, rear) = ends(&backward.body);
-    assert_eq!(backward.passed, Some(centre(ew(0, 0))));
-    assert_eq!(Some(front), backward.sensor);
-    assert!(front[0] > 0.0 && (rear[0] - front[0] - 0.6).abs() < 1e-4);
+    // Recorded in block b, it is there, and its home ring is where it was.
+    let mut recorded = PersistentState::default();
+    recorded.trains.insert(f.train, aligned_forward(f.b));
+    let in_b = f.layout.resting(&recorded);
+    assert_eq!(picked(&in_b, 8.0)[0], Element::Train(f.train));
+    assert!(!picked(&in_b, 1.0).contains(&Element::Train(f.train)));
+    let view = f.layout.control_view(&in_b);
+    assert_eq!(view.trains[0].position, aligned_forward(f.b));
+    assert!(!view.trains[0].driving);
+    let home = f.layout.pick(glam::Vec2::new(1.7, 0.27), 0, 0.0);
+    assert_eq!(home[0], Element::Train(f.train));
 }

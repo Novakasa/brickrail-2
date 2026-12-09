@@ -114,19 +114,16 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | Unsaved changes, a save and a rename reach only the client that caused them; with several clients on one host the others need to hear of them | Host library and daemon |
 | 2026-12-08 | The layout menu asks for names and confirmations through the browser's own dialogs; whether it should have fields of its own is for the panels | Web UI |
 | 2026-12-08 | Version 0 of the stored form changes without a migration; the first release fixes version 1 and reads what came before it or says it cannot | Layout and persistent-state files |
-| 2026-12-09 | Show each train's recorded position in edit mode beside its home capsule; dragging it teleports the train, where dragging the capsule moves the home | Web UI |
-| 2026-12-09 | How a train's recorded position is drawn in edit mode, and what dragging it does while control runs, are open | Web UI |
 | 2026-12-09 | A train sent to a marker shows its destination as the block alone, in the panel and nowhere on the canvas | Web UI |
 | 2026-12-09 | The control view gives the blocks a plan leads to and not which way round | Web UI |
 | 2026-12-09 | Define all user-facing text in one central place, so agent-written text is easy to replace | Web UI |
 | 2026-12-09 | Rethink colours as a theme: everything but trains neutral, in a dark and a light theme, perhaps with a configurable colour bias | Web UI |
 | 2026-12-09 | Highlighting and hovering should be more consistent between trains and other elements | Web UI |
-| 2026-12-09 | Show persistent control state in edit mode as well, and allow editing it there | Web UI |
 | 2026-12-09 | Design the BLE layer's boundary so it does not contradict a later Web Bluetooth implementation; the first is native Bluetooth in Rust | BLE driver |
 | 2026-12-09 | The BLE layer reaches stationary layout hubs by direct connection or through one device that only broadcasts, one-way: a Pybricks hub or a Pico W | BLE driver |
 | 2026-12-09 | Level crossings as a concept; the physical part rests on a shared pulse motor concept that switches use too | Layout model and layout commands |
 | 2026-12-09 | A global solver that knows every current plan and plans around deadlocks; random destinations might then do without a separate wander plan | Locking and planner |
 | 2026-12-09 | Tooltips on hover in the rendered layout that say which commands are on offer there | Web UI |
 | 2026-12-09 | A train's home ring is a button in control mode but looks and hovers as the train; it wants a look of its own, perhaps as its own element | Web UI |
-| 2026-12-09 | Track a train holds shows as the rail's inner part even on a switch branch not yet set that way, where it reads as set | Web UI |
-| 2026-12-09 | The control view's on-rail train body serves only to tell which way the symbol's speed chevrons point; give that directly | Web UI |
+| 2026-12-09 | A leg that passes a switch twice by different branches, as round a reversal loop, leaves it set for the later pass alone | Simulation (leg queue, position, state events) |
+| 2026-12-09 | Edit mode shows the switches as recorded but offers no way to set one there | Web UI |

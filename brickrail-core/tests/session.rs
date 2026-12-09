@@ -95,9 +95,51 @@ fn control_ends_only_while_every_train_stands() {
 
     let outcome = session.handle(at(60), Input::EndControl);
     assert_eq!(outcome.reply, Ok(Reply::Done));
-    assert_eq!(outcome.updates.last(), Some(&Update::ControlEnded));
+    // Edit mode has no control state: it is told what was recorded.
+    let recorded = Update::Recorded(session.persistent().clone());
+    assert!(outcome.updates.ends_with(&[Update::ControlEnded, recorded]));
     assert!(!session.in_control());
     assert!(outcome.faults.is_empty());
+}
+
+#[test]
+fn a_train_is_relocated_in_edit_mode_by_a_change_to_persistent_state_alone() {
+    let f = straight();
+    let mut session = open(f.layout);
+    let to_b = Input::Relocate {
+        train: f.train,
+        block: aligned_forward(f.b),
+    };
+
+    let outcome = session.handle(at(0), to_b.clone());
+    assert_eq!(outcome.reply, Ok(Reply::Done));
+    assert!(outcome.persistent_changed);
+    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.b));
+    assert_eq!(
+        outcome.updates,
+        [Update::Recorded(session.persistent().clone())]
+    );
+    assert_eq!(session.snapshot().persistent, *session.persistent());
+    assert!(!session.is_dirty(), "the layout is as it was");
+
+    // What control would refuse is refused: a train that is not placed.
+    let nobody = Input::Relocate {
+        train: TrainID(99),
+        block: aligned_forward(f.a),
+    };
+    let outcome = session.handle(at(1), nobody);
+    assert!(matches!(outcome.reply, Err(Rejection::Control(_))));
+    assert!(!outcome.persistent_changed);
+
+    // Control begins with the train where it was put, and has its own
+    // command for moving it.
+    begin(&mut session, at(2));
+    let simulation = session.simulation().unwrap();
+    assert_eq!(
+        simulation.state().train(f.train).unwrap().position(),
+        aligned_forward(f.b)
+    );
+    assert_eq!(session.handle(at(3), to_b).reply, Err(Rejection::InControl));
 }
 
 #[test]

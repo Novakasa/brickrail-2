@@ -201,7 +201,12 @@ export type Input =
   | { Control: ControlCommand }
   | "BeginControl"
   | "EndControl"
+  /** Record that a train stands in a block. Valid in edit mode. */
+  | { Relocate: { train: TrainID; block: LogicalBlockID } }
   | "Advance";
+
+/** Persistent state is handed to the layout mirror unread. */
+export type PersistentState = unknown;
 
 /** Control state and its events are handed to the state mirror unread. */
 export type SimulationState = unknown;
@@ -212,7 +217,9 @@ export type Update =
   | { Changes: LayoutChange[] }
   | { Events: StateEvent[] }
   | { ControlBegan: SimulationState }
-  | "ControlEnded";
+  | "ControlEnded"
+  /** Persistent state is now this: sent in edit mode. */
+  | { Recorded: PersistentState };
 
 export type Reply = "Done" | { Edit: EditResponse };
 
@@ -230,6 +237,8 @@ export type Snapshot = {
   /** Whether the layout differs from what was last saved. */
   dirty: boolean;
   state: SimulationState | null;
+  /** In edit mode, where the trains stand and how the switches are set. */
+  persistent: PersistentState;
 };
 
 /** A layout a host opened: its name in the layout store and where it stands. */
@@ -252,7 +261,10 @@ export type TrainControl = {
    * not a measurement.
    */
   speed: "Slow" | "Cruise" | "Fast" | null;
-  /** The rail between the tracks the train holds. */
+  /**
+   * The rail between the tracks the train holds, where a train can pass: a
+   * switch's branch the switch is not set to has none.
+   */
   held: Rail[];
   /**
    * The stretch of rail the train is in: the whole section of its block
@@ -264,19 +276,14 @@ export type TrainControl = {
   passed: Point | null;
   /** The sensor as it is marked: a little past that marker, the way the train travels. */
   sensor: Point | null;
-  /**
-   * The train's body as it is marked: a line along the rail from the sensor
-   * toward the train's rear, of a set length. Empty with no sensor marked.
-   */
-  body: Point[];
   /** The marker whose hit a driving train awaits next. */
   awaited: Point | null;
   /**
-   * The way a driving train travels at its sensor, as a unit vector: on from
-   * the marker it passed last, or back toward it while the train turns
-   * around.
+   * Which way round a driving train travels: forward with its sensor
+   * leading, backward with it trailing. One that turns around travels the
+   * way it will face once it has.
    */
-  heading: Point | null;
+  travels: "Forward" | "Backward" | null;
   /**
    * The way a driving train goes: the rail of its committed legs from the
    * last marker it passed, and before that the leg it is on as far back as

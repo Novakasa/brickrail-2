@@ -69,6 +69,10 @@ begins, each placed train standing where persistent state recorded it or else
 in its [home block](train-simulation.md), each switch set as recorded or else
 to its default branch.
 
+The control state control would begin with is the **resting state**. It is
+what edit mode shows of the trains and the switches, by the queries that show
+control state, and a client derives it from the layout and persistent state.
+
 The application is in one of two modes. In **edit mode** the user changes the
 layout through layout commands and no simulation runs. In **control mode** the
 simulation runs on the layout; the user issues control commands and watches
@@ -80,6 +84,11 @@ Which changes it takes, and how an edit flows in control mode, are in the
 
 Control mode begins and ends by command, and ends only while every train
 stands, so persistent state says where each train is when it ends.
+
+In edit mode the user can say where a train stands on the table: the train is
+**relocated**, a change to persistent state alone that leaves the layout as it
+is. It is accepted where control, beginning then, would accept the same of a
+standing train.
 
 ## The layout store
 
@@ -157,7 +166,8 @@ The session keeps persistent state current from the state events that move a
 train or set a switch, and tells its host when it has changed; the host
 writes it to the [layout store](#the-layout-store). Persistent state outlives
 control mode, so control that begins again finds trains and switches as they
-were left.
+were left. Clients hold persistent state for edit mode only: the session
+sends it as control ends and whenever it changes after.
 
 ## Deployments
 
@@ -171,7 +181,8 @@ were left.
 
 A client and its host's session exchange commands, layout changes, state
 events and responses over a single socket. On connect the client receives a
-snapshot of the layout and of simulation state, then the live stream. The UI
+snapshot of the layout, of persistent state and of simulation state, then the
+live stream. The UI
 and the host it talks to always ship as one build, so the socket's protocol
 is not versioned; only the stored form of a layout is.
 

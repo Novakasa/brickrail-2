@@ -1,4 +1,4 @@
-import { sendHome, trainDrag } from "./actions";
+import { putAt, sendHome, trainDrag, trainPart } from "./actions";
 import type {
   Highlight,
   Interaction,
@@ -210,20 +210,20 @@ function blockEnd(session: Session, id: BlockID, end: "A" | "B"): Heading | null
 }
 
 /**
- * Where a dragged train sets out from: the marker its sensor passed last
- * while control runs, the end of its home block it stands at otherwise, and
- * the way its front points there. The sensor is marked past the marker the
- * way the train travels, which is the way its front points if it faces
- * forward and the opposite if it faces backward.
+ * Where a dragged train sets out from: the end of its home block it stands
+ * at where the drag moves its home, and otherwise the marker its sensor
+ * passed last; and the way its front points there. The sensor is marked past
+ * the marker the way the train travels, which is the way its front points if
+ * it faces forward and the opposite if it faces backward.
  */
-function setsOut(session: Session, id: TrainID): Heading | null {
-  if (!session.inControl) {
+function setsOut(session: Session, id: TrainID, part: "home" | "symbol"): Heading | null {
+  if (part === "home") {
     const home = session.trains().get(id)?.home;
     return home
       ? blockEnd(session, home.block, home.direction === "Aligned" ? "B" : "A")
       : null;
   }
-  const train = session.controlView()?.trains.find((one) => one.id === id);
+  const train = session.placed().find((one) => one.id === id);
   if (!train?.passed || !train.sensor) return null;
   const [dx, dy] = [train.sensor[0] - train.passed[0], train.sensor[1] - train.passed[1]];
   const front =
@@ -246,16 +246,11 @@ function blockMiddle(session: Session, id: BlockID): Point | null {
 
 /**
  * Where a train dragged onto a candidate comes to stand. A marker is the
- * endpoint marker its sensor stops past, facing out of the block. A block that becomes the train's
- * home keeps the direction of the home it had. A block while control runs
- * is reached either way round: its middle, and no way for the front to
- * point.
+ * endpoint marker its sensor stops past, facing out of the block. A block,
+ * which a train is sent to either way round, is its middle, with no way for
+ * the front to point.
  */
-function arrives(
-  session: Session,
-  id: TrainID,
-  over: Element,
-): { at: Point; way: Point | null } | null {
+function arrives(session: Session, over: Element): { at: Point; way: Point | null } | null {
   if ("Marker" in over) {
     for (const { id: block, tracks } of session.view().blocks) {
       if (tracks[0] === over.Marker) return blockEnd(session, block, "A");
@@ -266,44 +261,43 @@ function arrives(
     return null;
   }
   if (!("Block" in over)) return null;
-  if (session.inControl) {
-    const at = blockMiddle(session, over.Block);
-    return at && { at, way: null };
-  }
-  const against = session.trains().get(id)?.home?.direction === "Against";
-  return blockEnd(session, over.Block, against ? "A" : "B");
+  const at = blockMiddle(session, over.Block);
+  return at && { at, way: null };
 }
 
 /**
  * A train's symbol as it would lie in the panel of the block it is dragged
- * to while control runs. Over an endpoint marker the sensor is toward that
- * end of the block; over a block the way round is open, and no sensor shows.
+ * to, where the drag moves the train and not its home. Over an endpoint
+ * marker the sensor is toward that end of the block. Over a block, which a
+ * train is sent to either way round, no sensor shows.
  */
 function standsIn(
   session: Session,
   over: Element,
+  part: "home" | "symbol",
 ): { line: Point[]; sensor: boolean } | null {
-  if (!session.inControl) return null;
+  if (part === "home") return null;
   const blocks = session.view().blocks;
   if ("Block" in over) {
     const line = blocks.find((block) => block.id === over.Block)?.symbol;
     return line ? { line, sensor: false } : null;
   }
-  if (!("Marker" in over)) return null;
-  for (const { tracks, symbol } of blocks) {
-    if (!symbol) continue;
-    if (tracks[0] === over.Marker) return { line: symbol, sensor: true };
-    if (tracks[tracks.length - 1] === over.Marker) {
-      return { line: [...symbol].reverse(), sensor: true };
-    }
-  }
-  return null;
+  const at = putAt(session, over);
+  const line = at && blocks.find((block) => block.id === at.block)?.symbol;
+  if (!at || !line) return null;
+  // The sensor is toward the last track of the section travelling with it
+  // facing forward or against it facing backward, and toward the first the
+  // other two ways: the line runs from the first.
+  const last = (at.direction === "Aligned") === (at.facing === "Forward");
+  return { line: last ? [...line].reverse() : line, sensor: true };
 }
 
 /** A train a drag carries, and the pick request the drag answers. */
 type Carried = {
   train: Element;
   id: TrainID;
+  /** The handle the train is dragged by. */
+  part: "home" | "symbol";
   /** Where the train sets out from, as it was when the drag began. */
   from: Heading | null;
   pick: PickRequest;
@@ -380,13 +374,16 @@ export class SelectTool implements Tool {
     if (!gesture.dragged && distance(gesture.start, point) <= tolerance) return;
     if (!gesture.dragged) {
       const top = gesture.stack[0];
-      const pick = top && "Train" in top ? trainDrag(this.session, top.Train) : null;
-      if (top && "Train" in top && pick) {
+      const part =
+        top && "Train" in top ? trainPart(this.session, top.Train, gesture.start) : null;
+      const pick = top && "Train" in top && part ? trainDrag(this.session, top.Train, part) : null;
+      if (top && "Train" in top && part && pick) {
         const candidates = this.interaction.candidates(pick);
         gesture.carried = {
           train: top,
           id: top.Train,
-          from: setsOut(this.session, top.Train),
+          part,
+          from: setsOut(this.session, top.Train, part),
           pick,
           candidates,
           over: null,
@@ -458,9 +455,9 @@ export class SelectTool implements Tool {
   overlay(): Overlay {
     const gesture = this.gesture;
     if (gesture?.carried) {
-      const { id, from, over } = gesture.carried;
+      const { id, part, from, over } = gesture.carried;
       const start = from?.at ?? gesture.start;
-      const to = over && arrives(this.session, id, over);
+      const to = over && arrives(this.session, over);
       return {
         link: {
           train: id,
@@ -468,7 +465,7 @@ export class SelectTool implements Tool {
           out: from?.way ?? null,
           to: to?.at ?? gesture.at,
           in: to?.way ?? null,
-          stands: (over && standsIn(this.session, over)) || null,
+          stands: (over && standsIn(this.session, over, part)) || null,
         },
       };
     }

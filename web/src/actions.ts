@@ -7,6 +7,7 @@ import type {
   DirectedTrackID,
   Element,
   LayoutCommand,
+  LogicalBlockID,
   Point,
   SelectionContext,
   SwitchControl,
@@ -137,19 +138,33 @@ const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand => ({
   SetTrain: { train, data },
 });
 
-/** Asks for the block that becomes a train's home, its direction kept. */
-const homePick = (id: TrainID, data: TrainData): PickRequest => ({
-  prompt: `Choose the block ${data.name} moves to`,
-  kinds: ["Block"],
+/** The block a marker is an endpoint marker of, and which end it is at. */
+function endOf(session: Session, marker: TrackID): { block: BlockID; end: "A" | "B" } | null {
+  for (const { id, tracks } of session.view().blocks) {
+    if (tracks[0] === marker) return { block: id, end: "A" };
+    if (tracks[tracks.length - 1] === marker) return { block: id, end: "B" };
+  }
+  return null;
+}
+
+/**
+ * Asks where a train's home becomes: one of a block's endpoint markers, for
+ * the train to stand at home with its sensor past that marker. A block alone
+ * does not say which way round. The home it has is nowhere to move it.
+ */
+const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest => ({
+  prompt: `Choose the marker ${data.name}'s sensor stops on at home`,
+  kinds: ["Marker"],
   next: (element) => {
-    if (!("Block" in element) || element.Block === data.home?.block) {
-      return null;
-    }
+    const at = "Marker" in element ? endOf(session, element.Marker) : null;
+    if (!at) return null;
     const home: DirectedBlockID = {
-      block: element.Block,
-      direction: data.home?.direction ?? "Aligned",
+      block: at.block,
+      direction: at.end === "B" ? "Aligned" : "Against",
     };
-    return { command: setTrain(id, { ...data, home }) };
+    return home.block === data.home?.block && home.direction === data.home.direction
+      ? null
+      : { command: setTrain(id, { ...data, home }) };
   },
 });
 
@@ -172,12 +187,38 @@ const sensorAt = (block: BlockID, end: "A" | "B"): Destination => ({
 function destinationOf(session: Session, element: Element): Destination | null {
   if ("Block" in element) return anyWay(element.Block);
   if (!("Marker" in element)) return null;
-  for (const { id, tracks } of session.view().blocks) {
-    if (tracks[0] === element.Marker) return sensorAt(id, "A");
-    if (tracks[tracks.length - 1] === element.Marker) return sensorAt(id, "B");
-  }
-  return null;
+  const at = endOf(session, element.Marker);
+  return at && sensorAt(at.block, at.end);
 }
+
+/**
+ * Where a train is put by the element it is relocated to: at one of a
+ * block's endpoint markers, facing forward with its sensor past that marker.
+ * A block alone does not say which way round.
+ */
+export function putAt(session: Session, element: Element): LogicalBlockID | null {
+  if (!("Marker" in element)) return null;
+  const at = endOf(session, element.Marker);
+  return at && sensorAt(at.block, at.end).blocks[0];
+}
+
+/**
+ * Asks where a train stands, in edit mode: a change to what is recorded of
+ * the table, not to the layout. Where it stands already is nowhere to put it.
+ */
+const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
+  prompt: `Choose the marker ${train.name}'s sensor is on`,
+  kinds: ["Marker"],
+  next: (element) => {
+    const block = putAt(session, element);
+    const now = train.position;
+    const there =
+      block?.block === now.block &&
+      block.direction === now.direction &&
+      block.facing === now.facing;
+    return block && !there ? { relocate: { train: train.id, block } } : null;
+  },
+});
 
 /**
  * Asks where a train drives to: a block, reached any way round, or one of a
@@ -201,21 +242,50 @@ const sendPick = (train: TrainControl, session: Session): PickRequest => ({
 });
 
 /**
+ * Which of a train's two handles a point is at: its home ring, or its
+ * symbol where it stands. A train is one element with both in its shape, so
+ * the nearer of the two it is.
+ */
+export function trainPart(session: Session, id: TrainID, point: Point): "home" | "symbol" {
+  const parts =
+    session
+      .view()
+      .elements.find(({ element }) => "Train" in element && element.Train === id)
+      ?.shape.parts ?? [];
+  const to = ([x, y]: Point) => Math.hypot(point[0] - x, point[1] - y);
+  let [home, symbol] = [Infinity, Infinity];
+  for (const part of parts) {
+    if ("Disc" in part) {
+      home = Math.min(home, to(part.Disc.centre) - part.Disc.radius);
+    } else {
+      const { line, half_width } = part.Band;
+      const nearest = Math.min(
+        ...line.map((from, i) => {
+          const [ax, ay] = from;
+          const [bx, by] = line[Math.min(i + 1, line.length - 1)];
+          const along = (bx - ax) ** 2 + (by - ay) ** 2;
+          const share = along
+            ? Math.max(0, Math.min(1, ((point[0] - ax) * (bx - ax) + (point[1] - ay) * (by - ay)) / along))
+            : 0;
+          return to([ax + (bx - ax) * share, ay + (by - ay) * share]);
+        }),
+      );
+      symbol = Math.min(symbol, nearest - half_width);
+    }
+  }
+  return home <= symbol ? "home" : "symbol";
+}
+
+/**
  * What a tap on a train's home ring does while control runs: the train
  * drives home, to stand as it does there, facing forward. Nothing where the
- * point is not in the ring, or the train stands there already.
+ * point is not at the ring, or the train stands there already.
  */
 export function sendHome(session: Session, id: TrainID, point: Point): Effect | null {
-  if (!session.inControl) return null;
+  if (!session.inControl || trainPart(session, id, point) !== "home") return null;
   const train = session.controlView()?.trains.find((one) => one.id === id);
   const home = session.trains().get(id)?.home;
-  const ring = session
-    .view()
-    .elements.find(({ element }) => "Train" in element && element.Train === id)
-    ?.shape.parts[0];
-  if (!train || !home || !ring || !("Disc" in ring)) return null;
-  const { centre, radius } = ring.Disc;
-  if (Math.hypot(point[0] - centre[0], point[1] - centre[1]) > radius) return null;
+  if (!train || !home) return null;
   const { block, direction, facing } = train.position;
   const there =
     block === home.block && direction === home.direction && facing === "Forward";
@@ -228,16 +298,22 @@ export function sendHome(session: Session, id: TrainID, point: Point): Effect | 
 }
 
 /**
- * What dragging a train asks for: where it drives to while control runs,
- * the block that becomes its home otherwise.
+ * What dragging a train asks for, by the handle it is dragged by. The home
+ * ring asks where the train's home becomes. The symbol asks where the train
+ * drives to while control runs, and where it stands in edit mode.
  */
-export function trainDrag(session: Session, id: TrainID): PickRequest | null {
-  if (session.inControl) {
-    const train = session.controlView()?.trains.find((one) => one.id === id);
-    return train ? sendPick(train, session) : null;
+export function trainDrag(
+  session: Session,
+  id: TrainID,
+  part: "home" | "symbol",
+): PickRequest | null {
+  if (part === "home") {
+    const data = session.trains().get(id);
+    return data ? homePick(id, data, session) : null;
   }
-  const data = session.trains().get(id);
-  return data ? homePick(id, data) : null;
+  const train = session.placed().find((one) => one.id === id);
+  if (!train) return null;
+  return session.inControl ? sendPick(train, session) : relocatePick(train, session);
 }
 
 const tool = (name: ToolName, shortcut: string): Action => ({
@@ -497,7 +573,7 @@ export const actions: Action[] = [
     run: (ctx) => {
       const [id, data] = train(ctx) ?? [];
       if (id === undefined || !data) return null;
-      return { pick: homePick(id, data) };
+      return { pick: homePick(id, data, ctx.session) };
     },
   },
   {
@@ -551,19 +627,19 @@ export const actions: Action[] = [
       if (!train) return null;
       return {
         pick: {
-          prompt: `Choose the block ${train.name} stands in`,
-          kinds: ["Block"],
-          next: (element) =>
-            "Block" in element && element.Block !== train.position.block
-              ? {
-                  control: {
-                    RelocateTrain: {
-                      train: train.id,
-                      block: { ...train.position, block: element.Block, facing: "Forward" },
-                    },
-                  },
-                }
-              : null,
+          prompt: `Choose the marker ${train.name}'s sensor is on`,
+          kinds: ["Marker"],
+          next: (element) => {
+            const block = putAt(ctx.session, element);
+            const now = train.position;
+            const there =
+              block?.block === now.block &&
+              block.direction === now.direction &&
+              block.facing === now.facing;
+            return block && !there
+              ? { control: { RelocateTrain: { train: train.id, block } } }
+              : null;
+          },
         },
       };
     },

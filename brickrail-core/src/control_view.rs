@@ -10,13 +10,14 @@ use glam::Vec2;
 
 use crate::driver::target_speed;
 use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line};
-use crate::geometry::{SlotID, cut, sensor_past, track_centre};
+use crate::geometry::{sensor_past, track_centre};
 use crate::interaction::{Element, ElementShape, PanelZone, Part, pick};
 use crate::layout::Layout;
+use crate::persistent::PersistentState;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
 use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrainSpeed};
 use crate::route::RouteLeg;
-use crate::simulation::{Notice, SimulationState, TrainState};
+use crate::simulation::{Notice, Simulation, SimulationState, TrainState};
 use crate::time::Time;
 
 /// A placed train in control mode. Rails are lines along the track, one or
@@ -33,11 +34,14 @@ pub struct TrainControl {
     /// [`TrainControl::heading`]: its [`target_speed`] as the train's legs
     /// and progress give it, not a measurement.
     pub speed: Option<TrainSpeed>,
-    /// The rail of every connection between two tracks the train holds.
+    /// The rail of every connection between two tracks the train holds
+    /// that a train can pass: a switch's branch the switch is not set to
+    /// has none.
     pub held: Vec<Vec<Point>>,
     /// The stretch of rail the train is in: the whole section of its block
     /// while it stands, and while it drives the rail from the last marker
-    /// its sensor passed to the one whose hit comes next.
+    /// its sensor passed to the one whose hit comes next. It breaks at a
+    /// switch's branch the switch is not set to.
     pub stretch: Vec<Vec<Point>>,
     /// The marker the train's sensor passed last: the one it stopped past
     /// while it stands.
@@ -46,18 +50,12 @@ pub struct TrainControl {
     /// way the train travels. A standing train's is there; a driving
     /// train's is somewhere between that marker and the one it awaits.
     pub sensor: Option<Point>,
-    /// The train's body as it is marked: a line along the rail from the
-    /// sensor toward the train's rear, which is behind the sensor the way
-    /// the train travels while it faces forward and ahead of it while it
-    /// faces backward. How far the train really reaches is not known: the
-    /// line has a set length. Empty for a train with no sensor marked.
-    pub body: Vec<Point>,
     /// The marker whose hit a driving train awaits next.
     pub awaited: Option<Point>,
-    /// The way a driving train travels at its sensor, as a unit vector:
-    /// on from the marker it passed last, or back toward it while the train
-    /// turns around, since it awaits that marker again.
-    pub heading: Option<Point>,
+    /// Which way round a driving train travels: forward with its sensor
+    /// leading, backward with it trailing. One that turns around travels
+    /// the way it will face once it has.
+    pub travels: Option<Facing>,
     /// The way a driving train goes: the rail of its committed legs from
     /// the last marker it passed, and before that the leg it is on as far
     /// back as the train still holds every track. One line for each connection,
@@ -111,52 +109,7 @@ struct OnRail {
     stretch: Vec<Vec<Point>>,
     passed: Option<Point>,
     sensor: Option<Point>,
-    body: Vec<Point>,
     awaited: Option<Point>,
-    heading: Option<Point>,
-}
-
-/// How long a train's body is marked on the rail, from its sensor.
-const BODY_LENGTH: f32 = 0.6;
-
-/// A train's body as it is marked: see [`TrainControl::body`]. The sensor
-/// is marked past the marker on `path[at]`, and `path` is the way the
-/// sensor travels: facing forward the body lies back along it, facing
-/// backward on along it. It follows the rail as far as a portal, and the
-/// marker's own track where there is no rail to follow.
-fn body(path: &[DirectedTrackID], at: usize, facing: Facing) -> Vec<Point> {
-    let (marker, sensor) = sensor_past(path[at]);
-    let rear: Vec<DirectedTrackID> = match facing {
-        Facing::Forward => path[..=at].iter().rev().map(|d| d.opposite()).collect(),
-        Facing::Backward => path[at..].to_vec(),
-    };
-    let mut rail: Vec<Vec2> = match rail_along(&rear).into_iter().next() {
-        Some(line) => line.into_iter().map(Vec2::from).collect(),
-        None => vec![
-            marker,
-            SlotID::new(rear[0].track.cell, rear[0].to_cardinal()).position(),
-        ],
-    };
-    let line = match facing {
-        Facing::Forward => {
-            rail.insert(0, sensor);
-            rail
-        }
-        Facing::Backward => {
-            // The rail leaves the marker the way the sensor went: the body
-            // starts where the sensor is marked on it.
-            let length: f32 = rail.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
-            rail.reverse();
-            let mut ahead = cut(&rail, (length - marker.distance(sensor)).max(0.0));
-            ahead.reverse();
-            ahead[0] = sensor;
-            ahead
-        }
-    };
-    cut(&line, BODY_LENGTH)
-        .into_iter()
-        .map(Point::from)
-        .collect()
 }
 
 /// A leg's sensor trajectory cut at its markers: for each marker, its place
@@ -243,7 +196,16 @@ impl Layout {
     /// enter marker, while it stands, and between two markers of its leg
     /// while it drives. One that turns around is where it stood, past the
     /// marker it stopped past and awaits again.
-    fn on_rail(&self, train: &TrainState) -> OnRail {
+    fn on_rail(&self, train: &TrainState, unset: &[TrackConnectionID]) -> OnRail {
+        // The rail along a path where a train can pass: it breaks at a
+        // switch's branch the switch is not set to.
+        let passable = |path: &[DirectedTrackID]| -> Vec<Vec<Point>> {
+            path.chunk_by(|&from, &to| {
+                !unset.contains(&TrackConnectionID::new(from, to.opposite()))
+            })
+            .flat_map(rail_along)
+            .collect()
+        };
         match train {
             TrainState::Standing(position) => {
                 let section = self
@@ -251,22 +213,11 @@ impl Layout {
                     .get(&position.block)
                     .map(|block| block.directed_section(position.direction));
                 let sensor = self.standing_sensor(*position);
-                // The sensor stopped past the marker at the far end of the
-                // section facing forward, and at the near end facing backward.
-                let body = section
-                    .as_ref()
-                    .filter(|section| !section.is_empty())
-                    .map(|section| match position.facing {
-                        Facing::Forward => body(section, section.len() - 1, position.facing),
-                        Facing::Backward => body(section, 0, position.facing),
-                    });
                 OnRail {
-                    stretch: section.map_or_else(Vec::new, |section| rail_along(&section)),
+                    stretch: section.map_or_else(Vec::new, |section| passable(&section)),
                     passed: sensor.map(|(marker, _)| marker.into()),
                     sensor: sensor.map(|(_, sensor)| sensor.into()),
-                    body: body.unwrap_or_default(),
                     awaited: None,
-                    heading: None,
                 }
             }
             TrainState::Driving {
@@ -279,20 +230,12 @@ impl Layout {
                 let passed = progress.marker_index;
                 let (last, sensor) = sensor_past(path[at(passed)]);
                 // A train that turns around has yet to cross back over the
-                // marker it stopped past: its sensor and body are where they
-                // stood, and it travels back toward that marker.
-                let (facing, way) = if front.is_reversal() {
-                    (front.start_block.facing, -1.0)
-                } else {
-                    (front.facing(), 1.0)
-                };
+                // marker it stopped past: its sensor is where it stood.
                 OnRail {
-                    stretch: rail_along(&path[at(passed)..=at(passed + 1)]),
+                    stretch: passable(&path[at(passed)..=at(passed + 1)]),
                     passed: Some(last.into()),
                     sensor: Some(sensor.into()),
-                    body: body(&path, at(passed), facing),
                     awaited: (passed + 1 < places.len()).then(|| marker(passed + 1)),
-                    heading: Some((way * (sensor - last).normalize()).into()),
                 }
             }
         }
@@ -311,7 +254,17 @@ impl Layout {
         line.into_iter().map(Point::from).collect()
     }
 
-    /// Every element with its shape while control runs. A placed train's
+    /// The control state control would begin with on this layout, given
+    /// what `recorded` has: every placed train standing where it is recorded
+    /// or else in its home block, and every switch as it is recorded or else
+    /// at its default branch. It is what there is to show of control state
+    /// in edit mode, and the same queries show it.
+    pub fn resting(&self, recorded: &PersistentState) -> SimulationState {
+        Simulation::new(self.clone(), recorded).state().clone()
+    }
+
+    /// Every element with its shape, given control state: in control mode
+    /// the state that runs, in edit mode the resting one. A placed train's
     /// shape is its home ring in the panel of its home block and its symbol
     /// in the panel of the block it is in: it is pointed at by either.
     pub fn control_elements(&self, state: &SimulationState) -> Vec<ElementShape> {
@@ -363,13 +316,14 @@ impl Layout {
 
     /// Control state as a renderer draws it.
     pub fn control_view(&self, state: &SimulationState) -> ControlView {
+        let unset = self.unset_branches(&state.switches);
         let mut goals = self.goals(state);
         let trains = state
             .trains
             .iter()
             .map(|(&id, train)| TrainControl {
                 goals: goals.remove(&id).unwrap_or_default(),
-                ..self.train_control(id, train, state)
+                ..self.train_control(id, train, state, &unset)
             })
             .collect();
         let switches = self
@@ -417,6 +371,7 @@ impl Layout {
         id: TrainID,
         train: &TrainState,
         state: &SimulationState,
+        unset: &[TrackConnectionID],
     ) -> TrainControl {
         let data = self.trains.get(&id);
         let held = self
@@ -427,11 +382,12 @@ impl Layout {
                     .iter()
                     .all(|end| state.locks.get(&end.track) == Some(&id))
             })
+            .filter(|conn| !unset.contains(conn))
             .filter_map(|&conn| connection_shape(conn))
             .map(|shape| rail_line(&shape).into_iter().map(Point::from).collect())
             .collect();
         let strategy = state.strategies.get(&id);
-        let on_rail = self.on_rail(train);
+        let on_rail = self.on_rail(train, unset);
         TrainControl {
             id,
             name: data.map(|data| data.name.clone()).unwrap_or_default(),
@@ -442,9 +398,11 @@ impl Layout {
             stretch: on_rail.stretch,
             passed: on_rail.passed,
             sensor: on_rail.sensor,
-            body: on_rail.body,
             awaited: on_rail.awaited,
-            heading: on_rail.heading,
+            travels: match train {
+                TrainState::Driving { front, .. } => Some(front.facing()),
+                TrainState::Standing(_) => None,
+            },
             route: route(train, |end| state.locks.get(&end.track) == Some(&id)),
             goals: Vec::new(),
             in_panel: self.in_panel(train.position()),

@@ -12,7 +12,7 @@ use crate::driver::{DriverInstruction, MarkerHit};
 use crate::editing::{self, EditResponse, Editor, LayoutCommand};
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
-use crate::primitives::TrainID;
+use crate::primitives::{LogicalBlockID, TrainID};
 use crate::simulation::{
     ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Output, Simulation,
     SimulationState, StateEvent,
@@ -33,6 +33,13 @@ pub enum Input {
     BeginControl,
     /// Leave control mode. Every train must stand.
     EndControl,
+    /// Record that a train stands in a block, as the user says it does on
+    /// the table: a change to persistent state alone. Valid in edit mode;
+    /// control mode has a control command for it.
+    Relocate {
+        train: TrainID,
+        block: LogicalBlockID,
+    },
     /// A marker hit from outside the session: a hub, or a hand on the
     /// controls. Virtual drivers deliver theirs inside.
     MarkerHit(MarkerHit),
@@ -52,6 +59,10 @@ pub enum Update {
     ControlBegan(Box<SimulationState>),
     /// Control mode ended: there is no control state any more.
     ControlEnded,
+    /// Persistent state is now this. Sent in edit mode, where no control
+    /// state says where the trains stand: as control ends, and whenever
+    /// persistent state changes after.
+    Recorded(PersistentState),
 }
 
 /// What the sender of an accepted input is answered with.
@@ -74,6 +85,8 @@ pub enum Rejection {
     /// The input is valid in control mode only.
     NotInControl,
     AlreadyInControl,
+    /// The input is valid in edit mode only.
+    InControl,
     /// Control mode ends only while every train stands.
     TrainsMoving,
 }
@@ -106,6 +119,9 @@ pub struct Snapshot {
     /// Whether the layout differs from what was last saved.
     pub dirty: bool,
     pub state: Option<SimulationState>,
+    /// Persistent state: in edit mode, where the trains stand and how the
+    /// switches are set.
+    pub persistent: PersistentState,
 }
 
 /// What exists only while control runs.
@@ -297,6 +313,7 @@ impl Session {
             state: self
                 .simulation()
                 .map(|simulation| simulation.state().clone()),
+            persistent: self.persistent.clone(),
         }
     }
 
@@ -358,6 +375,25 @@ impl Session {
                 self.record();
                 self.control = None;
                 collected.updates.push(Update::ControlEnded);
+                collected
+                    .updates
+                    .push(Update::Recorded(self.persistent.clone()));
+                Ok(Reply::Done)
+            }
+            Input::Relocate { train, block } => {
+                if self.control.is_some() {
+                    return Err(Rejection::InControl);
+                }
+                // The train is moved as control would move it, from where
+                // control would begin with it: what that refuses is refused.
+                let mut resting = Simulation::new(self.layout().clone(), &self.persistent);
+                resting
+                    .command(now, ControlCommand::RelocateTrain { train, block })
+                    .map_err(Rejection::Control)?;
+                self.persistent.trains.insert(train, block);
+                collected
+                    .updates
+                    .push(Update::Recorded(self.persistent.clone()));
                 Ok(Reply::Done)
             }
             Input::Control(command) => {
