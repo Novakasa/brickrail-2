@@ -248,6 +248,12 @@ export type TrainControl = {
   sensor: Point | null;
   /** The marker whose hit a driving train awaits next. */
   awaited: Point | null;
+  /**
+   * The way a driving train has yet to go: the rail of its committed legs
+   * from the last marker it passed, each line in travel order. Rail the
+   * legs pass twice is in it once, the way the train passes it first.
+   */
+  route: Rail[];
   /** The blocks the train's plan leads to, if it has one. */
   destination: BlockID[] | null;
   has_strategy: boolean;

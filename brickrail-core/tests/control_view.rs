@@ -49,6 +49,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     let sensor = standing.sensor.unwrap();
     assert!(sensor[0] > 2.0 && sensor[1] == 0.0);
     assert_eq!(standing.awaited, None);
+    assert!(standing.route.is_empty(), "it has no way to go");
     assert_eq!(standing.held.len(), 2, "the two connections of block a");
 
     // The leg's markers are on tracks 2, 7 and 9.
@@ -66,6 +67,12 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert!(leaving.sensor.unwrap()[0] > 2.0);
     assert_eq!(leaving.awaited, Some(centre(ew(7, 0))));
     assert_eq!(leaving.held.len(), 9, "the whole straight");
+    // Its route is all of the leg from that marker on, in travel order.
+    let [route] = &leaving.route[..] else {
+        panic!("one line: {:?}", leaving.route);
+    };
+    assert_eq!(route.first(), Some(&centre(ew(2, 0))));
+    assert_eq!(route.last(), Some(&centre(ew(9, 0))));
     // The train is pointed at anywhere in its stretch, as wide as it is
     // drawn, and still by its home.
     let picked = |h: &Harness, x: f32, y: f32| {
@@ -83,6 +90,8 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(entering.stretch[0].first(), Some(&centre(ew(7, 0))));
     assert_eq!(entering.stretch[0].last(), Some(&centre(ew(9, 0))));
     assert_eq!(entering.awaited, Some(centre(ew(9, 0))));
+    assert_eq!(entering.route[0].first(), Some(&centre(ew(7, 0))));
+    assert_eq!(entering.route[0].last(), Some(&centre(ew(9, 0))));
     let sensor = entering.sensor.unwrap();
     assert!(sensor[0] > 7.0 && sensor[0] < 8.0);
 

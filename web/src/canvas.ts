@@ -252,6 +252,45 @@ function drawHeld(
   ctx.lineJoin = "miter";
 }
 
+/** How far apart the chevrons of a route are, along the rail. */
+const CHEVRON_SPACING = 0.25;
+
+/**
+ * The way each driving train has yet to go, as chevrons in a dark tone of
+ * the train's colour, pointing the way the train travels: all of its
+ * committed legs, from the last marker it passed. They are small enough to
+ * lie wholly in the inner part of the rail.
+ */
+function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.lineWidth = 0.022;
+  for (const train of control.trains) {
+    ctx.strokeStyle = trainColor(train.id, 30);
+    ctx.beginPath();
+    for (const line of train.route) {
+      // How far along the line the next chevron comes.
+      let next = CHEVRON_SPACING / 2;
+      for (let i = 1; i < line.length; i++) {
+        const [from, to] = [line[i - 1], line[i]];
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        if (length === 0) continue;
+        const [ax, ay] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+        for (; next <= length; next += CHEVRON_SPACING) {
+          // The tip, and an arm back from it to either side.
+          const [x, y] = [from[0] + ax * next, from[1] + ay * next];
+          ctx.moveTo(x - ax * 0.04 - ay * 0.032, y - ay * 0.04 + ax * 0.032);
+          ctx.lineTo(x, y);
+          ctx.lineTo(x - ax * 0.04 + ay * 0.032, y - ay * 0.04 - ax * 0.032);
+        }
+        next -= length;
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
 /**
  * What control state knows of each train's sensor, on the markers, over the
  * rail. The marker the sensor passed last carries a ring in the train's
@@ -452,6 +491,8 @@ export function draw(
   ctx.strokeStyle = "#2b2b2b";
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
+
+  if (control) drawRoutes(ctx, control);
 
   // Portals: at each of the two track ends a mouth the rail runs into, as
   // large as that part of the portal's shape.

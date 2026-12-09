@@ -109,4 +109,3 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The layout menu asks for names and confirmations through the browser's own dialogs; whether it should have fields of its own is for the panels | Web UI |
 | 2026-12-08 | Version 0 of the stored form changes without a migration; the first release fixes version 1 and reads what came before it or says it cannot | Layout and persistent-state files |
 | 2026-12-09 | Show each train's recorded position in edit mode beside its home capsule; dragging that one would move the recorded position, a teleport, where dragging the capsule moves the home. How it is drawn and what the drag does while control runs are open | Web UI |
-| 2026-12-09 | Chevrons along a driving train's committed route for its travel direction, drawn over the rail; where the route passes a track twice, as round a reversal loop, the earlier pass shows. The control view needs the directed path of the committed legs for it | Web UI |
