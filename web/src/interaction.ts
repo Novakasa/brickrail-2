@@ -121,6 +121,12 @@ export type PickRequest = {
   kinds: Kind[];
   /** The action's next effect with the chosen element, or `null` for none. */
   next(element: Element): Effect | null;
+  /**
+   * The train the choice moves, and the handle it is moved by: its home
+   * ring for its home, its symbol for the train itself. With it the request
+   * shows what a drag of that handle shows.
+   */
+  carries?: { train: TrainID; part: "home" | "symbol" };
 };
 
 /**
@@ -300,10 +306,16 @@ export class Interaction {
     this.request = {
       prompt: pick.prompt,
       candidates,
-      tool: new RequestTool(this.session, candidates, chosen, (element) => {
-        const effect = pick.next(element);
-        return effect && "command" in effect ? effect.command : null;
-      }),
+      tool: new RequestTool(
+        this.session,
+        candidates,
+        chosen,
+        (element) => {
+          const effect = pick.next(element);
+          return effect && "command" in effect ? effect.command : null;
+        },
+        pick.carries ?? null,
+      ),
     };
   }
 

@@ -154,6 +154,7 @@ function endOf(session: Session, marker: TrackID): { block: BlockID; end: "A" | 
  */
 const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest => ({
   prompt: `Choose the marker ${data.name}'s sensor stops on at home`,
+  carries: { train: id, part: "home" },
   kinds: ["Marker"],
   next: (element) => {
     const at = "Marker" in element ? endOf(session, element.Marker) : null;
@@ -208,6 +209,7 @@ export function putAt(session: Session, element: Element): LogicalBlockID | null
  */
 const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
   prompt: `Choose the marker ${train.name}'s sensor is on`,
+  carries: { train: train.id, part: "symbol" },
   kinds: ["Marker"],
   next: (element) => {
     const block = putAt(session, element);
@@ -227,6 +229,7 @@ const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
  */
 const sendPick = (train: TrainControl, session: Session): PickRequest => ({
   prompt: `Choose the block ${train.name} drives to, or the marker its sensor stops on`,
+  carries: { train: train.id, part: "symbol" },
   kinds: ["Block", "Marker"],
   next: (element) => {
     const destination = destinationOf(session, element);
@@ -280,11 +283,9 @@ export function trainPart(session: Session, id: TrainID, point: Point): "home" |
  * What a tap on a train's home ring does: the train goes home, to stand as
  * it does there, facing forward. While control runs it drives there; in
  * edit mode what is recorded of where it stands is set there at once.
- * Nothing where the point is not at the ring, or the train stands there
- * already.
+ * Nothing where the train stands there already.
  */
-export function goHome(session: Session, id: TrainID, point: Point): Effect | null {
-  if (trainPart(session, id, point) !== "home") return null;
+export function goHome(session: Session, id: TrainID): Effect | null {
   const train = session.placed().find((one) => one.id === id);
   const home = session.trains().get(id)?.home;
   if (!train || !home) return null;
@@ -556,25 +557,29 @@ export const actions: Action[] = [
     },
   },
   {
-    id: "train.reverse",
+    // The train's home becomes another block, or the same one the other
+    // way round.
+    id: "train.home",
     mode: "edit",
-    label: "Reverse train",
-    run: (ctx) => {
-      const [id, data] = train(ctx) ?? [];
-      if (id === undefined || !data?.home) return null;
-      const direction = data.home.direction === "Aligned" ? "Against" : "Aligned";
-      return { command: setTrain(id, { ...data, home: { ...data.home, direction } }) };
-    },
-  },
-  {
-    id: "train.relocate",
-    mode: "edit",
-    label: "Move to another block",
-    shortcut: "m",
+    label: "Move home",
+    shortcut: "h",
     run: (ctx) => {
       const [id, data] = train(ctx) ?? [];
       if (id === undefined || !data) return null;
       return { pick: homePick(id, data, ctx.session) };
+    },
+  },
+  {
+    // A train set elsewhere on the table: what is recorded of where it
+    // stands is changed, and the layout is not.
+    id: "train.relocate",
+    mode: "edit",
+    label: "Put on another block",
+    shortcut: "m",
+    run: (ctx) => {
+      const [id] = train(ctx) ?? [];
+      const placed = ctx.session.placed().find((one) => one.id === id);
+      return placed ? { pick: relocatePick(placed, ctx.session) } : null;
     },
   },
   {
@@ -629,6 +634,7 @@ export const actions: Action[] = [
       return {
         pick: {
           prompt: `Choose the marker ${train.name}'s sensor is on`,
+          carries: { train: train.id, part: "symbol" },
           kinds: ["Marker"],
           next: (element) => {
             const block = putAt(ctx.session, element);

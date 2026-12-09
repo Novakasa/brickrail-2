@@ -293,6 +293,33 @@ function standsIn(
   return { line: last ? [...line].reverse() : line, sensor: true };
 }
 
+/**
+ * What shows of a train being moved to somewhere on the canvas, by a drag
+ * or by a pick request: the link from where it sets out to the candidate it
+ * is over, or else to the pointer, and its symbol where it would stand.
+ */
+function linkOf(
+  session: Session,
+  id: TrainID,
+  part: "home" | "symbol",
+  from: Point,
+  out: Point | null,
+  over: Element | null,
+  pointer: Point,
+): Overlay {
+  const to = over && arrives(session, over);
+  return {
+    link: {
+      train: id,
+      from,
+      out,
+      to: to?.at ?? pointer,
+      in: to?.way ?? null,
+      stands: (over && standsIn(session, over, part)) || null,
+    },
+  };
+}
+
 /** A train a drag carries, and the pick request the drag answers. */
 type Carried = {
   train: Element;
@@ -424,11 +451,11 @@ export class SelectTool implements Tool {
     const top = gesture.stack[0];
     this.hovered = top ?? null;
     // A train's home ring is a button: it sends the train home while control
-    // runs and puts it there in edit mode, and selects nothing.
-    const home =
-      top && "Train" in top ? goHome(this.session, top.Train, gesture.start) : null;
-    if (home) {
-      void this.interaction.perform(home);
+    // runs and puts it there in edit mode. It selects nothing, also where
+    // the train is at home already: the symbol is what selects a train.
+    if (top && "Train" in top && trainPart(this.session, top.Train, gesture.start) === "home") {
+      const home = goHome(this.session, top.Train);
+      if (home) void this.interaction.perform(home);
       return;
     }
     this.interaction.select(top ? { Element: top } : null);
@@ -458,18 +485,15 @@ export class SelectTool implements Tool {
     const gesture = this.gesture;
     if (gesture?.carried) {
       const { id, part, from, over } = gesture.carried;
-      const start = from?.at ?? gesture.start;
-      const to = over && arrives(this.session, over);
-      return {
-        link: {
-          train: id,
-          from: start,
-          out: from?.way ?? null,
-          to: to?.at ?? gesture.at,
-          in: to?.way ?? null,
-          stands: (over && standsIn(this.session, over, part)) || null,
-        },
-      };
+      return linkOf(
+        this.session,
+        id,
+        part,
+        from?.at ?? gesture.start,
+        from?.way ?? null,
+        over,
+        gesture.at,
+      );
     }
     const boxing = gesture?.dragged && gesture.track === null;
     return boxing ? { box: [gesture.start, gesture.at] } : {};
@@ -480,11 +504,18 @@ export class SelectTool implements Tool {
  * Answers a pick request: a press on a candidate chooses it, and a press
  * anywhere else ends the request with nothing chosen. Hover is the candidate
  * a press would choose, and with it goes the preview of the command that
- * choosing it gives.
+ * choosing it gives. A request that moves a train shows what dragging the
+ * train there shows: the train marked, the link from where it sets out to
+ * the pointer or the candidate under it, and its symbol where it would
+ * stand.
  */
 export class RequestTool implements Tool {
   private hovered: Element | null = null;
   private pressed: Element | null | undefined = undefined;
+  /** Where the pointer is, while it is over the canvas. */
+  private at: Point | null = null;
+  /** Where the train the request moves sets out from, as it began. */
+  private from: Heading | null;
 
   constructor(
     private session: Session,
@@ -492,7 +523,11 @@ export class RequestTool implements Tool {
     private chosen: (element: Element | null) => void,
     /** The command choosing a candidate gives, if it gives one at once. */
     private commandOf: (element: Element) => LayoutCommand | null,
-  ) {}
+    /** The train the request moves, and the handle it moves it by. */
+    private carries: { train: TrainID; part: "home" | "symbol" } | null,
+  ) {
+    this.from = carries && setsOut(session, carries.train, carries.part);
+  }
 
   /**
    * The first candidate in the pick stack at the pointer, which reaches a
@@ -506,6 +541,7 @@ export class RequestTool implements Tool {
   }
 
   hover(at: Pointer | null) {
+    this.at = at?.point ?? null;
     const hovered = at && this.candidateAt(at);
     const was = this.hovered;
     this.hovered = hovered;
@@ -514,6 +550,7 @@ export class RequestTool implements Tool {
   }
 
   down(at: Pointer) {
+    this.at = at.point;
     this.pressed = this.candidateAt(at);
   }
 
@@ -530,11 +567,26 @@ export class RequestTool implements Tool {
   }
 
   highlights(): Highlight[] {
-    return this.hovered ? [{ element: this.hovered, role: "hovered" }] : [];
+    return [
+      ...(this.carries
+        ? [{ element: { Train: this.carries.train }, role: "hovered" as const }]
+        : []),
+      ...(this.hovered ? [{ element: this.hovered, role: "hovered" as const }] : []),
+    ];
   }
 
   overlay(): Overlay {
-    return {};
+    if (!this.carries || !this.from || !this.at) return {};
+    const { train, part } = this.carries;
+    return linkOf(
+      this.session,
+      train,
+      part,
+      this.from.at,
+      this.from.way,
+      this.hovered,
+      this.at,
+    );
   }
 }
 

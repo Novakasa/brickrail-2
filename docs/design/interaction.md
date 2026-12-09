@@ -46,8 +46,9 @@ in: a capsule with the train's sensor as a dot in the end toward which the
 sensor stopped, marked while control runs with what the train is doing. In
 edit mode the train is where the [resting state](architecture.md) has it.
 
-The home ring and the symbol are the train's two handles. Either selects the
-train. Dragged, the symbol moves the train: while control runs it is sent
+The home ring and the symbol are the train's two handles. The symbol selects
+the train; the home ring never does. Dragged, the symbol moves the train:
+while control runs it is sent
 where it is let go, and in edit mode it is
 [relocated](architecture.md) there. The home ring dragged moves the train's
 home, in either mode. A tap on it takes the train home: while control runs
@@ -87,8 +88,8 @@ the layout loses what it names.
 The select tool makes it:
 
 - A tap selects the top of the pick stack, and a tap on nothing clears the
-  selection. A tap on a train's home ring takes the train home instead, unless
-  it stands there already.
+  selection. A tap on a train's home ring takes the train home instead, and
+  does nothing where it stands there already.
 - A drag that starts on a train carries it by the handle it starts on, and
   answers the pick request of that drag where it is let go.
 - A drag starts on the first track in the pick stack, whatever lies above it,
@@ -188,8 +189,10 @@ element it takes. While it stands, the **candidates** are highlighted: the
 elements with which the action's command would be accepted. A press on a
 candidate gives the action's next effect, a command or a further pick request;
 a press anywhere else ends the request. Hovering a candidate whose effect is a
-command shows that command's preview. The selection stays as it was
-throughout.
+command shows that command's preview. A request that moves a train or its home
+shows what dragging that handle of the train shows: it is the same request,
+answered by a press where the drag answers it by letting go. The selection
+stays as it was throughout.
 
 A request may take several kinds, each candidate standing for a choice of its
 own. Sending a train takes a block or one of a block's endpoint markers: the
