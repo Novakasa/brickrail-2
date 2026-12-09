@@ -8,7 +8,7 @@ import type {
   Tool,
 } from "./interaction";
 import { CANDIDATE_RIM } from "./canvas";
-import { same } from "./interaction";
+import { kindOf, same } from "./interaction";
 import type { Session } from "./session";
 import type {
   BlockID,
@@ -320,6 +320,28 @@ function linkOf(
   };
 }
 
+/**
+ * The candidate a pointer is on, of `candidates` in element order from the
+ * bottom. A candidate is reached on its rim as well as on its shape, and
+ * where several are reached the topmost kind is taken, as the rims are
+ * drawn: a marker's rim lies on the block the marker is in, and a press on
+ * it chooses the marker. Of one kind it is the first in the pick stack.
+ */
+function candidateOver(
+  session: Session,
+  candidates: Element[],
+  { point, tolerance }: Pointer,
+): Element | null {
+  const place = (element: Element) =>
+    candidates.findIndex((other) => same(element, other));
+  const reached = session
+    .pick(point, Math.max(tolerance, CANDIDATE_RIM))
+    .filter((element) => place(element) >= 0);
+  if (reached.length === 0) return null;
+  const top = reached.reduce((a, b) => (place(b) > place(a) ? b : a));
+  return reached.find((element) => kindOf(element) === kindOf(top)) ?? null;
+}
+
 /** A train a drag carries, and the pick request the drag answers. */
 type Carried = {
   train: Element;
@@ -383,12 +405,7 @@ export class SelectTool implements Tool {
 
   /** Follows the pointer with the train a drag carries. */
   private carry(carried: Carried, at: Pointer) {
-    // A candidate is reached on its rim as well as on its shape.
-    const stack = this.session.pick(at.point, Math.max(at.tolerance, CANDIDATE_RIM));
-    const over =
-      stack.find((element) =>
-        carried.candidates.some((other) => same(element, other)),
-      ) ?? null;
+    const over = candidateOver(this.session, carried.candidates, at);
     if (over ? carried.over && same(over, carried.over) : !carried.over) return;
     carried.over = over;
     const effect = over && carried.pick.next(over);
@@ -530,14 +547,9 @@ export class RequestTool implements Tool {
   }
 
   /**
-   * The first candidate in the pick stack at the pointer, which reaches a
-   * candidate on its rim as well as on its shape.
-   */
-  private candidateAt({ point, tolerance }: Pointer): Element | null {
-    const stack = this.session.pick(point, Math.max(tolerance, CANDIDATE_RIM));
-    const candidate = (element: Element) =>
-      this.candidates.some((other) => same(element, other));
-    return stack.find(candidate) ?? null;
+  /** The candidate at the pointer. */
+  private candidateAt(at: Pointer): Element | null {
+    return candidateOver(this.session, this.candidates, at);
   }
 
   hover(at: Pointer | null) {
