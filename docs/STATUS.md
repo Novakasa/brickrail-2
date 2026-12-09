@@ -110,3 +110,10 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | Version 0 of the stored form changes without a migration; the first release fixes version 1 and reads what came before it or says it cannot | Layout and persistent-state files |
 | 2026-12-09 | Show each train's recorded position in edit mode beside its home capsule; dragging that one would move the recorded position, a teleport, where dragging the capsule moves the home. How it is drawn and what the drag does while control runs are open | Web UI |
 | 2026-12-09 | A train sent to a marker shows its destination as the block alone, in the panel and nowhere on the canvas; the control view gives the blocks a plan leads to and not which way round | Web UI |
+| 2026-12-09 | Define all user-facing text in one central place, so agent-written text is easy to replace | Web UI |
+| 2026-12-09 | Rethink colours as a theme: everything but trains neutral, in a dark and a light theme, perhaps with a configurable colour bias | Web UI |
+| 2026-12-09 | Highlighting and hovering should be more consistent between trains and other elements | Web UI |
+| 2026-12-09 | Show persistent control state in edit mode as well, and allow editing it there | Web UI |
+| 2026-12-09 | Design the BLE layer's boundary so it does not contradict a later Web Bluetooth implementation; the first is native Bluetooth in Rust | BLE driver |
+| 2026-12-09 | The BLE layer reaches stationary layout hubs by direct connection or through one device that only broadcasts, one-way: a Pybricks hub or a Pico W | BLE driver |
+| 2026-12-09 | Level crossings as a concept; the physical part rests on a shared pulse motor concept that switches use too | Layout model and layout commands |
