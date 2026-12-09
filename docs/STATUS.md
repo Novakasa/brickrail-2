@@ -44,7 +44,7 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-08 | Edit mode has its tools, actions and inspector, control mode sends trains and throws switches, and a layout menu opens, saves, reverts, imports and exports. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-09 | Edit mode has its tools, actions and inspector, control mode sends trains and throws switches, a train is dragged to its new home block or to the block it drives to, and a layout menu opens, saves, reverts, imports and exports. | [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-08 | Exposes the session opened from stored documents, the mirrors and the geometry, interaction and control view queries, with JSON across and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
@@ -108,3 +108,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | Unsaved changes, a save and a rename reach only the client that caused them; with several clients on one host the others need to hear of them | Host library and daemon |
 | 2026-12-08 | The layout menu asks for names and confirmations through the browser's own dialogs; whether it should have fields of its own is for the panels | Web UI |
 | 2026-12-08 | Version 0 of the stored form changes without a migration; the first release fixes version 1 and reads what came before it or says it cannot | Layout and persistent-state files |
+| 2026-12-09 | Show each train's recorded position in edit mode beside its home capsule; dragging that one would move the recorded position, a teleport, where dragging the capsule moves the home. How it is drawn and what the drag does while control runs are open | Web UI |

@@ -79,8 +79,8 @@ const pointer = (event: PointerEvent | WheelEvent, at: Point): Pointer => {
 };
 
 // Keys run the actions that name them as their shortcut, where the context
-// offers them. Escape takes back the nearest thing: a pick request, else the
-// selection. W, A, S and D move the view for as long as they are held, at a
+// offers them. Escape takes back the nearest thing: a gesture under way, a
+// pick request, else the selection. W, A, S and D move the view for as long as they are held, at a
 // steady speed whatever the frame rate: the keys held are what counts, not
 // the key events, which repeat in steps.
 const PAN_SPEED = 700;
@@ -117,6 +117,8 @@ window.addEventListener("keydown", (event) => {
   const shortcut = shortcutOf(event);
   if (shortcut === "Escape") {
     ui.active()?.cancel();
+    // A gesture under way is the nearest thing, and all that is taken back.
+    if (gesture?.kind === "tool") return render();
     if (ui.prompt() !== null) ui.cancelRequest();
     else ui.select(null);
     return;

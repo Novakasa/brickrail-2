@@ -40,12 +40,15 @@ export type Highlight = { element: Element; role: Role };
 
 /**
  * Feedback of a tool that names no element: the cell a stroke would start
- * in, the ways on from where it is, the box of a box selection.
+ * in, the ways on from where it is, the box of a box selection, the link of
+ * a train being dragged.
  */
 export type Overlay = {
   cells?: CellID[];
   guides?: StrokeGuides;
   box?: [Point, Point];
+  /** From what a drag carries to where the pointer has it. */
+  link?: [Point, Point];
 };
 
 /** Where the pointer is, and how far off an element it still reaches it. */
@@ -242,13 +245,11 @@ export class Interaction {
   }
 
   /**
-   * Starts a pick request. Its candidates are the elements of its kinds with
-   * which its next effect can be had.
+   * The candidates of a pick request: the elements of its kinds with which
+   * its next effect can be had.
    */
-  private start(pick: PickRequest) {
-    this.active()?.cancel();
-    this.active()?.hover(null);
-    const candidates = this.session
+  candidates(pick: PickRequest): Element[] {
+    return this.session
       .view()
       .elements.map(({ element }) => element)
       .filter((element) => {
@@ -256,6 +257,13 @@ export class Interaction {
         const effect = pick.next(element);
         return effect !== null && this.rejection(effect) === null;
       });
+  }
+
+  /** Starts a pick request. */
+  private start(pick: PickRequest) {
+    this.active()?.cancel();
+    this.active()?.hover(null);
+    const candidates = this.candidates(pick);
     const chosen = (element: Element | null) => {
       this.request = null;
       const effect = element && pick.next(element);

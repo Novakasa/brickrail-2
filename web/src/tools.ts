@@ -1,4 +1,12 @@
-import type { Highlight, Interaction, Overlay, Pointer, Tool } from "./interaction";
+import { trainDrag } from "./actions";
+import type {
+  Highlight,
+  Interaction,
+  Overlay,
+  PickRequest,
+  Pointer,
+  Tool,
+} from "./interaction";
 import { same } from "./interaction";
 import type { Session } from "./session";
 import type {
@@ -165,12 +173,25 @@ function trackIn(stack: Element[]): TrackID | null {
   return null;
 }
 
+/** A train a drag carries, and the pick request the drag answers. */
+type Carried = {
+  train: Element;
+  pick: PickRequest;
+  candidates: Element[];
+  /** The candidate a release would choose. */
+  over: Element | null;
+};
+
 /**
  * Tap or drag to select. A tap selects the top of the pick stack, and a tap
  * on nothing clears the selection. A drag that starts on a track selects the
  * tracks from that one to the one under the pointer; one that starts where
  * there is no track selects every track inside the box it spans. The
  * selection itself belongs to the interaction state, not to this tool.
+ *
+ * A drag that starts on a train carries it instead, and answers the pick
+ * request of dragging that train as it is let go: on a candidate that
+ * candidate is chosen, anywhere else nothing is.
  */
 export class SelectTool implements Tool {
   private hovered: Element | null = null;
@@ -182,6 +203,8 @@ export class SelectTool implements Tool {
     dragged: boolean;
     /** The selection as it was, for a cancelled drag to go back to. */
     before: Selection | null;
+    /** The train being dragged, once the drag has begun on one. */
+    carried: Carried | null;
   } | null = null;
 
   constructor(
@@ -202,7 +225,21 @@ export class SelectTool implements Tool {
       at: point,
       dragged: false,
       before: this.interaction.selection(),
+      carried: null,
     };
+  }
+
+  /** Follows the pointer with the train a drag carries. */
+  private carry(carried: Carried, at: Pointer) {
+    const stack = this.session.pick(at.point, at.tolerance);
+    const over =
+      stack.find((element) =>
+        carried.candidates.some((other) => same(element, other)),
+      ) ?? null;
+    if (over ? carried.over && same(over, carried.over) : !carried.over) return;
+    carried.over = over;
+    const effect = over && carried.pick.next(over);
+    this.session.setPreview(effect && "command" in effect ? effect.command : null);
   }
 
   move({ point, tolerance }: Pointer) {
@@ -211,7 +248,19 @@ export class SelectTool implements Tool {
     gesture.at = point;
     // A pointer that has stayed where it went down is still a tap.
     if (!gesture.dragged && distance(gesture.start, point) <= tolerance) return;
+    if (!gesture.dragged) {
+      const top = gesture.stack[0];
+      const pick = top && "Train" in top ? trainDrag(this.session, top.Train) : null;
+      if (top && pick) {
+        const candidates = this.interaction.candidates(pick);
+        gesture.carried = { train: top, pick, candidates, over: null };
+      }
+    }
     gesture.dragged = true;
+    if (gesture.carried) {
+      this.carry(gesture.carried, { point, tolerance });
+      return;
+    }
     if (gesture.track === null) {
       const tracks = this.session.tracksInBox(gesture.start, point);
       this.interaction.select(tracks.length ? { Tracks: tracks } : null);
@@ -228,6 +277,13 @@ export class SelectTool implements Tool {
   up() {
     const gesture = this.gesture;
     this.gesture = null;
+    if (gesture?.carried) {
+      const { pick, over } = gesture.carried;
+      this.session.setPreview(null);
+      const effect = over && pick.next(over);
+      if (effect) void this.interaction.perform(effect);
+      return;
+    }
     if (!gesture || gesture.dragged) return;
     const top = gesture.stack[0];
     this.interaction.select(top ? { Element: top } : null);
@@ -237,16 +293,26 @@ export class SelectTool implements Tool {
   cancel() {
     const gesture = this.gesture;
     this.gesture = null;
-    if (gesture?.dragged) this.interaction.select(gesture.before);
+    if (gesture?.carried) this.session.setPreview(null);
+    else if (gesture?.dragged) this.interaction.select(gesture.before);
   }
 
   highlights(): Highlight[] {
+    const carried = this.gesture?.carried;
+    if (carried) {
+      return [
+        ...carried.candidates.map((element) => ({ element, role: "candidate" as const })),
+        { element: carried.train, role: "hovered" },
+        ...(carried.over ? [{ element: carried.over, role: "hovered" as const }] : []),
+      ];
+    }
     const hovered = this.gesture === null ? this.hovered : null;
     return hovered ? [{ element: hovered, role: "hovered" }] : [];
   }
 
   overlay(): Overlay {
     const gesture = this.gesture;
+    if (gesture?.carried) return { link: [gesture.start, gesture.at] };
     const boxing = gesture?.dragged && gesture.track === null;
     return boxing ? { box: [gesture.start, gesture.at] } : {};
   }

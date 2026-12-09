@@ -445,6 +445,23 @@ export function draw(
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
   }
 
+  // A train being dragged: a line from where it was taken to where the
+  // pointer has it.
+  if (overlay.link) {
+    const [from, to] = overlay.link;
+    ctx.strokeStyle = ctx.fillStyle = "#d2542c";
+    ctx.lineWidth = 2 * pixel;
+    ctx.setLineDash([6 * pixel, 4 * pixel]);
+    ctx.beginPath();
+    ctx.moveTo(...from);
+    ctx.lineTo(...to);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(to[0], to[1], 5 * pixel, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+
   // What the gesture in progress can do next: on each slot whose crossing
   // takes it on, a triangle pointing the way across. Each is a progress bar:
   // faint, and filled from its base as far as the pointer has come toward

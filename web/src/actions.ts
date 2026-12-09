@@ -1,4 +1,4 @@
-import type { Effect, Interaction, ToolName } from "./interaction";
+import type { Effect, Interaction, PickRequest, ToolName } from "./interaction";
 import type { Session } from "./session";
 import type {
   BlockID,
@@ -128,6 +128,55 @@ const setMarker = (track: TrackID, color: string | null): LayoutCommand => ({
 const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand => ({
   SetTrain: { train, data },
 });
+
+/** Asks for the block that becomes a train's home, its direction kept. */
+const homePick = (id: TrainID, data: TrainData): PickRequest => ({
+  prompt: `Choose the block ${data.name} moves to`,
+  kinds: ["Block"],
+  next: (element) => {
+    if (!("Block" in element) || element.Block === data.home?.block) {
+      return null;
+    }
+    const home: DirectedBlockID = {
+      block: element.Block,
+      direction: data.home?.direction ?? "Aligned",
+    };
+    return { command: setTrain(id, { ...data, home }) };
+  },
+});
+
+/**
+ * Asks for the block a train drives to, reached any way round. A standing
+ * train is in its block already, which is none to send it to.
+ */
+const sendPick = (train: TrainControl): PickRequest => ({
+  prompt: `Choose the block ${train.name} drives to`,
+  kinds: ["Block"],
+  next: (element) =>
+    "Block" in element && (train.driving || element.Block !== train.position.block)
+      ? {
+          control: {
+            SetDestination: {
+              train: train.id,
+              destination: anyWay(element.Block),
+            },
+          },
+        }
+      : null,
+});
+
+/**
+ * What dragging a train asks for: the block it drives to while control
+ * runs, the block that becomes its home otherwise.
+ */
+export function trainDrag(session: Session, id: TrainID): PickRequest | null {
+  if (session.inControl) {
+    const train = session.controlView()?.trains.find((one) => one.id === id);
+    return train ? sendPick(train) : null;
+  }
+  const data = session.trains().get(id);
+  return data ? homePick(id, data) : null;
+}
 
 const tool = (name: ToolName, shortcut: string): Action => ({
   id: `tool.${name}`,
@@ -379,22 +428,7 @@ export const actions: Action[] = [
     run: (ctx) => {
       const [id, data] = train(ctx) ?? [];
       if (id === undefined || !data) return null;
-      return {
-        pick: {
-          prompt: `Choose the block ${data.name} moves to`,
-          kinds: ["Block"],
-          next: (element) => {
-            if (!("Block" in element) || element.Block === data.home?.block) {
-              return null;
-            }
-            const home: DirectedBlockID = {
-              block: element.Block,
-              direction: data.home?.direction ?? "Aligned",
-            };
-            return { command: setTrain(id, { ...data, home }) };
-          },
-        },
-      };
+      return { pick: homePick(id, data) };
     },
   },
   {
@@ -405,24 +439,7 @@ export const actions: Action[] = [
     shortcut: "g",
     run: (ctx) => {
       const train = controlled(ctx);
-      if (!train) return null;
-      return {
-        pick: {
-          prompt: `Choose the block ${train.name} drives to`,
-          kinds: ["Block"],
-          next: (element) =>
-            "Block" in element
-              ? {
-                  control: {
-                    SetDestination: {
-                      train: train.id,
-                      destination: anyWay(element.Block),
-                    },
-                  },
-                }
-              : null,
-        },
-      };
+      return train && { pick: sendPick(train) };
     },
   },
   {
