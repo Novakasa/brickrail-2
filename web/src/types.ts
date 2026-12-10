@@ -292,6 +292,10 @@ export type TrainControl = {
    * it twice, once each way.
    */
   route: Rail[];
+  /** How many of the route's lines lie behind the marker the train passed last. */
+  route_behind: number;
+  /** How many of the route's lines lie before the marker the train awaits next. */
+  route_awaited: number;
   /** The blocks the train's plan leads to, if it has one. */
   destination: BlockID[] | null;
   /**

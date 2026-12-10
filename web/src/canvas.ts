@@ -391,30 +391,43 @@ function drawPanelMarks(ctx: CanvasRenderingContext2D, control: ControlView) {
 }
 
 /** About how far apart the arrows of a route are, along the rail. */
-const ARROW_SPACING = 0.25;
+const ARROW_SPACING = 0.5;
 /** How long an arrow is, from its base to its tip. */
 const ARROW_LENGTH = 0.05;
 /** How far to either side of the rail's middle an arrow's base reaches. */
 const ARROW_HALF_WIDTH = 0.034;
+/** How far ahead of its place an arrow's base lies: half the gap between two arrows of a place. */
+const ARROW_SET_OFF = 0.012;
+/** How far along its route from the marker a train awaits its arrows fade out over. */
+const ARROW_FADE_OVER = 6;
+/** How strong the faded arrows are: those far ahead, and those behind the train. */
+const ARROW_FAINTEST = 0.25;
+/** How many strengths the arrows of a route come in. */
+const ARROW_STRENGTHS = 8;
 
 /**
  * The way each driving train goes, as arrows in the colour of the rail's
  * outer part, pointing the way the train travels: all of its committed
  * legs from the last marker it passed, and the track behind that which it
  * still holds. They are small enough to lie wholly in the inner part of the
- * rail.
+ * rail. They are strongest from that marker to the one the train awaits,
+ * and fade with the way on from there along the route; those behind the
+ * marker it passed are as faint as the farthest.
  *
- * An arrow is a filled triangle, its base across the rail at its place and
- * its tip ahead. A connection has the same places for arrows whichever way
- * it is travelled, spread evenly along it. Where a route passes a connection
- * both ways, the two arrows of a place thus share their base and make one
- * diamond.
+ * An arrow is a filled triangle, its base across the rail just ahead of its
+ * place and its tip further ahead. A connection has the same places for
+ * arrows whichever way it is travelled, spread evenly along it. Where a
+ * route passes a connection both ways, the two arrows of a place thus stand
+ * back to back, a small gap between their bases.
  */
 function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
   ctx.fillStyle = tone("ink");
   for (const train of control.trains) {
-    ctx.beginPath();
-    for (const line of train.route) {
+    // The arrows of each strength, drawn together: the faintest first.
+    const paths = Array.from({ length: ARROW_STRENGTHS }, () => new Path2D());
+    // How far along the route from the awaited marker the line begins.
+    let ahead = 0;
+    train.route.forEach((line, at) => {
       const lengths = line
         .slice(1)
         .map((to, i) => Math.hypot(to[0] - line[i][0], to[1] - line[i][1]));
@@ -430,19 +443,32 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
         const [ax, ay] = [(line[i][0] - from[0]) / length, (line[i][1] - from[1]) / length];
         for (; n < count && place(n) <= before + length; n++) {
           // The middle of the base, its two ends and the tip.
-          const along = place(n) - before;
+          const along = place(n) - before + ARROW_SET_OFF;
+          const near =
+            at < train.route_behind
+              ? 0
+              : at < train.route_awaited
+                ? 1
+                : Math.max(0, 1 - (ahead + place(n)) / ARROW_FADE_OVER);
+          const path = paths[Math.round(near * (ARROW_STRENGTHS - 1))];
           const [bx, by] = [from[0] + ax * along, from[1] + ay * along];
           const [wx, wy] = [-ay * ARROW_HALF_WIDTH, ax * ARROW_HALF_WIDTH];
-          ctx.moveTo(bx + wx, by + wy);
-          ctx.lineTo(bx + ax * ARROW_LENGTH, by + ay * ARROW_LENGTH);
-          ctx.lineTo(bx - wx, by - wy);
-          ctx.closePath();
+          path.moveTo(bx + wx, by + wy);
+          path.lineTo(bx + ax * ARROW_LENGTH, by + ay * ARROW_LENGTH);
+          path.lineTo(bx - wx, by - wy);
+          path.closePath();
         }
         before += length;
       }
-    }
-    ctx.fill();
+      if (at >= train.route_awaited) ahead += whole;
+    });
+    paths.forEach((path, strength) => {
+      ctx.globalAlpha =
+        ARROW_FAINTEST + ((1 - ARROW_FAINTEST) * strength) / (ARROW_STRENGTHS - 1);
+      ctx.fill(path);
+    });
   }
+  ctx.globalAlpha = 1;
 }
 
 /** How far behind the sensor the first mark on a train's capsule is. */

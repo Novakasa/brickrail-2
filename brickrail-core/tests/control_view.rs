@@ -92,6 +92,11 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(leaving.route.len(), 9);
     assert_eq!(leaving.route[0].first(), Some(&centre(ew(0, 0))));
     assert_eq!(leaving.route[8].last(), Some(&centre(ew(9, 0))));
+    assert_eq!(leaving.route_behind, 2, "the two lines up to the marker");
+    assert_eq!(
+        leaving.route_awaited, 7,
+        "the lines up to the one it awaits"
+    );
     // The train is pointed at by its symbol in the panel of the block it is
     // in, not by the rail, and still by its home.
     let picked = |h: &Harness, x: f32, y: f32| {

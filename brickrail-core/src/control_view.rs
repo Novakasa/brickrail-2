@@ -63,6 +63,12 @@ pub struct TrainControl {
     /// pass twice, as out and back round a reversal loop, is in it twice,
     /// once each way. A portal has no line.
     pub route: Vec<Vec<Point>>,
+    /// How many of the route's lines lie behind the marker the train passed
+    /// last: the rest lead on from it.
+    pub route_behind: usize,
+    /// How many of the route's lines lie before the marker the train awaits
+    /// next: those behind it and those of the stretch it is in.
+    pub route_awaited: usize,
     /// The blocks the train's plan leads to, if it has one.
     pub destination: Option<Vec<BlockID>>,
     /// The train's places in the panels of those blocks: in each the end
@@ -152,30 +158,45 @@ fn speed(train: &TrainState) -> Option<TrainSpeed> {
     ))
 }
 
-/// The way a train goes: see [`TrainControl::route`]. `holds` says whether
+/// The way a train goes, and how many of its lines lie behind the marker
+/// the train passed last and before the one it awaits: see
+/// [`TrainControl::route`]. `holds` says whether
 /// the train holds a track. A reversal leg moves the train nowhere and adds
 /// nothing; the block it reverses in keeps the direction the train came
 /// into it by.
-fn route(train: &TrainState, holds: impl Fn(DirectedTrackID) -> bool) -> Vec<Vec<Point>> {
+fn route(
+    train: &TrainState,
+    holds: impl Fn(DirectedTrackID) -> bool,
+) -> (Vec<Vec<Point>>, usize, usize) {
     let TrainState::Driving {
         front,
         progress,
         queued,
     } = train
     else {
-        return Vec::new();
+        return (Vec::new(), 0, 0);
+    };
+    let lines = |path: &[DirectedTrackID]| -> Vec<Vec<Point>> {
+        path.windows(2).flat_map(rail_along).collect()
     };
     let mut paths = Vec::new();
+    let (mut behind_lines, mut awaited_lines) = (0, 0);
     if !front.is_reversal() {
         let path = front.path();
         let places = marker_places(front, &path);
-        let from = places[progress.marker_index.min(places.len() - 1)];
+        let place = |index: usize| places[index.min(places.len() - 1)];
+        let (from, awaited) = (
+            place(progress.marker_index),
+            place(progress.marker_index + 1),
+        );
         // Back from the marker, as far as the train holds every track.
         let behind = (0..from)
             .rev()
             .take_while(|&at| holds(path[at]) && holds(path[at + 1]))
             .last()
             .unwrap_or(from);
+        behind_lines = lines(&path[behind..=from]).len();
+        awaited_lines = lines(&path[behind..=awaited]).len();
         paths.push(path[behind..].to_vec());
     }
     paths.extend(
@@ -184,11 +205,8 @@ fn route(train: &TrainState, holds: impl Fn(DirectedTrackID) -> bool) -> Vec<Vec
             .filter(|leg| !leg.is_reversal())
             .map(RouteLeg::path),
     );
-    paths
-        .iter()
-        .flat_map(|path| path.windows(2))
-        .flat_map(rail_along)
-        .collect()
+    let route = paths.iter().flat_map(|path| lines(path)).collect();
+    (route, behind_lines, awaited_lines)
 }
 
 impl Layout {
@@ -388,6 +406,8 @@ impl Layout {
             .collect();
         let strategy = state.strategies.get(&id);
         let on_rail = self.on_rail(train, unset);
+        let (route, route_behind, route_awaited) =
+            route(train, |end| state.locks.get(&end.track) == Some(&id));
         TrainControl {
             id,
             name: data.map(|data| data.name.clone()).unwrap_or_default(),
@@ -403,7 +423,9 @@ impl Layout {
                 TrainState::Driving { front, .. } => Some(front.facing()),
                 TrainState::Standing(_) => None,
             },
-            route: route(train, |end| state.locks.get(&end.track) == Some(&id)),
+            route,
+            route_behind,
+            route_awaited,
             goals: Vec::new(),
             in_panel: self.in_panel(train.position()),
             destination: state.plans.get(&id).map(|plan| {
