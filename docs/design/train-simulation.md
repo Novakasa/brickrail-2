@@ -188,12 +188,15 @@ planner's job to make that assumption true before committing the leg.
 Each leg has a **footprint**, the tracks it needs exclusively: its start block
 section, its travel section and its target block section.
 
-The **planner** is the layer that picks the next leg from a plan, acquires its
-footprint, and commits it to the leg queue. It owns the **lock table**, the
-per-track record of which train holds which track. Before committing a leg, the
-planner acquires the leg's whole footprint; a leg whose footprint overlaps
-another train's holdings cannot be committed. Legs that share tracks, at every
-switch and crossing, conflict through their footprints and through nothing else.
+The **planner** is the layer that turns plans into committed legs: it chooses
+a train's next leg, acquires its footprint, and commits it to the leg queue.
+How it chooses, for each train on its own or for all trains together, is its
+own matter; what a commit guarantees is fixed here. It owns the **lock
+table**, the per-track record of which train holds which track. Before
+committing a leg, the planner acquires the leg's whole footprint; a leg whose
+footprint overlaps another train's holdings cannot be committed. Legs that
+share tracks, at every switch and crossing, conflict through their footprints
+and through nothing else.
 
 A train holds, at any moment, the section of its position block (see Train
 Position) plus the footprints of every leg in its queue. While a train is moving
@@ -306,27 +309,21 @@ full stop.
 
 ### Plans
 
-A **plan** is the planning layer's view of where a train is going, rooted at
-the train's **plan root**: the last queued leg's target block, or the position
-block when the queue is empty. The planner picks an outgoing edge from the
-root, acquires its footprint, and commits it to the leg queue. A plan either
-serves a destination or has the train wander.
+A **plan** is the record of where a train is going beyond what it has
+committed to: it either serves a destination or has the train wander. A train
+has at most one plan, and the planner commits legs only for a train that has
+one. It commits them from the train's **plan root**: the last queued leg's
+target block, or the position block when the queue is empty.
 
-A plan toward a destination is a subgraph of the leg graph in which every path
-leads to the destination. It may be a single linear path or a graph with
-alternatives; which one depends on how the planner searches the leg graph,
-such as shortest path or all paths within a cost bound. With alternatives, the
-train decides dynamically which leg to commit next: if one branch is held by
-another train, the planner commits a different edge toward the same
-destination without discarding the plan. Only the committed queue is fixed;
-the plan beyond it may be revised at any time.
+A plan holds no route. Which legs take a train to its destination is the
+planner's to choose at each commit, and to choose differently at the next as
+the trains around it move. Only the committed queue is fixed.
 
-A **wander plan** has no destination. At each commit the planner takes any
-free leg out of the plan root, so a wandering train never waits for a block
-another train holds, only for something around it to free up. Now and then the
-plan names the block ahead as a stop, where the train arrives as it would at a
-destination. A train is sent wandering by its strategy or directly, as it is
-given a destination.
+A **wander plan** has no destination. A wandering train takes whatever leg is
+free, so it never waits for a block another train holds, only for something
+around it to free up. Now and then the plan names the block ahead as a stop,
+where the train arrives as it would at a destination. A train is sent
+wandering by its strategy or directly, as it is given a destination.
 
 ### Destinations
 
@@ -336,13 +333,10 @@ facing that is acceptable, so a block a train may reach any way appears four
 times. Destinations are part of the layout, defined once and named, so that
 strategies can refer to them.
 
-A destination drives planning: the planner searches the leg graph from the
-train's plan root to the destination and produces a plan. The plan serves the
-destination; it can be revised or replaced as long as it still reaches it. A
-train gets its destination from its strategy or is given one directly. If the
-destination a plan serves changes, the plan is rebuilt against it; if the
-destination is gone, the plan is dropped. Legs already committed are driven to
-their end either way.
+A train gets its destination from its strategy or is given one directly, and
+with it a plan that serves that destination. If the destination a plan serves
+changes, the plan serves it as changed; if the destination is gone, the plan
+is dropped. Legs already committed are driven to their end either way.
 
 ### Strategies
 
