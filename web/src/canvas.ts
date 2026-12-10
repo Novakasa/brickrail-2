@@ -403,16 +403,40 @@ const ARROW_FADE_OVER = 6;
 /** How strong the faded arrows are: those far ahead, and those behind the train. */
 const ARROW_FAINTEST = 0.25;
 /** How many strengths the arrows of a route come in. */
-const ARROW_STRENGTHS = 8;
+const ARROW_STRENGTHS = 16;
+/** How strong the arrows of the stretch a train is in are between pulses. */
+const ARROW_RESTING = 0.3;
+/** How many arrows apart the pulses along that stretch are. */
+const PULSE_EVERY = 3;
+/** How many arrows to either side of its middle a pulse reaches: at 1, an arrow dims as the next lights. */
+const PULSE_REACH = 1;
+/** How many arrows on a pulse moves a second, for a train at each speed. */
+const PULSE_SPEED = { Slow: 3.5, Cruise: 6, Fast: 9 };
+
+/**
+ * Whether anything drawn of this control state moves with time: a train
+ * drives at some speed, and pulses run along the stretch it is in.
+ */
+export function animated(control: ControlView | null): boolean {
+  return (
+    control?.trains.some(
+      (train) => train.speed !== null && train.route_awaited > train.route_behind,
+    ) ?? false
+  );
+}
 
 /**
  * The way each driving train goes, as arrows in the colour of the rail's
  * outer part, pointing the way the train travels: all of its committed
  * legs from the last marker it passed, and the track behind that which it
  * still holds. They are small enough to lie wholly in the inner part of the
- * rail. They are strongest from that marker to the one the train awaits,
- * and fade with the way on from there along the route; those behind the
- * marker it passed are as faint as the farthest.
+ * rail. From that marker to the one the train awaits pulses run along
+ * them the way the train travels, the faster the faster it drives, each
+ * arrow lighting to full strength as one comes and dimming as it goes;
+ * `now`, in milliseconds, says where the pulses are, and with none they
+ * stand still at full strength. On from the awaited marker the arrows fade
+ * with the way along the route; those behind the marker the train passed
+ * are as faint as the farthest.
  *
  * An arrow is a filled triangle, its base across the rail just ahead of its
  * place and its tip further ahead. A connection has the same places for
@@ -420,13 +444,25 @@ const ARROW_STRENGTHS = 8;
  * route passes a connection both ways, the two arrows of a place thus stand
  * back to back, a small gap between their bases.
  */
-function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
+function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView, now: number | null) {
   ctx.fillStyle = tone("ink");
   for (const train of control.trains) {
     // The arrows of each strength, drawn together: the faintest first.
     const paths = Array.from({ length: ARROW_STRENGTHS }, () => new Path2D());
     // How far along the route from the awaited marker the line begins.
     let ahead = 0;
+    // How many arrows of the stretch, from the passed marker on, came before.
+    let within = 0;
+    const speed = train.speed && PULSE_SPEED[train.speed];
+    // How many arrows on the pulses have moved.
+    const moved = now !== null && speed ? (now / 1000) * speed : null;
+    // How lit the next arrow of the stretch is by a pulse, from not at all to wholly.
+    const lit = () => {
+      if (moved === null) return 1;
+      const past = mod(within++ - moved, PULSE_EVERY);
+      const near = Math.max(0, 1 - Math.min(past, PULSE_EVERY - past) / PULSE_REACH);
+      return near * near * (3 - 2 * near);
+    };
     train.route.forEach((line, at) => {
       const lengths = line
         .slice(1)
@@ -448,7 +484,7 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
             at < train.route_behind
               ? 0
               : at < train.route_awaited
-                ? 1
+                ? ARROW_RESTING + (1 - ARROW_RESTING) * lit()
                 : Math.max(0, 1 - (ahead + place(n)) / ARROW_FADE_OVER);
           const path = paths[Math.round(near * (ARROW_STRENGTHS - 1))];
           const [bx, by] = [from[0] + ax * along, from[1] + ay * along];
@@ -469,6 +505,11 @@ function drawRoutes(ctx: CanvasRenderingContext2D, control: ControlView) {
     });
   }
   ctx.globalAlpha = 1;
+}
+
+/** `value` modulo `by`, never negative. */
+function mod(value: number, by: number): number {
+  return ((value % by) + by) % by;
 }
 
 /** How far behind the sensor the first mark on a train's capsule is. */
@@ -630,6 +671,7 @@ export function draw(
   overlay: Overlay,
   control: ControlView | null,
   placed: TrainControl[],
+  now: number | null,
 ) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -768,7 +810,7 @@ export function draw(
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
 
-  if (control) drawRoutes(ctx, control);
+  if (control) drawRoutes(ctx, control, now);
 
   // Portals: at each of the two track ends a mouth the rail runs into, as
   // large as that part of the portal's shape.

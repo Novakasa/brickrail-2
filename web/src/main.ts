@@ -1,6 +1,6 @@
 import init from "./wasm/brickrail_wasm";
 import { offers, shortcutOf } from "./actions";
-import { draw, Viewport } from "./canvas";
+import { animated, draw, Viewport } from "./canvas";
 import { BrowserHost } from "./host";
 import { Interaction, type Pointer } from "./interaction";
 import { mountPanels } from "./panels";
@@ -31,12 +31,16 @@ const panelsChanged = mountPanels(document.getElementById("panels")!, {
 // when it changes: a pointer moving over the canvas leaves them be.
 let panelsShow = "";
 
+// Someone who asked for less motion gets a still picture.
+const stillOnly = window.matchMedia("(prefers-reduced-motion: reduce)");
 let scheduled = false;
 function render() {
   if (scheduled) return;
   scheduled = true;
-  requestAnimationFrame(() => {
+  requestAnimationFrame((now) => {
     scheduled = false;
+    const control = session.controlView();
+    const moves = !stillOnly.matches && animated(control);
     timed("draw", () =>
       draw(
         canvas,
@@ -45,10 +49,13 @@ function render() {
         ui.highlights(),
         ui.removed(),
         ui.overlay(),
-        session.controlView(),
+        control,
         session.placed(),
+        moves ? now : null,
       ),
     );
+    // What moves with time is drawn again each frame, for as long as it does.
+    if (moves) render();
     const shown = JSON.stringify([
       session.version,
       session.name,

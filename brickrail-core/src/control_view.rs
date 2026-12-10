@@ -199,12 +199,24 @@ fn route(
         awaited_lines = lines(&path[behind..=awaited]).len();
         paths.push(path[behind..].to_vec());
     }
-    paths.extend(
-        queued
-            .iter()
-            .filter(|leg| !leg.is_reversal())
-            .map(RouteLeg::path),
-    );
+    // A leg begins with the block the leg before it ended with: that rail
+    // is in the route already, unless the train turned around there and
+    // leaves the block the other way.
+    let mut driven_into = !front.is_reversal();
+    for leg in queued {
+        if leg.is_reversal() {
+            driven_into = false;
+            continue;
+        }
+        let path = leg.path();
+        let skip = if driven_into {
+            leg.start_block.section.len().saturating_sub(1)
+        } else {
+            0
+        };
+        paths.push(path[skip..].to_vec());
+        driven_into = true;
+    }
     let route = paths.iter().flat_map(|path| lines(path)).collect();
     (route, behind_lines, awaited_lines)
 }

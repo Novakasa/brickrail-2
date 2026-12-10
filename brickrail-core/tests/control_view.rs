@@ -134,6 +134,41 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
 }
 
 #[test]
+fn the_route_through_a_block_has_the_rail_of_that_block_once() {
+    // Fifteen straight tracks with blocks a, b and c on tracks 0 to 2, 6 to
+    // 8 and 12 to 14: the way from a to c is a leg into b and one out of it.
+    let mut layout = brickrail_core::layout::Layout::default();
+    let tracks: Vec<TrackID> = (0..15).map(|x| ew(x, 0)).collect();
+    add_chain(&mut layout, &tracks);
+    let east = |x| toward(ew(x, 0), Cardinal::E);
+    let a = block(&mut layout, "a", (0..=2).map(east).collect());
+    block(&mut layout, "b", (6..=8).map(east).collect());
+    let c = block(&mut layout, "c", (12..=14).map(east).collect());
+    let train = train(&mut layout, 1, "red");
+    home(&mut layout, train, aligned(a));
+    let mut h = Harness::new(layout);
+
+    go_to(&mut h, train, c);
+    let leaving = h
+        .sim()
+        .layout()
+        .control_view(h.sim().state())
+        .trains
+        .remove(0);
+    // Both legs are committed, and b's rail is in both: the route has each
+    // connection of the straight once, in travel order.
+    let ends: Vec<_> = leaving
+        .route
+        .iter()
+        .map(|line| (line[0], line[line.len() - 1]))
+        .collect();
+    let straight: Vec<_> = (0..14)
+        .map(|x| (centre(ew(x, 0)), centre(ew(x + 1, 0))))
+        .collect();
+    assert_eq!(ends, straight);
+}
+
+#[test]
 fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     let mut f = straight_two_blocks();
     home(&mut f.layout, f.train, aligned(f.a));
