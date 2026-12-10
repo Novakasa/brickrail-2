@@ -85,7 +85,7 @@ export type ConnectionShape = {
 
 export type LayoutView = {
   tracks: { id: TrackID; centre: Point; ends: [Point, Point] }[];
-  connections: { id: unknown; shape: ConnectionShape | null; set: boolean }[];
+  connections: { id: TrackConnectionID; shape: ConnectionShape | null; set: boolean }[];
   dead_ends: { track: TrackID; slot: SlotID; from: Point; to: Point }[];
   /**
    * The portals, each with the rail at the two track ends it joins: from
@@ -261,17 +261,15 @@ export type TrainControl = {
    * not a measurement.
    */
   speed: "Slow" | "Cruise" | "Fast" | null;
+  /** Every connection between two tracks the train holds, however the switches are set. */
+  held: TrackConnectionID[];
   /**
-   * The rail between the tracks the train holds, where a train can pass: a
-   * switch's branch the switch is not set to has none.
-   */
-  held: Rail[];
-  /**
-   * The stretch of rail the train is in: the whole section of its block
+   * The stretch of rail the train is in, as its connections in the order the
+   * train passes them, however the switches are set: the whole section of its block
    * while it stands, and while it drives the rail up to the marker whose
    * hit comes next, from the marker before that one on the rail of its leg.
    */
-  stretch: Rail[];
+  stretch: TrackConnectionID[];
   /** The marker the sensor passed last: the one a standing train stopped past. */
   passed: Point | null;
   /** The sensor as it is marked: a little past that marker, the way the train travels. */

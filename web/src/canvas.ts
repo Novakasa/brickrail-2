@@ -1,12 +1,14 @@
 import type { Highlight, Overlay, Role } from "./interaction";
 import { signal, tone, trainTone } from "./theme";
 import type {
+  ConnectionShape,
   ControlView,
   ElementShape,
   LayoutView,
   Point,
   Rail,
   Shape,
+  TrackConnectionID,
   TrainControl,
 } from "./types";
 
@@ -251,6 +253,47 @@ function drawCandidates(
   ctx.restore();
 }
 
+/**
+ * The shapes of the connections by their ids, in two lots: those a train
+ * can pass, and the branches of switches that are not set to them.
+ */
+type Shapes = Record<"set" | "unset", Map<string, ConnectionShape>>;
+const shapesOf = new WeakMap<LayoutView, Shapes>();
+function connectionShapes(view: LayoutView): Shapes {
+  let shapes = shapesOf.get(view);
+  if (!shapes) {
+    shapes = { set: new Map(), unset: new Map() };
+    for (const { id, shape, set } of view.connections) {
+      if (shape) shapes[set ? "set" : "unset"].set(JSON.stringify(id), shape);
+    }
+    shapesOf.set(view, shapes);
+  }
+  return shapes;
+}
+
+/**
+ * Strokes the rail of those of `connections` that are of one lot, in the
+ * context's current style: the ones a train can pass, or the branches of
+ * switches not set to them.
+ */
+function strokeConnections(
+  ctx: CanvasRenderingContext2D,
+  view: LayoutView,
+  connections: TrackConnectionID[],
+  lot: "set" | "unset",
+) {
+  const shapes = connectionShapes(view)[lot];
+  ctx.beginPath();
+  for (const id of connections) {
+    const shape = shapes.get(JSON.stringify(id));
+    if (!shape) continue;
+    ctx.moveTo(...shape.from);
+    if (shape.radius > 0) ctx.arcTo(...shape.corner, ...shape.to, shape.radius);
+    ctx.lineTo(...shape.to);
+  }
+  ctx.stroke();
+}
+
 /** Strokes lines along the rail in the context's current style. */
 function strokeRails(ctx: CanvasRenderingContext2D, rails: Rail[]) {
   ctx.beginPath();
@@ -293,7 +336,8 @@ const BLOCK_WIDTH = 0.4;
 
 /**
  * What control state says of each train, as the inner part of the rail in
- * the train's colour. Two kinds, one stronger than the other: every track
+ * the train's colour, on the connections of one lot: those a train can
+ * pass, or the branches of switches not set to them. Two kinds, one stronger than the other: every track
  * that is locked for the train, pale, and over that the stretch the train is
  * in, in full colour. For a train that stands that is the whole section of
  * its block; for one that drives it is up to the marker it is driving
@@ -303,26 +347,108 @@ const BLOCK_WIDTH = 0.4;
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
+  view: LayoutView,
   control: ControlView,
   looks: Map<number, TrainLook>,
+  lot: "set" | "unset",
+  kinds: ("held" | "stretch")[] = ["held", "stretch"],
 ) {
   const order: TrainLook[] = ["plain", "hovered", "selected"];
   const trains = control.trains
     .map((train) => ({ train, look: looks.get(train.id) ?? "plain" }))
     .sort((a, b) => order.indexOf(a.look) - order.indexOf(b.look));
   ctx.lineCap = ctx.lineJoin = "round";
-  for (const { train, look } of trains) {
-    ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
-    ctx.strokeStyle = trainTone(train.id, "held");
-    strokeRails(ctx, train.held);
-  }
-  for (const { train, look } of trains) {
-    ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
-    ctx.strokeStyle = trainTone(train.id, "stretch");
-    strokeRails(ctx, train.stretch);
+  for (const kind of kinds) {
+    for (const { train, look } of trains) {
+      ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
+      ctx.strokeStyle = trainTone(train.id, kind);
+      strokeConnections(ctx, view, train[kind], lot);
+    }
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
+}
+
+/** The middle of a connection's rail as a line of points, its bend in short steps. */
+function centreline({ from, corner, to, radius }: ConnectionShape): Point[] {
+  const toward = (a: Point, b: Point): Point => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+  };
+  const [d1, d2] = [toward(corner, from), toward(corner, to)];
+  // Half the angle between the two legs of the corner.
+  const half = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))) / 2;
+  if (radius <= 0 || half < 1e-3 || half > Math.PI / 2 - 1e-3) return [from, to];
+  // Where the bend leaves the first leg, and the middle of its circle.
+  const reach = radius / Math.tan(half);
+  const starts: Point = [corner[0] + d1[0] * reach, corner[1] + d1[1] * reach];
+  const ends: Point = [corner[0] + d2[0] * reach, corner[1] + d2[1] * reach];
+  const between = toward([0, 0], [d1[0] + d2[0], d1[1] + d2[1]]);
+  const away = radius / Math.sin(half);
+  const middle: Point = [corner[0] + between[0] * away, corner[1] + between[1] * away];
+  const first = Math.atan2(starts[1] - middle[1], starts[0] - middle[0]);
+  let turn = Math.atan2(ends[1] - middle[1], ends[0] - middle[0]) - first;
+  if (turn > Math.PI) turn -= 2 * Math.PI;
+  if (turn < -Math.PI) turn += 2 * Math.PI;
+  const steps = 8;
+  const bend = Array.from({ length: steps + 1 }, (_, i): Point => {
+    const angle = first + (turn * i) / steps;
+    return [middle[0] + radius * Math.cos(angle), middle[1] + radius * Math.sin(angle)];
+  });
+  return [from, ...bend, to];
+}
+
+/** The area a connection's rail covers at a width, as an outline to clip to. */
+function band(shape: ConnectionShape, width: number): Path2D {
+  const line = centreline(shape).filter(
+    (point, i, all) => i === 0 || Math.hypot(point[0] - all[i - 1][0], point[1] - all[i - 1][1]) > 1e-6,
+  );
+  const side = (sign: number) =>
+    line.map(([x, y], i): Point => {
+      const [before, after] = [line[Math.max(i - 1, 0)], line[Math.min(i + 1, line.length - 1)]];
+      const length = Math.hypot(after[0] - before[0], after[1] - before[1]) || 1;
+      const [ax, ay] = [(after[0] - before[0]) / length, (after[1] - before[1]) / length];
+      return [x - ay * sign * (width / 2), y + ax * sign * (width / 2)];
+    });
+  const outline = new Path2D();
+  [...side(1), ...side(-1).reverse()].forEach(([x, y], i) =>
+    i === 0 ? outline.moveTo(x, y) : outline.lineTo(x, y),
+  );
+  outline.closePath();
+  return outline;
+}
+
+/**
+ * The colour of a train on a branch its switch is not set to, where that
+ * branch runs within the inner part of the branch the switch is set to:
+ * it lies over that inner part and under the outer part alone, so the
+ * colour runs on into the switch and only the outer part cuts it. A
+ * stretch still lies over what is merely held, whichever branch each is on.
+ */
+function drawHeldThroughSwitches(
+  ctx: CanvasRenderingContext2D,
+  view: LayoutView,
+  control: ControlView,
+  looks: Map<number, TrainLook>,
+) {
+  const { set, unset } = connectionShapes(view);
+  const coloured = new Set(
+    control.trains
+      .flatMap((train) => [...train.held, ...train.stretch])
+      .map((id) => JSON.stringify(id))
+      .filter((id) => unset.has(id)),
+  );
+  if (coloured.size === 0) return;
+  for (const { branches, position } of control.switches) {
+    const shape = set.get(JSON.stringify(position));
+    if (!shape || !branches.some((branch) => coloured.has(JSON.stringify(branch)))) continue;
+    ctx.save();
+    ctx.clip(band(shape, INNER_WIDTH));
+    drawHeld(ctx, view, control, looks, "unset", ["held"]);
+    drawHeld(ctx, view, control, looks, "set", ["stretch"]);
+    drawHeld(ctx, view, control, looks, "unset", ["stretch"]);
+    ctx.restore();
+  }
 }
 
 /**
@@ -755,7 +881,11 @@ export function draw(
   // outer parts go below all inner ones, so that where connections share a
   // track their inner parts run into one another with no outer edge between
   // them. A switch shows where it is set by its inner part: the branch it is
-  // set to has one, the others are outer part only.
+  // set to has one, the others are outer part only. A branch a train holds
+  // though the switch is not set to it has the train's colour for an inner
+  // part, and the outer part of the branch the switch is set to lies over
+  // it: the colour shows along the branch and into the switch, cut by that
+  // outer part alone.
   const rail = new Path2D();
   const inner = new Path2D();
   for (const { shape, set } of view.connections) {
@@ -801,11 +931,22 @@ export function draw(
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.24;
   strokeRail(rail);
+  if (control) {
+    drawHeld(ctx, view, control, looks, "unset");
+    ctx.strokeStyle = tone("ink");
+    ctx.lineWidth = 0.24;
+    ctx.lineCap = "round";
+    strokeConnections(ctx, view, control.switches.map(({ position }) => position), "set");
+    ctx.lineCap = "butt";
+  }
   ctx.strokeStyle = tone("inner");
   ctx.lineWidth = INNER_WIDTH;
   strokeRail(inner);
   // What each train holds takes the inner part's place, in its colour.
-  if (control) drawHeld(ctx, control, looks);
+  if (control) {
+    drawHeld(ctx, view, control, looks, "set");
+    drawHeldThroughSwitches(ctx, view, control, looks);
+  }
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);

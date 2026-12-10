@@ -14,6 +14,37 @@ fn centre(track: TrackID) -> Point {
     track_centre(track).into()
 }
 
+/// The tracks a chain of connections passes, in the order it passes them.
+fn tracks(chain: &[TrackConnectionID]) -> Vec<TrackID> {
+    let Some(first) = chain.first() else {
+        return Vec::new();
+    };
+    // The chain begins with the track of its first connection that the
+    // second does not have.
+    let shared = chain
+        .get(1)
+        .is_some_and(|next| next.other(first.track_a.track).is_some());
+    let mut at = if shared {
+        first.track_b.track
+    } else {
+        first.track_a.track
+    };
+    let mut passed = vec![at];
+    for conn in chain {
+        at = conn.other(at).expect("a chain").track;
+        passed.push(at);
+    }
+    passed
+}
+
+fn along(from: i32, to: i32) -> Vec<TrackID> {
+    if from <= to {
+        (from..=to).map(|x| ew(x, 0)).collect()
+    } else {
+        (to..=from).rev().map(|x| ew(x, 0)).collect()
+    }
+}
+
 fn go_to(h: &mut Harness, train: TrainID, block: BlockID) {
     h.command(ControlCommand::SetDestination {
         train,
@@ -42,11 +73,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(standing.speed, None);
     // It is in all of block a, tracks 0 to 2, its sensor past the marker on
     // track 2, and awaits no marker.
-    let [stretch] = &standing.stretch[..] else {
-        panic!("one line: {:?}", standing.stretch);
-    };
-    assert_eq!(stretch.first(), Some(&centre(ew(0, 0))));
-    assert_eq!(stretch.last(), Some(&centre(ew(2, 0))));
+    assert_eq!(tracks(&standing.stretch), along(0, 2));
     assert_eq!(standing.passed, Some(centre(ew(2, 0))));
     let sensor = standing.sensor.unwrap();
     assert!(sensor[0] > 2.0 && sensor[1] == 0.0);
@@ -77,11 +104,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     };
     assert!((west[0] - 7.55).abs() < 1e-4 && west[1] > 0.0);
     assert!((east[0] - 8.45).abs() < 1e-4 && east[1] > 0.0);
-    let [stretch] = &leaving.stretch[..] else {
-        panic!("one line: {:?}", leaving.stretch);
-    };
-    assert_eq!(stretch.first(), Some(&centre(ew(2, 0))));
-    assert_eq!(stretch.last(), Some(&centre(ew(7, 0))));
+    assert_eq!(tracks(&leaving.stretch), along(2, 7));
     assert_eq!(leaving.passed, Some(centre(ew(2, 0))));
     // The sensor is marked past the marker it passed last, the way it drives.
     assert!(leaving.sensor.unwrap()[0] > 2.0);
@@ -110,8 +133,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
 
     h.step(Duration::from_secs(4));
     let entering = view(&h).trains.remove(0);
-    assert_eq!(entering.stretch[0].first(), Some(&centre(ew(7, 0))));
-    assert_eq!(entering.stretch[0].last(), Some(&centre(ew(9, 0))));
+    assert_eq!(tracks(&entering.stretch), along(7, 9));
     assert_eq!(entering.awaited, Some(centre(ew(9, 0))));
     // It holds the whole straight until it arrives: its route is still all
     // of it.
@@ -198,8 +220,7 @@ fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     assert_eq!(turning.travels, Some(Facing::Backward));
     // Its stretch is back from that marker to the one before it in its
     // block, on track 0.
-    assert_eq!(turning.stretch[0].first(), Some(&centre(ew(0, 0))));
-    assert_eq!(turning.stretch[0].last(), Some(&centre(ew(2, 0))));
+    assert_eq!(tracks(&turning.stretch), along(0, 2));
 
     // The second hit takes the sensor across: it stands west of the marker.
     arrive(&mut h, f.train);
@@ -216,8 +237,7 @@ fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     .unwrap();
     let turning_back = view(&h).trains.remove(0);
     assert_eq!(turning_back.awaited, Some(centre(ew(2, 0))));
-    assert_eq!(turning_back.stretch[0].first(), Some(&centre(ew(2, 0))));
-    assert_eq!(turning_back.stretch[0].last(), Some(&centre(ew(0, 0))));
+    assert_eq!(tracks(&turning_back.stretch), along(2, 0));
 }
 
 #[test]
@@ -265,15 +285,13 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
         panic!("one place: {:?}", rounding.goals);
     };
     assert!((goal[0] - 0.55).abs() < 1e-4, "{goal:?}");
-    // It is in the loop, from the marker on track 2 round to it again. The
-    // loop's switch is set to one of the two branches the train passes, so
-    // the stretch breaks at the other.
-    let [stretch] = &rounding.stretch[..] else {
-        panic!("one line: {:?}", rounding.stretch);
-    };
-    let at_marker = |end: Option<&Point>| end == Some(&centre(ew(2, 0)));
-    assert_ne!(at_marker(stretch.first()), at_marker(stretch.last()));
-    assert!(stretch.contains(&centre(ns(4, 0))));
+    // It is in the loop, from the marker on track 2 round to it again: by
+    // both branches of the loop's switch, whichever of them it is set to.
+    let stretch = tracks(&rounding.stretch);
+    assert_eq!(stretch.len(), 9);
+    assert_eq!(stretch.first(), Some(&ew(2, 0)));
+    assert_eq!(stretch.last(), Some(&ew(2, 0)));
+    assert!(stretch.contains(&ns(4, 0)));
     assert_eq!(rounding.awaited, Some(centre(ew(2, 0))));
     // Its route passes the block twice, out and back: all of it out, for
     // it holds the block.
@@ -287,16 +305,11 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     });
     assert!(back_in);
     let entering = view(&h).trains.remove(0);
-    let [stretch] = &entering.stretch[..] else {
-        panic!("one line: {:?}", entering.stretch);
-    };
-    assert_eq!(stretch.first(), Some(&centre(ew(2, 0))));
-    assert_eq!(stretch.last(), Some(&centre(ew(0, 0))));
-    assert!(!stretch.contains(&centre(ns(4, 0))));
+    assert_eq!(tracks(&entering.stretch), along(2, 0));
     // It still holds the loop and the block: its route is all of the leg,
     // and ends with the stretch.
     assert_eq!(entering.route.concat().first(), Some(&centre(ew(0, 0))));
-    assert_eq!(entering.route.concat().last(), stretch.last());
+    assert_eq!(entering.route.concat().last(), Some(&centre(ew(0, 0))));
     assert_eq!(entering.route, rounding.route);
 
     arrive(&mut h, train);
