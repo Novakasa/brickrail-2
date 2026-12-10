@@ -30,12 +30,12 @@ Full rules: the `driftless:conventions` skill.
 | Layout model and layout commands | active | 2026-12-09 | The layout holds trains with homes, destinations, strategies and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-09 | The layout view, element shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
-| Locking and planner | active | 2026-12-08 | Footprint locking and the commit at Approaching match the design, and a commit sets the switches on its way; deadlock and cost bounds are next. | [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | active | 2026-12-05 | Schedule and random strategies run over layout destinations with dwells; the wander plan, wander strategy and default strategy are next to build. | [train simulation](design/train-simulation.md) |
+| Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-12-10 | Schedule and random strategies run with dwells; the random draw from every block and past occupied destinations, and the default strategy, are next. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
-| Soak runs and generated inputs | deferred | 2026-12-09 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run waits for the wander strategy, generated inputs for a soak failure too long to read. | [testing](design/testing.md) |
+| Soak runs and generated inputs | deferred | 2026-12-10 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run waits for the random draw from every block, generated inputs for a soak failure. | [testing](design/testing.md) |
 
 ### Hosts and UI
 
@@ -58,17 +58,14 @@ Full rules: the `driftless:conventions` skill.
 | 2026-11-24 | Ordered maps or a fixed hasher in the core so replays are deterministic | Simulation (leg queue, position, state events) |
 | 2026-11-24 | Native app as a remote client of a daemon | Desktop app |
 | 2026-11-24 | Daemon discovery by mDNS, or a printed URL and QR code at startup | Host library and daemon |
-| 2026-11-25 | Two trains with mutually blocked destinations deadlock head to head; detection and re-planning are open | Plans, destinations, strategies |
 | 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
 | 2026-12-05 | Removing the marker on a block endpoint cascades to removing the block, by the editing design's rule; whether that is the right gesture is for the canvas | Layout model and layout commands |
-| 2026-12-05 | Cost bound for plan alternatives: how much costlier than the cheapest path a leg the planner commits may be | Plans, destinations, strategies |
 | 2026-12-05 | The planner may reverse in place rather than wait for a held direct route; the fixed reversal cost of ten tracks that weighs this is open | Plans, destinations, strategies |
 | 2026-12-05 | In-block reversal, a leg from a logical block to its reversed twin completed by the enter marker seen again on the way out, needs a place in the design | Simulation (leg queue, position, state events) |
 | 2026-12-05 | Schedule entries may each gain a departure time, a timetable, which random order cannot carry; schedule and random stay separate policies | Plans, destinations, strategies |
-| 2026-12-06 | Seeded soak test: wandering trains on each fixture for many ticks, harness invariants checked after every input | Soak runs and generated inputs |
 | 2026-12-06 | Progress check in the soak run, every train keeps arriving, once deadlock detection is settled | Soak runs and generated inputs |
 | 2026-12-06 | The layout's validity check and the strategy check cover the destinations of schedule policies only; a random policy may name a destination the layout lacks | Layout model and layout commands |
 | 2026-12-06 | Start soak runs from layouts an edit walk has made, beside the fixtures | Soak runs and generated inputs |
@@ -122,7 +119,18 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-09 | Design the BLE layer's boundary so it does not contradict a later Web Bluetooth implementation; the first is native Bluetooth in Rust | BLE driver |
 | 2026-12-09 | The BLE layer reaches stationary layout hubs by direct connection or through one device that only broadcasts, one-way: a Pybricks hub or a Pico W | BLE driver |
 | 2026-12-09 | Level crossings as a concept; the physical part rests on a shared pulse motor concept that switches use too | Layout model and layout commands |
-| 2026-12-09 | A global solver that knows every current plan and plans around deadlocks; random destinations might then do without a separate wander plan | Locking and planner |
 | 2026-12-09 | Tooltips on hover in the rendered layout that say which commands are on offer there | Web UI |
 | 2026-12-09 | A train's home ring is a button in control mode but looks and hovers as the train; it wants a look of its own, perhaps as its own element | Web UI |
 | 2026-12-09 | Edit mode shows the switches as recorded but offers no way to set one there | Web UI |
+| 2026-12-10 | A node or cost budget for the joint search, with a result that tells a proven answer from giving up with or without a solution | Locking and planner |
+| 2026-12-10 | A positions-only viability search as fallback and cost ceiling for the joint search, if exhausting it proves slow | Locking and planner |
+| 2026-12-10 | A fixed price per train for staying unserved, so the joint search stops at a cost bound in place of exhausting | Locking and planner |
+| 2026-12-10 | Whether an unserved train raises a notice, and whether waiting on an occupied destination differs from having no joint solution | Locking and planner |
+| 2026-12-10 | Strategies publishing an upcoming destination into the plan, so the planner sees that an arrived train will leave | Plans, destinations, strategies |
+| 2026-12-10 | Count the reachable position combinations on the fixtures to size the joint search | Locking and planner |
+| 2026-12-10 | A per-train weight for trains held up repeatedly, if the soak run shows one train always yielding | Locking and planner |
+| 2026-12-10 | Build the passthrough-only and non-reversible block flags: layout fields and commands, validity, the leg graph and chained commits | Layout model and layout commands |
+| 2026-12-10 | What flagging a block passthrough-only does when it is a home or in a destination: reject the command or cascade | Layout model and layout commands |
+| 2026-12-10 | A train left standing in a passthrough-only block, by hand or by a lost connection, needs an answer, perhaps a notice | Simulation (leg queue, position, state events) |
+| 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
+| 2026-12-10 | Passive plan, open: which trains are passive (a passive default strategy?), and whether a moved train stays put or drifts back to its home block | Locking and planner |

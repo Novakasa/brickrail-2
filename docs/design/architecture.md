@@ -62,7 +62,7 @@ set. It is kept with its layout: a cache, not a save file.
 
 **Control state** is the simulation's runtime state: where each train stands
 and what it has committed to, the lock table, the position of each switch, the
-destination each train's plan serves or that it wanders, whether its strategy
+destination each train's plan serves, whether its strategy
 runs and until when it dwells, and the [notices](train-simulation.md) that
 stand. It lives inside the simulation and is created fresh when control mode
 begins, each placed train standing where persistent state recorded it or else

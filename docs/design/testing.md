@@ -74,12 +74,12 @@ A **scenario test** is a hand-written sequence of inputs on a fixture that
 asserts one specific outcome. Each behaviour of the simulation and each
 validation, cascade and rejection of a layout command has scenario tests.
 
-A **soak run** puts a fixture's trains under wander strategies and runs them
-for many ticks, checking the invariants after every input and the run
-properties at the end. The soak run is where the properties that emerge from
-several trains sharing a layout are tested: locking, commits, waiting and
-reversal. A strategy draws from a seed, so a soak run is named by its fixture
-and its seeds, and a failing one is rerun exactly.
+A **soak run** puts a fixture's trains under random strategies that draw from
+every block and runs them for many ticks, checking the invariants after every
+input and the run properties at the end. The soak run is where the properties
+that emerge from several trains sharing a layout are tested: locking, commits,
+waiting and reversal. A strategy draws from a seed, so a soak run is named by
+its fixture and its seeds, and a failing one is rerun exactly.
 
 An **edit walk** is the soak run's counterpart for editing: a seeded random
 walk of layout commands from a fixture, each command generated against the
@@ -97,7 +97,7 @@ the layout before it and the one command.
 
 **Generated inputs** come from a property-testing library, which produces
 sequences of inputs for the simulation and shrinks a failing sequence to a
-short one. They cover what wandering never produces: control commands at
+short one. They cover what a soak run never produces: control commands at
 arbitrary moments, uneven steps of time, and layout commands during a run. A
 generated input names its targets as picks, such as the nth block, resolved
 against the state as it stands when the input runs.

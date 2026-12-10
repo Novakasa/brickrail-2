@@ -59,6 +59,14 @@ that stops in the block has the driver override it (see Marker Speed). This
 models speed adjustments for track features, such as slowing for curves or
 climbing a ramp fast in one direction and descending slow in the other.
 
+Two flags are set per travel direction as well. A block that is
+**passthrough-only** in a direction is one a train travelling that way never
+waits in: it enters only with its way out already committed (see Leg Queue),
+so it occupies the block for a bounded time. A block that is
+**non-reversible** in a direction is one a train travelling that way cannot
+reverse in. The two are independent: a train may reverse in a passthrough-only
+block, since it leaves again at once. A ramp is both, in both directions.
+
 ### Train-Block Position States
 
 A train's relationship to a block, its **train-block position state**, is one
@@ -105,7 +113,8 @@ about where it is, together with the travel direction the user sets it on the
 track with. A train stands in its home block facing forward; one set on the
 track the other way round is relocated once control runs. A train is
 **placed** exactly while it has a home block; a train without one is defined
-and off the track. A block is the home of at most one train.
+and off the track. A block is the home of at most one train, and a block that
+is passthrough-only in a direction is no train's home in that direction.
 
 A train's **facing** says whether its sensor sits on the leading or trailing
 side relative to its travel direction. Facing determines the canonical enter
@@ -190,8 +199,8 @@ section, its travel section and its target block section.
 
 The **planner** is the layer that turns plans into committed legs: it chooses
 a train's next leg, acquires its footprint, and commits it to the leg queue.
-How it chooses, for each train on its own or for all trains together, is its
-own matter; what a commit guarantees is fixed here. It owns the **lock
+How it chooses is the [planner](planner.md)'s own design; what a commit
+guarantees is fixed here. It owns the **lock
 table**, the per-track record of which train holds which track. Before
 committing a leg, the planner acquires the leg's whole footprint; a leg whose
 footprint overlaps another train's holdings cannot be committed. Legs that
@@ -270,7 +279,8 @@ it.
 
 From then on the position block changes when a leg completes, becoming the
 completed leg's target, and by **relocation**, which sets it directly while
-the train's leg queue is empty, for a train the user has moved by hand. A new
+the train's leg queue is empty, for a train the user has moved by hand. A
+train is not relocated into a block that is passthrough-only its way. A new
 home block for a placed train leaves its position where it is. A train whose
 home block is cleared leaves the track with its position, which it can only do
 standing still.
@@ -302,7 +312,10 @@ only once it holds the leg's footprint, so everything in the queue is safe to
 traverse. The planner commits a train's next leg once the train stands, or has
 reached Approaching on its front leg with nothing queued behind it: late enough
 that the footprint ahead is held only for the tail of the current leg, early
-enough that the driver has the next leg before it would slow for a stop.
+enough that the driver has the next leg before it would slow for a stop. A
+leg into a block that is passthrough-only its way is committed only together
+with the legs that follow it, as far as a block the train may wait in, so a
+queue never ends where a train must not wait.
 Movement, leg completion and the driver handoff, operates on the queue alone.
 It has no notion of locks or of other trains; a leg in the queue is driven,
 full stop.
@@ -310,28 +323,23 @@ full stop.
 ### Plans
 
 A **plan** is the record of where a train is going beyond what it has
-committed to: it either serves a destination or has the train wander. A train
-has at most one plan, and the planner commits legs only for a train that has
-one. It commits them from the train's **plan root**: the last queued leg's
-target block, or the position block when the queue is empty.
+committed to: the destination it serves. A train has at most one plan, and
+the planner commits legs only for a train that has one. It commits them from
+the train's **plan root**: the last queued leg's target block, or the
+position block when the queue is empty.
 
 A plan holds no route. Which legs take a train to its destination is the
 planner's to choose at each commit, and to choose differently at the next as
 the trains around it move. Only the committed queue is fixed.
-
-A **wander plan** has no destination. A wandering train takes whatever leg is
-free, so it never waits for a block another train holds, only for something
-around it to free up. Now and then the plan names the block ahead as a stop,
-where the train arrives as it would at a destination. A train is sent
-wandering by its strategy or directly, as it is given a destination.
 
 ### Destinations
 
 A **destination** is a target a train wants to reach: a set of logical blocks
 of which any one satisfies it. A block appears once per travel direction and
 facing that is acceptable, so a block a train may reach any way appears four
-times. Destinations are part of the layout, defined once and named, so that
-strategies can refer to them.
+times. A logical block that is passthrough-only in its direction is part of
+no destination. Destinations are part of the layout, defined once and named,
+so that strategies can refer to them.
 
 A train gets its destination from its strategy or is given one directly, and
 with it a plan that serves that destination. If the destination a plan serves
@@ -341,27 +349,27 @@ is dropped. Legs already committed are driven to their end either way.
 ### Strategies
 
 The highest level of control decides over time where trains go. A
-**strategy** is a pluggable policy that produces destinations, or has its
-train wander, and nothing else: it never touches plans or legs. Strategies are
-part of the layout, defined independently of trains and assigned to them;
-several trains may share one, and a train has at most one. The layout may also
-name a **default strategy**, which every train without an assignment of its
-own follows.
+**strategy** is a pluggable policy that produces destinations and nothing
+else: it never touches plans or legs. Strategies are part of the layout,
+defined independently of trains and assigned to them; several trains may share
+one, and a train has at most one. The layout may also name a **default
+strategy**, which every train without an assignment of its own follows.
 
 - A **schedule strategy** is a fixed, repeating sequence of destinations with
   a dwell between them.
 - A **random strategy** picks its next destination at random from a set of
-  destinations, never the one the train stands at, with a dwell between them.
-- A **wander strategy** has the train wander, with a dwell at each stop.
+  destinations, with a dwell between them. It never picks one the train
+  stands at or one another train stands at. With no set of its own it draws
+  from every block of the layout, each to be reached any way.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
 
 Whether the strategy a train follows is **running**, and until when the train
 **dwells** before the strategy sends it on, are simulation state; the user
 starts and pauses the strategy. A running strategy gives the train its next
-destination, or sends it wandering again, once its dwell at the previous stop
-ends. When the strategy a train follows changes, the new one starts afresh;
-whether it runs, and the train's current plan, are kept.
+destination once its dwell at the previous stop ends. When the strategy a
+train follows changes, the new one starts afresh; whether it runs, and the
+train's current plan, are kept.
 
 ## Switch Positions
 
