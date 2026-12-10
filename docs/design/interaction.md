@@ -14,61 +14,23 @@ the end it heads toward. Elements are derived from the layout, which holds no
 notion of them: an element is named by the layout ID of what it shows, a
 portal by its connection and an open end by its directed track.
 
-Every element has a **shape**: the area it takes on the canvas, in layout
+Every element has a **shape**: the area it is pointed at by, in layout
 coordinates. The core derives the shapes from the layout and the view carries
-them, so what is drawn and what is picked are the same area; the UI chooses
-only how a shape is styled. A marker is the exception: it is drawn a little
-smaller than its shape, so that it is easy to point at.
+them: an element is picked by its shape, and the UI draws it from that shape.
 
-- A track's shape is a band along its rail.
-- A marker's is a circle at its track's centre.
-- A portal's is in two parts, one at each of the track ends it connects. A
-  hovered portal is drawn with a line linking the two, which is no part of
-  its shape.
-- A switch's lies around the track end that identifies it.
-- An open end's lies at the end of its track's rail.
-- A block's is a wider band around its whole section.
-- A train's is in two parts: its home ring in the panel of its home block,
-  and its symbol in the panel of the block it is in.
-
-Every block has a **panel**: a pill on the edge of the block, beside the
-middle of its rail and lying along it, that shows the trains that have to do
-with the block. An end of the panel stands for that end of the block, so a
-mark at one end belongs to a train whose sensor stops there and says which
-way round the train stands. The **home ring** of the train whose home the
-block is lies at such an end. While control runs, each train whose plan leads
-to the block has a **goal ring** there, at the end its sensor is to stop at or
-at both where either will do. The panel is no part of the block's shape, and
-of the rings only the home ring can be pointed at.
-
-A train's **symbol** lies in the middle of the panel of the block the train is
-in: a capsule with the train's sensor as a dot in the end toward which the
-sensor stopped, marked while control runs with what the train is doing. In
-edit mode the train is where the [resting state](architecture.md) has it.
-
-The home ring and the symbol are the train's two handles. The symbol selects
-the train; the home ring never does. Dragged, the symbol moves the train:
-while control runs it is sent
-where it is let go, and in edit mode it is
+A train has two **handles**, each a part of its shape: its **home ring**,
+which stands for its home, and its **symbol**, which stands for the train
+where it is. In edit mode the train is where the
+[resting state](architecture.md) has it. The symbol selects the train; the
+home ring never does. Dragged, the symbol moves the train: while control runs
+it is sent where it is let go, and in edit mode it is
 [relocated](architecture.md) there. The home ring dragged moves the train's
 home, in either mode. A tap on it takes the train home: while control runs
 the train is sent there, and in edit mode it is relocated there.
 
-On the rail, control state shows in the rail itself, on a branch a switch is
-not set to cut as the rail's inner part is there. The track a train holds
-has the train's colour, stronger in the stretch the train is in: the whole
-section of its block while it stands, and while it drives up to the marker
-it awaits, from the marker before that one on its way: the one its sensor
-passed last. A train that turns around awaits that marker again: its
-stretch is from it to the next marker of its block on the side the train's
-body is on. Chevrons along the rail point
-the way a driving train goes: ahead over all it is committed to, and behind
-over the track it still holds.
-
 Elements lie in **element order**, from the bottom: block, track, portal, switch
-and open end, marker, train. They are drawn in that order, so a smaller element
-lies on top of the larger one it sits on and each can be pointed at on its
-own.
+and open end, marker, train. A smaller element lies on top of the larger one
+it sits on, so each can be pointed at on its own.
 
 ## Picking
 
@@ -143,8 +105,7 @@ gesture in progress shows its own preview and no hover.
 
 A **highlight** is an element together with a role: selected, hovered,
 [candidate](#actions) or added. The canvas draws an element by its roles, each
-role with a look of its own, and an element can carry several. A candidate's
-look lies over everything else on the canvas.
+role with a look of its own, and an element can carry several.
 
 A [preview](editing.md) is drawn as the layout it gives, marked by its
 difference so that it reads as not yet done: what it adds carries the role
@@ -205,10 +166,6 @@ past that marker, out of the block. A train that arrives facing backward has
 its sensor at the same marker, inside the block, and reverses where it stands.
 Relocating a train and moving its home take a marker only, which says which
 way round as it does for sending: a block alone does not.
-
-While a train is dragged to send or relocate it, its symbol shows in the
-panel of the block it would come to: with its sensor on a marker, and without
-on a block, which leaves the way round open.
 
 ## The inspector
 

@@ -74,9 +74,7 @@ confined to connections.
 The layout holds an entry for every switch, carrying the switch's
 configuration. Which branch a switch is set to, its
 [position](train-simulation.md), is control state. A renderer shows it on the
-rail: the inner part of the branch it is set to runs through the switch
-unbroken, and that of every other branch is cut where the outer part of that
-branch lies across it.
+rail, at the switch.
 
 ## Blocks on the grid
 
