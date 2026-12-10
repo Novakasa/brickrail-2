@@ -56,9 +56,8 @@ const MARKER_RADIUS: f32 = 0.1;
 /// A switch is pointed at a little beyond what a renderer draws of it, its
 /// mark, and within the rail.
 const SWITCH_HALF_WIDTH: f32 = 0.06;
-/// How far from its slot toward its track's centre the middle of a switch's
-/// mark lies, so that the switches of two track ends that meet at one slot
-/// lie apart.
+/// How far from its slot toward its track's centre a switch lies whose
+/// branch has no rail to lie along.
 const SWITCH_INSET: f32 = 0.08;
 /// How far to either side of its middle a switch's mark reaches along the
 /// rail.
@@ -579,12 +578,13 @@ impl Layout {
 
     /// A switch's shape with the switches set as `positions` has them: a
     /// band about its mark, a short line along the rail of the branch it is
-    /// set to, near the track end the switch is at. The mark follows that
-    /// branch, so it points the way the switch is set.
+    /// set to, about the middle of that rail. The mark follows that branch,
+    /// so it points the way the switch is set, and lies clear of what a
+    /// renderer spreads evenly along the branch to either side of its
+    /// middle.
     pub(crate) fn switch_shape(&self, switch: SwitchID, positions: &SwitchPositions) -> Shape {
         let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
         let layer = switch.0.track.cell.l;
-        let middle = (centre.distance(slot) - SWITCH_INSET).max(0.0);
         let position = Layout::switch_position(switch, &self.branches(switch), positions);
         let line = match position.and_then(|branch| Some((branch, connection_shape(branch)?))) {
             Some((branch, shape)) => {
@@ -594,7 +594,8 @@ impl Layout {
                 if branch.track_a != switch.0 {
                     rail.reverse();
                 }
-                let mut mark = cut(&rail, middle + SWITCH_REACH);
+                let length: f32 = rail.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
+                let mut mark = cut(&rail, length / 2.0 + SWITCH_REACH);
                 mark.reverse();
                 let mut mark = cut(&mark, 2.0 * SWITCH_REACH);
                 mark.reverse();
