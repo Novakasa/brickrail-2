@@ -196,12 +196,28 @@ fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     assert!(standing.sensor.unwrap()[0] > 2.0);
     assert_eq!(turning.sensor, standing.sensor);
     assert_eq!(turning.travels, Some(Facing::Backward));
+    // Its stretch is back from that marker to the one before it in its
+    // block, on track 0.
+    assert_eq!(turning.stretch[0].first(), Some(&centre(ew(0, 0))));
+    assert_eq!(turning.stretch[0].last(), Some(&centre(ew(2, 0))));
 
     // The second hit takes the sensor across: it stands west of the marker.
     arrive(&mut h, f.train);
     let turned = view(&h).trains.remove(0);
     assert_eq!(turned.travels, None);
     assert!(turned.sensor.unwrap()[0] < 2.0);
+
+    // Turning back, its sensor trails the way it came and its body is on
+    // past the marker that way: the stretch is the same rail again.
+    h.command(ControlCommand::SetDestination {
+        train: f.train,
+        destination: Destination::logical_block(aligned_forward(f.a)),
+    })
+    .unwrap();
+    let turning_back = view(&h).trains.remove(0);
+    assert_eq!(turning_back.awaited, Some(centre(ew(2, 0))));
+    assert_eq!(turning_back.stretch[0].first(), Some(&centre(ew(2, 0))));
+    assert_eq!(turning_back.stretch[0].last(), Some(&centre(ew(0, 0))));
 }
 
 #[test]

@@ -13,9 +13,10 @@ use crate::geometry::{LayoutView, Point, connection_shape, rail_along, rail_line
 use crate::geometry::{sensor_past, track_centre};
 use crate::interaction::{Element, ElementShape, PanelZone, Part, pick};
 use crate::layout::Layout;
+use crate::leg_progress::LegProgress;
 use crate::persistent::PersistentState;
 use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
-use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrainSpeed};
+use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrackID, TrainSpeed};
 use crate::route::RouteLeg;
 use crate::simulation::{Notice, Simulation, SimulationState, TrainState};
 use crate::time::Time;
@@ -39,9 +40,13 @@ pub struct TrainControl {
     /// has none.
     pub held: Vec<Vec<Point>>,
     /// The stretch of rail the train is in: the whole section of its block
-    /// while it stands, and while it drives the rail from the last marker
-    /// its sensor passed to the one whose hit comes next. It breaks at a
-    /// switch's branch the switch is not set to.
+    /// while it stands, and while it drives the rail up to the marker whose
+    /// hit comes next, from the marker before that one on the rail of its
+    /// leg: the marker its sensor passed last. A train that turns around
+    /// awaits that marker again: its stretch reaches from it to the next
+    /// marker of the block on the side the train's body is on, or to the
+    /// block's end. It breaks at a switch's branch the switch is not set
+    /// to.
     pub stretch: Vec<Vec<Point>>,
     /// The marker the train's sensor passed last: the one it stopped past
     /// while it stands.
@@ -63,11 +68,12 @@ pub struct TrainControl {
     /// pass twice, as out and back round a reversal loop, is in it twice,
     /// once each way. A portal has no line.
     pub route: Vec<Vec<Point>>,
-    /// How many of the route's lines lie behind the marker the train passed
-    /// last: the rest lead on from it.
+    /// How many of the route's lines lie behind the stretch the train is
+    /// in.
     pub route_behind: usize,
-    /// How many of the route's lines lie before the marker the train awaits
-    /// next: those behind it and those of the stretch it is in.
+    /// How many of the route's lines lie before the end of that stretch:
+    /// those behind it and its own. A train that turns around has the
+    /// stretch in its route the way it leaves by.
     pub route_awaited: usize,
     /// The blocks the train's plan leads to, if it has one.
     pub destination: Option<Vec<BlockID>>,
@@ -158,15 +164,42 @@ fn speed(train: &TrainState) -> Option<TrainSpeed> {
     ))
 }
 
-/// The way a train goes, and how many of its lines lie behind the marker
-/// the train passed last and before the one it awaits: see
-/// [`TrainControl::route`]. `holds` says whether
-/// the train holds a track. A reversal leg moves the train nowhere and adds
+/// The stretch a driving train is in, as two places in the path of its front
+/// leg: see [`TrainControl::stretch`]. `marked` says whether a track has a
+/// marker.
+fn stretch_places(
+    front: &RouteLeg,
+    progress: &LegProgress,
+    path: &[DirectedTrackID],
+    marked: impl Fn(TrackID) -> bool,
+) -> (usize, usize) {
+    let places = marker_places(front, path);
+    let awaited = places[(progress.marker_index + 1).min(places.len() - 1)];
+    // A train that turns around came sensor first or sensor last: its body
+    // is behind the marker the way it came, or ahead of it.
+    if front.is_reversal() && front.start_block.facing == Facing::Backward {
+        let after = (awaited + 1..path.len())
+            .find(|&at| marked(path[at].track))
+            .unwrap_or(path.len() - 1);
+        return (awaited, after);
+    }
+    let before = (0..awaited)
+        .rev()
+        .find(|&at| marked(path[at].track))
+        .unwrap_or(0);
+    (before, awaited)
+}
+
+/// The way a train goes, and how many of its lines lie behind the stretch
+/// the train is in and before the end of it: see [`TrainControl::route`].
+/// `holds` says whether the train holds a track and `marked` whether a
+/// track has a marker. A reversal leg moves the train nowhere and adds
 /// nothing; the block it reverses in keeps the direction the train came
 /// into it by.
 fn route(
     train: &TrainState,
     holds: impl Fn(DirectedTrackID) -> bool,
+    marked: impl Fn(TrackID) -> bool,
 ) -> (Vec<Vec<Point>>, usize, usize) {
     let TrainState::Driving {
         front,
@@ -181,14 +214,19 @@ fn route(
     };
     let mut paths = Vec::new();
     let (mut behind_lines, mut awaited_lines) = (0, 0);
-    if !front.is_reversal() {
-        let path = front.path();
-        let places = marker_places(front, &path);
-        let place = |index: usize| places[index.min(places.len() - 1)];
-        let (from, awaited) = (
-            place(progress.marker_index),
-            place(progress.marker_index + 1),
-        );
+    let front_path = front.path();
+    let (from, awaited) = stretch_places(front, progress, &front_path, marked);
+    if front.is_reversal() {
+        // The leg it leaves by begins with the block, the other way: the
+        // stretch is the same tracks of it, counted from the other end.
+        if let Some(next) = queued.front().filter(|leg| !leg.is_reversal()) {
+            let path = next.path();
+            let mirrored = |at: usize| (front_path.len() - 1 - at).min(path.len() - 1);
+            behind_lines = lines(&path[..=mirrored(awaited)]).len();
+            awaited_lines = lines(&path[..=mirrored(from)]).len();
+        }
+    } else {
+        let path = front_path;
         // Back from the marker, as far as the train holds every track.
         let behind = (0..from)
             .rev()
@@ -254,6 +292,9 @@ impl Layout {
                 front, progress, ..
             } => {
                 let path = front.path();
+                let (before, awaited) = stretch_places(front, progress, &path, |track| {
+                    self.markers.contains_key(&track)
+                });
                 let places = marker_places(front, &path);
                 let at = |index: usize| places[index.min(places.len() - 1)];
                 let marker = |index: usize| Point::from(track_centre(path[at(index)].track));
@@ -262,7 +303,7 @@ impl Layout {
                 // A train that turns around has yet to cross back over the
                 // marker it stopped past: its sensor is where it stood.
                 OnRail {
-                    stretch: passable(&path[at(passed)..=at(passed + 1)]),
+                    stretch: passable(&path[before..=awaited]),
                     passed: Some(last.into()),
                     sensor: Some(sensor.into()),
                     awaited: (passed + 1 < places.len()).then(|| marker(passed + 1)),
@@ -418,8 +459,11 @@ impl Layout {
             .collect();
         let strategy = state.strategies.get(&id);
         let on_rail = self.on_rail(train, unset);
-        let (route, route_behind, route_awaited) =
-            route(train, |end| state.locks.get(&end.track) == Some(&id));
+        let (route, route_behind, route_awaited) = route(
+            train,
+            |end| state.locks.get(&end.track) == Some(&id),
+            |track| self.markers.contains_key(&track),
+        );
         TrainControl {
             id,
             name: data.map(|data| data.name.clone()).unwrap_or_default(),

@@ -57,8 +57,11 @@ the train is sent there, and in edit mode it is relocated there.
 On the rail, control state shows in the rail itself, a switch's branch only
 where the switch is set to it. The track a train holds
 has the train's colour, stronger in the stretch the train is in: the whole
-section of its block while it stands, and from the last marker its sensor
-passed to the one it awaits while it drives. Chevrons along the rail point
+section of its block while it stands, and while it drives up to the marker
+it awaits, from the marker before that one on its way: the one its sensor
+passed last. A train that turns around awaits that marker again: its
+stretch is from it to the next marker of its block on the side the train's
+body is on. Chevrons along the rail point
 the way a driving train goes: ahead over all it is committed to, and behind
 over the track it still holds.
 

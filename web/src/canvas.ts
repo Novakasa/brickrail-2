@@ -296,8 +296,8 @@ const BLOCK_WIDTH = 0.4;
  * the train's colour. Two kinds, one stronger than the other: every track
  * that is locked for the train, pale, and over that the stretch the train is
  * in, in full colour. For a train that stands that is the whole section of
- * its block; for one that drives it is from the last marker it passed to the
- * one it is driving toward. A hovered train's inner parts are wider and a
+ * its block; for one that drives it is up to the marker it is driving
+ * toward, from the marker before that one. A hovered train's inner parts are wider and a
  * selected train's wider still. Marked trains are painted last, over the
  * others.
  */

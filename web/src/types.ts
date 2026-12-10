@@ -268,8 +268,8 @@ export type TrainControl = {
   held: Rail[];
   /**
    * The stretch of rail the train is in: the whole section of its block
-   * while it stands, and while it drives the rail from the last marker its
-   * sensor passed to the one whose hit comes next.
+   * while it stands, and while it drives the rail up to the marker whose
+   * hit comes next, from the marker before that one on the rail of its leg.
    */
   stretch: Rail[];
   /** The marker the sensor passed last: the one a standing train stopped past. */
@@ -292,9 +292,9 @@ export type TrainControl = {
    * it twice, once each way.
    */
   route: Rail[];
-  /** How many of the route's lines lie behind the marker the train passed last. */
+  /** How many of the route's lines lie behind the stretch the train is in. */
   route_behind: number;
-  /** How many of the route's lines lie before the marker the train awaits next. */
+  /** How many of the route's lines lie before the end of that stretch. */
   route_awaited: number;
   /** The blocks the train's plan leads to, if it has one. */
   destination: BlockID[] | null;
