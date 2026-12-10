@@ -334,35 +334,50 @@ const INNER_GROW: Record<TrainLook, number> = {
 /** How wide a block's band is under the rail. */
 const BLOCK_WIDTH = 0.4;
 
+/** The outer part of the rail is this wide. */
+const OUTER_WIDTH = 0.24;
+
 /**
  * What control state says of each train, as the inner part of the rail in
- * the train's colour, on the connections of one lot: those a train can
- * pass, or the branches of switches not set to them. Two kinds, one stronger than the other: every track
+ * the train's colour. Two kinds, one stronger than the other: every track
  * that is locked for the train, pale, and over that the stretch the train is
  * in, in full colour. For a train that stands that is the whole section of
  * its block; for one that drives it is up to the marker it is driving
  * toward, from the marker before that one. A hovered train's inner parts are wider and a
  * selected train's wider still. Marked trains are painted last, over the
  * others.
+ *
+ * A switch's branch has an inner part only if the switch is set to it. A
+ * branch a train holds though the switch is not set to it has the train's
+ * colour all the same, cut by the outer part of the branch the switch is
+ * set to and by nothing else: it shows along the branch and on into the
+ * switch, over the inner part there, and does not run through unbroken.
+ * Each kind is drawn whole before the next, so that nothing of one is
+ * drawn over the other only in part, which would leave a seam.
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
   view: LayoutView,
   control: ControlView,
   looks: Map<number, TrainLook>,
-  lot: "set" | "unset",
-  kinds: ("held" | "stretch")[] = ["held", "stretch"],
 ) {
   const order: TrainLook[] = ["plain", "hovered", "selected"];
   const trains = control.trains
     .map((train) => ({ train, look: looks.get(train.id) ?? "plain" }))
     .sort((a, b) => order.indexOf(a.look) - order.indexOf(b.look));
+  const cuts = switchCuts(view, control);
   ctx.lineCap = ctx.lineJoin = "round";
-  for (const kind of kinds) {
-    for (const { train, look } of trains) {
-      ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
-      ctx.strokeStyle = trainTone(train.id, kind);
-      strokeConnections(ctx, view, train[kind], lot);
+  for (const kind of ["held", "stretch"] as const) {
+    for (const lot of ["set", "unset"] as const) {
+      if (lot === "unset" && cuts.length === 0) continue;
+      ctx.save();
+      if (lot === "unset") for (const cut of cuts) ctx.clip(cut, "evenodd");
+      for (const { train, look } of trains) {
+        ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
+        ctx.strokeStyle = trainTone(train.id, kind);
+        strokeConnections(ctx, view, train[kind], lot);
+      }
+      ctx.restore();
     }
   }
   ctx.lineCap = "butt";
@@ -419,18 +434,13 @@ function band(shape: ConnectionShape, width: number): Path2D {
 }
 
 /**
- * The colour of a train on a branch its switch is not set to, where that
- * branch runs within the inner part of the branch the switch is set to:
- * it lies over that inner part and under the outer part alone, so the
- * colour runs on into the switch and only the outer part cuts it. A
- * stretch still lies over what is merely held, whichever branch each is on.
+ * Where the colour of a train on a branch its switch is not set to may
+ * show, for each switch that has such a branch: all but the outer part
+ * alone of the branch the switch is set to, which is the area of its rail
+ * at the outer part's width less that at the inner part's. Each is an
+ * outline to clip to by the even-odd rule.
  */
-function drawHeldThroughSwitches(
-  ctx: CanvasRenderingContext2D,
-  view: LayoutView,
-  control: ControlView,
-  looks: Map<number, TrainLook>,
-) {
+function switchCuts(view: LayoutView, control: ControlView): Path2D[] {
   const { set, unset } = connectionShapes(view);
   const coloured = new Set(
     control.trains
@@ -438,17 +448,18 @@ function drawHeldThroughSwitches(
       .map((id) => JSON.stringify(id))
       .filter((id) => unset.has(id)),
   );
-  if (coloured.size === 0) return;
+  if (coloured.size === 0) return [];
+  const cuts: Path2D[] = [];
   for (const { branches, position } of control.switches) {
     const shape = set.get(JSON.stringify(position));
     if (!shape || !branches.some((branch) => coloured.has(JSON.stringify(branch)))) continue;
-    ctx.save();
-    ctx.clip(band(shape, INNER_WIDTH));
-    drawHeld(ctx, view, control, looks, "unset", ["held"]);
-    drawHeld(ctx, view, control, looks, "set", ["stretch"]);
-    drawHeld(ctx, view, control, looks, "unset", ["stretch"]);
-    ctx.restore();
+    const cut = new Path2D();
+    cut.rect(-1e5, -1e5, 2e5, 2e5);
+    cut.addPath(band(shape, OUTER_WIDTH));
+    cut.addPath(band(shape, INNER_WIDTH));
+    cuts.push(cut);
   }
+  return cuts;
 }
 
 /**
@@ -881,11 +892,7 @@ export function draw(
   // outer parts go below all inner ones, so that where connections share a
   // track their inner parts run into one another with no outer edge between
   // them. A switch shows where it is set by its inner part: the branch it is
-  // set to has one, the others are outer part only. A branch a train holds
-  // though the switch is not set to it has the train's colour for an inner
-  // part, and the outer part of the branch the switch is set to lies over
-  // it: the colour shows along the branch and into the switch, cut by that
-  // outer part alone.
+  // set to has one, the others are outer part only.
   const rail = new Path2D();
   const inner = new Path2D();
   for (const { shape, set } of view.connections) {
@@ -929,24 +936,13 @@ export function draw(
     ctx.stroke(stubs);
   };
   ctx.strokeStyle = tone("ink");
-  ctx.lineWidth = 0.24;
+  ctx.lineWidth = OUTER_WIDTH;
   strokeRail(rail);
-  if (control) {
-    drawHeld(ctx, view, control, looks, "unset");
-    ctx.strokeStyle = tone("ink");
-    ctx.lineWidth = 0.24;
-    ctx.lineCap = "round";
-    strokeConnections(ctx, view, control.switches.map(({ position }) => position), "set");
-    ctx.lineCap = "butt";
-  }
   ctx.strokeStyle = tone("inner");
   ctx.lineWidth = INNER_WIDTH;
   strokeRail(inner);
   // What each train holds takes the inner part's place, in its colour.
-  if (control) {
-    drawHeld(ctx, view, control, looks, "set");
-    drawHeldThroughSwitches(ctx, view, control, looks);
-  }
+  if (control) drawHeld(ctx, view, control, looks);
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
