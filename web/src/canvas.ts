@@ -347,13 +347,12 @@ const OUTER_WIDTH = 0.24;
  * selected train's wider still. Marked trains are painted last, over the
  * others.
  *
- * A switch's branch has an inner part only if the switch is set to it. A
- * branch a train holds though the switch is not set to it has the train's
- * colour all the same, cut by the outer part of the branch the switch is
- * set to and by nothing else: it shows along the branch and on into the
- * switch, over the inner part there, and does not run through unbroken.
- * Each kind is drawn whole before the next, so that nothing of one is
- * drawn over the other only in part, which would leave a seam.
+ * On a branch its switch is not set to the colour is cut as the inner
+ * part of such a branch is, by the outer part of the branch the switch is
+ * set to: it shows along the branch and on into the switch, and does not
+ * run through unbroken. Each kind is drawn whole before the next, so that
+ * nothing of one is drawn over the other only in part, which would leave a
+ * seam.
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
@@ -365,13 +364,12 @@ function drawHeld(
   const trains = control.trains
     .map((train) => ({ train, look: looks.get(train.id) ?? "plain" }))
     .sort((a, b) => order.indexOf(a.look) - order.indexOf(b.look));
-  const cuts = switchCuts(view, control);
+  const cuts = switchCuts(view);
   ctx.lineCap = ctx.lineJoin = "round";
   for (const kind of ["held", "stretch"] as const) {
     for (const lot of ["set", "unset"] as const) {
-      if (lot === "unset" && cuts.length === 0) continue;
       ctx.save();
-      if (lot === "unset") for (const cut of cuts) ctx.clip(cut, "evenodd");
+      if (lot === "unset" && cuts) ctx.clip(cuts, "evenodd");
       for (const { train, look } of trains) {
         ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
         ctx.strokeStyle = trainTone(train.id, kind);
@@ -434,31 +432,35 @@ function band(shape: ConnectionShape, width: number): Path2D {
 }
 
 /**
- * Where the colour of a train on a branch its switch is not set to may
- * show, for each switch that has such a branch: all but the outer part
- * alone of the branch the switch is set to, which is the area of its rail
- * at the outer part's width less that at the inner part's. Each is an
- * outline to clip to by the even-odd rule.
+ * Where the inner part of a branch its switch is not set to may show: all
+ * but the outer part alone of each branch a switch is set to beside one it
+ * is not set to, which is the area of its rail at the outer part's width
+ * less that at the inner part's. One outline to clip to by the even-odd
+ * rule, or none where every switch branch is set.
+ *
+ * Two branches of a switch leave the same track through the same slot: a
+ * connection that a train can pass and that shares both with one it cannot
+ * is such a branch.
  */
-function switchCuts(view: LayoutView, control: ControlView): Path2D[] {
-  const { set, unset } = connectionShapes(view);
-  const coloured = new Set(
-    control.trains
-      .flatMap((train) => [...train.held, ...train.stretch])
-      .map((id) => JSON.stringify(id))
-      .filter((id) => unset.has(id)),
+const cutsOf = new WeakMap<LayoutView, Path2D | null>();
+function switchCuts(view: LayoutView): Path2D | null {
+  let cuts = cutsOf.get(view);
+  if (cuts !== undefined) return cuts;
+  const ends = ({ from, corner, to }: ConnectionShape) => [`${corner}|${from}`, `${corner}|${to}`];
+  const unset = new Set(
+    view.connections.flatMap(({ shape, set }) => (shape && !set ? ends(shape) : [])),
   );
-  if (coloured.size === 0) return [];
-  const cuts: Path2D[] = [];
-  for (const { branches, position } of control.switches) {
-    const shape = set.get(JSON.stringify(position));
-    if (!shape || !branches.some((branch) => coloured.has(JSON.stringify(branch)))) continue;
-    const cut = new Path2D();
-    cut.rect(-1e5, -1e5, 2e5, 2e5);
-    cut.addPath(band(shape, OUTER_WIDTH));
-    cut.addPath(band(shape, INNER_WIDTH));
-    cuts.push(cut);
+  cuts = null;
+  for (const { shape, set } of view.connections) {
+    if (!shape || !set || !ends(shape).some((end) => unset.has(end))) continue;
+    if (!cuts) {
+      cuts = new Path2D();
+      cuts.rect(-1e5, -1e5, 2e5, 2e5);
+    }
+    cuts.addPath(band(shape, OUTER_WIDTH));
+    cuts.addPath(band(shape, INNER_WIDTH));
   }
+  cutsOf.set(view, cuts);
   return cuts;
 }
 
@@ -891,13 +893,15 @@ export function draw(
   // Connections are the rail: an outer part, and an inner part over it. All
   // outer parts go below all inner ones, so that where connections share a
   // track their inner parts run into one another with no outer edge between
-  // them. A switch shows where it is set by its inner part: the branch it is
-  // set to has one, the others are outer part only.
+  // them. A switch shows where it is set by its inner part: that of the
+  // branch it is set to runs through, and that of any other is cut by the
+  // outer part of that branch, which lies across it.
   const rail = new Path2D();
   const inner = new Path2D();
+  const cutInner = new Path2D();
   for (const { shape, set } of view.connections) {
     if (!shape) continue;
-    for (const path of set ? [rail, inner] : [rail]) {
+    for (const path of [rail, set ? inner : cutInner]) {
       path.moveTo(...shape.from);
       if (shape.radius > 0) {
         path.arcTo(...shape.corner, ...shape.to, shape.radius);
@@ -941,6 +945,14 @@ export function draw(
   ctx.strokeStyle = tone("inner");
   ctx.lineWidth = INNER_WIDTH;
   strokeRail(inner);
+  const cuts = switchCuts(view);
+  if (cuts) {
+    ctx.save();
+    ctx.clip(cuts, "evenodd");
+    ctx.lineCap = "round";
+    ctx.stroke(cutInner);
+    ctx.restore();
+  }
   // What each train holds takes the inner part's place, in its colour.
   if (control) drawHeld(ctx, view, control, looks);
   ctx.strokeStyle = tone("ink");

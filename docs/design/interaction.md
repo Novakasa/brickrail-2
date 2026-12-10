@@ -54,8 +54,8 @@ where it is let go, and in edit mode it is
 home, in either mode. A tap on it takes the train home: while control runs
 the train is sent there, and in edit mode it is relocated there.
 
-On the rail, control state shows in the rail itself, a switch's branch only
-where the switch is set to it. The track a train holds
+On the rail, control state shows in the rail itself, on a branch a switch is
+not set to cut as the rail's inner part is there. The track a train holds
 has the train's colour, stronger in the stretch the train is in: the whole
 section of its block while it stands, and while it drives up to the marker
 it awaits, from the marker before that one on its way: the one its sensor
