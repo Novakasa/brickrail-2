@@ -331,12 +331,16 @@ impl Layout {
     }
 
     /// Every element with its shape, given control state: in control mode
-    /// the state that runs, in edit mode the resting one. A placed train's
+    /// the state that runs, in edit mode the resting one. A switch's shape
+    /// is about the branch it is set to. A placed train's
     /// shape is its home ring in the panel of its home block and its symbol
     /// in the panel of the block it is in: it is pointed at by either.
     pub fn control_elements(&self, state: &SimulationState) -> Vec<ElementShape> {
         let mut elements = self.elements();
         for one in &mut elements {
+            if let Element::Switch(switch) = one.element {
+                one.shape = self.switch_shape(switch, &state.switches);
+            }
             let Element::Train(id) = one.element else {
                 continue;
             };

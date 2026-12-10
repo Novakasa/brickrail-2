@@ -151,53 +151,27 @@ function ringLook(carried: Set<Role>): "hovered" | "selected" | "both" | null {
 }
 
 /**
- * Marks the elements that carry a role, around their shape: what is hovered
- * or selected with a ring, what an edit adds with a rim in its colour. Each is
- * the shape grown a little, painted before the element itself,
- * which then covers all of it but the rim. Neighbouring elements cover one
- * another's rims where they meet, so one line runs around them all. An
- * element with no drawing of its own, a switch or an open end, shows as its
- * whole shape. Blocks lie under everything else and are rimmed before the
- * rest: `blocks` says which of the two to do. While control runs a train
- * is marked on its capsule and by its wider home ring: `trains` says
- * whether trains get a ring here besides.
+ * Marks what an edit adds, around its shape: a rim in the colour of that,
+ * the shape grown a little, painted before the element itself, which then
+ * covers all of it but the rim. Blocks lie under everything else and are
+ * rimmed before the rest: `blocks` says which of the two to do.
  */
 function drawRims(
   ctx: CanvasRenderingContext2D,
   view: LayoutView,
   highlights: Highlight[],
   blocks: boolean,
-  trains: boolean,
 ) {
-  const roles = new Map<string, Set<Role>>();
-  for (const { element, role } of highlights) {
-    if ("Block" in element !== blocks) continue;
-    if ("Train" in element && !trains) continue;
-    const key = JSON.stringify(element);
-    roles.set(key, (roles.get(key) ?? new Set()).add(role));
-  }
-  if (roles.size === 0) return;
-  const ring = blocks ? BLOCK_RING : RING;
-  const marked = view.elements.flatMap(({ element, shape }) => {
-    const carried = roles.get(JSON.stringify(element));
-    return carried ? [{ shape, carried, look: ringLook(carried) }] : [];
-  });
+  const added = new Set(
+    highlights
+      .filter(({ element, role }) => role === "added" && "Block" in element === blocks)
+      .map(({ element }) => JSON.stringify(element)),
+  );
+  if (added.size === 0) return;
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.strokeStyle = ctx.fillStyle = signal("added");
-  for (const { shape, carried } of marked) {
-    if (carried.has("added")) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
-  }
-  // The lines, the hovered below the selected, and then the gaps of both,
-  // which take the lines' inner part away.
-  for (const painted of ["hovered", "selected", "both"] as const) {
-    ctx.strokeStyle = ctx.fillStyle = tone(painted === "hovered" ? "hover" : "strong");
-    for (const { shape, look } of marked) {
-      if (look === painted) trace(ctx, shape, ring.gap + ring[painted]);
-    }
-  }
-  ctx.strokeStyle = ctx.fillStyle = tone("ground");
-  for (const { shape, look } of marked) {
-    if (look) trace(ctx, shape, ring.gap);
+  for (const { element, shape } of view.elements) {
+    if (added.has(JSON.stringify(element))) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
@@ -205,6 +179,76 @@ function drawRims(
 
 /** Where the candidates' rims are painted before they go over the canvas. */
 const scratch = document.createElement("canvas");
+
+/** The scratch canvas, cleared, drawing as `ctx` does. */
+function scratchLike(ctx: CanvasRenderingContext2D): CanvasRenderingContext2D {
+  const { width, height } = ctx.canvas;
+  if (scratch.width !== width || scratch.height !== height) {
+    scratch.width = width;
+    scratch.height = height;
+  }
+  const over = scratch.getContext("2d")!;
+  over.setTransform(1, 0, 0, 1, 0, 0);
+  over.clearRect(0, 0, width, height);
+  over.setTransform(ctx.getTransform());
+  over.globalCompositeOperation = "source-over";
+  over.lineCap = over.lineJoin = "round";
+  return over;
+}
+
+/** Lays what is on the scratch canvas over the canvas. */
+function layScratch(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(scratch, 0, 0);
+  ctx.restore();
+}
+
+/**
+ * The rings of what is hovered or selected, over everything else: a line
+ * around each element's shape with a gap between the two, which leaves the
+ * shape and the gap clear. Neighbouring elements take one another's lines
+ * away where they meet, so one line runs around them all. The blocks'
+ * rings are laid first and apart, so that a block takes nothing of the ring
+ * of what lies on it. While control runs a train is marked on its capsule
+ * and by its wider home ring: `trains` says whether trains get a ring here
+ * besides.
+ */
+function drawRings(
+  ctx: CanvasRenderingContext2D,
+  view: LayoutView,
+  highlights: Highlight[],
+  trains: boolean,
+) {
+  const roles = new Map<string, Set<Role>>();
+  for (const { element, role } of highlights) {
+    if ("Train" in element && !trains) continue;
+    const key = JSON.stringify(element);
+    roles.set(key, (roles.get(key) ?? new Set()).add(role));
+  }
+  const marked = view.elements.flatMap(({ element, shape }) => {
+    const look = ringLook(roles.get(JSON.stringify(element)) ?? new Set());
+    return look ? [{ shape, look, block: "Block" in element }] : [];
+  });
+  for (const blocks of [true, false]) {
+    const lot = marked.filter(({ block }) => block === blocks);
+    if (lot.length === 0) continue;
+    const ring = blocks ? BLOCK_RING : RING;
+    const over = scratchLike(ctx);
+    // The lines, the hovered below the selected, and then the gaps of all,
+    // which take the lines' inner part away.
+    for (const painted of ["hovered", "selected", "both"] as const) {
+      over.strokeStyle = over.fillStyle = tone(painted === "hovered" ? "hover" : "strong");
+      for (const { shape, look } of lot) {
+        if (look === painted) trace(over, shape, ring.gap + ring[painted]);
+      }
+    }
+    over.globalCompositeOperation = "destination-out";
+    for (const { shape } of lot) trace(over, shape, ring.gap);
+    over.globalCompositeOperation = "source-over";
+    layScratch(ctx);
+  }
+}
 
 /**
  * Marks the candidates, over everything else: each with a rim around its
@@ -227,16 +271,7 @@ function drawCandidates(
   const shapes = view.elements.filter(({ element }) =>
     candidates.has(JSON.stringify(element)),
   );
-  const { width, height } = ctx.canvas;
-  if (scratch.width !== width || scratch.height !== height) {
-    scratch.width = width;
-    scratch.height = height;
-  }
-  const over = scratch.getContext("2d")!;
-  over.setTransform(1, 0, 0, 1, 0, 0);
-  over.clearRect(0, 0, width, height);
-  over.setTransform(ctx.getTransform());
-  over.lineCap = over.lineJoin = "round";
+  const over = scratchLike(ctx);
   over.strokeStyle = over.fillStyle = color;
   for (const { shape } of shapes) {
     // Each in turn, in element order from the bottom, so that a block cut
@@ -247,42 +282,30 @@ function drawCandidates(
     trace(over, shape, 0);
   }
   over.globalCompositeOperation = "source-over";
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(scratch, 0, 0);
-  ctx.restore();
+  layScratch(ctx);
 }
 
-/**
- * The shapes of the connections by their ids, in two lots: those a train
- * can pass, and the branches of switches that are not set to them.
- */
-type Shapes = Record<"set" | "unset", Map<string, ConnectionShape>>;
-const shapesOf = new WeakMap<LayoutView, Shapes>();
-function connectionShapes(view: LayoutView): Shapes {
+/** The shapes of the connections by their ids. */
+const shapesOf = new WeakMap<LayoutView, Map<string, ConnectionShape>>();
+function connectionShapes(view: LayoutView): Map<string, ConnectionShape> {
   let shapes = shapesOf.get(view);
   if (!shapes) {
-    shapes = { set: new Map(), unset: new Map() };
-    for (const { id, shape, set } of view.connections) {
-      if (shape) shapes[set ? "set" : "unset"].set(JSON.stringify(id), shape);
+    shapes = new Map();
+    for (const { id, shape } of view.connections) {
+      if (shape) shapes.set(JSON.stringify(id), shape);
     }
     shapesOf.set(view, shapes);
   }
   return shapes;
 }
 
-/**
- * Strokes the rail of those of `connections` that are of one lot, in the
- * context's current style: the ones a train can pass, or the branches of
- * switches not set to them.
- */
+/** Strokes the rail of connections in the context's current style. */
 function strokeConnections(
   ctx: CanvasRenderingContext2D,
   view: LayoutView,
   connections: TrackConnectionID[],
-  lot: "set" | "unset",
 ) {
-  const shapes = connectionShapes(view)[lot];
+  const shapes = connectionShapes(view);
   ctx.beginPath();
   for (const id of connections) {
     const shape = shapes.get(JSON.stringify(id));
@@ -334,9 +357,6 @@ const INNER_GROW: Record<TrainLook, number> = {
 /** How wide a block's band is under the rail. */
 const BLOCK_WIDTH = 0.4;
 
-/** The outer part of the rail is this wide. */
-const OUTER_WIDTH = 0.24;
-
 /**
  * What control state says of each train, as the inner part of the rail in
  * the train's colour. Two kinds, one stronger than the other: every track
@@ -347,12 +367,8 @@ const OUTER_WIDTH = 0.24;
  * selected train's wider still. Marked trains are painted last, over the
  * others.
  *
- * On a branch its switch is not set to the colour is cut as the inner
- * part of such a branch is, by the outer part of the branch the switch is
- * set to: it shows along the branch and on into the switch, and does not
- * run through unbroken. Each kind is drawn whole before the next, so that
- * nothing of one is drawn over the other only in part, which would leave a
- * seam.
+ * The colour is on every connection of each kind, however the switches are
+ * set: how a switch is set shows by its mark, over the colour.
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
@@ -364,104 +380,41 @@ function drawHeld(
   const trains = control.trains
     .map((train) => ({ train, look: looks.get(train.id) ?? "plain" }))
     .sort((a, b) => order.indexOf(a.look) - order.indexOf(b.look));
-  const cuts = switchCuts(view);
   ctx.lineCap = ctx.lineJoin = "round";
   for (const kind of ["held", "stretch"] as const) {
-    for (const lot of ["set", "unset"] as const) {
-      ctx.save();
-      if (lot === "unset" && cuts) ctx.clip(cuts, "evenodd");
-      for (const { train, look } of trains) {
-        ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
-        ctx.strokeStyle = trainTone(train.id, kind);
-        strokeConnections(ctx, view, train[kind], lot);
-      }
-      ctx.restore();
+    for (const { train, look } of trains) {
+      ctx.lineWidth = INNER_WIDTH + INNER_GROW[look];
+      ctx.strokeStyle = trainTone(train.id, kind);
+      strokeConnections(ctx, view, train[kind]);
     }
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 }
 
-/** The middle of a connection's rail as a line of points, its bend in short steps. */
-function centreline({ from, corner, to, radius }: ConnectionShape): Point[] {
-  const toward = (a: Point, b: Point): Point => {
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-  };
-  const [d1, d2] = [toward(corner, from), toward(corner, to)];
-  // Half the angle between the two legs of the corner.
-  const half = Math.acos(Math.max(-1, Math.min(1, d1[0] * d2[0] + d1[1] * d2[1]))) / 2;
-  if (radius <= 0 || half < 1e-3 || half > Math.PI / 2 - 1e-3) return [from, to];
-  // Where the bend leaves the first leg, and the middle of its circle.
-  const reach = radius / Math.tan(half);
-  const starts: Point = [corner[0] + d1[0] * reach, corner[1] + d1[1] * reach];
-  const ends: Point = [corner[0] + d2[0] * reach, corner[1] + d2[1] * reach];
-  const between = toward([0, 0], [d1[0] + d2[0], d1[1] + d2[1]]);
-  const away = radius / Math.sin(half);
-  const middle: Point = [corner[0] + between[0] * away, corner[1] + between[1] * away];
-  const first = Math.atan2(starts[1] - middle[1], starts[0] - middle[0]);
-  let turn = Math.atan2(ends[1] - middle[1], ends[0] - middle[0]) - first;
-  if (turn > Math.PI) turn -= 2 * Math.PI;
-  if (turn < -Math.PI) turn += 2 * Math.PI;
-  const steps = 8;
-  const bend = Array.from({ length: steps + 1 }, (_, i): Point => {
-    const angle = first + (turn * i) / steps;
-    return [middle[0] + radius * Math.cos(angle), middle[1] + radius * Math.sin(angle)];
-  });
-  return [from, ...bend, to];
-}
-
-/** The area a connection's rail covers at a width, as an outline to clip to. */
-function band(shape: ConnectionShape, width: number): Path2D {
-  const line = centreline(shape).filter(
-    (point, i, all) => i === 0 || Math.hypot(point[0] - all[i - 1][0], point[1] - all[i - 1][1]) > 1e-6,
-  );
-  const side = (sign: number) =>
-    line.map(([x, y], i): Point => {
-      const [before, after] = [line[Math.max(i - 1, 0)], line[Math.min(i + 1, line.length - 1)]];
-      const length = Math.hypot(after[0] - before[0], after[1] - before[1]) || 1;
-      const [ax, ay] = [(after[0] - before[0]) / length, (after[1] - before[1]) / length];
-      return [x - ay * sign * (width / 2), y + ax * sign * (width / 2)];
-    });
-  const outline = new Path2D();
-  [...side(1), ...side(-1).reverse()].forEach(([x, y], i) =>
-    i === 0 ? outline.moveTo(x, y) : outline.lineTo(x, y),
-  );
-  outline.closePath();
-  return outline;
-}
+/** How wide a switch's mark is: it lies within the inner part of the rail. */
+const SWITCH_MARK_WIDTH = 0.04;
 
 /**
- * Where the inner part of a branch its switch is not set to may show: all
- * but the outer part alone of each branch a switch is set to beside one it
- * is not set to, which is the area of its rail at the outer part's width
- * less that at the inner part's. One outline to clip to by the even-odd
- * rule, or none where every switch branch is set.
- *
- * Two branches of a switch leave the same track through the same slot: a
- * connection that a train can pass and that shares both with one it cannot
- * is such a branch.
+ * The marks of the switches: for each a short line along the middle of the
+ * branch it is set to, the line its shape is about, so that it is pointed
+ * at where it shows and points the way the switch is set.
  */
-const cutsOf = new WeakMap<LayoutView, Path2D | null>();
-function switchCuts(view: LayoutView): Path2D | null {
-  let cuts = cutsOf.get(view);
-  if (cuts !== undefined) return cuts;
-  const ends = ({ from, corner, to }: ConnectionShape) => [`${corner}|${from}`, `${corner}|${to}`];
-  const unset = new Set(
-    view.connections.flatMap(({ shape, set }) => (shape && !set ? ends(shape) : [])),
-  );
-  cuts = null;
-  for (const { shape, set } of view.connections) {
-    if (!shape || !set || !ends(shape).some((end) => unset.has(end))) continue;
-    if (!cuts) {
-      cuts = new Path2D();
-      cuts.rect(-1e5, -1e5, 2e5, 2e5);
-    }
-    cuts.addPath(band(shape, OUTER_WIDTH));
-    cuts.addPath(band(shape, INNER_WIDTH));
+function drawSwitchMarks(ctx: CanvasRenderingContext2D, view: LayoutView) {
+  ctx.strokeStyle = tone("ink");
+  ctx.lineWidth = SWITCH_MARK_WIDTH;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (const { element, shape } of view.elements) {
+    const part = shape.parts[0];
+    if (!("Switch" in element) || !part || !("Band" in part)) continue;
+    const [first, ...rest] = part.Band.line;
+    ctx.moveTo(...first);
+    for (const point of rest.length > 0 ? rest : [first]) ctx.lineTo(...point);
   }
-  cutsOf.set(view, cuts);
-  return cuts;
+  ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
 }
 
 /**
@@ -858,7 +811,7 @@ export function draw(
   }
 
   drawRemoved(ctx, removed, true);
-  drawRims(ctx, view, highlights, true, !control);
+  drawRims(ctx, view, highlights, true);
 
   // Blocks: a band under the rail of each section, from the centre of its
   // first track to the centre of its last.
@@ -882,7 +835,7 @@ export function draw(
   const looks = trainLooks(highlights);
 
   drawRemoved(ctx, removed, false);
-  drawRims(ctx, view, highlights, false, !control);
+  drawRims(ctx, view, highlights, false);
 
   // The cells the active tool marks, as a wash.
   ctx.fillStyle = tone("strong", 0.12);
@@ -893,21 +846,16 @@ export function draw(
   // Connections are the rail: an outer part, and an inner part over it. All
   // outer parts go below all inner ones, so that where connections share a
   // track their inner parts run into one another with no outer edge between
-  // them. A switch shows where it is set by its inner part: that of the
-  // branch it is set to runs through, and that of any other is cut by the
-  // outer part of that branch, which lies across it.
+  // them. Every branch of a switch has both: where the switch is set shows
+  // by its mark.
   const rail = new Path2D();
-  const inner = new Path2D();
-  const cutInner = new Path2D();
-  for (const { shape, set } of view.connections) {
+  for (const { shape } of view.connections) {
     if (!shape) continue;
-    for (const path of [rail, set ? inner : cutInner]) {
-      path.moveTo(...shape.from);
-      if (shape.radius > 0) {
-        path.arcTo(...shape.corner, ...shape.to, shape.radius);
-      }
-      path.lineTo(...shape.to);
+    rail.moveTo(...shape.from);
+    if (shape.radius > 0) {
+      rail.arcTo(...shape.corner, ...shape.to, shape.radius);
     }
+    rail.lineTo(...shape.to);
   }
   // A track end with no connection: a short piece of rail, cut off square
   // at a buffer stop, a bar across it.
@@ -940,21 +888,15 @@ export function draw(
     ctx.stroke(stubs);
   };
   ctx.strokeStyle = tone("ink");
-  ctx.lineWidth = OUTER_WIDTH;
+  ctx.lineWidth = 0.24;
   strokeRail(rail);
   ctx.strokeStyle = tone("inner");
   ctx.lineWidth = INNER_WIDTH;
-  strokeRail(inner);
-  const cuts = switchCuts(view);
-  if (cuts) {
-    ctx.save();
-    ctx.clip(cuts, "evenodd");
-    ctx.lineCap = "round";
-    ctx.stroke(cutInner);
-    ctx.restore();
-  }
+  strokeRail(rail);
   // What each train holds takes the inner part's place, in its colour.
   if (control) drawHeld(ctx, view, control, looks);
+  // The switches' marks, over that.
+  drawSwitchMarks(ctx, view);
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);
@@ -1005,6 +947,7 @@ export function draw(
   }
   if (control) drawPanelMarks(ctx, control);
   drawSymbols(ctx, placed, looks);
+  drawRings(ctx, view, highlights, !control);
   // What a dragged train may be dropped on is marked in the train's colour.
   drawCandidates(
     ctx,

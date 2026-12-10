@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{
     DEAD_END_LENGTH, Point, SlotID, connection_shape, cut, rail_along, rail_line, track_centre,
 };
+use crate::layout::switch::SwitchPositions;
 use crate::layout::{Layout, LayoutChange};
 use crate::primitives::{BlockDirection, BlockID, DirectedTrackID, Facing, LogicalBlockID};
 use crate::primitives::{SwitchID, TrackConnectionID, TrackID, TrainID};
@@ -52,10 +53,16 @@ const TRACK_HALF_WIDTH: f32 = 0.12;
 const BLOCK_HALF_WIDTH: f32 = 0.2;
 /// A marker is pointed at a little beyond what a renderer draws of it.
 const MARKER_RADIUS: f32 = 0.1;
-const SWITCH_RADIUS: f32 = 0.12;
-/// How far from its slot toward its track's centre a switch lies, so that
-/// the switches of two track ends that meet at one slot lie apart.
+/// A switch is pointed at a little beyond what a renderer draws of it, its
+/// mark, and within the rail.
+const SWITCH_HALF_WIDTH: f32 = 0.06;
+/// How far from its slot toward its track's centre the middle of a switch's
+/// mark lies, so that the switches of two track ends that meet at one slot
+/// lie apart.
 const SWITCH_INSET: f32 = 0.08;
+/// How far to either side of its middle a switch's mark reaches along the
+/// rail.
+const SWITCH_REACH: f32 = 0.11;
 const OPEN_END_RADIUS: f32 = 0.12;
 const PORTAL_RADIUS: f32 = 0.14;
 /// Half the width of a block's panel.
@@ -514,10 +521,10 @@ impl Layout {
             add(Element::Portal(conn), shape);
         }
         for &switch in self.switches.keys() {
-            let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
-            let at = slot + SWITCH_INSET * (centre - slot).normalize();
-            let layer = switch.0.track.cell.l;
-            add(Element::Switch(switch), disc(layer, at, SWITCH_RADIUS));
+            add(
+                Element::Switch(switch),
+                self.switch_shape(switch, &SwitchPositions::new()),
+            );
         }
         for &track in &self.tracks {
             for end in ends(track).into_iter().filter(|&end| self.is_open(end)) {
@@ -567,6 +574,41 @@ impl Layout {
                 .into_iter()
                 .filter(|one| missing_from(&after, one))
                 .collect(),
+        }
+    }
+
+    /// A switch's shape with the switches set as `positions` has them: a
+    /// band about its mark, a short line along the rail of the branch it is
+    /// set to, near the track end the switch is at. The mark follows that
+    /// branch, so it points the way the switch is set.
+    pub(crate) fn switch_shape(&self, switch: SwitchID, positions: &SwitchPositions) -> Shape {
+        let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
+        let layer = switch.0.track.cell.l;
+        let middle = (centre.distance(slot) - SWITCH_INSET).max(0.0);
+        let position = Layout::switch_position(switch, &self.branches(switch), positions);
+        let line = match position.and_then(|branch| Some((branch, connection_shape(branch)?))) {
+            Some((branch, shape)) => {
+                // The rail of the branch from the switch's track on, cut to
+                // the mark at both ends.
+                let mut rail = rail_line(&shape);
+                if branch.track_a != switch.0 {
+                    rail.reverse();
+                }
+                let mut mark = cut(&rail, middle + SWITCH_REACH);
+                mark.reverse();
+                let mut mark = cut(&mark, 2.0 * SWITCH_REACH);
+                mark.reverse();
+                mark
+            }
+            // A switch whose branch has no rail, a portal: a dot at its place.
+            None => vec![slot + SWITCH_INSET * (centre - slot).normalize_or_zero()],
+        };
+        Shape {
+            parts: vec![Part::Band {
+                layer,
+                line: line.into_iter().map(Point::from).collect(),
+                half_width: SWITCH_HALF_WIDTH,
+            }],
         }
     }
 
@@ -865,9 +907,15 @@ mod tests {
         let siding = oval_with_siding();
         let stem = toward(track(0, 0, Orientation::NE), Cardinal::E);
         assert!(siding.layout.switches.contains_key(&SwitchID(stem)));
-        let stack = siding
+        // It is pointed at on its mark, which lies along the rail of the
+        // branch it is set to: here a bend that cuts the corner at the slot.
+        let shape = siding
             .layout
-            .pick(Vec2::new(0.5 - SWITCH_INSET, 0.0), 0, 0.0);
+            .switch_shape(SwitchID(stem), &SwitchPositions::new());
+        let [Part::Band { line, .. }] = &shape.parts[..] else {
+            panic!("one band: {shape:?}");
+        };
+        let stack = siding.layout.pick(Vec2::from(line[line.len() / 2]), 0, 0.0);
         assert_eq!(stack[0], Element::Switch(SwitchID(stem)));
 
         // A train's ring lies in the panel of its home block, at the end its
