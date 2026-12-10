@@ -289,6 +289,18 @@ function fromTouchpad(event: WheelEvent): boolean {
   if (!notches) wheelRun.touchpad = true;
   return wheelRun.touchpad;
 }
+// How far a mouse wheel turned, at 120 to the notch. `deltaY` cannot say:
+// its size for one notch depends on the browser and on `deltaMode`, and
+// Firefox counts in lines, 3 to the notch, for a page that reads `deltaMode`.
+const LINE = 40;
+const PAGE = 800;
+function wheelTurn(event: WheelEvent): number {
+  const legacy = (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  if (legacy) return -legacy;
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * LINE;
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * PAGE;
+  return event.deltaY;
+}
 canvas.addEventListener(
   "wheel",
   (event) => {
@@ -299,7 +311,7 @@ canvas.addEventListener(
       viewport.pan(-event.deltaX, -event.deltaY);
     } else {
       // A pinch reports far smaller numbers than a wheel's notch.
-      viewport.zoom(Math.exp(-event.deltaY / (touchpad ? 100 : 400)), point);
+      viewport.zoom(Math.exp(-(touchpad ? event.deltaY / 100 : wheelTurn(event) / 670)), point);
     }
     // The layout moved under a pointer that stayed where it was.
     const tool = ui.active();

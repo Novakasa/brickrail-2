@@ -35,7 +35,7 @@ export class Viewport {
 
   /** Zooms by `factor`, keeping the layout point under `at` where it is. */
   zoom(factor: number, at: Point) {
-    const next = Math.min(200, Math.max(8, this.scale * factor));
+    const next = Math.min(400,Math.max(8, this.scale * factor));
     const k = next / this.scale;
     this.origin = [
       at[0] - (at[0] - this.origin[0]) * k,
