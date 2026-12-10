@@ -92,12 +92,6 @@ function trace(ctx: CanvasRenderingContext2D, shape: Shape, grow: number) {
 const RIM = 0.04;
 /** The same for a block, whose band is long: a thinner rim marks it as well. */
 const BLOCK_RIM = 0.02;
-/**
- * How far the rim of a candidate reaches, which is to be seen at a glance:
- * the same for every kind of element. A press on the rim chooses the
- * candidate as one on its shape does, whatever the pointer's own reach.
- */
-export const CANDIDATE_RIM = 0.06;
 
 /**
  * The ring that marks what is hovered or selected: a line around the
@@ -111,6 +105,13 @@ type Ring = { gap: number; hovered: number; selected: number; both: number };
 const RING: Ring = { gap: 0.015, hovered: 0.018, selected: 0.03, both: 0.04 };
 const BLOCK_RING: Ring = { gap: 0.012, hovered: 0.015, selected: 0.025, both: 0.035 };
 const CAPSULE_RING: Ring = { gap: 0.01, hovered: 0.015, selected: 0.025, both: 0.032 };
+/**
+ * How far the rim of a candidate reaches: as wide as the line of a selection
+ * ring, which is enough for a rim that is painted over everything, and the same for
+ * every kind of element. A press on the rim chooses the
+ * candidate as one on its shape does, whatever the pointer's own reach.
+ */
+export const CANDIDATE_RIM = RING.selected;
 
 /** How wide a train's home ring is, and how wide while the train is marked. */
 const HOME_WIDTH = 0.02;
