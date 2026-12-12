@@ -6,21 +6,27 @@ import type {
   TrainHandle,
 } from "./interaction";
 import type { Session } from "./session";
+import {
+  blocks,
+  descriptions,
+  endOf,
+  headingToward,
+  homePick,
+  setTrain,
+  strategy,
+  train,
+  tracks,
+} from "./subjects";
 import type {
   BlockID,
   Destination,
   DirectedBlockID,
-  DirectedTrackID,
   Handle,
-  LayoutCommand,
   LogicalBlockID,
   SelectionContext,
   Subject,
   SwitchControl,
-  TrackConnectionID,
-  TrackID,
   TrainControl,
-  TrainData,
   TrainID,
 } from "./types";
 
@@ -74,28 +80,6 @@ export type Offer = {
   reason: string | null;
 };
 
-const covered = <T>(ctx: ActionContext, pick: (subject: Subject) => T | null) =>
-  (ctx.context?.covered ?? [])
-    .map(pick)
-    .filter((found): found is T => found !== null);
-const tracks = (ctx: ActionContext): TrackID[] =>
-  covered(ctx, (subject) => "Track" in subject ? subject.Track : null);
-const blocks = (ctx: ActionContext): BlockID[] =>
-  covered(ctx, (subject) => "Block" in subject ? subject.Block : null);
-const markers = (ctx: ActionContext): TrackID[] =>
-  covered(ctx, (subject) => "Marker" in subject ? subject.Marker : null);
-const portals = (ctx: ActionContext): TrackConnectionID[] =>
-  covered(ctx, (subject) => "Connection" in subject ? subject.Connection : null);
-
-/** The one train the selection covers, with its definition. */
-function train(ctx: ActionContext): [TrainID, TrainData] | null {
-  const [id, ...more] = covered(ctx, (subject) =>
-    "Train" in subject ? subject.Train : null,
-  );
-  const data = id === undefined ? undefined : ctx.session.trains().get(id);
-  return data && more.length === 0 ? [id, data] : null;
-}
-
 /** The one train the selection covers, as control state has it. */
 function controlled(ctx: ActionContext): TrainControl | null {
   const [id] = train(ctx) ?? [];
@@ -105,10 +89,9 @@ function controlled(ctx: ActionContext): TrainControl | null {
 
 /** The one switch the selection covers, as control state has it. */
 function controlledSwitch(ctx: ActionContext): SwitchControl | null {
-  const [id, ...more] = covered(ctx, (subject) =>
-    "Switch" in subject ? subject.Switch : null,
-  );
-  if (id === undefined || more.length) return null;
+  const [found, ...more] = ctx.context?.covered ?? [];
+  if (!found || more.length || !("Switch" in found)) return null;
+  const id = found.Switch;
   const switches = ctx.session.controlView()?.switches ?? [];
   const key = JSON.stringify(id);
   return switches.find((one) => JSON.stringify(one.id) === key) ?? null;
@@ -130,59 +113,6 @@ function reached(destination: Destination, at: LogicalBlockID): boolean {
   return heading === null || (heading === at.direction && at.facing === "Forward");
 }
 
-const count = (n: number, one: string) => (n === 1 ? one : `${n} ${one}s`);
-
-const batch = (commands: LayoutCommand[]): LayoutCommand =>
-  commands.length === 1 ? commands[0] : { Batch: commands };
-
-const addBlock = (section: DirectedTrackID[]): LayoutCommand => ({
-  AddBlock: {
-    name: null,
-    section,
-    aligned: { passthrough_speed: null },
-    against: { passthrough_speed: null },
-  },
-});
-
-const setMarker = (track: TrackID, color: string | null): LayoutCommand => ({
-  SetMarker: { track, marker: color === null ? null : { color } },
-});
-
-const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand => ({
-  SetTrain: { train, data },
-});
-
-/** The block a marker is an endpoint marker of, and which end it is at. */
-function endOf(session: Session, marker: TrackID): { block: BlockID; end: "A" | "B" } | null {
-  for (const { id, tracks } of session.view().blocks) {
-    if (tracks[0] === marker) return { block: id, end: "A" };
-    if (tracks[tracks.length - 1] === marker) return { block: id, end: "B" };
-  }
-  return null;
-}
-
-/**
- * Asks where a train's home becomes: one of a block's endpoint markers, for
- * the train to stand at home with its sensor past that marker. A block alone
- * does not say which way round. The home it has is nowhere to move it.
- */
-const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest => ({
-  prompt: `Choose the marker ${data.name}'s sensor stops on at home`,
-  carries: { train: id, by: "HomeRing" },
-  kinds: ["Marker"],
-  next: (handle) => {
-    const at = "Marker" in handle ? endOf(session, handle.Marker) : null;
-    if (!at) return null;
-    const home: DirectedBlockID = {
-      block: at.block,
-      direction: at.end === "B" ? "Aligned" : "Against",
-    };
-    return home.block === data.home?.block && home.direction === data.home.direction
-      ? null
-      : { command: setTrain(id, { ...data, home }) };
-  },
-});
-
 /**
  * A block reached so that the train stands facing forward with its sensor
  * past one of its endpoint markers, out of the block: marker B, on the last
@@ -192,7 +122,7 @@ const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest =
  * and gets there by reversing where it stands.
  */
 const sensorAt = (block: BlockID, end: "A" | "B"): Destination =>
-  headed({ block, direction: end === "B" ? "Aligned" : "Against" });
+  headed({ block, direction: headingToward(end) });
 
 /** The destination a handle stands for: a block, or one of its endpoint markers. */
 function destinationOf(session: Session, handle: Handle): Destination | null {
@@ -211,11 +141,7 @@ export function putAt(session: Session, handle: Handle): LogicalBlockID | null {
   if (!("Marker" in handle)) return null;
   const at = endOf(session, handle.Marker);
   return (
-    at && {
-      block: at.block,
-      direction: at.end === "B" ? "Aligned" : "Against",
-      facing: "Forward",
-    }
+    at && { block: at.block, direction: headingToward(at.end), facing: "Forward" }
   );
 }
 
@@ -303,7 +229,8 @@ const tool = (name: ToolName, shortcut: string): Action => ({
   run: () => ({ tool: name }),
 });
 
-export const actions: Action[] = [
+/** The actions that belong to no one kind of subject. */
+const general: Action[] = [
   {
     id: "mode.edit",
     label: "Edit",
@@ -357,32 +284,6 @@ export const actions: Action[] = [
     run: () => ({ store: "revert" }),
   },
   {
-    id: "block.add",
-    label: "Add block",
-    mode: "edit",
-    run: ({ context }) =>
-      context?.section
-        ? {
-            command: addBlock(context.section),
-            // The tracks are a block now: it is what stays selected.
-            select: (created) => {
-              const block = created.find((subject) => "Block" in subject);
-              return block ? { Subject: block } : null;
-            },
-          }
-        : null,
-  },
-  {
-    id: "track.delete",
-    mode: "edit",
-    label: (ctx) => `Delete ${count(tracks(ctx).length, "track")}`,
-    shortcut: "Delete",
-    run: (ctx) => {
-      const removed = tracks(ctx);
-      return removed.length ? { command: { RemoveTracks: removed } } : null;
-    },
-  },
-  {
     // The tracks the selection covers, or those of the blocks it covers
     // where it covers no track, are carried to another place.
     id: "track.move",
@@ -422,93 +323,6 @@ export const actions: Action[] = [
           }),
         },
       };
-    },
-  },
-  {
-    id: "block.remove",
-    mode: "edit",
-    label: (ctx) => `Remove ${count(blocks(ctx).length, "block")}`,
-    shortcut: "Delete",
-    run: (ctx) => {
-      const removed = blocks(ctx);
-      return removed.length
-        ? { command: batch(removed.map((block) => ({ RemoveBlock: block }))) }
-        : null;
-    },
-  },
-  {
-    // The one track the selection covers takes a marker, if it has none.
-    id: "marker.add",
-    mode: "edit",
-    label: "Add marker",
-    run: (ctx) => {
-      const [track, ...more] = tracks(ctx);
-      if (track === undefined || more.length) return null;
-      const marked = [...(ctx.context?.covered ?? []), ...(ctx.context?.related ?? [])]
-        .some((subject) => "Marker" in subject && subject.Marker === track);
-      if (marked) return null;
-      return {
-        // A marker of no colour is the wildcard.
-        command: setMarker(track, "None"),
-        select: (created) => {
-          const marker = created.find((subject) => "Marker" in subject);
-          return marker ? { Subject: marker } : null;
-        },
-      };
-    },
-  },
-  {
-    id: "marker.remove",
-    mode: "edit",
-    label: (ctx) => `Remove ${count(markers(ctx).length, "marker")}`,
-    shortcut: "Delete",
-    run: (ctx) => {
-      const removed = markers(ctx);
-      return removed.length
-        ? { command: batch(removed.map((track) => setMarker(track, null))) }
-        : null;
-    },
-  },
-  {
-    // An open end leads on to another, wherever that lies.
-    id: "portal.add",
-    mode: "edit",
-    label: "Add portal",
-    run: (ctx) => {
-      const [from, ...more] = covered(ctx, (subject) =>
-        "OpenEnd" in subject ? subject.OpenEnd : null,
-      );
-      if (from === undefined || more.length) return null;
-      return {
-        pick: {
-          prompt: "Choose the open end the portal leads to",
-          kinds: ["OpenEnd"],
-          next: (handle) => {
-            if (!("OpenEnd" in handle) || handle.OpenEnd.track === from.track) {
-              return null;
-            }
-            return {
-              command: { AddConnection: { track_a: from, track_b: handle.OpenEnd } },
-              select: (created) => {
-                const portal = created.find((subject) => "Connection" in subject);
-                return portal ? { Subject: portal } : null;
-              },
-            };
-          },
-        },
-      };
-    },
-  },
-  {
-    id: "portal.remove",
-    mode: "edit",
-    label: "Remove portal",
-    shortcut: "Delete",
-    run: (ctx) => {
-      const removed = portals(ctx);
-      return removed.length
-        ? { command: batch(removed.map((portal) => ({ RemoveConnection: portal }))) }
-        : null;
     },
   },
   {
@@ -646,14 +460,30 @@ export const actions: Action[] = [
     },
   },
   {
-    id: "train.remove",
-    label: "Remove train",
-    shortcut: "Delete",
+    // The strategy every train without one of its own follows.
+    id: "strategy.default",
+    label: (ctx) =>
+      ctx.session.definitions().default_strategy === strategy(ctx)
+        ? "Stop being the default"
+        : "Make the default",
     run: (ctx) => {
-      const [id] = train(ctx) ?? [];
-      return id === undefined ? null : { command: setTrain(id, null) };
+      const id = strategy(ctx);
+      if (id === null) return null;
+      const is = ctx.session.definitions().default_strategy === id;
+      return { command: { SetDefaultStrategy: is ? null : id } };
     },
   },
+];
+
+/**
+ * Every action there is: those of no one kind, then for each kind of
+ * subject the one that creates it and the one that removes it.
+ */
+export const actions: Action[] = [
+  ...general,
+  ...Object.values(descriptions).flatMap(({ create, remove }) =>
+    [create, remove].filter((action) => action !== undefined),
+  ),
 ];
 
 /** The actions a context offers, each with what a control for it shows. */

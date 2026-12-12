@@ -247,9 +247,27 @@ impl LayoutMirror {
         Ok(changes.iter().any(LayoutChange::is_structural))
     }
 
-    /// The train definitions: a map from `TrainID` to `TrainData`.
-    pub fn trains(&self) -> String {
-        json(&self.layout.trains)
+    /// What the layout defines beside the track, for the panels to show and
+    /// edit: its blocks, markers, trains, destinations and strategies, each
+    /// a map from id to data, and its default strategy.
+    pub fn definitions(&self) -> String {
+        let Layout {
+            blocks,
+            markers,
+            trains,
+            destinations,
+            strategies,
+            default_strategy,
+            ..
+        } = &self.layout;
+        json(&serde_json::json!({
+            "blocks": blocks,
+            "markers": markers,
+            "trains": trains,
+            "destinations": destinations,
+            "strategies": strategies,
+            "default_strategy": default_strategy,
+        }))
     }
 
     /// The `GestureEnd` at a point: its cell and the track under it, if any.
@@ -335,6 +353,30 @@ mod tests {
 
     fn handle(session: &mut Session, now: f64, input: Value) -> Value {
         value(&session.handle(now, &input.to_string()).unwrap())
+    }
+
+    /// The definitions name what the layout defines beside the track.
+    #[test]
+    fn definitions_follow_the_mirror() {
+        let mut session = Session::new(&empty_layout(), None, false).unwrap();
+        let layout = value(&session.snapshot())["layout"].to_string();
+        let mut mirror = LayoutMirror::new(&layout).unwrap();
+        let strategy = json!({
+            "name": "Shuttle",
+            "policy": { "Schedule": { "destinations": [], "dwell": { "secs": 5, "nanos": 0 } } },
+        });
+        let commands = json!({ "Layout": { "Batch": [
+            { "SetStrategy": { "strategy": 3, "data": strategy } },
+            { "SetDefaultStrategy": 3 },
+        ] } });
+        let outcome = handle(&mut session, 0.0, commands);
+        let changes = &outcome["reply"]["Ok"]["Edit"]["changes"];
+        mirror.apply(&changes.to_string()).unwrap();
+
+        let definitions = value(&mirror.definitions());
+        assert_eq!(definitions["strategies"]["3"], strategy);
+        assert_eq!(definitions["default_strategy"], json!(3));
+        assert_eq!(definitions["trains"], json!({}));
     }
 
     /// A drag across two cells becomes one command; the mirror previews it,
@@ -468,7 +510,10 @@ mod tests {
         // The train is picked where it stands now: in the panel of block b.
         let picked = value(&mirror.pick_in(&state, 8.0, 0.27, 0, 0.0));
         assert_eq!(picked[0], json!({ "Symbol": 1 }));
-        assert_eq!(value(&mirror.trains())["1"]["home"]["block"], a);
+        assert_eq!(
+            value(&mirror.definitions())["trains"]["1"]["home"]["block"],
+            a
+        );
         assert_eq!(
             handle(&mut session, 60_000.0, json!("EndControl"))["reply"]["Ok"],
             "Done"

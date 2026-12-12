@@ -41,8 +41,12 @@ export type LayoutCommand =
   | { RemoveConnection: TrackConnectionID }
   | { SetMarker: { track: TrackID; marker: MarkerData | null } }
   | { AddBlock: BlockData }
+  | { SetBlock: { block: BlockID; data: BlockData } }
   | { RemoveBlock: BlockID }
   | { SetTrain: { train: TrainID; data: TrainData | null } }
+  | { SetDestination: { destination: DestinationID; data: Destination | null } }
+  | { SetStrategy: { strategy: StrategyID; data: Strategy | null } }
+  | { SetDefaultStrategy: StrategyID | null }
   | { Batch: LayoutCommand[] }
   | "Undo"
   | "Redo";
@@ -68,6 +72,28 @@ export type TrainData = {
   name: string;
   strategy: number | null;
   home: DirectedBlockID | null;
+};
+
+/** A length of time, as the core writes it. */
+export type Duration = { secs: number; nanos: number };
+
+/** What a strategy does: the destinations it assigns and how. */
+export type Policy =
+  | { Schedule: { destinations: DestinationID[]; dwell: Duration } }
+  | { Random: { destinations: DestinationID[]; dwell: Duration; seed: number } };
+export type Strategy = { name: string; policy: Policy };
+
+/**
+ * What the layout defines beside the track, each kind by id. The keys of a
+ * map are the ids as strings.
+ */
+export type Definitions = {
+  blocks: Record<BlockID, BlockData>;
+  markers: Record<TrackID, MarkerData>;
+  trains: Record<string, TrainData>;
+  destinations: Record<string, Destination>;
+  strategies: Record<string, Strategy>;
+  default_strategy: StrategyID | null;
 };
 
 export type Result<T, E> = { Ok: T } | { Err: E };

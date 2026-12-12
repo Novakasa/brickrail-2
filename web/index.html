@@ -18,18 +18,36 @@
       #layouts button.link[aria-current="true"] { font-weight: 600; }
       #layouts button.link:disabled { color: var(--faint); cursor: default; }
       #layouts .problem { margin: 4px 0 0; color: var(--bad); }
-      #notices { position: fixed; top: 48px; left: 8px; max-width: 420px; padding: 8px 12px; background: var(--notice); border: 1px solid var(--notice-edge); border-radius: 6px; }
+      #notices { position: fixed; top: 48px; left: 216px; max-width: 420px; padding: 8px 12px; background: var(--notice); border: 1px solid var(--notice-edge); border-radius: 6px; }
       #notices p { margin: 0 0 6px; }
       #notices p:last-child { margin: 0; }
       #notices button { padding: 2px 8px; }
-      #inspector { position: fixed; top: 8px; right: 8px; width: 220px; max-height: calc(100% - 48px); overflow: auto; padding: 12px; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; }
-      #inspector h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
-      #inspector h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
+      aside { position: fixed; max-height: calc(100% - 72px); overflow: auto; padding: 12px; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; box-sizing: border-box; }
+      #inspector { top: 8px; right: 8px; width: 260px; }
+      #inventory { top: 48px; left: 8px; width: 200px; }
+      aside h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
+      aside h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
+      aside section:first-child h3 { margin-top: 0; }
+      aside .row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+      aside .row > button.link { flex: 1; }
+      aside .row[aria-current="true"] { background: var(--wash); font-weight: 600; }
+      aside .row button:not(.link), aside .field button:not(.link) { padding: 2px 6px; }
+      aside .mark { margin-left: 6px; padding: 0 5px; font-size: 11px; font-weight: 400; color: var(--muted); border: 1px solid var(--edge); border-radius: 8px; white-space: nowrap; }
+      aside .none { color: var(--muted); }
+      aside .problem { color: var(--bad); font-size: 12px; }
+      aside button.link { padding: 3px 6px; text-align: left; background: none; border: none; color: var(--strong); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+      aside button.link:hover { background: var(--wash); }
+      #inventory section > button { margin-top: 4px; padding: 3px 8px; }
+      #inspector .fields { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+      #inspector .field { display: flex; flex-direction: column; gap: 3px; }
+      #inspector .field .label { font-size: 12px; color: var(--muted); }
+      #inspector .field input, #inspector .field select { font: inherit; min-width: 0; box-sizing: border-box; }
+      #inspector .field > input, #inspector .field > select { width: 100%; }
+      #inspector .list { display: flex; flex-direction: column; gap: 4px; }
+      #inspector .row select { flex: 1; }
       #inspector p { margin: 0 0 8px; color: var(--muted); }
       #inspector .actions, #inspector .related, #inspector .prompt { display: flex; flex-direction: column; gap: 4px; }
       #inspector .actions { margin-top: 8px; }
-      #inspector button.link { padding: 3px 6px; text-align: left; background: none; border: none; color: var(--strong); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
-      #inspector button.link:hover { background: var(--wash); }
       canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     </style>
   </head>

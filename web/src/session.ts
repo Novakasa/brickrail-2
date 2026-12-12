@@ -9,6 +9,7 @@ import type { Host } from "./host";
 import type {
   ControlCommand,
   ControlView,
+  Definitions,
   DirectedTrackID,
   Handle,
   HandleDifference,
@@ -80,6 +81,7 @@ export class Session {
   private cachedView: LayoutView | null = null;
   private cachedControl: ControlView | null = null;
   private cachedDifference: HandleDifference | null = null;
+  private cachedDefinitions: Definitions | null = null;
   /** The track end the previewed edit may still go on from. */
   private open: TrackEnd | null = null;
 
@@ -120,6 +122,7 @@ export class Session {
     this.rejection = null;
     this.version += 1;
     this.cachedView = this.cachedDifference = this.cachedControl = null;
+    this.cachedDefinitions = null;
     this.onOpened();
     this.onChange();
   }
@@ -144,6 +147,7 @@ export class Session {
     this.resting = null;
     this.version += 1;
     this.cachedView = this.cachedDifference = this.cachedControl = null;
+    this.cachedDefinitions = null;
     this.onChange();
   }
 
@@ -339,11 +343,21 @@ export class Session {
     return "Ok" in result;
   }
 
+  /**
+   * What the layout as it truly stands defines beside the track: what the
+   * panels show and edit.
+   */
+  definitions(): Definitions {
+    return (this.cachedDefinitions ??= JSON.parse(this.mirror.definitions()));
+  }
+
   /** The train definitions, placed or not, by id. */
   trains(): Map<TrainID, TrainData> {
-    const trains: Record<string, TrainData> = JSON.parse(this.mirror.trains());
     return new Map(
-      Object.entries(trains).map(([id, data]) => [Number(id), data]),
+      Object.entries(this.definitions().trains).map(([id, data]) => [
+        Number(id),
+        data,
+      ]),
     );
   }
 

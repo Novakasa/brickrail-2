@@ -44,7 +44,7 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-09 | Edit mode has its tools, actions and inspector, control mode sends trains by pick or drag and throws switches, and a layout menu manages the stored layouts. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-12 | Edit and control mode have their tools and actions, the inspector edits a subject's fields, and the inventory lists trains, destinations and strategies with their marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-08 | Exposes the session opened from stored documents, the mirrors and the geometry, interaction and control view queries, with JSON across and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
@@ -81,16 +81,13 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | A switch's default branch is the first in connection order; whether it should be the straight one is open | Layout model and layout commands |
 | 2026-12-08 | The section a drag selects is the shortest chain between its two ends; where two routes join them, as round a siding, the user cannot pick the other | Web UI |
 | 2026-12-08 | Routing a section drag through the tracks the pointer passed is the likely fix for choosing between two routes | Web UI |
-| 2026-12-08 | Blocks made in the web UI have no name and default configuration; naming and per-direction configuration wait for the panels | Web UI |
 | 2026-12-08 | Resizing a block in the web UI is removing and adding it | Web UI |
 | 2026-12-08 | A train's colour is derived from its id in the web UI; a colour the user chooses belongs in the train's definition | Web UI |
-| 2026-12-08 | A train without a home shows nowhere in the web UI; the next block given a train takes it before a new one is made | Web UI |
 | 2026-12-08 | A train drawn beside its block can touch a neighbouring block where two tracks run close | Web UI |
 | 2026-12-08 | A train beside its block is drawn on the outside of a bend, above straight rail, or left of it where the rail runs upright | Web UI |
 | 2026-12-08 | Switches and open ends show only as a highlight; each needs a look of its own to be a target the user can see | Web UI |
 | 2026-12-08 | The web UI has no tests; the tools, the action list and pick requests need no DOM and could be tested against the wasm core | Web UI |
 | 2026-12-08 | Picking builds every shape anew on each pointer movement; pick against the cached view if it shows in the perf overlay | Editor geometry queries |
-| 2026-12-08 | A marker added in the web UI has no colour, the wildcard; choosing one waits for the inspector's fields | Web UI |
 | 2026-12-08 | Two open ends facing each other across one slot can become a portal or be joined by a continuous connection; should joining be an action of its own? | Web UI |
 | 2026-12-08 | A portal's link line shows only while it is hovered; whether a selected portal, or one a preview adds, should show it too is for the canvas | Web UI |
 | 2026-12-08 | Moved tracks join the layout only through a track they land on; whether an end that comes to face an open end beside it should connect to it is open | Layout model and layout commands |
@@ -104,7 +101,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The session drives every train virtually; driver instructions for hubs leave it, and which trains a hub drives is set, with the BLE driver | Session |
 | 2026-12-08 | A host that slept long hands the session all that time at once; whether the host caps the catch-up is open | Session |
 | 2026-12-08 | A control command cannot be checked beforehand by a client, so a block another train holds is offered and then rejected | Web UI |
-| 2026-12-08 | Destinations and strategies have no panel yet; a train is sent to a single block by a pick | Web UI |
 | 2026-12-08 | Ending control needs every train standing, and the UI offers no way to stop them all at once | Web UI |
 | 2026-12-08 | Offer the test fixtures as ready-made layouts in the browser host's store, to try the UI on a built layout | Layout and persistent-state files |
 | 2026-12-08 | Unsaved changes, a save and a rename reach only the client that caused them; with several clients on one host the others need to hear of them | Host library and daemon |
@@ -133,7 +129,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-10 | A train left standing in a passthrough-only block, by hand or by a lost connection, needs an answer, perhaps a notice | Simulation (leg queue, position, state events) |
 | 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
 | 2026-12-10 | Passive plan, open: which trains are passive (a passive default strategy?), and whether a moved train stays put or drifts back to its home block | Locking and planner |
-| 2026-12-12 | The default strategy has a command and no place in the web UI; it waits for the strategy panel | Web UI |
-| 2026-12-12 | Build fields, the per-kind entry descriptions, the inventory and its marks in the web UI, starting with names and the default strategy | Web UI |
 | 2026-12-12 | Idea: picking a block in a schedule's stop list makes a destination for it and adds the stop, as one batch | Web UI |
 | 2026-12-12 | Open: whether an open end and a switch should become one track-end subject | Editor geometry queries |
+| 2026-12-12 | A block's per-direction configuration has no field in the web UI yet | Web UI |
+| 2026-12-12 | A random strategy's seed crosses to the web UI as a JSON number, so one above 2^53 would lose digits when the strategy is edited there | Web UI |
+| 2026-12-12 | Hovering a destination or strategy in a panel shows nothing on the canvas, as neither has a canvas handle; whether its blocks should show is open | Web UI |
+| 2026-12-12 | The fields and the per-kind descriptions in `web/src/subjects.ts` need no DOM and could be tested against the wasm core | Web UI |

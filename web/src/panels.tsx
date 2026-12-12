@@ -1,50 +1,25 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
-import { subjectKind, type Interaction, type SubjectKind } from "./interaction";
+import { same, subjectKind, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
-import type { Listing, Notice, Result, Subject, TrainControl } from "./types";
+import { descriptions, titleOf, type Field, type Row } from "./subjects";
+import type {
+  LayoutCommand,
+  Listing,
+  Notice,
+  Result,
+  Subject,
+  TrainControl,
+} from "./types";
 
 type Props = { session: Session; interaction: Interaction };
 
 const count = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
 
-const KIND_NAMES: Record<SubjectKind, string> = {
-  Block: "block",
-  Track: "track",
-  Connection: "portal",
-  Switch: "switch",
-  OpenEnd: "open end",
-  Marker: "marker",
-  Train: "train",
-  Destination: "destination",
-  Strategy: "strategy",
-};
-
-/** What a subject is called in a panel. */
-function nameOf(subject: Subject, session: Session): string {
-  if ("Block" in subject) {
-    const block = session.view().blocks.find(({ id }) => id === subject.Block);
-    return block?.name ? `Block ${block.name}` : `Block ${subject.Block}`;
-  }
-  if ("Train" in subject) {
-    return session.trains().get(subject.Train)?.name ?? `Train ${subject.Train}`;
-  }
-  if ("Track" in subject) return `Track ${subject.Track}`;
-  if ("Connection" in subject) {
-    const { track_a, track_b } = subject.Connection;
-    return `Portal ${track_a.track} to ${track_b.track}`;
-  }
-  if ("Marker" in subject) return `Marker on ${subject.Marker}`;
-  if ("Switch" in subject) return `Switch ${subject.Switch}`;
-  if ("Destination" in subject) return `Destination ${subject.Destination}`;
-  if ("Strategy" in subject) return `Strategy ${subject.Strategy}`;
-  return `Open end of ${subject.OpenEnd.track}`;
-}
-
 /** What a train is doing, as control state has it. */
 function doing(train: TrainControl, session: Session): string {
-  const block = (id: string) => nameOf({ Block: id }, session);
+  const block = (id: string) => titleOf({ Block: id }, session);
   const to = train.destination?.map(block).join(" or ");
   if (train.driving) return to ? `Driving to ${to}` : "Driving its last leg";
   const at = `Standing in ${block(train.position.block)}`;
@@ -56,8 +31,8 @@ function doing(train: TrainControl, session: Session): string {
 /** A notice in words. */
 function wording(notice: Notice, session: Session): string {
   const { train, block } = notice.Displaced;
-  const name = nameOf({ Train: train }, session);
-  const where = nameOf({ Block: block.block }, session);
+  const name = titleOf({ Train: train }, session);
+  const where = titleOf({ Block: block.block }, session);
   return `${name} was put in ${where}: its own block was taken. Check where it stands.`;
 }
 
@@ -116,32 +91,287 @@ function Link({
   );
 }
 
+/**
+ * Commits a field's new value: sends its command, unless the value is none
+ * or the editor would reject it. Answers why it was not committed, or `null`.
+ */
+function commit({ session, interaction }: Props, command: LayoutCommand | null) {
+  if (!command) return "Not a value it can take";
+  const rejected = session.check(command);
+  if (rejected) return `Rejected: ${JSON.stringify(rejected)}`;
+  void interaction.perform({ command });
+  return null;
+}
+
+/**
+ * A button for one command of a field. Pointing at it shows the command's
+ * preview; one the editor would reject is disabled, with the rejection as
+ * its reason.
+ */
+function CommandButton({
+  command,
+  label,
+  title,
+  session,
+  interaction,
+}: Props & { command: LayoutCommand; label: string; title: string }) {
+  const rejected = session.check(command);
+  return (
+    <button
+      disabled={rejected !== null}
+      title={rejected ? `Rejected: ${JSON.stringify(rejected)}` : title}
+      aria-label={title}
+      onPointerEnter={() => rejected === null && session.setPreview(command)}
+      onPointerLeave={() => session.setPreview(null)}
+      onClick={() => void interaction.perform({ command })}
+    >
+      {label}
+    </button>
+  );
+}
+
+function TextField({ field, ...props }: Props & { field: Field & { kind: "text" } }) {
+  const [value, setValue] = useState(field.value);
+  const [problem, setProblem] = useState<string | null>(null);
+  const done = () => {
+    if (value === field.value) return setProblem(null);
+    setProblem(commit(props, field.set(value)));
+  };
+  return (
+    <>
+      <input
+        value={value}
+        aria-label={field.label}
+        aria-invalid={problem !== null}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={done}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") done();
+          if (event.key === "Escape") {
+            setValue(field.value);
+            setProblem(null);
+          }
+        }}
+      />
+      {problem !== null && <span className="problem">{problem}</span>}
+    </>
+  );
+}
+
+function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choice" } }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <>
+      <select
+        value={field.value}
+        aria-label={field.label}
+        onChange={(event) => setProblem(commit(props, field.set(event.target.value)))}
+      >
+        {field.options.map(({ value, label }) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      {problem !== null && <span className="problem">{problem}</span>}
+    </>
+  );
+}
+
+/**
+ * A reference to another subject: a panel handle for the subject it names,
+ * with the ways to set it, from the panel or by a pick on the canvas.
+ */
+function ReferenceField({
+  field,
+  ...props
+}: Props & { field: Field & { kind: "reference" } }) {
+  const { session, interaction } = props;
+  const [problem, setProblem] = useState<string | null>(null);
+  const cleared = field.optional && field.value ? field.set(null) : null;
+  return (
+    <>
+      {field.value ? (
+        <Link
+          subjects={[field.value]}
+          label={titleOf(field.value, session)}
+          interaction={interaction}
+        />
+      ) : (
+        field.none && <span className="none">{field.none}</span>
+      )}
+      {field.options.length > 0 && (
+        <select
+          value=""
+          aria-label={field.label}
+          onChange={(event) =>
+            setProblem(commit(props, field.set(field.options[Number(event.target.value)])))
+          }
+        >
+          <option value="" disabled>
+            {field.value ? "Change…" : "Choose…"}
+          </option>
+          {field.options.map((subject, at) => (
+            <option key={at} value={at}>
+              {titleOf(subject, session)}
+            </option>
+          ))}
+        </select>
+      )}
+      {field.pick && (
+        <button onClick={() => void interaction.perform({ pick: field.pick! })}>
+          Pick on the layout
+        </button>
+      )}
+      {cleared && <CommandButton {...props} command={cleared} label="Clear" title="Clear" />}
+      {problem !== null && <span className="problem">{problem}</span>}
+    </>
+  );
+}
+
+function ListRow({ row, ...props }: Props & { row: Row }) {
+  return (
+    <div className="row">
+      {row.fields.map((field, at) => (
+        <FieldControl key={at} field={field} {...props} />
+      ))}
+      {row.up && <CommandButton {...props} command={row.up} label="↑" title="Earlier" />}
+      {row.down && <CommandButton {...props} command={row.down} label="↓" title="Later" />}
+      {row.remove && (
+        <CommandButton {...props} command={row.remove} label="✕" title="Take out" />
+      )}
+    </div>
+  );
+}
+
+/** The control a field shows as, by its kind. */
+function FieldControl({ field, ...props }: Props & { field: Field }) {
+  switch (field.kind) {
+    case "text":
+      // A value set from elsewhere starts the control anew.
+      return <TextField key={field.value} field={field} {...props} />;
+    case "choice":
+      return <ChoiceField field={field} {...props} />;
+    case "reference":
+      return <ReferenceField field={field} {...props} />;
+    case "list":
+      return (
+        <div className="list">
+          {field.rows.map((row) => (
+            <ListRow key={row.key} row={row} {...props} />
+          ))}
+          {field.add && (
+            <div className="row">
+              <span className="none">{field.add.label}</span>
+              <FieldControl field={field.add} {...props} />
+            </div>
+          )}
+        </div>
+      );
+  }
+}
+
+/** The fields of a subject, each under its label. */
+function Fields({ subject, ...props }: Props & { subject: Subject }) {
+  const fields = descriptions[subjectKind(subject)].fields?.(subject, props.session) ?? [];
+  return (
+    <div className="fields">
+      {fields.map((field) => (
+        <div key={field.label} className="field">
+          <span className="label">{field.label}</span>
+          <FieldControl field={field} {...props} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The marks of a subject, as a row or a heading shows them. */
+function Marks({ subject, session }: { subject: Subject; session: Session }) {
+  const marks = descriptions[subjectKind(subject)].marks?.(subject, session) ?? [];
+  return marks.map((mark) => (
+    <span key={mark} className="mark">
+      {mark}
+    </span>
+  ));
+}
+
+/**
+ * The panel that lists subjects by kind, each row a panel handle with its
+ * marks, and holds the actions that create one.
+ */
+function Inventory({ session, interaction, offered }: Props & { offered: Offer[] }) {
+  const selection = interaction.selection();
+  const selected = selection && "Subject" in selection ? selection.Subject : null;
+  return (
+    <aside id="inventory">
+      {Object.values(descriptions).map(({ plural, listed, create }) => {
+        if (!listed) return null;
+        const offer = offered.find(({ action }) => action.id === create?.id);
+        return (
+          <section key={plural}>
+            <h3>{plural}</h3>
+            {listed(session).map((subject) => (
+              <div
+                key={JSON.stringify(subject)}
+                className="row"
+                aria-current={selected !== null && same(selected, subject)}
+              >
+                <Link
+                  subjects={[subject]}
+                  label={titleOf(subject, session)}
+                  interaction={interaction}
+                />
+                <Marks subject={subject} session={session} />
+              </div>
+            ))}
+            {offer && (
+              <ActionButton offer={offer} session={session} interaction={interaction} />
+            )}
+          </section>
+        );
+      })}
+    </aside>
+  );
+}
+
 /** How many related tracks are still listed one by one. */
 const TRACKS_LISTED = 4;
 
 /**
- * The panel that shows the selection: what it is, the actions its context
- * offers, and the related subjects as links.
+ * The panel that shows the selection: what it is, the fields of the selected
+ * subject, the actions its context offers, and the related subjects as
+ * panel handles.
  */
 function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) {
   const selection = interaction.selection();
   const context = interaction.context();
-  if (!selection || !context) return null;
+  const prompt = interaction.prompt();
+  if (!selection || !context) {
+    // A pick request asked for with nothing selected still says what it asks.
+    return prompt === null ? null : (
+      <aside id="inspector">
+        <div className="prompt">
+          <p>{prompt}</p>
+          <button onClick={() => interaction.cancelRequest()}>Cancel</button>
+        </div>
+      </aside>
+    );
+  }
   const title =
     "Subject" in selection
-      ? nameOf(selection.Subject, session)
+      ? titleOf(selection.Subject, session)
       : count(selection.Tracks.length, "track");
   // What a set of tracks covers beside the tracks themselves.
   const also = (["Block", "Marker", "Switch"] as SubjectKind[])
     .map((kind) => {
       const n = context.covered.filter((e) => subjectKind(e) === kind).length;
-      return n ? count(n, KIND_NAMES[kind]) : null;
+      return n ? count(n, descriptions[kind].name) : null;
     })
     .filter((line) => line !== null);
   const relatedTracks = context.related.filter((e) => "Track" in e);
   const collapsed = relatedTracks.length > TRACKS_LISTED;
   const listed = context.related.filter((e) => !collapsed || !("Track" in e));
-  const prompt = interaction.prompt();
   const train =
     "Subject" in selection && "Train" in selection.Subject
       ? session
@@ -150,10 +380,16 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       : undefined;
   return (
     <aside id="inspector">
-      <h2>{title}</h2>
+      <h2>
+        {title}
+        {"Subject" in selection && <Marks subject={selection.Subject} session={session} />}
+      </h2>
       {train && <p className="covers">{doing(train, session)}</p>}
       {"Tracks" in selection && also.length > 0 && (
         <p className="covers">with {also.join(", ")}</p>
+      )}
+      {"Subject" in selection && (
+        <Fields subject={selection.Subject} session={session} interaction={interaction} />
       )}
       {prompt ? (
         <div className="prompt">
@@ -187,7 +423,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
               <Link
                 key={JSON.stringify(subject)}
                 subjects={[subject]}
-                label={nameOf(subject, session)}
+                label={titleOf(subject, session)}
                 interaction={interaction}
               />
             ))}
@@ -315,6 +551,12 @@ function Panels({ session, interaction }: Props) {
     interaction,
   };
   const offered = offers(ctx);
+  // The actions that create a subject the inventory lists sit there.
+  const inInventory = new Set(
+    Object.values(descriptions).flatMap(({ listed, create }) =>
+      listed && create ? [create.id] : [],
+    ),
+  );
   return (
     <>
       <div id="toolbar">
@@ -355,10 +597,11 @@ function Panels({ session, interaction }: Props) {
           ))}
         </div>
       )}
+      <Inventory session={session} interaction={interaction} offered={offered} />
       <Inspector
         session={session}
         interaction={interaction}
-        shown={offered.filter(({ action }) => !action.bar)}
+        shown={offered.filter(({ action }) => !action.bar && !inInventory.has(action.id))}
       />
     </>
   );
