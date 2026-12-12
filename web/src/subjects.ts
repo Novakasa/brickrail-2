@@ -1,6 +1,7 @@
 import type { Action, ActionContext } from "./actions";
 import type { PickRequest, SubjectKind } from "./interaction";
 import type { Session } from "./session";
+import { given, NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
   BlockDirection,
   BlockID,
@@ -26,12 +27,12 @@ import type {
  * none. Its kind decides the control it shows as. See "Fields" in
  * `docs/design/interaction.md`.
  */
-export type Field = { label: string } & (
+export type Field = { label: Text } & (
   | { kind: "text"; value: string; set(value: string): LayoutCommand | null }
   | {
       kind: "choice";
       value: string;
-      options: { value: string; label: string }[];
+      options: { value: string; label: Text }[];
       set(value: string): LayoutCommand | null;
     }
   | {
@@ -39,7 +40,7 @@ export type Field = { label: string } & (
       kind: "reference";
       value: Subject | null;
       /** What it shows as while it names nothing. */
-      none?: string;
+      none?: Text;
       /** The subjects it can be set to from the panel. */
       options: Subject[];
       /** The pick request that sets it on the canvas. */
@@ -72,13 +73,13 @@ export type Row = {
  */
 export type Description = {
   /** What the kind is called, and several of it. */
-  name: string;
-  plural: string;
+  name: Text;
+  plural: Text;
   /** What one subject of the kind is called. */
-  title(subject: Subject, session: Session): string;
+  title(subject: Subject, session: Session): Text;
   fields?(subject: Subject, session: Session): Field[];
   /** Short flags that say what the title does not. Derived, never stored. */
-  marks?(subject: Subject, session: Session): string[];
+  marks?(subject: Subject, session: Session): Text[];
   /** The subjects of the kind, where the inventory lists it. */
   listed?(session: Session): Subject[];
   create?: Action;
@@ -110,8 +111,6 @@ export function train(ctx: ActionContext): [TrainID, TrainData] | null {
   const data = id === null ? undefined : ctx.session.trains().get(id);
   return id !== null && data ? [id, data] : null;
 }
-
-const count = (n: number, one: string) => (n === 1 ? one : `${n} ${one}s`);
 
 const batch = (commands: LayoutCommand[]): LayoutCommand =>
   commands.length === 1 ? commands[0] : { Batch: commands };
@@ -171,7 +170,7 @@ export const headingToward = (end: "A" | "B"): BlockDirection =>
  * toward that end.
  */
 const blockPick = (
-  prompt: string,
+  prompt: Text,
   session: Session,
   next: (block: BlockID, heading: BlockDirection | null) => LayoutCommand | null,
   select?: (created: Subject[]) => { Subject: Subject } | null,
@@ -194,7 +193,7 @@ const blockPick = (
  * does not say which way round. The home it has is nowhere to move it.
  */
 export const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest => ({
-  prompt: `Choose the marker ${data.name}'s sensor stops on at home`,
+  prompt: t("action.train.home.prompt", data.name),
   carries: { train: id, by: "HomeRing" },
   kinds: ["Marker"],
   next: (handle) => {
@@ -214,18 +213,28 @@ const selectCreated = (kind: SubjectKind) => (created: Subject[]) => {
 };
 
 const text = (
-  label: string,
+  label: Text,
   value: string,
   set: (value: string) => LayoutCommand | null,
 ): Field => ({ kind: "text", label, value, set });
 
-const MARKER_COLOURS = ["None", "Red", "Yellow", "Green", "Blue", "Cyan", "White", "Black"];
+/** The colours a marker can have, as a choice has them. */
+const MARKER_COLOURS: { value: string; label: Text }[] = [
+  { value: "None", label: t("colour.any") },
+  { value: "Red", label: t("colour.red") },
+  { value: "Yellow", label: t("colour.yellow") },
+  { value: "Green", label: t("colour.green") },
+  { value: "Blue", label: t("colour.blue") },
+  { value: "Cyan", label: t("colour.cyan") },
+  { value: "White", label: t("colour.white") },
+  { value: "Black", label: t("colour.black") },
+];
 
 /** How a destination's block is reached, as a choice has it. */
-const WAYS: { value: string; label: string }[] = [
-  { value: "Any", label: "Any way round" },
-  { value: "Against", label: "Sensor at marker A" },
-  { value: "Aligned", label: "Sensor at marker B" },
+const WAYS: { value: string; label: Text }[] = [
+  { value: "Any", label: t("way.any") },
+  { value: "Against", label: t("way.marker_a") },
+  { value: "Aligned", label: t("way.marker_b") },
 ];
 
 const seconds = ({ secs, nanos }: Duration) => String(secs + nanos / 1e9);
@@ -256,7 +265,7 @@ function blockFields(id: BlockID, session: Session): Field[] {
   const data = session.definitions().blocks[id];
   if (!data) return [];
   return [
-    text("Name", data.name ?? "", (name) => ({
+    text(t("field.name"), data.name ?? "", (name) => ({
       SetBlock: { block: id, data: { ...data, name: name.trim() || null } },
     })),
   ];
@@ -268,12 +277,9 @@ function markerFields(track: TrackID, session: Session): Field[] {
   return [
     {
       kind: "choice",
-      label: "Colour",
+      label: t("field.colour"),
       value: data.color,
-      options: MARKER_COLOURS.map((value) => ({
-        value,
-        label: value === "None" ? "Any colour" : value,
-      })),
+      options: MARKER_COLOURS,
       set: (color) => setMarker(track, color),
     },
   ];
@@ -284,14 +290,14 @@ function trainFields(id: TrainID, session: Session): Field[] {
   if (!data) return [];
   const { strategies } = session.definitions();
   return [
-    text("Name", data.name, (name) =>
+    text(t("field.name"), data.name, (name) =>
       name.trim() ? setTrain(id, { ...data, name: name.trim() }) : null,
     ),
     {
       kind: "reference",
-      label: "Strategy",
+      label: t("field.train.strategy"),
       value: data.strategy === null ? null : { Strategy: data.strategy },
-      none: "The default strategy",
+      none: t("field.train.strategy.none"),
       options: Object.keys(strategies).map((key) => ({ Strategy: Number(key) })),
       optional: true,
       set: (subject) =>
@@ -303,9 +309,9 @@ function trainFields(id: TrainID, session: Session): Field[] {
     },
     {
       kind: "reference",
-      label: "Home",
+      label: t("field.train.home"),
       value: data.home ? { Block: data.home.block } : null,
-      none: "Not on the layout",
+      none: t("field.train.home.none"),
       options: [],
       pick: homePick(id, data, session),
       optional: true,
@@ -321,16 +327,18 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
   const without = (block: BlockID) =>
     Object.fromEntries(Object.entries(data.blocks).filter(([key]) => key !== block));
   return [
-    text("Name", data.name, (name) => setDestination(id, { ...data, name: name.trim() })),
+    text(t("field.name"), data.name, (name) =>
+      setDestination(id, { ...data, name: name.trim() }),
+    ),
     {
       kind: "list",
-      label: "Blocks",
+      label: t("field.destination.blocks"),
       rows: Object.entries(data.blocks).map(([block, heading]) => ({
         key: block,
         fields: [
           {
             kind: "reference",
-            label: "",
+            label: NO_TEXT,
             value: { Block: block },
             options: [],
             optional: false,
@@ -338,7 +346,7 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
           },
           {
             kind: "choice",
-            label: "",
+            label: NO_TEXT,
             value: heading ?? "Any",
             options: WAYS,
             set: (way) =>
@@ -349,12 +357,12 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
       })),
       add: {
         kind: "reference",
-        label: "Add a block",
+        label: t("field.destination.blocks.add"),
         value: null,
         options: [],
         optional: false,
         pick: blockPick(
-          "Choose a block, or the marker a train's sensor stops on there",
+          t("field.destination.blocks.add.prompt"),
           session,
           (block, heading) =>
             data.blocks[block] === heading ? null : set({ ...data.blocks, [block]: heading }),
@@ -381,37 +389,41 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
   };
   const all = Object.keys(destinations).map(Number);
   return [
-    text("Name", data.name, (name) => setStrategy(id, { ...data, name: name.trim() })),
+    text(t("field.name"), data.name, (name) =>
+      setStrategy(id, { ...data, name: name.trim() }),
+    ),
     {
       kind: "choice",
-      label: "Kind",
+      label: t("field.strategy.kind"),
       value: now.kind,
       options: [
-        { value: "Schedule", label: "Schedule: in order" },
-        { value: "Random", label: "Random: any of them" },
+        { value: "Schedule", label: t("field.strategy.kind.schedule") },
+        { value: "Random", label: t("field.strategy.kind.random") },
       ],
       set: (kind) => set({ kind: kind as PolicyParts["kind"] }),
     },
-    text("Dwell in seconds", seconds(now.dwell), (value) => {
+    text(t("field.strategy.dwell"), seconds(now.dwell), (value) => {
       const dwell = duration(value);
       return dwell && set({ dwell });
     }),
     ...(scheduled
       ? []
       : [
-          text("Seed", String(now.seed), (value) =>
+          text(t("field.strategy.seed"), String(now.seed), (value) =>
             /^\d+$/.test(value.trim()) ? set({ seed: Number(value) }) : null,
           ),
         ]),
     {
       kind: "list",
-      label: scheduled ? "Stops" : "Destinations",
+      label: scheduled
+        ? t("field.strategy.stops")
+        : t("field.strategy.destinations"),
       rows: stops.map((stop, at) => ({
         key: `${at}:${stop}`,
         fields: [
           {
             kind: "reference",
-            label: "",
+            label: NO_TEXT,
             value: { Destination: stop },
             options: [],
             optional: false,
@@ -425,7 +437,9 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
       })),
       add: {
         kind: "reference",
-        label: scheduled ? "Add a stop" : "Add a destination",
+        label: scheduled
+          ? t("field.strategy.stops.add")
+          : t("field.strategy.destinations.add"),
         value: null,
         // A schedule may stop at a destination again; a set holds it once.
         options: all
@@ -444,13 +458,14 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
 /** The description of every kind of subject. */
 export const descriptions: Record<SubjectKind, Description> = {
   Track: {
-    name: "track",
-    plural: "tracks",
-    title: (subject) => ("Track" in subject ? `Track ${subject.Track}` : ""),
+    name: t("kind.track"),
+    plural: t("kind.tracks"),
+    title: (subject) =>
+      "Track" in subject ? t("title.track", subject.Track) : NO_TEXT,
     remove: {
       id: "track.delete",
       mode: "edit",
-      label: (ctx) => `Delete ${count(tracks(ctx).length, "track")}`,
+      label: (ctx) => t("action.track.delete", tracks(ctx).length),
       shortcut: "Delete",
       run: (ctx) => {
         const removed = tracks(ctx);
@@ -459,18 +474,18 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
   },
   Block: {
-    name: "block",
-    plural: "blocks",
+    name: t("kind.block"),
+    plural: t("kind.blocks"),
     title: (subject, session) => {
-      if (!("Block" in subject)) return "";
+      if (!("Block" in subject)) return NO_TEXT;
       const name = session.definitions().blocks[subject.Block]?.name;
-      return name ? `Block ${name}` : `Block ${subject.Block}`;
+      return t("title.block", name || subject.Block);
     },
     fields: (subject, session) =>
       "Block" in subject ? blockFields(subject.Block, session) : [],
     create: {
       id: "block.add",
-      label: "Add block",
+      label: t("action.block.add"),
       mode: "edit",
       run: ({ context }) =>
         context?.section
@@ -484,7 +499,7 @@ export const descriptions: Record<SubjectKind, Description> = {
     remove: {
       id: "block.remove",
       mode: "edit",
-      label: (ctx) => `Remove ${count(blocks(ctx).length, "block")}`,
+      label: (ctx) => t("action.block.remove", blocks(ctx).length),
       shortcut: "Delete",
       run: (ctx) => {
         const removed = blocks(ctx);
@@ -495,16 +510,17 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
   },
   Marker: {
-    name: "marker",
-    plural: "markers",
-    title: (subject) => ("Marker" in subject ? `Marker on ${subject.Marker}` : ""),
+    name: t("kind.marker"),
+    plural: t("kind.markers"),
+    title: (subject) =>
+      "Marker" in subject ? t("title.marker", subject.Marker) : NO_TEXT,
     fields: (subject, session) =>
       "Marker" in subject ? markerFields(subject.Marker, session) : [],
     create: {
       // The one track the selection covers takes a marker, if it has none.
       id: "marker.add",
       mode: "edit",
-      label: "Add marker",
+      label: t("action.marker.add"),
       run: (ctx) => {
         const [track, ...more] = tracks(ctx);
         if (track === undefined || more.length) return null;
@@ -516,7 +532,7 @@ export const descriptions: Record<SubjectKind, Description> = {
     remove: {
       id: "marker.remove",
       mode: "edit",
-      label: (ctx) => `Remove ${count(markers(ctx).length, "marker")}`,
+      label: (ctx) => t("action.marker.remove", markers(ctx).length),
       shortcut: "Delete",
       run: (ctx) => {
         const removed = markers(ctx);
@@ -527,18 +543,18 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
   },
   Connection: {
-    name: "portal",
-    plural: "portals",
+    name: t("kind.portal"),
+    plural: t("kind.portals"),
     title: (subject) => {
-      if (!("Connection" in subject)) return "";
+      if (!("Connection" in subject)) return NO_TEXT;
       const { track_a, track_b } = subject.Connection;
-      return `Portal ${track_a.track} to ${track_b.track}`;
+      return t("title.portal", track_a.track, track_b.track);
     },
     create: {
       // An open end leads on to another, wherever that lies.
       id: "portal.add",
       mode: "edit",
-      label: "Add portal",
+      label: t("action.portal.add"),
       run: (ctx) => {
         const from = only(ctx, (subject) =>
           "OpenEnd" in subject ? subject.OpenEnd : null,
@@ -546,7 +562,7 @@ export const descriptions: Record<SubjectKind, Description> = {
         if (!from) return null;
         return {
           pick: {
-            prompt: "Choose the open end the portal leads to",
+            prompt: t("action.portal.add.prompt"),
             kinds: ["OpenEnd"],
             next: (handle) => {
               if (!("OpenEnd" in handle) || handle.OpenEnd.track === from.track) {
@@ -564,7 +580,7 @@ export const descriptions: Record<SubjectKind, Description> = {
     remove: {
       id: "portal.remove",
       mode: "edit",
-      label: "Remove portal",
+      label: t("action.portal.remove"),
       shortcut: "Delete",
       run: (ctx) => {
         const removed = portals(ctx);
@@ -575,38 +591,40 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
   },
   Switch: {
-    name: "switch",
-    plural: "switches",
-    title: (subject) => ("Switch" in subject ? `Switch ${subject.Switch}` : ""),
+    name: t("kind.switch"),
+    plural: t("kind.switches"),
+    title: (subject) =>
+      "Switch" in subject ? t("title.switch", subject.Switch) : NO_TEXT,
   },
   OpenEnd: {
-    name: "open end",
-    plural: "open ends",
+    name: t("kind.open_end"),
+    plural: t("kind.open_ends"),
     title: (subject) =>
-      "OpenEnd" in subject ? `Open end of ${subject.OpenEnd.track}` : "",
+      "OpenEnd" in subject ? t("title.open_end", subject.OpenEnd.track) : NO_TEXT,
   },
   Train: {
-    name: "train",
-    plural: "trains",
-    title: (subject, session) =>
-      "Train" in subject
-        ? (session.trains().get(subject.Train)?.name ?? `Train ${subject.Train}`)
-        : "",
+    name: t("kind.train"),
+    plural: t("kind.trains"),
+    title: (subject, session) => {
+      if (!("Train" in subject)) return NO_TEXT;
+      const name = session.trains().get(subject.Train)?.name;
+      return name === undefined ? t("title.train", subject.Train) : verbatim(name);
+    },
     fields: (subject, session) =>
       "Train" in subject ? trainFields(subject.Train, session) : [],
     marks: (subject, session) =>
       "Train" in subject && !session.trains().get(subject.Train)?.home
-        ? ["not placed"]
+        ? [t("train.mark.not_placed")]
         : [],
     listed: (session) => [...session.trains().keys()].map((id) => ({ Train: id })),
     create: {
       // A train that is not on the layout yet: its home puts it there.
       id: "train.add",
-      label: "New train",
+      label: t("action.train.add"),
       run: ({ session }) => {
         const { trains } = session.definitions();
         const id = fresh(trains);
-        const name = `Train ${Object.keys(trains).length + 1}`;
+        const name = given("train.new_name", Object.keys(trains).length + 1);
         return {
           command: setTrain(id, { name, strategy: null, home: null }),
           select: () => ({ Subject: { Train: id } }),
@@ -615,7 +633,7 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
     remove: {
       id: "train.remove",
-      label: "Remove train",
+      label: t("action.train.remove"),
       shortcut: "Delete",
       run: (ctx) => {
         const [id] = train(ctx) ?? [];
@@ -624,12 +642,12 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
   },
   Destination: {
-    name: "destination",
-    plural: "destinations",
+    name: t("kind.destination"),
+    plural: t("kind.destinations"),
     title: (subject, session) => {
-      if (!("Destination" in subject)) return "";
+      if (!("Destination" in subject)) return NO_TEXT;
       const name = session.definitions().destinations[subject.Destination]?.name;
-      return name || `Destination ${subject.Destination}`;
+      return name ? verbatim(name) : t("title.destination", subject.Destination);
     },
     fields: (subject, session) =>
       "Destination" in subject ? destinationFields(subject.Destination, session) : [],
@@ -640,12 +658,12 @@ export const descriptions: Record<SubjectKind, Description> = {
     create: {
       // A destination names at least one block: it begins with one chosen.
       id: "destination.add",
-      label: "New destination",
+      label: t("action.destination.add"),
       run: ({ session }) => {
         const id = fresh(session.definitions().destinations);
         return {
           pick: blockPick(
-            "Choose the destination's block, or the marker a train's sensor stops on there",
+            t("action.destination.add.prompt"),
             session,
             (block, heading) =>
               setDestination(id, { name: "", blocks: { [block]: heading } }),
@@ -656,7 +674,7 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
     remove: {
       id: "destination.remove",
-      label: "Remove destination",
+      label: t("action.destination.remove"),
       shortcut: "Delete",
       run: (ctx) => {
         const id = only(ctx, (subject) =>
@@ -667,19 +685,19 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
   },
   Strategy: {
-    name: "strategy",
-    plural: "strategies",
+    name: t("kind.strategy"),
+    plural: t("kind.strategies"),
     title: (subject, session) => {
-      if (!("Strategy" in subject)) return "";
+      if (!("Strategy" in subject)) return NO_TEXT;
       const name = session.definitions().strategies[subject.Strategy]?.name;
-      return name || `Strategy ${subject.Strategy}`;
+      return name ? verbatim(name) : t("title.strategy", subject.Strategy);
     },
     fields: (subject, session) =>
       "Strategy" in subject ? strategyFields(subject.Strategy, session) : [],
     marks: (subject, session) =>
       "Strategy" in subject &&
       session.definitions().default_strategy === subject.Strategy
-        ? ["default"]
+        ? [t("strategy.mark.default")]
         : [],
     listed: (session) =>
       Object.keys(session.definitions().strategies).map((id) => ({
@@ -687,7 +705,7 @@ export const descriptions: Record<SubjectKind, Description> = {
       })),
     create: {
       id: "strategy.add",
-      label: "New strategy",
+      label: t("action.strategy.add"),
       run: ({ session }) => {
         const id = fresh(session.definitions().strategies);
         const dwell = { secs: 5, nanos: 0 };
@@ -702,7 +720,7 @@ export const descriptions: Record<SubjectKind, Description> = {
     },
     remove: {
       id: "strategy.remove",
-      label: "Remove strategy",
+      label: t("action.strategy.remove"),
       shortcut: "Delete",
       run: (ctx) => {
         const id = only(ctx, (subject) =>
@@ -719,7 +737,7 @@ export const strategy = (ctx: ActionContext): StrategyID | null =>
   only(ctx, (subject) => ("Strategy" in subject ? subject.Strategy : null));
 
 /** What a subject is called in a panel. */
-export function titleOf(subject: Subject, session: Session): string {
+export function titleOf(subject: Subject, session: Session): Text {
   const kind = Object.keys(subject)[0] as SubjectKind;
   return descriptions[kind].title(subject, session);
 }

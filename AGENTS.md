@@ -13,6 +13,23 @@ Tools come from the dev shell: `nix develop -c cargo test`. The docs are
 linted with `nix develop -c markdownlint-cli2`.
 
 <!-- driftless v6 -->
+## User-facing text
+
+Every piece of text the web UI shows is an entry in
+`web/src/text-entries.ts`, read with `t(key, …)` from `web/src/text.ts`.
+Write no text where it is used: the `Text` type and `npm --prefix web run
+check` reject it.
+
+The developer reviews every entry, and signs one off by removing its
+`placeholder: true`.
+
+- Give every entry you add `placeholder: true`, and put it back on an entry
+  whose text you change.
+- Never remove `placeholder` yourself.
+- Keep an entry's `where` true when you move what shows it.
+
+Opening the UI with `?text` shows placeholders in ⟦brackets⟧.
+
 ## Docs & Decisions (driftless)
 
 This project uses the driftless artifact types — overview in the

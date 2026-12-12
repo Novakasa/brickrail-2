@@ -4,6 +4,7 @@ import {
   emptyLayout,
 } from "./wasm/brickrail_wasm";
 import { browserStorage, LayoutStore } from "./store";
+import { given, t } from "./text";
 import type {
   Input,
   Listing,
@@ -71,7 +72,7 @@ export interface Host {
   importLayout(name: string, document: string): Promise<Result<string, string>>;
 }
 
-const CONTROL_RUNS = "Not while control runs";
+const CONTROL_RUNS = t("reason.control_runs");
 const ok = { Ok: null };
 const NAME_LENGTH = 80;
 
@@ -119,7 +120,7 @@ export class BrowserHost implements Host {
   }
 
   async rename(name: string, to: string): Promise<Result<null, string>> {
-    if (!this.store.has(name)) return { Err: `There is no layout "${name}"` };
+    if (!this.store.has(name)) return { Err: t("layouts.error.missing", name) };
     const named = this.newName(to);
     if ("Err" in named) return named;
     this.store.rename(name, named.Ok);
@@ -128,7 +129,7 @@ export class BrowserHost implements Host {
   }
 
   async remove(name: string): Promise<Result<null, string>> {
-    if (!this.store.has(name)) return { Err: `There is no layout "${name}"` };
+    if (!this.store.has(name)) return { Err: t("layouts.error.missing", name) };
     if (name !== this.name) {
       this.store.remove(name);
       return ok;
@@ -162,7 +163,7 @@ export class BrowserHost implements Host {
 
   async exportLayout(name: string): Promise<Result<string, string>> {
     const stored = this.store.read(name);
-    return stored ? { Ok: stored.layout } : { Err: `There is no layout "${name}"` };
+    return stored ? { Ok: stored.layout } : { Err: t("layouts.error.missing", name) };
   }
 
   async importLayout(
@@ -172,9 +173,9 @@ export class BrowserHost implements Host {
     try {
       checkLayout(document);
     } catch (error) {
-      return { Err: `The file was not imported: ${String(error)}` };
+      return { Err: t("layouts.error.not_imported", String(error)) };
     }
-    const wanted = name.trim().slice(0, NAME_LENGTH) || "Imported";
+    const wanted = name.trim().slice(0, NAME_LENGTH) || given("layouts.name.imported");
     const free = this.store.freeName(wanted);
     this.store.create(free, document);
     return { Ok: free };
@@ -183,10 +184,10 @@ export class BrowserHost implements Host {
   /** `name` as a new layout may be called, or why it may not. */
   private newName(name: string): Result<string, string> {
     const trimmed = name.trim();
-    if (trimmed === "") return { Err: "A layout needs a name" };
-    if (trimmed.length > NAME_LENGTH) return { Err: "That name is too long" };
+    if (trimmed === "") return { Err: t("layouts.error.unnamed") };
+    if (trimmed.length > NAME_LENGTH) return { Err: t("layouts.error.long_name") };
     if (this.store.has(trimmed)) {
-      return { Err: `There is a layout "${trimmed}" already` };
+      return { Err: t("layouts.error.taken", trimmed) };
     }
     return { Ok: trimmed };
   }
@@ -206,7 +207,7 @@ export class BrowserHost implements Host {
         console.error(`the layout "${name}" was not opened`, opened.Err);
       }
     }
-    const name = this.store.freeName("Untitled");
+    const name = this.store.freeName(given("layouts.name.untitled"));
     this.store.create(name, emptyLayout());
     const opened = this.openNamed(name);
     if ("Err" in opened) throw new Error(opened.Err);
@@ -216,7 +217,7 @@ export class BrowserHost implements Host {
   /** Puts a session on a layout of the store in place of the one held. */
   private openNamed(name: string): Result<Opened, string> {
     const stored = this.store.read(name);
-    if (!stored) return { Err: `There is no layout "${name}"` };
+    if (!stored) return { Err: t("layouts.error.missing", name) };
     let session: CoreSession;
     try {
       session = new CoreSession(
@@ -225,7 +226,7 @@ export class BrowserHost implements Host {
         stored.unsaved,
       );
     } catch (error) {
-      return { Err: `"${name}" was not opened: ${String(error)}` };
+      return { Err: t("layouts.error.not_opened", name, String(error)) };
     }
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;

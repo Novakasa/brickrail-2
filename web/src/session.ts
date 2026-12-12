@@ -6,6 +6,7 @@ import {
   strokeGuides,
 } from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
+import { t } from "./text";
 import type {
   ControlCommand,
   ControlView,
@@ -40,7 +41,7 @@ import type {
 } from "./types";
 
 /** Why a change to the track is not to be had while control runs. */
-const CONTROL_RUNS: Rejection = "Not while control runs";
+const CONTROL_RUNS: Rejection = t("reason.control_runs");
 
 /**
  * The UI's side of a connection to a host: a layout mirror and, in control

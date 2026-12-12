@@ -4,6 +4,7 @@ import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
 import { same, subjectKind, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
 import { descriptions, titleOf, type Field, type Row } from "./subjects";
+import { t, type Text } from "./text";
 import type {
   LayoutCommand,
   Listing,
@@ -15,25 +16,27 @@ import type {
 
 type Props = { session: Session; interaction: Interaction };
 
-const count = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
+/** So many of a kind of subject. */
+const count = (n: number, kind: SubjectKind) =>
+  t("count", n, descriptions[kind].name, descriptions[kind].plural);
 
 /** What a train is doing, as control state has it. */
-function doing(train: TrainControl, session: Session): string {
+function doing(train: TrainControl, session: Session): Text {
   const block = (id: string) => titleOf({ Block: id }, session);
-  const to = train.destination?.map(block).join(" or ");
-  if (train.driving) return to ? `Driving to ${to}` : "Driving its last leg";
-  const at = `Standing in ${block(train.position.block)}`;
-  if (to) return `${at}, waiting for the way to ${to}`;
-  if (train.dwells_until !== null) return `${at}, dwelling`;
-  return at;
+  const to = train.destination && t("train.either", train.destination.map(block));
+  if (train.driving) return to ? t("train.driving_to", to) : t("train.driving_last_leg");
+  const at = block(train.position.block);
+  if (to) return t("train.standing_waiting", at, to);
+  if (train.dwells_until !== null) return t("train.standing_dwelling", at);
+  return t("train.standing", at);
 }
 
 /** A notice in words. */
-function wording(notice: Notice, session: Session): string {
+function wording(notice: Notice, session: Session): Text {
   const { train, block } = notice.Displaced;
   const name = titleOf({ Train: train }, session);
   const where = titleOf({ Block: block.block }, session);
-  return `${name} was put in ${where}: its own block was taken. Check where it stands.`;
+  return t("notice.displaced", name, where);
 }
 
 /**
@@ -71,7 +74,7 @@ function Link({
   interaction,
 }: {
   subjects: Subject[];
-  label: string;
+  label: Text;
   interaction: Interaction;
 }) {
   const [first] = subjects;
@@ -95,10 +98,13 @@ function Link({
  * Commits a field's new value: sends its command, unless the value is none
  * or the editor would reject it. Answers why it was not committed, or `null`.
  */
-function commit({ session, interaction }: Props, command: LayoutCommand | null) {
-  if (!command) return "Not a value it can take";
+function commit(
+  { session, interaction }: Props,
+  command: LayoutCommand | null,
+): Text | null {
+  if (!command) return t("field.invalid");
   const rejected = session.check(command);
-  if (rejected) return `Rejected: ${JSON.stringify(rejected)}`;
+  if (rejected) return t("reason.rejected", JSON.stringify(rejected));
   void interaction.perform({ command });
   return null;
 }
@@ -114,12 +120,12 @@ function CommandButton({
   title,
   session,
   interaction,
-}: Props & { command: LayoutCommand; label: string; title: string }) {
+}: Props & { command: LayoutCommand; label: Text; title: Text }) {
   const rejected = session.check(command);
   return (
     <button
       disabled={rejected !== null}
-      title={rejected ? `Rejected: ${JSON.stringify(rejected)}` : title}
+      title={rejected ? t("reason.rejected", JSON.stringify(rejected)) : title}
       aria-label={title}
       onPointerEnter={() => rejected === null && session.setPreview(command)}
       onPointerLeave={() => session.setPreview(null)}
@@ -132,7 +138,7 @@ function CommandButton({
 
 function TextField({ field, ...props }: Props & { field: Field & { kind: "text" } }) {
   const [value, setValue] = useState(field.value);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Text | null>(null);
   const done = () => {
     if (value === field.value) return setProblem(null);
     setProblem(commit(props, field.set(value)));
@@ -159,7 +165,7 @@ function TextField({ field, ...props }: Props & { field: Field & { kind: "text" 
 }
 
 function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choice" } }) {
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Text | null>(null);
   return (
     <>
       <select
@@ -187,7 +193,7 @@ function ReferenceField({
   ...props
 }: Props & { field: Field & { kind: "reference" } }) {
   const { session, interaction } = props;
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Text | null>(null);
   const cleared = field.optional && field.value ? field.set(null) : null;
   return (
     <>
@@ -209,7 +215,7 @@ function ReferenceField({
           }
         >
           <option value="" disabled>
-            {field.value ? "Change…" : "Choose…"}
+            {field.value ? t("field.reference.change") : t("field.reference.choose")}
           </option>
           {field.options.map((subject, at) => (
             <option key={at} value={at}>
@@ -220,10 +226,17 @@ function ReferenceField({
       )}
       {field.pick && (
         <button onClick={() => void interaction.perform({ pick: field.pick! })}>
-          Pick on the layout
+          {t("field.reference.pick")}
         </button>
       )}
-      {cleared && <CommandButton {...props} command={cleared} label="Clear" title="Clear" />}
+      {cleared && (
+        <CommandButton
+          {...props}
+          command={cleared}
+          label={t("field.reference.clear")}
+          title={t("field.reference.clear")}
+        />
+      )}
       {problem !== null && <span className="problem">{problem}</span>}
     </>
   );
@@ -235,10 +248,29 @@ function ListRow({ row, ...props }: Props & { row: Row }) {
       {row.fields.map((field, at) => (
         <FieldControl key={at} field={field} {...props} />
       ))}
-      {row.up && <CommandButton {...props} command={row.up} label="↑" title="Earlier" />}
-      {row.down && <CommandButton {...props} command={row.down} label="↓" title="Later" />}
+      {row.up && (
+        <CommandButton
+          {...props}
+          command={row.up}
+          label={t("row.up.symbol")}
+          title={t("row.up")}
+        />
+      )}
+      {row.down && (
+        <CommandButton
+          {...props}
+          command={row.down}
+          label={t("row.down.symbol")}
+          title={t("row.down")}
+        />
+      )}
       {row.remove && (
-        <CommandButton {...props} command={row.remove} label="✕" title="Take out" />
+        <CommandButton
+          {...props}
+          command={row.remove}
+          label={t("row.remove.symbol")}
+          title={t("row.remove")}
+        />
       )}
     </div>
   );
@@ -353,7 +385,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       <aside id="inspector">
         <div className="prompt">
           <p>{prompt}</p>
-          <button onClick={() => interaction.cancelRequest()}>Cancel</button>
+          <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
         </div>
       </aside>
     );
@@ -361,12 +393,12 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
   const title =
     "Subject" in selection
       ? titleOf(selection.Subject, session)
-      : count(selection.Tracks.length, "track");
+      : count(selection.Tracks.length, "Track");
   // What a set of tracks covers beside the tracks themselves.
   const also = (["Block", "Marker", "Switch"] as SubjectKind[])
     .map((kind) => {
       const n = context.covered.filter((e) => subjectKind(e) === kind).length;
-      return n ? count(n, descriptions[kind].name) : null;
+      return n ? count(n, kind) : null;
     })
     .filter((line) => line !== null);
   const relatedTracks = context.related.filter((e) => "Track" in e);
@@ -386,7 +418,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       </h2>
       {train && <p className="covers">{doing(train, session)}</p>}
       {"Tracks" in selection && also.length > 0 && (
-        <p className="covers">with {also.join(", ")}</p>
+        <p className="covers">{t("inspector.covers", also)}</p>
       )}
       {"Subject" in selection && (
         <Fields subject={selection.Subject} session={session} interaction={interaction} />
@@ -394,7 +426,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       {prompt ? (
         <div className="prompt">
           <p>{prompt}</p>
-          <button onClick={() => interaction.cancelRequest()}>Cancel</button>
+          <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
         </div>
       ) : (
         <div className="actions">
@@ -410,12 +442,12 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       )}
       {context.related.length > 0 && (
         <>
-          <h3>Related</h3>
+          <h3>{t("inspector.related")}</h3>
           <div className="related">
             {collapsed && (
               <Link
                 subjects={relatedTracks}
-                label={count(relatedTracks.length, "track")}
+                label={count(relatedTracks.length, "Track")}
                 interaction={interaction}
               />
             )}
@@ -468,17 +500,17 @@ function LayoutMenu({ session }: { session: Session }) {
     else void refresh();
   };
   const add = async () => {
-    const name = prompt("Name of the new layout");
+    const name = prompt(t("layouts.new.ask"));
     if (name === null) return;
     const created = await run(store.create(name));
     if (created !== null && !session.inControl) await run(store.open(created));
   };
   const rename = async (name: string) => {
-    const to = prompt("New name", name);
+    const to = prompt(t("layouts.rename.ask"), name);
     if (to !== null && to.trim() !== name) await run(store.rename(name, to));
   };
   const remove = async (name: string) => {
-    if (confirm(`Delete the layout "${name}" for good?`)) await run(store.remove(name));
+    if (confirm(t("layouts.delete.confirm", name))) await run(store.remove(name));
   };
   const exported = async (name: string) => {
     const document = await run(store.exportLayout(name));
@@ -491,7 +523,11 @@ function LayoutMenu({ session }: { session: Session }) {
   };
   return (
     <>
-      <button onClick={toggle} aria-expanded={listing !== null} title="Layouts">
+      <button
+        onClick={toggle}
+        aria-expanded={listing !== null}
+        title={t("layouts.title")}
+      >
         {session.name}
         <span style={{ visibility: session.dirty ? "visible" : "hidden" }}> •</span> ▾
       </button>
@@ -505,26 +541,28 @@ function LayoutMenu({ session }: { session: Session }) {
                 disabled={session.inControl && name !== listing.open}
                 title={
                   session.inControl && name !== listing.open
-                    ? "Not while control runs"
+                    ? t("reason.control_runs")
                     : ""
                 }
                 onClick={() => void run(store.open(name))}
               >
                 {name}
               </button>
-              <button onClick={() => void rename(name)}>Rename</button>
-              <button onClick={() => void exported(name)}>Export</button>
+              <button onClick={() => void rename(name)}>{t("layouts.rename")}</button>
+              <button onClick={() => void exported(name)}>{t("layouts.export")}</button>
               <button
                 disabled={session.inControl && name === listing.open}
                 onClick={() => void remove(name)}
               >
-                Delete
+                {t("layouts.delete")}
               </button>
             </div>
           ))}
           <div className="layout">
-            <button onClick={() => void add()}>New</button>
-            <button onClick={() => file.current?.click()}>Import…</button>
+            <button onClick={() => void add()}>{t("layouts.new")}</button>
+            <button onClick={() => file.current?.click()}>
+              {t("layouts.import")}
+            </button>
             <input
               ref={file}
               type="file"
@@ -576,7 +614,9 @@ function Panels({ session, interaction }: Props) {
           </div>
         ))}
         {session.rejection !== null && (
-          <span id="status">Rejected: {JSON.stringify(session.rejection)}</span>
+          <span id="status">
+            {t("reason.rejected", JSON.stringify(session.rejection))}
+          </span>
         )}
       </div>
       {(session.controlView()?.notices.length ?? 0) > 0 && (
@@ -591,7 +631,7 @@ function Panels({ session, interaction }: Props) {
                   })
                 }
               >
-                Dismiss
+                {t("notice.dismiss")}
               </button>
             </p>
           ))}

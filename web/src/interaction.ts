@@ -1,4 +1,5 @@
 import type { Session } from "./session";
+import { t, type Text } from "./text";
 import { DrawTool, PlaceTool, RequestTool, SelectTool } from "./tools";
 import type {
   CellID,
@@ -119,8 +120,6 @@ export interface Tool {
 /** Pan moves the view, not the layout, and is no tool with gestures of its own. */
 export type ToolName = "Select" | "Draw" | "Pan";
 
-const REVERT = "Discard every change since the layout was last saved?";
-
 /** What an action does. */
 export type Effect =
   | {
@@ -142,7 +141,7 @@ export type Effect =
 
 /** An action asking for one more choice on the canvas. */
 export type PickRequest = {
-  prompt: string;
+  prompt: Text;
   /** The kinds of canvas handle it takes. */
   kinds: Kind[];
   /** The action's next effect with the chosen handle, or `null` for none. */
@@ -160,7 +159,7 @@ export type PickRequest = {
  * where it is the pointer carries what the action moves.
  */
 export type PlaceRequest = {
-  prompt: string;
+  prompt: Text;
   /**
    * Where what the action moves can be held: the pointer takes it by the
    * nearest of these, so it comes to the pointer from however far off.
@@ -180,7 +179,7 @@ export class Interaction {
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
   /** Asks the user before something that cannot be taken back. */
-  confirm: (question: string) => boolean | Promise<boolean> = () => true;
+  confirm: (question: Text) => boolean | Promise<boolean> = () => true;
 
   private selected: Selection | null = null;
   private cached: { key: string; context: SelectionContext | null } | null =
@@ -188,7 +187,7 @@ export class Interaction {
   /** The subjects a panel's control stands for, while it is pointed at. */
   private pointedAt: Subject[] = [];
   private request: {
-    prompt: string;
+    prompt: Text;
     candidates: Handle[];
     tool: Tool;
   } | null = null;
@@ -243,7 +242,7 @@ export class Interaction {
   }
 
   /** The prompt of the pick request that stands, if one does. */
-  prompt(): string | null {
+  prompt(): Text | null {
     return this.request?.prompt ?? null;
   }
 
@@ -292,7 +291,9 @@ export class Interaction {
       await this.session.setControl(effect.mode === "control");
     } else if ("store" in effect) {
       if (effect.store === "save") await this.session.save();
-      else if (await this.confirm(REVERT)) await this.session.revert();
+      else if (await this.confirm(t("action.layout.revert.confirm"))) {
+        await this.session.revert();
+      }
     } else if ("tool" in effect) {
       this.setTool(effect.tool);
     } else if ("pick" in effect) {

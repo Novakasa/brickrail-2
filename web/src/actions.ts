@@ -17,6 +17,7 @@ import {
   train,
   tracks,
 } from "./subjects";
+import { given, t, type Text } from "./text";
 import type {
   BlockID,
   Destination,
@@ -45,7 +46,7 @@ export type ActionContext = {
  */
 export type Action = {
   id: string;
-  label: string | ((ctx: ActionContext) => string);
+  label: Text | ((ctx: ActionContext) => Text);
   /** A key that runs it, as `KeyboardEvent.key`, with `Mod+` and `Shift+`. */
   shortcut?: string;
   /**
@@ -62,7 +63,7 @@ export type Action = {
   /** Whether a control for it shows as pressed. */
   pressed?: (ctx: ActionContext) => boolean;
   /** Why it cannot be had just now though it applies, or `null`. */
-  disabled?: (ctx: ActionContext) => string | null;
+  disabled?: (ctx: ActionContext) => Text | null;
   run(ctx: ActionContext): Effect | null;
 };
 
@@ -73,11 +74,11 @@ export type BarGroup = (typeof BAR_GROUPS)[number];
 /** An action as a context offers it. */
 export type Offer = {
   action: Action;
-  label: string;
+  label: Text;
   effect: Effect;
   pressed: boolean;
   /** Why it is offered disabled, or `null`. */
-  reason: string | null;
+  reason: Text | null;
 };
 
 /** The one train the selection covers, as control state has it. */
@@ -150,7 +151,7 @@ export function putAt(session: Session, handle: Handle): LogicalBlockID | null {
  * the table, not to the layout. Where it stands already is nowhere to put it.
  */
 const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
-  prompt: `Choose the marker ${train.name}'s sensor is on`,
+  prompt: t("action.train.relocate.prompt", train.name),
   carries: { train: train.id, by: "Symbol" },
   kinds: ["Marker"],
   next: (handle) => {
@@ -170,7 +171,7 @@ const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
  * sensor past that marker. Where a standing train is already is nowhere to send it.
  */
 const sendPick = (train: TrainControl, session: Session): PickRequest => ({
-  prompt: `Choose the block ${train.name} drives to, or the marker its sensor stops on`,
+  prompt: t("action.train.send.prompt", train.name),
   carries: { train: train.id, by: "Symbol" },
   kinds: ["Block", "Marker"],
   next: (handle) => {
@@ -220,9 +221,9 @@ export function trainDrag(
   return session.inControl ? sendPick(train, session) : relocatePick(train, session);
 }
 
-const tool = (name: ToolName, shortcut: string): Action => ({
+const tool = (name: ToolName, label: Text, shortcut: string): Action => ({
   id: `tool.${name}`,
-  label: name,
+  label,
   shortcut,
   bar: "tool",
   pressed: ({ interaction }) => interaction.tool === name,
@@ -233,7 +234,7 @@ const tool = (name: ToolName, shortcut: string): Action => ({
 const general: Action[] = [
   {
     id: "mode.edit",
-    label: "Edit",
+    label: t("action.mode.edit"),
     bar: "mode",
     pressed: ({ session }) => !session.inControl,
     run: () => ({ mode: "edit" }),
@@ -242,45 +243,46 @@ const general: Action[] = [
     // Control mode: the simulation moves the trains. It ends only once
     // every train stands.
     id: "mode.control",
-    label: "Control",
+    label: t("action.mode.control"),
     bar: "mode",
     pressed: ({ session }) => session.inControl,
     run: () => ({ mode: "control" }),
   },
-  tool("Select", "v"),
-  tool("Pan", "h"),
-  { ...tool("Draw", "b"), mode: "edit" },
+  tool("Select", t("tool.select"), "v"),
+  tool("Pan", t("tool.pan"), "h"),
+  { ...tool("Draw", t("tool.draw"), "b"), mode: "edit" },
   {
     id: "undo",
-    label: "Undo",
+    label: t("action.undo"),
     shortcut: "Mod+z",
     bar: "history",
-    disabled: ({ session }) => (session.canUndo ? null : "Nothing to undo"),
+    disabled: ({ session }) => (session.canUndo ? null : t("action.undo.nothing")),
     run: () => ({ command: "Undo" }),
   },
   {
     id: "redo",
-    label: "Redo",
+    label: t("action.redo"),
     shortcut: "Mod+Shift+z",
     bar: "history",
-    disabled: ({ session }) => (session.canRedo ? null : "Nothing to redo"),
+    disabled: ({ session }) => (session.canRedo ? null : t("action.redo.nothing")),
     run: () => ({ command: "Redo" }),
   },
   {
     // Saving a layout without unsaved changes does nothing, and the key
     // must not fall through to the browser's own save.
     id: "layout.save",
-    label: "Save",
+    label: t("action.layout.save"),
     shortcut: "Mod+s",
     bar: "layout",
     run: () => ({ store: "save" }),
   },
   {
     id: "layout.revert",
-    label: "Revert",
+    label: t("action.layout.revert"),
     bar: "layout",
     mode: "edit",
-    disabled: ({ session }) => (session.dirty ? null : "No unsaved changes"),
+    disabled: ({ session }) =>
+      session.dirty ? null : t("action.layout.revert.nothing"),
     run: () => ({ store: "revert" }),
   },
   {
@@ -288,7 +290,7 @@ const general: Action[] = [
     // where it covers no track, are carried to another place.
     id: "track.move",
     mode: "edit",
-    label: "Move",
+    label: t("action.track.move"),
     shortcut: "m",
     run: (ctx) => {
       const wholeBlocks = new Set(blocks(ctx));
@@ -303,7 +305,7 @@ const general: Action[] = [
       const held = new Set(moved);
       return {
         place: {
-          prompt: "Move the pointer to where it goes, and press",
+          prompt: t("action.track.move.prompt"),
           holds: ctx.session
             .view()
             .tracks.filter(({ id }) => held.has(id))
@@ -329,7 +331,7 @@ const general: Action[] = [
     // A block that is no train's home takes one: a train that has no home
     // yet, or else a new one.
     id: "train.place",
-    label: "Place train",
+    label: t("action.train.place"),
     run: (ctx) => {
       const [block, ...more] = blocks(ctx);
       const homed = ctx.context?.related.some((subject) => "Train" in subject);
@@ -337,7 +339,7 @@ const general: Action[] = [
       const trains = ctx.session.trains();
       const [id, data] = [...trains].find(([, data]) => !data.home) ?? [
         Math.max(-1, ...trains.keys()) + 1,
-        { name: `Train ${trains.size + 1}`, strategy: null, home: null },
+        { name: given("train.new_name", trains.size + 1), strategy: null, home: null },
       ];
       const home: DirectedBlockID = { block, direction: "Aligned" };
       return {
@@ -351,7 +353,7 @@ const general: Action[] = [
     // way round.
     id: "train.home",
     mode: "edit",
-    label: "Move home",
+    label: t("action.train.home"),
     shortcut: "h",
     run: (ctx) => {
       const [id, data] = train(ctx) ?? [];
@@ -364,7 +366,7 @@ const general: Action[] = [
     // stands is changed, and the layout is not.
     id: "train.relocate",
     mode: "edit",
-    label: "Put on another block",
+    label: t("action.train.relocate"),
     shortcut: "m",
     run: (ctx) => {
       const [id] = train(ctx) ?? [];
@@ -377,7 +379,7 @@ const general: Action[] = [
     // marker to stop its sensor on.
     id: "train.send",
     mode: "control",
-    label: "Send to block or marker",
+    label: t("action.train.send"),
     shortcut: "g",
     run: (ctx) => {
       const train = controlled(ctx);
@@ -388,7 +390,7 @@ const general: Action[] = [
     // The legs already committed are still driven to their end.
     id: "train.halt",
     mode: "control",
-    label: "Clear destination",
+    label: t("action.train.halt"),
     run: (ctx) => {
       const train = controlled(ctx);
       return train?.destination
@@ -400,7 +402,9 @@ const general: Action[] = [
     id: "train.strategy",
     mode: "control",
     label: (ctx) =>
-      controlled(ctx)?.strategy_running ? "Pause strategy" : "Start strategy",
+      controlled(ctx)?.strategy_running
+        ? t("action.train.strategy.pause")
+        : t("action.train.strategy.start"),
     run: (ctx) => {
       const train = controlled(ctx);
       if (!train?.has_strategy) return null;
@@ -415,15 +419,16 @@ const general: Action[] = [
     // A train moved by hand: the simulation is told where it stands now.
     id: "train.put",
     mode: "control",
-    label: "Put on another block",
+    label: t("action.train.relocate"),
     shortcut: "m",
-    disabled: (ctx) => (controlled(ctx)?.driving ? "The train is driving" : null),
+    disabled: (ctx) =>
+      controlled(ctx)?.driving ? t("action.train.relocate.driving") : null,
     run: (ctx) => {
       const train = controlled(ctx);
       if (!train) return null;
       return {
         pick: {
-          prompt: `Choose the marker ${train.name}'s sensor is on`,
+          prompt: t("action.train.relocate.prompt", train.name),
           carries: { train: train.id, by: "Symbol" },
           kinds: ["Marker"],
           next: (handle) => {
@@ -445,10 +450,10 @@ const general: Action[] = [
     // A switch goes on to its next branch.
     id: "switch.throw",
     mode: "control",
-    label: "Throw switch",
+    label: t("action.switch.throw"),
     shortcut: "t",
     disabled: (ctx) =>
-      controlledSwitch(ctx)?.held_by != null ? "A train holds the switch" : null,
+      controlledSwitch(ctx)?.held_by != null ? t("action.switch.throw.held") : null,
     run: (ctx) => {
       const found = controlledSwitch(ctx);
       if (!found) return null;
@@ -464,8 +469,8 @@ const general: Action[] = [
     id: "strategy.default",
     label: (ctx) =>
       ctx.session.definitions().default_strategy === strategy(ctx)
-        ? "Stop being the default"
-        : "Make the default",
+        ? t("action.strategy.default.unset")
+        : t("action.strategy.default.set"),
     run: (ctx) => {
       const id = strategy(ctx);
       if (id === null) return null;
@@ -500,10 +505,10 @@ export function offers(ctx: ActionContext): Offer[] {
       foreign || action.disabled ? null : ctx.interaction.rejection(effect);
     const reason = foreign
       ? mode === "control"
-        ? "Not while control runs"
-        : "Only while control runs"
+        ? t("reason.control_runs")
+        : t("reason.control_only")
       : (action.disabled?.(ctx) ??
-        (rejected ? `Rejected: ${JSON.stringify(rejected)}` : null));
+        (rejected ? t("reason.rejected", JSON.stringify(rejected)) : null));
     const { label } = action;
     return [
       {

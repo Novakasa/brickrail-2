@@ -135,3 +135,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-12 | A random strategy's seed crosses to the web UI as a JSON number, so one above 2^53 would lose digits when the strategy is edited there | Web UI |
 | 2026-12-12 | Hovering a destination or strategy in a panel shows nothing on the canvas, as neither has a canvas handle; whether its blocks should show is open | Web UI |
 | 2026-12-12 | The fields and the per-kind descriptions in `web/src/subjects.ts` need no DOM and could be tested against the wasm core | Web UI |
+| 2026-12-12 | Rejections and store errors in words of their own; they show as the rejection's JSON or the decoder's message | Web UI |
