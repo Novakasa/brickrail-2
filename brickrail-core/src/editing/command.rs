@@ -79,11 +79,15 @@ pub enum LayoutCommand {
         data: Option<Destination>,
     },
     /// Add, change or remove a strategy. A schedule's destinations must
-    /// exist. Removing it unassigns it from every train.
+    /// exist. Removing it unassigns it from every train and as the default.
     SetStrategy {
         strategy: StrategyID,
         data: Option<Strategy>,
     },
+    /// Set the strategy every train without an assignment of its own
+    /// follows, which must exist, or with `None` leave the layout without a
+    /// default.
+    SetDefaultStrategy(Option<StrategyID>),
     /// Commands that apply as a whole or not at all, each seeing the changes
     /// of those before it.
     Batch(Vec<LayoutCommand>),

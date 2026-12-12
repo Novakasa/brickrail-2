@@ -27,15 +27,15 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-09 | The layout holds trains with homes, destinations, strategies and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-12 | The layout holds trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-09 | The layout view, element shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | active | 2026-12-10 | Schedule and random strategies run with dwells; the random draw from every block and past occupied destinations, and the default strategy, are next. | [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-12-12 | Schedule and random strategies run with dwells, the random one drawing from its set or from every block, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
-| Soak runs and generated inputs | deferred | 2026-12-10 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run waits for the random draw from every block, generated inputs for a soak failure. | [testing](design/testing.md) |
+| Soak runs and generated inputs | deferred | 2026-12-12 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run can be built on the random draw from every block, generated inputs wait for a soak failure. | [testing](design/testing.md) |
 
 ### Hosts and UI
 
@@ -134,3 +134,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-10 | A train left standing in a passthrough-only block, by hand or by a lost connection, needs an answer, perhaps a notice | Simulation (leg queue, position, state events) |
 | 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
 | 2026-12-10 | Passive plan, open: which trains are passive (a passive default strategy?), and whether a moved train stays put or drifts back to its home block | Locking and planner |
+| 2026-12-12 | The default strategy has a command and no place in the web UI; it waits for the strategy panel | Web UI |

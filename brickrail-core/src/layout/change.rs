@@ -1,5 +1,6 @@
 //! Layout changes: the primitive changes to one entry of one of the layout's
-//! collections, and the one function that applies them. A layout together
+//! collections or to its default strategy, and the one function that applies
+//! them. A layout together
 //! with `Layout::apply` is a layout mirror. See `docs/design/editing.md`.
 
 use std::collections::BTreeMap;
@@ -101,6 +102,12 @@ pub enum LayoutChange {
     SetTrain(Set<TrainID, TrainData>),
     SetDestination(Set<DestinationID, Destination>),
     SetStrategy(Set<StrategyID, Strategy>),
+    /// The layout's default strategy set from a previous value to a next
+    /// one; `None` is no default.
+    SetDefaultStrategy {
+        from: Option<StrategyID>,
+        to: Option<StrategyID>,
+    },
 }
 
 impl LayoutChange {
@@ -118,7 +125,8 @@ impl LayoutChange {
             | LayoutChange::SetBlock(_) => true,
             LayoutChange::SetTrain(_)
             | LayoutChange::SetDestination(_)
-            | LayoutChange::SetStrategy(_) => false,
+            | LayoutChange::SetStrategy(_)
+            | LayoutChange::SetDefaultStrategy { .. } => false,
         }
     }
 
@@ -135,6 +143,10 @@ impl LayoutChange {
             LayoutChange::SetTrain(set) => LayoutChange::SetTrain(set.inverse()),
             LayoutChange::SetDestination(set) => LayoutChange::SetDestination(set.inverse()),
             LayoutChange::SetStrategy(set) => LayoutChange::SetStrategy(set.inverse()),
+            LayoutChange::SetDefaultStrategy { from, to } => LayoutChange::SetDefaultStrategy {
+                from: *to,
+                to: *from,
+            },
         }
     }
 
@@ -164,6 +176,8 @@ pub enum ApplyError {
     DestinationMismatch(DestinationID),
     /// The strategy entry is not the change's `from`.
     StrategyMismatch(StrategyID),
+    /// The default strategy is not the change's `from`.
+    DefaultStrategyMismatch,
 }
 
 impl Layout {
@@ -199,6 +213,12 @@ impl Layout {
             LayoutChange::SetTrain(set) => self.apply_set(set)?,
             LayoutChange::SetDestination(set) => self.apply_set(set)?,
             LayoutChange::SetStrategy(set) => self.apply_set(set)?,
+            LayoutChange::SetDefaultStrategy { from, to } => {
+                if self.default_strategy != *from {
+                    return Err(ApplyError::DefaultStrategyMismatch);
+                }
+                self.default_strategy = *to;
+            }
         }
         Ok(())
     }

@@ -86,7 +86,7 @@ pub struct TrainControl {
     /// sensor is toward the end of the block it stopped at, or would have.
     /// Empty where the block has no panel.
     pub in_panel: Vec<Point>,
-    /// Whether the layout assigns the train a strategy.
+    /// Whether the train follows a strategy: its own or the layout's default.
     pub has_strategy: bool,
     /// Whether that strategy runs.
     pub strategy_running: bool,
@@ -486,7 +486,7 @@ impl Layout {
                 blocks.dedup();
                 blocks
             }),
-            has_strategy: data.is_some_and(|data| data.strategy.is_some()),
+            has_strategy: data.is_some_and(|data| self.followed_strategy(data).is_some()),
             strategy_running: strategy.is_some_and(|run| run.running),
             dwells_until: strategy.and_then(|run| run.due),
         }

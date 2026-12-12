@@ -47,6 +47,9 @@ pub struct Layout {
     pub trains: BTreeMap<TrainID, TrainData>,
     pub destinations: BTreeMap<DestinationID, Destination>,
     pub strategies: BTreeMap<StrategyID, Strategy>,
+    /// The strategy every train without an assignment of its own follows.
+    #[serde(default)]
+    pub default_strategy: Option<StrategyID>,
 }
 
 /// Why a layout edit was rejected.
@@ -180,6 +183,8 @@ pub enum InvalidLayout {
     DestinationWithoutBlock(DestinationID, BlockID),
     ScheduleWithoutDestination(StrategyID, DestinationID),
     TrainWithoutStrategy(TrainID, StrategyID),
+    /// The default strategy is not a strategy of the layout.
+    DefaultWithoutStrategy(StrategyID),
     TrainWithoutHomeBlock(TrainID, BlockID),
     /// Two trains have their home in the same block.
     HomeShared(TrainID, TrainID, BlockID),
@@ -424,6 +429,11 @@ impl Layout {
                 }
             }
         }
+        if let Some(strategy) = self.default_strategy
+            && !self.strategies.contains_key(&strategy)
+        {
+            return Err(InvalidLayout::DefaultWithoutStrategy(strategy));
+        }
         for (id, train) in &self.trains {
             match self.check_train(*id, train) {
                 Ok(()) => {}
@@ -471,6 +481,12 @@ impl Layout {
             }
         }
         Ok(())
+    }
+
+    /// The strategy a train follows: the one assigned to it, or else the
+    /// layout's default.
+    pub fn followed_strategy(&self, train: &TrainData) -> Option<StrategyID> {
+        train.strategy.or(self.default_strategy)
     }
 
     /// The train whose home is in `block`, if any.

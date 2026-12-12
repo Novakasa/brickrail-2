@@ -4,6 +4,7 @@
 use brickrail_core::layout::marker::MarkerData;
 use brickrail_core::layout::{InvalidLayout, Layout};
 use brickrail_core::persistent::PersistentState;
+use brickrail_core::primitives::StrategyID;
 use brickrail_core::stored::{
     DecodeError, VERSION, decode_layout, decode_state, encode_layout, encode_state,
 };
@@ -67,6 +68,18 @@ fn an_invalid_layout_is_rejected() {
         Err(DecodeError::Invalid(InvalidLayout::MarkerWithoutTrack(ew(
             50, 50
         ))))
+    );
+}
+
+#[test]
+fn a_default_strategy_the_layout_lacks_is_invalid() {
+    let mut layout = straight_two_blocks().layout;
+    layout.default_strategy = Some(StrategyID(3));
+    assert_eq!(
+        decode_layout(&encode_layout(&layout)),
+        Err(DecodeError::Invalid(InvalidLayout::DefaultWithoutStrategy(
+            StrategyID(3)
+        )))
     );
 }
 

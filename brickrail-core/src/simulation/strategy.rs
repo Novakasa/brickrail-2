@@ -1,4 +1,4 @@
-//! Strategy runtime: whether a train's assigned strategy is running, how far
+//! Strategy runtime: whether the strategy a train follows is running, how far
 //! it has got and when its next destination is due. The strategies
 //! themselves are layout entities (`crate::layout::strategy`); their runtime
 //! is state (`super::state::StrategyState`). See "Strategies" in
@@ -7,8 +7,9 @@
 use super::event::StateEvent;
 use super::state::StrategyState;
 use super::{Output, Simulation};
+use crate::layout::destination::Destination;
 use crate::layout::strategy::{Policy, Strategy};
-use crate::primitives::{DestinationID, TrainID};
+use crate::primitives::{DestinationID, LogicalBlockID, TrainID};
 use crate::time::Time;
 
 /// The `step`-th output of splitmix64 seeded with `seed`: a small
@@ -23,9 +24,11 @@ pub(crate) fn splitmix64(seed: u64, step: u64) -> u64 {
 }
 
 impl Simulation {
-    /// The strategy assigned to a train in the layout.
-    pub(super) fn assigned_strategy(&self, train: TrainID) -> Option<&Strategy> {
-        let id = self.layout.trains.get(&train)?.strategy?;
+    /// The strategy a train follows: the one assigned to it in the layout,
+    /// or else the layout's default.
+    pub(super) fn followed_strategy(&self, train: TrainID) -> Option<&Strategy> {
+        let data = self.layout.trains.get(&train)?;
+        let id = self.layout.followed_strategy(data)?;
         self.layout.strategies.get(&id)
     }
 
@@ -53,10 +56,11 @@ impl Simulation {
     }
 
     /// Makes a train's strategy start afresh, keeping only whether it was
-    /// running. Called when the assignment or the assigned strategy changes.
+    /// running. Called when the train comes to follow another strategy or
+    /// the one it follows is edited.
     pub(super) fn reset_strategy(&mut self, train: TrainID, out: &mut Output) {
         let state = match self.state.strategies.get(&train) {
-            Some(run) if self.assigned_strategy(train).is_some() => Some(StrategyState {
+            Some(run) if self.followed_strategy(train).is_some() => Some(StrategyState {
                 running: run.running,
                 ..StrategyState::default()
             }),
@@ -70,7 +74,7 @@ impl Simulation {
     pub(super) fn strategy_arrived(&mut self, train: TrainID, now: Time, out: &mut Output) {
         let run = self.strategy_state(train);
         if run.running
-            && let Some(strategy) = self.assigned_strategy(train)
+            && let Some(strategy) = self.followed_strategy(train)
         {
             let due = Some(now + strategy.dwell());
             self.set_strategy_state(train, Some(StrategyState { due, ..run }), out);
@@ -117,44 +121,63 @@ impl Simulation {
         let mut run = self.strategy_state(train);
         run.due = None;
         let picked = self
-            .assigned_strategy(train)
+            .followed_strategy(train)
             .and_then(|strategy| match &strategy.policy {
                 Policy::Schedule { destinations, .. } => {
                     if destinations.is_empty() {
                         return None;
                     }
-                    Some(destinations[(run.step as usize) % destinations.len()])
+                    let id = destinations[(run.step as usize) % destinations.len()];
+                    Some((self.layout.destinations.get(&id)?.clone(), Some(id)))
                 }
                 Policy::Random {
                     destinations, seed, ..
                 } => {
-                    let elsewhere: Vec<DestinationID> = destinations
-                        .iter()
-                        .copied()
-                        .filter(|id| {
-                            self.layout
-                                .destinations
-                                .get(id)
-                                .is_some_and(|d| !d.matches(root))
-                        })
-                        .collect();
-                    if elsewhere.is_empty() {
+                    let candidates = self.random_candidates(root, destinations.as_deref());
+                    if candidates.is_empty() {
                         return None;
                     }
-                    let pick = (splitmix64(*seed, run.step) % elsewhere.len() as u64) as usize;
-                    Some(elsewhere[pick])
+                    let pick = (splitmix64(*seed, run.step) % candidates.len() as u64) as usize;
+                    Some(candidates[pick].clone())
                 }
-            })
-            .and_then(|id| Some((self.layout.destinations.get(&id)?.clone(), id)));
+            });
         if picked.is_some() {
             run.step += 1;
         }
         self.set_strategy_state(train, Some(run), out);
         if let Some((destination, source)) = picked
-            && let Some(plan) = self.build_plan(root, destination, Some(source))
+            && let Some(plan) = self.build_plan(root, destination, source)
         {
             self.set_plan(train, Some(plan), out);
             self.check_arrival(train, now, out);
+        }
+    }
+
+    /// What a random strategy may send a train to from `root`: of its own
+    /// set of destinations, or of every block of the layout when it has
+    /// none, those the train does not stand at. Where other trains are is
+    /// no business of a strategy; a stop one of them holds is the planner's
+    /// to wait on.
+    fn random_candidates(
+        &self,
+        root: LogicalBlockID,
+        destinations: Option<&[DestinationID]>,
+    ) -> Vec<(Destination, Option<DestinationID>)> {
+        match destinations {
+            Some(destinations) => destinations
+                .iter()
+                .filter_map(|id| Some((self.layout.destinations.get(id)?, *id)))
+                .filter(|(destination, _)| !destination.matches(root))
+                .map(|(destination, id)| (destination.clone(), Some(id)))
+                .collect(),
+            None => self
+                .layout
+                .blocks
+                .keys()
+                .map(|&block| Destination::block(block))
+                .filter(|destination| !destination.matches(root))
+                .map(|destination| (destination, None))
+                .collect(),
         }
     }
 }

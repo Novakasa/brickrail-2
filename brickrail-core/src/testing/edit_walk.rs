@@ -270,8 +270,9 @@ fn strategy(layout: &Layout, draws: &mut Draws) -> Strategy {
             dwell,
         }
     } else {
+        // A set of its own, or now and then none: every block.
         Policy::Random {
-            destinations,
+            destinations: (!draws.one_in(3)).then_some(destinations),
             dwell,
             seed: draws.next(),
         }
@@ -309,9 +310,18 @@ fn train(layout: &Layout, draws: &mut Draws) -> TrainData {
     }
 }
 
+/// A strategy of the layout, or now and then one it may not have, or none.
+fn default_strategy(layout: &Layout, draws: &mut Draws) -> Option<StrategyID> {
+    match draws.below(4) {
+        0 => None,
+        1 => Some(StrategyID(draws.id())),
+        _ => draws.pick(layout.strategies.keys()).copied(),
+    }
+}
+
 /// The next command of a walk over `layout`.
 pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
-    match draws.below(19) {
+    match draws.below(20) {
         0..=2 => LayoutCommand::AddTracks(run(layout, draws)),
         3 => LayoutCommand::RemoveTracks(
             (0..=draws.below(2)).map(|_| track(layout, draws)).collect(),
@@ -360,13 +370,14 @@ pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
             dx: draws.below(5) as i32 - 2,
             dy: draws.below(5) as i32 - 2,
         },
+        18 => LayoutCommand::SetDefaultStrategy(default_strategy(layout, draws)),
         _ if draws.one_in(2) => LayoutCommand::Undo,
         _ => LayoutCommand::Redo,
     }
 }
 
 /// Every kind of command a walk generates.
-pub const KINDS: [&str; 15] = [
+pub const KINDS: [&str; 16] = [
     "AddTracks",
     "RemoveTracks",
     "MoveTracks",
@@ -379,6 +390,7 @@ pub const KINDS: [&str; 15] = [
     "SetTrain",
     "SetDestination",
     "SetStrategy",
+    "SetDefaultStrategy",
     "Batch",
     "Undo",
     "Redo",
@@ -398,6 +410,7 @@ fn kind(command: &LayoutCommand) -> &'static str {
         LayoutCommand::SetTrain { .. } => "SetTrain",
         LayoutCommand::SetDestination { .. } => "SetDestination",
         LayoutCommand::SetStrategy { .. } => "SetStrategy",
+        LayoutCommand::SetDefaultStrategy(_) => "SetDefaultStrategy",
         LayoutCommand::Batch(_) => "Batch",
         LayoutCommand::Undo => "Undo",
         LayoutCommand::Redo => "Redo",

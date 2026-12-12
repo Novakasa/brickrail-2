@@ -31,11 +31,36 @@ fn random(destinations: Vec<DestinationID>, dwell: Duration, seed: u64) -> Strat
     Strategy {
         name: "random".to_string(),
         policy: Policy::Random {
-            destinations,
+            destinations: Some(destinations),
             dwell,
             seed,
         },
     }
+}
+
+/// A random strategy with no set of its own: it draws from every block.
+fn random_anywhere(dwell: Duration, seed: u64) -> Strategy {
+    Strategy {
+        name: "random".to_string(),
+        policy: Policy::Random {
+            destinations: None,
+            dwell,
+            seed,
+        },
+    }
+}
+
+/// Every plan the simulation has set so far, in order.
+fn plans_set(h: &Harness) -> Vec<brickrail_core::simulation::Plan> {
+    h.events
+        .iter()
+        .filter_map(|e| match e {
+            StateEvent::SetPlan {
+                plan: Some(plan), ..
+            } => Some(plan.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A destination for each block of the oval with siding.
@@ -715,6 +740,65 @@ fn a_random_strategy_draws_from_its_destinations_and_never_where_it_stands() {
 }
 
 #[test]
+fn a_random_strategy_with_no_set_of_its_own_draws_from_every_block() {
+    let mut f = oval_with_siding();
+    let s = strategy(
+        &mut f.layout,
+        1,
+        random_anywhere(Duration::from_millis(200), 4),
+    );
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, against(f.top));
+    start(&mut h, f.train_1);
+    for _ in 0..3000 {
+        h.step(DT);
+        h.check_invariants();
+    }
+
+    // Every plan is for one block, reached any way, and never the block the
+    // train has just reached; no layout destination stands behind it.
+    let blocks: Vec<BlockID> = plans_set(&h)
+        .iter()
+        .map(|plan| {
+            assert_eq!(plan.source, None);
+            let block = plan.destination.blocks.first().unwrap().block;
+            assert_eq!(plan.destination, Destination::block(block));
+            block
+        })
+        .collect();
+    assert!(blocks.len() >= 6, "{blocks:?}");
+    for pair in blocks.windows(2) {
+        assert_ne!(pair[0], pair[1], "{blocks:?}");
+    }
+    for block in [f.top, f.bottom, f.siding] {
+        assert!(blocks.contains(&block), "{blocks:?}");
+    }
+}
+
+#[test]
+fn a_random_strategy_draws_without_regard_to_other_trains() {
+    let mut f = oval();
+    let s = strategy(&mut f.layout, 1, random_anywhere(Duration::ZERO, 1));
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned(f.bottom));
+    // Train 2 follows no strategy and stays in the only other block.
+    place(&mut h, f.train_2, against(f.top));
+    start(&mut h, f.train_1);
+    // The strategy draws the block train 2 holds; getting there is the
+    // planner's business, and it waits.
+    let plan = h.sim().plan(f.train_1).expect("a destination is drawn");
+    assert_eq!(plan.destination, Destination::block(f.top));
+    assert_eq!(h.sim().strategy(f.train_1).map(|s| s.step), Some(1));
+    h.run_until(DT, 50, |_| false);
+    assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
+    assert_ne!(h.train(f.train_1).position().block, f.top);
+    assert_eq!(h.sim().strategy(f.train_1).map(|s| s.step), Some(1));
+    h.check_invariants();
+}
+
+#[test]
 fn the_same_inputs_yield_the_same_events() {
     let run = || {
         let mut f = oval_with_siding();
@@ -958,6 +1042,94 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
         h.command(ControlCommand::StartStrategy { train: f.train_1 }),
         Err(CommandError::NoStrategy(f.train_1))
     );
+    h.check_invariants();
+}
+
+#[test]
+fn a_train_without_a_strategy_of_its_own_follows_the_default() {
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![top, bottom], Duration::from_secs(1)),
+    );
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned(f.bottom));
+    assert_eq!(
+        h.command(ControlCommand::StartStrategy { train: f.train_1 }),
+        Err(CommandError::NoStrategy(f.train_1))
+    );
+
+    h.edit(&LayoutCommand::SetDefaultStrategy(Some(s))).unwrap();
+    start(&mut h, f.train_1);
+    assert_eq!(h.sim().plan(f.train_1).unwrap().source, Some(top));
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(against_forward(f.top)));
+    h.check_invariants();
+}
+
+#[test]
+fn a_new_default_starts_afresh_for_the_trains_that_follow_it() {
+    let mut f = oval_with_siding();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let siding = destination(&mut f.layout, 2, Destination::block(f.siding));
+    let s1 = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![siding, top], Duration::from_secs(60)),
+    );
+    let s2 = strategy(
+        &mut f.layout,
+        2,
+        schedule(vec![top, siding], Duration::from_secs(60)),
+    );
+    f.layout.default_strategy = Some(s1);
+    // Train 2 has the default's strategy assigned as its own.
+    assign(&mut f.layout, f.train_2, s1);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, against(f.top));
+    place(&mut h, f.train_2, aligned(f.bottom));
+    let run = |h: &Harness, train| h.sim().strategy(train).map(|s| (s.running, s.step));
+    start(&mut h, f.train_1);
+    start(&mut h, f.train_2);
+    assert_eq!(run(&h, f.train_1), Some((true, 1)));
+    assert_eq!(run(&h, f.train_2), Some((true, 1)));
+
+    // Assigning a train the strategy it follows by default changes nothing
+    // about what it follows.
+    let data = h.sim().layout().trains[&f.train_1].clone();
+    let assigned = |strategy| LayoutCommand::SetTrain {
+        train: f.train_1,
+        data: Some(TrainData {
+            strategy,
+            ..data.clone()
+        }),
+    };
+    h.edit(&assigned(Some(s1))).unwrap();
+    assert_eq!(run(&h, f.train_1), Some((true, 1)));
+    h.edit(&assigned(None)).unwrap();
+    assert_eq!(run(&h, f.train_1), Some((true, 1)));
+
+    // A new default starts afresh for train 1, still running and with its
+    // plan kept, and leaves train 2 to its own strategy.
+    let plan = h.sim().plan(f.train_1).cloned();
+    assert!(plan.is_some());
+    h.edit(&LayoutCommand::SetDefaultStrategy(Some(s2)))
+        .unwrap();
+    assert_eq!(run(&h, f.train_1), Some((true, 0)));
+    assert_eq!(h.sim().plan(f.train_1).cloned(), plan);
+    assert_eq!(run(&h, f.train_2), Some((true, 1)));
+
+    // With no default train 1 follows nothing and its runtime goes.
+    h.edit(&LayoutCommand::SetDefaultStrategy(None)).unwrap();
+    assert_eq!(run(&h, f.train_1), None);
+    assert_eq!(
+        h.command(ControlCommand::StartStrategy { train: f.train_1 }),
+        Err(CommandError::NoStrategy(f.train_1))
+    );
+    assert_eq!(run(&h, f.train_2), Some((true, 1)));
     h.check_invariants();
 }
 

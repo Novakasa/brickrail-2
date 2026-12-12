@@ -359,8 +359,8 @@ strategy**, which every train without an assignment of its own follows.
   a dwell between them.
 - A **random strategy** picks its next destination at random from a set of
   destinations, with a dwell between them. It never picks one the train
-  stands at or one another train stands at. With no set of its own it draws
-  from every block of the layout, each to be reached any way.
+  stands at, and takes no account of other trains. With no set of its own it
+  draws from every block of the layout, each to be reached any way.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
 

@@ -24,11 +24,11 @@ pub enum Policy {
         destinations: Vec<DestinationID>,
         dwell: Duration,
     },
-    /// One of a set of destinations at random, never the one the train
-    /// already satisfies, each assigned after dwelling at the previous one.
-    /// Deterministic for a given seed.
+    /// One of a set of destinations at random, never one the train stands
+    /// at, each assigned after dwelling at the previous one. With no set of its own, `None`, it draws from every block of the
+    /// layout, each to be reached any way. Deterministic for a given seed.
     Random {
-        destinations: Vec<DestinationID>,
+        destinations: Option<Vec<DestinationID>>,
         dwell: Duration,
         seed: u64,
     },
@@ -41,12 +41,12 @@ impl Strategy {
         }
     }
 
-    /// The destinations the policy names, in its order.
+    /// The destinations the policy names, in its order: none for a random
+    /// policy with no set of its own.
     pub fn destinations(&self) -> &[DestinationID] {
         match &self.policy {
-            Policy::Schedule { destinations, .. } | Policy::Random { destinations, .. } => {
-                destinations
-            }
+            Policy::Schedule { destinations, .. } => destinations,
+            Policy::Random { destinations, .. } => destinations.as_deref().unwrap_or_default(),
         }
     }
 
@@ -55,7 +55,8 @@ impl Strategy {
         self.destinations().contains(&destination)
     }
 
-    /// The strategy with every entry for `destination` dropped.
+    /// The strategy with every entry for `destination` dropped. A random
+    /// policy's set stays a set of its own, even when it is left empty.
     pub fn without_destination(&self, destination: DestinationID) -> Self {
         let keep = |destinations: &Vec<DestinationID>| {
             destinations
@@ -77,7 +78,7 @@ impl Strategy {
                 dwell,
                 seed,
             } => Policy::Random {
-                destinations: keep(destinations),
+                destinations: destinations.as_ref().map(keep),
                 dwell: *dwell,
                 seed: *seed,
             },

@@ -146,6 +146,15 @@ impl Resolver {
                 }
                 Ok(())
             }
+            LayoutCommand::SetDefaultStrategy(strategy) => {
+                if let Some(strategy) = strategy
+                    && !self.layout.strategies.contains_key(strategy)
+                {
+                    return Err(Rejection::UnknownStrategy(*strategy));
+                }
+                self.set_default_strategy(*strategy);
+                Ok(())
+            }
             LayoutCommand::Batch(commands) => {
                 for command in commands {
                     if matches!(command, LayoutCommand::Undo | LayoutCommand::Redo) {
@@ -464,7 +473,16 @@ impl Resolver {
         self.set::<Destination>(destination, None);
     }
 
-    /// Removes a strategy and unassigns it from every train.
+    /// Sets the default strategy. Emits a change only if it differs.
+    fn set_default_strategy(&mut self, to: Option<StrategyID>) {
+        let from = self.layout.default_strategy;
+        if from != to {
+            self.push(LayoutChange::SetDefaultStrategy { from, to });
+        }
+    }
+
+    /// Removes a strategy and unassigns it from every train and as the
+    /// default.
     fn remove_strategy(&mut self, strategy: StrategyID) {
         let assigned: Vec<_> = self
             .layout
@@ -479,6 +497,9 @@ impl Resolver {
             .collect();
         for (train, data) in assigned {
             self.set(train, Some(data));
+        }
+        if self.layout.default_strategy == Some(strategy) {
+            self.set_default_strategy(None);
         }
         self.set::<Strategy>(strategy, None);
     }

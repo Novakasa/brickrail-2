@@ -60,9 +60,9 @@ pub enum ControlCommand {
         switch: SwitchID,
         position: TrackConnectionID,
     },
-    /// Let the train's assigned strategy assign destinations.
+    /// Let the strategy the train follows assign destinations.
     StartStrategy { train: TrainID },
-    /// Stop the train's assigned strategy from assigning destinations. The
+    /// Stop the strategy the train follows from assigning destinations. The
     /// train's current plan is kept.
     PauseStrategy { train: TrainID },
 }
@@ -90,7 +90,8 @@ pub enum CommandError {
         switch: SwitchID,
         by: TrainID,
     },
-    /// The train has no strategy assigned in the layout.
+    /// The train follows no strategy: none is assigned to it and the layout
+    /// has no default.
     NoStrategy(TrainID),
     /// No such notice stands.
     UnknownNotice(Notice),
@@ -308,7 +309,7 @@ impl Simulation {
             }
             ControlCommand::StartStrategy { train } => {
                 self.train(train)?;
-                self.assigned_strategy(train)
+                self.followed_strategy(train)
                     .ok_or(CommandError::NoStrategy(train))?;
                 let run = self.strategy_state(train);
                 self.set_strategy_state(
@@ -322,7 +323,7 @@ impl Simulation {
             }
             ControlCommand::PauseStrategy { train } => {
                 self.train(train)?;
-                self.assigned_strategy(train)
+                self.followed_strategy(train)
                     .ok_or(CommandError::NoStrategy(train))?;
                 let run = self.strategy_state(train);
                 self.set_strategy_state(
@@ -413,8 +414,8 @@ impl Simulation {
     /// them: applies them to the layout mirror and reacts. A train given a
     /// home block stands in it, and one whose home block is cleared leaves
     /// the track; a new home block for a placed train moves nothing. A train
-    /// whose assignment changed, or whose strategy was edited, gets a fresh
-    /// strategy; a plan whose destination was edited is rebuilt against it,
+    /// that comes to follow another strategy, by its assignment or by the
+    /// default, or whose strategy was edited, gets a fresh strategy; a plan whose destination was edited is rebuilt against it,
     /// and dropped when the destination is gone. A change `can_take` refuses
     /// is a host bug.
     pub fn layout_changed(&mut self, now: Time, changes: &[LayoutChange]) -> Output {
@@ -439,21 +440,33 @@ impl Simulation {
                     }
                     if to.is_none() {
                         self.set_strategy_state(*train, None, &mut out);
-                    } else if from.as_ref().and_then(|t| t.strategy)
-                        != to.as_ref().and_then(|t| t.strategy)
+                    } else if from.as_ref().and_then(|t| self.layout.followed_strategy(t))
+                        != to.as_ref().and_then(|t| self.layout.followed_strategy(t))
                     {
                         self.reset_strategy(*train, &mut out);
                     }
                 }
                 LayoutChange::SetStrategy(Set { id: strategy, .. }) => {
-                    let assigned: Vec<TrainID> = self
+                    let following: Vec<TrainID> = self
                         .layout
                         .trains
                         .iter()
-                        .filter(|(_, t)| t.strategy == Some(*strategy))
+                        .filter(|(_, t)| self.layout.followed_strategy(t) == Some(*strategy))
                         .map(|(id, _)| *id)
                         .collect();
-                    for train in assigned {
+                    for train in following {
+                        self.reset_strategy(train, &mut out);
+                    }
+                }
+                LayoutChange::SetDefaultStrategy { .. } => {
+                    let following: Vec<TrainID> = self
+                        .layout
+                        .trains
+                        .iter()
+                        .filter(|(_, t)| t.strategy.is_none())
+                        .map(|(id, _)| *id)
+                        .collect();
+                    for train in following {
                         self.reset_strategy(train, &mut out);
                     }
                 }
