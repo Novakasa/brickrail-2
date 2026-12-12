@@ -1,9 +1,9 @@
-import type { Highlight, Overlay, Role } from "./interaction";
+import { subjectOf, type Highlight, type Overlay, type Role } from "./interaction";
 import { signal, tone, trainTone } from "./theme";
 import type {
   ConnectionShape,
   ControlView,
-  ElementShape,
+  HandleShape,
   LayoutView,
   Point,
   Rail,
@@ -90,18 +90,18 @@ function trace(ctx: CanvasRenderingContext2D, shape: Shape, grow: number) {
   }
 }
 
-/** How far beyond its shape the rim that marks an element reaches. */
+/** How far beyond its shape the rim that marks a handle reaches. */
 const RIM = 0.04;
 /** The same for a block, whose band is long: a thinner rim marks it as well. */
 const BLOCK_RIM = 0.02;
 
 /**
  * The ring that marks what is hovered or selected: a line around the
- * element's shape with a gap between the two, so that it shows around a
+ * handle's shape with a gap between the two, so that it shows around a
  * shape of any tone. How wide the gap is, and the line for each look; an
- * element selected and hovered at once has the widest. The same for
+ * handle selected and hovered at once has the widest. The same for
  * everything on the canvas, in three sizes: a block's, whose band is long,
- * a train's capsule, which has a panel to fit in, and any other element's.
+ * a train's capsule, which has a panel to fit in, and any other handle's.
  */
 type Ring = { gap: number; hovered: number; selected: number; both: number };
 const RING: Ring = { gap: 0.015, hovered: 0.018, selected: 0.03, both: 0.04 };
@@ -110,7 +110,7 @@ const CAPSULE_RING: Ring = { gap: 0.01, hovered: 0.015, selected: 0.025, both: 0
 /**
  * How far the rim of a candidate reaches: as wide as the line of a selection
  * ring, which is enough for a rim that is painted over everything, and the same for
- * every kind of element. A press on the rim chooses the
+ * every kind of handle. A press on the rim chooses the
  * candidate as one on its shape does, whatever the pointer's own reach.
  */
 export const CANDIDATE_RIM = RING.selected;
@@ -144,7 +144,7 @@ function drawHomeTrain(
   ctx.stroke();
 }
 
-/** Which ring the roles an element carries give it, if any. */
+/** Which ring the roles a handle carries give it, if any. */
 function ringLook(carried: Set<Role>): "hovered" | "selected" | "both" | null {
   const [hovered, selected] = [carried.has("hovered"), carried.has("selected")];
   return hovered && selected ? "both" : selected ? "selected" : hovered ? "hovered" : null;
@@ -152,7 +152,7 @@ function ringLook(carried: Set<Role>): "hovered" | "selected" | "both" | null {
 
 /**
  * Marks what an edit adds, around its shape: a rim in the colour of that,
- * the shape grown a little, painted before the element itself, which then
+ * the shape grown a little, painted before the handle itself, which then
  * covers all of it but the rim. Blocks lie under everything else and are
  * rimmed before the rest: `blocks` says which of the two to do.
  */
@@ -164,14 +164,16 @@ function drawRims(
 ) {
   const added = new Set(
     highlights
-      .filter(({ element, role }) => role === "added" && "Block" in element === blocks)
-      .map(({ element }) => JSON.stringify(element)),
+      .filter(({ subject, role }) => role === "added" && "Block" in subject === blocks)
+      .map(({ subject }) => JSON.stringify(subject)),
   );
   if (added.size === 0) return;
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.strokeStyle = ctx.fillStyle = signal("added");
-  for (const { element, shape } of view.elements) {
-    if (added.has(JSON.stringify(element))) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
+  for (const { handle, shape } of view.handles) {
+    if (added.has(JSON.stringify(subjectOf(handle)))) {
+      trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
+    }
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
@@ -206,8 +208,8 @@ function layScratch(ctx: CanvasRenderingContext2D) {
 
 /**
  * The rings of what is hovered or selected, over everything else: a line
- * around each element's shape with a gap between the two, which leaves the
- * shape and the gap clear. Neighbouring elements take one another's lines
+ * around each handle's shape with a gap between the two, which leaves the
+ * shape and the gap clear. Neighbouring handles take one another's lines
  * away where they meet, so one line runs around them all. The blocks'
  * rings are laid first and apart, so that a block takes nothing of the ring
  * of what lies on it. While control runs a train is marked on its capsule
@@ -221,14 +223,14 @@ function drawRings(
   trains: boolean,
 ) {
   const roles = new Map<string, Set<Role>>();
-  for (const { element, role } of highlights) {
-    if ("Train" in element && !trains) continue;
-    const key = JSON.stringify(element);
+  for (const { subject, role } of highlights) {
+    if ("Train" in subject && !trains) continue;
+    const key = JSON.stringify(subject);
     roles.set(key, (roles.get(key) ?? new Set()).add(role));
   }
-  const marked = view.elements.flatMap(({ element, shape }) => {
-    const look = ringLook(roles.get(JSON.stringify(element)) ?? new Set());
-    return look ? [{ shape, look, block: "Block" in element }] : [];
+  const marked = view.handles.flatMap(({ handle, shape }) => {
+    const look = ringLook(roles.get(JSON.stringify(subjectOf(handle))) ?? new Set());
+    return look ? [{ shape, look, block: "Block" in handle }] : [];
   });
   for (const blocks of [true, false]) {
     const lot = marked.filter(({ block }) => block === blocks);
@@ -265,16 +267,16 @@ function drawCandidates(
   const candidates = new Set(
     highlights
       .filter(({ role }) => role === "candidate")
-      .map(({ element }) => JSON.stringify(element)),
+      .map(({ subject }) => JSON.stringify(subject)),
   );
   if (candidates.size === 0) return;
-  const shapes = view.elements.filter(({ element }) =>
-    candidates.has(JSON.stringify(element)),
+  const shapes = view.handles.filter(({ handle }) =>
+    candidates.has(JSON.stringify(subjectOf(handle))),
   );
   const over = scratchLike(ctx);
   over.strokeStyle = over.fillStyle = color;
   for (const { shape } of shapes) {
-    // Each in turn, in element order from the bottom, so that a block cut
+    // Each in turn, in handle order from the bottom, so that a block cut
     // out takes nothing of the rim of a marker that lies on it.
     over.globalCompositeOperation = "source-over";
     trace(over, shape, CANDIDATE_RIM);
@@ -333,11 +335,11 @@ type TrainLook = "plain" | "hovered" | "selected";
 /** The look of each train that is hovered or selected, by its id. */
 function trainLooks(highlights: Highlight[]): Map<number, TrainLook> {
   const looks = new Map<number, TrainLook>();
-  for (const { element, role } of highlights) {
-    if (!("Train" in element)) continue;
-    if (role === "selected") looks.set(element.Train, "selected");
-    else if (role === "hovered" && !looks.has(element.Train)) {
-      looks.set(element.Train, "hovered");
+  for (const { subject, role } of highlights) {
+    if (!("Train" in subject)) continue;
+    if (role === "selected") looks.set(subject.Train, "selected");
+    else if (role === "hovered" && !looks.has(subject.Train)) {
+      looks.set(subject.Train, "hovered");
     }
   }
   return looks;
@@ -405,9 +407,9 @@ function drawSwitchMarks(ctx: CanvasRenderingContext2D, view: LayoutView) {
   ctx.lineWidth = SWITCH_MARK_WIDTH;
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.beginPath();
-  for (const { element, shape } of view.elements) {
+  for (const { handle, shape } of view.handles) {
     const part = shape.parts[0];
-    if (!("Switch" in element) || !part || !("Band" in part)) continue;
+    if (!("Switch" in handle) || !part || !("Band" in part)) continue;
     const [first, ...rest] = part.Band.line;
     ctx.moveTo(...first);
     for (const point of rest.length > 0 ? rest : [first]) ctx.lineTo(...point);
@@ -735,20 +737,20 @@ function drawSymbols(
 
 
 /**
- * Marks what the preview of an edit removes: each element's shape, grown as
- * a rim is, where it was. The layout drawn no longer has the element, so
+ * Marks what the preview of an edit removes: each handle's shape, grown as
+ * a rim is, where it was. The layout drawn no longer has the handle, so
  * all of the shape shows but what still lies over it. `blocks` says whether
  * to do the blocks or the rest, as for the rims.
  */
 function drawRemoved(
   ctx: CanvasRenderingContext2D,
-  removed: ElementShape[],
+  removed: HandleShape[],
   blocks: boolean,
 ) {
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.strokeStyle = ctx.fillStyle = signal("removed");
-  for (const { element, shape } of removed) {
-    if ("Block" in element === blocks) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
+  for (const { handle, shape } of removed) {
+    if ("Block" in handle === blocks) trace(ctx, shape, blocks ? BLOCK_RIM : RIM);
   }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
@@ -759,7 +761,7 @@ export function draw(
   viewport: Viewport,
   view: LayoutView,
   highlights: Highlight[],
-  removed: ElementShape[],
+  removed: HandleShape[],
   overlay: Overlay,
   control: ControlView | null,
   placed: TrainControl[],
@@ -905,8 +907,8 @@ export function draw(
 
   // Portals: at each of the two track ends a mouth the rail runs into, as
   // large as that part of the portal's shape.
-  for (const { element, shape } of view.elements) {
-    if (!("Portal" in element)) continue;
+  for (const { handle, shape } of view.handles) {
+    if (!("Portal" in handle)) continue;
     for (const part of shape.parts) {
       if (!("Disc" in part)) continue;
       const { centre, radius } = part.Disc;
@@ -925,11 +927,11 @@ export function draw(
   // marker's shape, which is what is pointed at.
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.03;
-  for (const { element, shape } of view.elements) {
+  for (const { handle, shape } of view.handles) {
     const part = shape.parts[0];
-    if (!("Marker" in element) || !part || !("Disc" in part)) continue;
+    if (!("Marker" in handle) || !part || !("Disc" in part)) continue;
     const { centre } = part.Disc;
-    const marker = view.markers.find(({ track }) => track === element.Marker);
+    const marker = view.markers.find(({ track }) => track === handle.Marker);
     ctx.beginPath();
     ctx.arc(centre[0], centre[1], MARKER_SHOWN, 0, 2 * Math.PI);
     ctx.fillStyle = MARKER_COLORS[marker?.color ?? "None"] ?? tone("ground");
@@ -940,10 +942,10 @@ export function draw(
   // A train's home ring, under the other marks in its panel. While control
   // runs a train has no rim: the ring of one that is hovered or selected is
   // wider.
-  for (const { element, shape } of view.elements) {
-    if (!("Train" in element)) continue;
-    const marked = control !== null && looks.has(element.Train);
-    drawHomeTrain(ctx, element.Train, shape, marked);
+  for (const { handle, shape } of view.handles) {
+    if (!("HomeRing" in handle)) continue;
+    const marked = control !== null && looks.has(handle.HomeRing);
+    drawHomeTrain(ctx, handle.HomeRing, shape, marked);
   }
   if (control) drawPanelMarks(ctx, control);
   drawSymbols(ctx, placed, looks);
@@ -960,8 +962,10 @@ export function draw(
   // leaves each the way the rail runs into it.
   const hovered = new Set(
     highlights
-      .filter(({ element, role }) => role === "hovered" && "Portal" in element)
-      .map(({ element }) => JSON.stringify((element as { Portal: unknown }).Portal)),
+      .filter(({ subject, role }) => role === "hovered" && "Connection" in subject)
+      .map(({ subject }) =>
+        JSON.stringify((subject as { Connection: unknown }).Connection),
+      ),
   );
   if (hovered.size > 0) {
     ctx.strokeStyle = tone("hover");

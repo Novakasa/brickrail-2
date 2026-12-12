@@ -1,41 +1,45 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
-import { kindOf, type Interaction, type Kind } from "./interaction";
+import { subjectKind, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
-import type { Element, Listing, Notice, Result, TrainControl } from "./types";
+import type { Listing, Notice, Result, Subject, TrainControl } from "./types";
 
 type Props = { session: Session; interaction: Interaction };
 
 const count = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
 
-const KIND_NAMES: Record<Kind, string> = {
+const KIND_NAMES: Record<SubjectKind, string> = {
   Block: "block",
   Track: "track",
-  Portal: "portal",
+  Connection: "portal",
   Switch: "switch",
   OpenEnd: "open end",
   Marker: "marker",
   Train: "train",
+  Destination: "destination",
+  Strategy: "strategy",
 };
 
-/** What an element is called in a panel. */
-function nameOf(element: Element, session: Session): string {
-  if ("Block" in element) {
-    const block = session.view().blocks.find(({ id }) => id === element.Block);
-    return block?.name ? `Block ${block.name}` : `Block ${element.Block}`;
+/** What a subject is called in a panel. */
+function nameOf(subject: Subject, session: Session): string {
+  if ("Block" in subject) {
+    const block = session.view().blocks.find(({ id }) => id === subject.Block);
+    return block?.name ? `Block ${block.name}` : `Block ${subject.Block}`;
   }
-  if ("Train" in element) {
-    return session.trains().get(element.Train)?.name ?? `Train ${element.Train}`;
+  if ("Train" in subject) {
+    return session.trains().get(subject.Train)?.name ?? `Train ${subject.Train}`;
   }
-  if ("Track" in element) return `Track ${element.Track}`;
-  if ("Portal" in element) {
-    const { track_a, track_b } = element.Portal;
+  if ("Track" in subject) return `Track ${subject.Track}`;
+  if ("Connection" in subject) {
+    const { track_a, track_b } = subject.Connection;
     return `Portal ${track_a.track} to ${track_b.track}`;
   }
-  if ("Marker" in element) return `Marker on ${element.Marker}`;
-  if ("Switch" in element) return `Switch ${element.Switch}`;
-  return `Open end of ${element.OpenEnd.track}`;
+  if ("Marker" in subject) return `Marker on ${subject.Marker}`;
+  if ("Switch" in subject) return `Switch ${subject.Switch}`;
+  if ("Destination" in subject) return `Destination ${subject.Destination}`;
+  if ("Strategy" in subject) return `Strategy ${subject.Strategy}`;
+  return `Open end of ${subject.OpenEnd.track}`;
 }
 
 /** What a train is doing, as control state has it. */
@@ -82,25 +86,28 @@ function ActionButton({ offer, session, interaction }: Props & { offer: Offer })
   );
 }
 
-/** A control that selects elements when pressed and hovers them when pointed at. */
+/**
+ * A panel handle: a control that selects the subjects it stands for when
+ * pressed and hovers them when pointed at.
+ */
 function Link({
-  elements,
+  subjects,
   label,
   interaction,
 }: {
-  elements: Element[];
+  subjects: Subject[];
   label: string;
   interaction: Interaction;
 }) {
-  const [first] = elements;
+  const [first] = subjects;
   const selection =
-    elements.length === 1
-      ? { Element: first }
-      : { Tracks: elements.flatMap((e) => ("Track" in e ? [e.Track] : [])) };
+    subjects.length === 1
+      ? { Subject: first }
+      : { Tracks: subjects.flatMap((e) => ("Track" in e ? [e.Track] : [])) };
   return (
     <button
       className="link"
-      onPointerEnter={() => interaction.pointAt(elements)}
+      onPointerEnter={() => interaction.pointAt(subjects)}
       onPointerLeave={() => interaction.pointAt([])}
       onClick={() => void interaction.perform({ select: selection })}
     >
@@ -114,20 +121,20 @@ const TRACKS_LISTED = 4;
 
 /**
  * The panel that shows the selection: what it is, the actions its context
- * offers, and the related elements as links.
+ * offers, and the related subjects as links.
  */
 function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) {
   const selection = interaction.selection();
   const context = interaction.context();
   if (!selection || !context) return null;
   const title =
-    "Element" in selection
-      ? nameOf(selection.Element, session)
+    "Subject" in selection
+      ? nameOf(selection.Subject, session)
       : count(selection.Tracks.length, "track");
   // What a set of tracks covers beside the tracks themselves.
-  const also = (["Block", "Marker", "Switch"] as Kind[])
+  const also = (["Block", "Marker", "Switch"] as SubjectKind[])
     .map((kind) => {
-      const n = context.covered.filter((e) => kindOf(e) === kind).length;
+      const n = context.covered.filter((e) => subjectKind(e) === kind).length;
       return n ? count(n, KIND_NAMES[kind]) : null;
     })
     .filter((line) => line !== null);
@@ -136,10 +143,10 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
   const listed = context.related.filter((e) => !collapsed || !("Track" in e));
   const prompt = interaction.prompt();
   const train =
-    "Element" in selection && "Train" in selection.Element
+    "Subject" in selection && "Train" in selection.Subject
       ? session
           .controlView()
-          ?.trains.find(({ id }) => id === (selection.Element as { Train: number }).Train)
+          ?.trains.find(({ id }) => id === (selection.Subject as { Train: number }).Train)
       : undefined;
   return (
     <aside id="inspector">
@@ -171,16 +178,16 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
           <div className="related">
             {collapsed && (
               <Link
-                elements={relatedTracks}
+                subjects={relatedTracks}
                 label={count(relatedTracks.length, "track")}
                 interaction={interaction}
               />
             )}
-            {listed.map((element) => (
+            {listed.map((subject) => (
               <Link
-                key={JSON.stringify(element)}
-                elements={[element]}
-                label={nameOf(element, session)}
+                key={JSON.stringify(subject)}
+                subjects={[subject]}
+                label={nameOf(subject, session)}
                 interaction={interaction}
               />
             ))}

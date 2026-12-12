@@ -10,8 +10,9 @@ import type {
   ControlCommand,
   ControlView,
   DirectedTrackID,
-  Element,
-  ElementDifference,
+  Handle,
+  HandleDifference,
+  Subject,
   GestureEnd,
   Input,
   LayoutChange,
@@ -78,7 +79,7 @@ export class Session {
   private resting: StateMirror | null = null;
   private cachedView: LayoutView | null = null;
   private cachedControl: ControlView | null = null;
-  private cachedDifference: ElementDifference | null = null;
+  private cachedDifference: HandleDifference | null = null;
   /** The track end the previewed edit may still go on from. */
   private open: TrackEnd | null = null;
 
@@ -201,10 +202,10 @@ export class Session {
    * What the preview adds to the true layout and what it removes from it:
    * nothing while no edit is previewed.
    */
-  difference(): ElementDifference {
+  difference(): HandleDifference {
     if (!this.preview) return { added: [], removed: [] };
     return (this.cachedDifference ??= JSON.parse(
-      this.mirror.elementDifference(this.preview),
+      this.mirror.handleDifference(this.preview),
     ));
   }
 
@@ -261,10 +262,10 @@ export class Session {
   }
 
   /**
-   * Sends a command to the host. Answers the elements it created, or `null`
+   * Sends a command to the host. Answers the subjects it created, or `null`
    * if it was rejected.
    */
-  async command(command: LayoutCommand): Promise<Element[] | null> {
+  async command(command: LayoutCommand): Promise<Subject[] | null> {
     const reply = await this.send({ Layout: command });
     if (reply === null || reply === "Done") return null;
     this.canUndo = reply.Edit.can_undo;
@@ -393,11 +394,11 @@ export class Session {
   }
 
   /**
-   * The pick stack at a point: every element within `tolerance` of it, those
+   * The pick stack at a point: every handle within `tolerance` of it, those
    * that hold the point first, each group topmost first. A train is picked
    * where it is as well as by its home.
    */
-  pick(point: Point, tolerance: number, layer = 0): Element[] {
+  pick(point: Point, tolerance: number, layer = 0): Handle[] {
     const [x, y] = point;
     return JSON.parse(
       this.mirror.pickIn(this.shown(), x, y, layer, tolerance),

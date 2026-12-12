@@ -28,7 +28,7 @@ Full rules: the `driftless:conventions` skill.
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-12 | The layout holds trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | active | 2026-12-09 | The layout view, element shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
+| Editor geometry queries | active | 2026-12-12 | The layout view, handle shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-12 | Schedule and random strategies run with dwells, the random one drawing from its set of destinations, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
@@ -134,7 +134,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
 | 2026-12-10 | Passive plan, open: which trains are passive (a passive default strategy?), and whether a moved train stays put or drifts back to its home block | Locking and planner |
 | 2026-12-12 | The default strategy has a command and no place in the web UI; it waits for the strategy panel | Web UI |
-| 2026-12-12 | The core, wasm wrapper and web UI still speak of elements; rename to subjects and handles, and let the selection name a destination or strategy | Editor geometry queries |
 | 2026-12-12 | Build fields, the per-kind entry descriptions, the inventory and its marks in the web UI, starting with names and the default strategy | Web UI |
 | 2026-12-12 | Idea: picking a block in a schedule's stop list makes a destination for it and adds the stop, as one batch | Web UI |
 | 2026-12-12 | Open: whether an open end and a switch should become one track-end subject | Editor geometry queries |

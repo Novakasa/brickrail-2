@@ -5,6 +5,8 @@
 export type TrackID = string;
 export type BlockID = string;
 export type TrainID = number;
+export type DestinationID = number;
+export type StrategyID = number;
 /** A track with the end it heads toward; only its track is read here. */
 export type DirectedTrackID = { track: TrackID; direction: string };
 export type Point = [number, number];
@@ -72,8 +74,8 @@ export type Result<T, E> = { Ok: T } | { Err: E };
 
 export type EditResponse = {
   changes: LayoutChange[];
-  /** The elements the changes created, for a selection to move to. */
-  created: Element[];
+  /** The subjects the changes created, for a selection to move to. */
+  created: Subject[];
   can_undo: boolean;
   can_redo: boolean;
   dirty: boolean;
@@ -121,59 +123,76 @@ export type LayoutView = {
    * the block's enter marker, to its trailing end.
    */
   trains: { id: TrainID; name: string; home: DirectedBlockID; body: Point[] }[];
-  /** Every element with its shape, in element order from the bottom. */
-  elements: ElementShape[];
+  /** Every canvas handle with its shape, in handle order from the bottom. */
+  handles: HandleShape[];
 };
 
 export type SwitchID = string;
 
 /**
- * Something the canvas shows of the layout that the user can point at,
- * named by the layout id of what it shows. A portal is named by its
- * connection; an open end is a directed track with no connection at the end
- * it heads toward; a marker is named by its track.
+ * Something of the layout the user can select and act on, named by its
+ * layout id. A connection is a subject while it is a portal; an open end is
+ * a directed track with no connection at the end it heads toward; a marker
+ * is named by its track.
  */
-export type Element =
+export type Subject =
+  | { Block: BlockID }
+  | { Track: TrackID }
+  | { Connection: TrackConnectionID }
+  | { Switch: SwitchID }
+  | { OpenEnd: DirectedTrackID }
+  | { Marker: TrackID }
+  | { Train: TrainID }
+  | { Destination: DestinationID }
+  | { Strategy: StrategyID };
+
+/**
+ * Something the canvas shows that stands for one subject: its kind, with
+ * what names the subject. A train has two: its symbol, where it is, and its
+ * home ring.
+ */
+export type Handle =
   | { Block: BlockID }
   | { Track: TrackID }
   | { Portal: TrackConnectionID }
   | { Switch: SwitchID }
   | { OpenEnd: DirectedTrackID }
   | { Marker: TrackID }
-  | { Train: TrainID };
+  | { Symbol: TrainID }
+  | { HomeRing: TrainID };
 
 /** One piece of a shape, on one layer. */
 export type Part =
   | { Band: { layer: number; line: Point[]; half_width: number } }
   | { Disc: { layer: number; centre: Point; radius: number } };
 
-/** The area an element takes on the canvas, in layout coordinates. */
+/** The area a handle takes on the canvas, in layout coordinates. */
 export type Shape = { parts: Part[] };
 
-export type ElementShape = { element: Element; shape: Shape };
+export type HandleShape = { handle: Handle; shape: Shape };
 
 /**
- * What one layout shows that another does not. A train that stands
- * elsewhere is both removed, where it stood, and added; open ends are left
+ * What one layout shows that another does not. A train's home that lies
+ * elsewhere is both removed, where it was, and added; open ends are left
  * out.
  */
-export type ElementDifference = {
-  added: Element[];
-  /** The elements that are gone, with the shapes they had. */
-  removed: ElementShape[];
+export type HandleDifference = {
+  added: Handle[];
+  /** The handles that are gone, with the shapes they had. */
+  removed: HandleShape[];
 };
 
 /** What the user has chosen to inspect or act on. */
-export type Selection = { Element: Element } | { Tracks: TrackID[] };
+export type Selection = { Subject: Subject } | { Tracks: TrackID[] };
 
 /** What a selection means in the layout. */
 export type SelectionContext = {
-  /** The elements the selection covers; nothing the layout lacks. */
-  covered: Element[];
+  /** The subjects the selection covers; nothing the layout lacks. */
+  covered: Subject[];
   /** The section a selected set of tracks forms, if it is one chain. */
   section: DirectedTrackID[] | null;
-  /** The elements one relation away from a covered one. */
-  related: Element[];
+  /** The subjects one relation away from a covered one. */
+  related: Subject[];
 };
 
 /** A block with a travel direction and a facing: where a train stands. */

@@ -220,7 +220,7 @@ fn moved_tracks_take_what_lies_wholly_on_them() {
     assert!(
         moved
             .created
-            .contains(&brickrail_core::interaction::Element::Block(a))
+            .contains(&brickrail_core::interaction::Subject::Block(a))
     );
     for x in 0..=3 {
         assert!(!layout.tracks.contains(&ew(x, 0)));

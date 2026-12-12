@@ -2,7 +2,7 @@
 //! sets.
 
 use brickrail_core::geometry::{Point, track_centre};
-use brickrail_core::interaction::Element;
+use brickrail_core::interaction::Handle;
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
@@ -126,10 +126,10 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
         let (layout, state) = (h.sim().layout(), h.sim().state());
         layout.pick_in(state, glam::Vec2::new(x, y), 0, 0.0)
     };
-    assert_eq!(picked(&h, 1.0, 0.27)[0], Element::Train(f.train));
-    assert!(!picked(&h, 5.0, 0.0).contains(&Element::Train(f.train)));
+    assert_eq!(picked(&h, 1.0, 0.27)[0], Handle::Symbol(f.train));
+    assert!(!picked(&h, 5.0, 0.0).contains(&Handle::Symbol(f.train)));
     let home = h.sim().layout().pick(glam::Vec2::new(1.0, 0.0), 0, 1.0);
-    assert!(home.contains(&Element::Train(f.train)));
+    assert!(home.contains(&Handle::HomeRing(f.train)));
 
     h.step(Duration::from_secs(4));
     let entering = view(&h).trains.remove(0);
@@ -151,7 +151,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // It stands in block b now and is pointed at there; its home is as it was.
     assert_eq!(arrived.passed, Some(centre(ew(9, 0))));
     assert!(arrived.sensor.unwrap()[0] > 9.0);
-    assert_eq!(picked(&h, 8.0, 0.27)[0], Element::Train(f.train));
+    assert_eq!(picked(&h, 8.0, 0.27)[0], Handle::Symbol(f.train));
     assert_eq!(h.sim().layout().trains[&f.train].home, Some(aligned(f.a)));
 }
 
@@ -372,18 +372,18 @@ fn edit_mode_shows_the_resting_state_by_the_same_queries() {
     // With nothing recorded the train stands at home: its symbol is in the
     // panel of block a.
     let at_home = f.layout.resting(&PersistentState::default());
-    assert_eq!(picked(&at_home, 1.0)[0], Element::Train(f.train));
-    assert!(!picked(&at_home, 8.0).contains(&Element::Train(f.train)));
+    assert_eq!(picked(&at_home, 1.0)[0], Handle::Symbol(f.train));
+    assert!(!picked(&at_home, 8.0).contains(&Handle::Symbol(f.train)));
 
     // Recorded in block b, it is there, and its home ring is where it was.
     let mut recorded = PersistentState::default();
     recorded.trains.insert(f.train, aligned_forward(f.b));
     let in_b = f.layout.resting(&recorded);
-    assert_eq!(picked(&in_b, 8.0)[0], Element::Train(f.train));
-    assert!(!picked(&in_b, 1.0).contains(&Element::Train(f.train)));
+    assert_eq!(picked(&in_b, 8.0)[0], Handle::Symbol(f.train));
+    assert!(!picked(&in_b, 1.0).contains(&Handle::Symbol(f.train)));
     let view = f.layout.control_view(&in_b);
     assert_eq!(view.trains[0].position, aligned_forward(f.b));
     assert!(!view.trains[0].driving);
     let home = f.layout.pick(glam::Vec2::new(1.45, 0.27), 0, 0.0);
-    assert_eq!(home[0], Element::Train(f.train));
+    assert_eq!(home[0], Handle::HomeRing(f.train));
 }

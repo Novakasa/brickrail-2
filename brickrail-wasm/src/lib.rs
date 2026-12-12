@@ -194,11 +194,11 @@ impl LayoutMirror {
         Ok(LayoutMirror { layout })
     }
 
-    /// The `ElementDifference` from this layout to `after`: the elements
+    /// The `HandleDifference` from this layout to `after`: the handles
     /// `after` adds and those it removes, the latter with their shapes.
-    #[wasm_bindgen(js_name = elementDifference)]
-    pub fn element_difference(&self, after: &LayoutMirror) -> String {
-        json(&self.layout.element_difference(&after.layout))
+    #[wasm_bindgen(js_name = handleDifference)]
+    pub fn handle_difference(&self, after: &LayoutMirror) -> String {
+        json(&self.layout.handle_difference(&after.layout))
     }
 
     /// The layout as a renderer draws it: a `LayoutView`, with every switch
@@ -266,9 +266,9 @@ impl LayoutMirror {
         Ok(json(&self.layout.section_between(parse(from)?, parse(to)?)))
     }
 
-    /// The pick stack at a point: every `Element` whose shape lies within
+    /// The pick stack at a point: every `Handle` whose shape lies within
     /// `tolerance` of it, those that hold the point first, each group
-    /// topmost in element order first.
+    /// topmost in handle order first.
     pub fn pick(&self, x: f32, y: f32, layer: i32, tolerance: f32) -> String {
         json(&self.layout.pick(Vec2::new(x, y), layer, tolerance))
     }
@@ -364,7 +364,7 @@ mod tests {
             2
         );
         assert_eq!(value(&mirror.view())["tracks"].as_array().unwrap().len(), 0);
-        let difference = value(&mirror.element_difference(&preview));
+        let difference = value(&mirror.handle_difference(&preview));
         assert_eq!(difference["added"].as_array().unwrap().len(), 2);
         assert_eq!(difference["removed"], json!([]));
 
@@ -467,7 +467,7 @@ mod tests {
             .unwrap();
         // The train is picked where it stands now: in the panel of block b.
         let picked = value(&mirror.pick_in(&state, 8.0, 0.27, 0, 0.0));
-        assert_eq!(picked[0], json!({ "Train": 1 }));
+        assert_eq!(picked[0], json!({ "Symbol": 1 }));
         assert_eq!(value(&mirror.trains())["1"]["home"]["block"], a);
         assert_eq!(
             handle(&mut session, 60_000.0, json!("EndControl"))["reply"]["Ok"],

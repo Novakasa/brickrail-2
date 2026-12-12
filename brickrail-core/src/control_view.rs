@@ -11,7 +11,7 @@ use glam::Vec2;
 use crate::driver::target_speed;
 use crate::geometry::{LayoutView, Point, rail_along};
 use crate::geometry::{sensor_past, track_centre};
-use crate::interaction::{Element, ElementShape, PanelZone, Part, pick};
+use crate::interaction::{Handle, HandleShape, PanelZone, Part, Shape, pick};
 use crate::layout::Layout;
 use crate::leg_progress::LegProgress;
 use crate::persistent::PersistentState;
@@ -330,23 +330,18 @@ impl Layout {
         Simulation::new(self.clone(), recorded).state().clone()
     }
 
-    /// Every element with its shape, given control state: in control mode
-    /// the state that runs, in edit mode the resting one. A switch's shape
-    /// is about the branch it is set to. A placed train's
-    /// shape is its home ring in the panel of its home block and its symbol
-    /// in the panel of the block it is in: it is pointed at by either.
-    pub fn control_elements(&self, state: &SimulationState) -> Vec<ElementShape> {
-        let mut elements = self.elements();
-        for one in &mut elements {
-            if let Element::Switch(switch) = one.element {
+    /// Every canvas handle with its shape, given control state: in control
+    /// mode the state that runs, in edit mode the resting one. A switch's
+    /// shape is about the branch it is set to. A placed train has, above its
+    /// home ring, its symbol in the panel of the block it is in.
+    pub fn control_handles(&self, state: &SimulationState) -> Vec<HandleShape> {
+        let mut handles = self.handles();
+        for one in &mut handles {
+            if let Handle::Switch(switch) = one.handle {
                 one.shape = self.switch_shape(switch, &state.switches);
             }
-            let Element::Train(id) = one.element else {
-                continue;
-            };
-            let Some(train) = state.train(id) else {
-                continue;
-            };
+        }
+        for (&id, train) in &state.trains {
             let layer = self
                 .blocks
                 .get(&train.position().block)
@@ -354,22 +349,27 @@ impl Layout {
                 .map_or(0, |first| first.track.cell.l);
             let line = self.in_panel(train.position());
             if !line.is_empty() {
-                one.shape.parts.push(Part::Band {
-                    layer,
-                    line,
-                    half_width: SYMBOL_HALF_WIDTH,
+                handles.push(HandleShape {
+                    handle: Handle::Symbol(id),
+                    shape: Shape {
+                        parts: vec![Part::Band {
+                            layer,
+                            line,
+                            half_width: SYMBOL_HALF_WIDTH,
+                        }],
+                    },
                 });
             }
         }
-        elements
+        handles
     }
 
     /// The layout as a renderer draws it while control runs: its switches
-    /// set as control state has them and its elements as
-    /// [`Layout::control_elements`] has them.
+    /// set as control state has them and its handles as
+    /// [`Layout::control_handles`] has them.
     pub fn view_in(&self, state: &SimulationState) -> LayoutView {
         LayoutView {
-            elements: self.control_elements(state),
+            handles: self.control_handles(state),
             ..self.view(&state.switches)
         }
     }
@@ -381,8 +381,8 @@ impl Layout {
         point: Vec2,
         layer: i32,
         tolerance: f32,
-    ) -> Vec<Element> {
-        pick(&self.control_elements(state), point, layer, tolerance)
+    ) -> Vec<Handle> {
+        pick(&self.control_handles(state), point, layer, tolerance)
     }
 
     /// Control state as a renderer draws it.

@@ -78,7 +78,7 @@ onThemeChange(render);
 if (new URLSearchParams(location.search).has("theme")) showThemeKnobs();
 window.addEventListener("resize", render);
 
-// How far off an element a press still reaches it, on the screen: a finger
+// How far off a handle a press still reaches it, on the screen: a finger
 // covers more than a mouse pointer points at.
 const REACH = { mouse: 4, touch: 14 };
 const pointer = (event: PointerEvent | WheelEvent, at: Point): Pointer => {

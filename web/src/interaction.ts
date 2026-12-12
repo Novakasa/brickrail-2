@@ -3,8 +3,8 @@ import { DrawTool, PlaceTool, RequestTool, SelectTool } from "./tools";
 import type {
   CellID,
   ControlCommand,
-  Element,
-  ElementShape,
+  Handle,
+  HandleShape,
   LayoutCommand,
   LogicalBlockID,
   Point,
@@ -12,9 +12,10 @@ import type {
   Selection,
   SelectionContext,
   StrokeGuides,
+  Subject,
 } from "./types";
 
-/** The kinds of element, as their references are tagged. */
+/** The kinds of canvas handle, as their references are tagged. */
 export type Kind =
   | "Block"
   | "Track"
@@ -22,26 +23,51 @@ export type Kind =
   | "Switch"
   | "OpenEnd"
   | "Marker"
-  | "Train";
+  | "Symbol"
+  | "HomeRing";
 
-export function kindOf(element: Element): Kind {
-  return Object.keys(element)[0] as Kind;
+/** The two handles of a train. */
+export type TrainHandle = "Symbol" | "HomeRing";
+
+export function kindOf(handle: Handle): Kind {
+  return Object.keys(handle)[0] as Kind;
 }
 
-/** Whether two references name the same element. */
-export function same(a: Element, b: Element): boolean {
+/** The kinds of subject, as their references are tagged. */
+export type SubjectKind = Subject extends infer S ? (S extends S ? keyof S : never) : never;
+
+export function subjectKind(subject: Subject): SubjectKind {
+  return Object.keys(subject)[0] as SubjectKind;
+}
+
+/** The subject a handle stands for. */
+export function subjectOf(handle: Handle): Subject {
+  if ("Portal" in handle) return { Connection: handle.Portal };
+  if ("Symbol" in handle) return { Train: handle.Symbol };
+  if ("HomeRing" in handle) return { Train: handle.HomeRing };
+  return handle;
+}
+
+/** Whether two references name the same handle, or the same subject. */
+export function same<T extends Handle | Subject>(a: T, b: T): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**
- * An element together with the role it is drawn in. Added is what the
- * preview of an edit adds to the layout.
+ * A subject together with the role it is drawn in: every handle of it shows
+ * the role. Added is what the preview of an edit adds to the layout.
  */
 export type Role = "selected" | "hovered" | "candidate" | "added";
-export type Highlight = { element: Element; role: Role };
+export type Highlight = { subject: Subject; role: Role };
+
+/** A handle's subject in a role. */
+export const marked = (handle: Handle, role: Role): Highlight => ({
+  subject: subjectOf(handle),
+  role,
+});
 
 /**
- * Feedback of a tool that names no element: the cell a stroke would start
+ * Feedback of a tool that stands for no subject: the cell a stroke would start
  * in, the ways on from where it is, the box of a box selection, the link of
  * a train being dragged.
  */
@@ -72,7 +98,7 @@ export type Overlay = {
   };
 };
 
-/** Where the pointer is, and how far off an element it still reaches it. */
+/** Where the pointer is, and how far off a handle it still reaches it. */
 export type Pointer = { point: Point; tolerance: number };
 
 /**
@@ -100,7 +126,7 @@ export type Effect =
   | {
       command: LayoutCommand;
       /** What to select once the command is applied, given what it created. */
-      select?: (created: Element[]) => Selection | null;
+      select?: (created: Subject[]) => Selection | null;
     }
   | { select: Selection | null }
   | { control: ControlCommand }
@@ -117,16 +143,16 @@ export type Effect =
 /** An action asking for one more choice on the canvas. */
 export type PickRequest = {
   prompt: string;
-  /** The kinds of element it takes. */
+  /** The kinds of canvas handle it takes. */
   kinds: Kind[];
-  /** The action's next effect with the chosen element, or `null` for none. */
-  next(element: Element): Effect | null;
+  /** The action's next effect with the chosen handle, or `null` for none. */
+  next(handle: Handle): Effect | null;
   /**
    * The train the choice moves, and the handle it is moved by: its home
    * ring for its home, its symbol for the train itself. With it the request
    * shows what a drag of that handle shows.
    */
-  carries?: { train: TrainID; part: "home" | "symbol" };
+  carries?: { train: TrainID; by: TrainHandle };
 };
 
 /**
@@ -159,11 +185,11 @@ export class Interaction {
   private selected: Selection | null = null;
   private cached: { key: string; context: SelectionContext | null } | null =
     null;
-  /** The elements a panel's control stands for, while it is pointed at. */
-  private pointedAt: Element[] = [];
+  /** The subjects a panel's control stands for, while it is pointed at. */
+  private pointedAt: Subject[] = [];
   private request: {
     prompt: string;
-    candidates: Element[];
+    candidates: Handle[];
     tool: Tool;
   } | null = null;
   private tools: Record<ToolName, Tool | null>;
@@ -210,9 +236,9 @@ export class Interaction {
     return this.cached.context;
   }
 
-  /** Hovers the elements a panel's control stands for. */
-  pointAt(elements: Element[]) {
-    this.pointedAt = elements;
+  /** Hovers the subjects a panel's control stands for. */
+  pointAt(subjects: Subject[]) {
+    this.pointedAt = subjects;
     this.onChange();
   }
 
@@ -278,16 +304,16 @@ export class Interaction {
   }
 
   /**
-   * The candidates of a pick request: the elements of its kinds with which
+   * The candidates of a pick request: the handles of its kinds with which
    * its next effect can be had.
    */
-  candidates(pick: PickRequest): Element[] {
+  candidates(pick: PickRequest): Handle[] {
     return this.session
       .view()
-      .elements.map(({ element }) => element)
-      .filter((element) => {
-        if (!pick.kinds.includes(kindOf(element))) return false;
-        const effect = pick.next(element);
+      .handles.map(({ handle }) => handle)
+      .filter((handle) => {
+        if (!pick.kinds.includes(kindOf(handle))) return false;
+        const effect = pick.next(handle);
         return effect !== null && this.rejection(effect) === null;
       });
   }
@@ -297,9 +323,9 @@ export class Interaction {
     this.active()?.cancel();
     this.active()?.hover(null);
     const candidates = this.candidates(pick);
-    const chosen = (element: Element | null) => {
+    const chosen = (handle: Handle | null) => {
       this.request = null;
-      const effect = element && pick.next(element);
+      const effect = handle && pick.next(handle);
       if (effect) void this.perform(effect);
       else this.onChange();
     };
@@ -310,8 +336,8 @@ export class Interaction {
         this.session,
         candidates,
         chosen,
-        (element) => {
-          const effect = pick.next(element);
+        (handle) => {
+          const effect = pick.next(handle);
           return effect && "command" in effect ? effect.command : null;
         },
         pick.carries ?? null,
@@ -340,18 +366,18 @@ export class Interaction {
     };
   }
 
-  /** Every element to mark on the canvas, with the role to mark it in. */
+  /** Every subject to mark on the canvas, with the role to mark it in. */
   highlights(): Highlight[] {
     const selection = this.selection();
-    const selected: Element[] = !selection
+    const selected: Subject[] = !selection
       ? []
-      : "Element" in selection
-        ? [selection.Element]
+      : "Subject" in selection
+        ? [selection.Subject]
         : selection.Tracks.map((track) => ({ Track: track }));
-    const as = (role: Role) => (element: Element) => ({ element, role });
+    const as = (role: Role) => (subject: Subject) => ({ subject, role });
     return [
-      ...this.session.difference().added.map(as("added")),
-      ...(this.request?.candidates ?? []).map(as("candidate")),
+      ...this.session.difference().added.map((handle) => marked(handle, "added")),
+      ...(this.request?.candidates ?? []).map((handle) => marked(handle, "candidate")),
       ...selected.map(as("selected")),
       ...this.pointedAt.map(as("hovered")),
       ...(this.active()?.highlights() ?? []),
@@ -359,7 +385,7 @@ export class Interaction {
   }
 
   /** What the preview of an edit removes, to mark where it was. */
-  removed(): ElementShape[] {
+  removed(): HandleShape[] {
     return this.session.difference().removed;
   }
 

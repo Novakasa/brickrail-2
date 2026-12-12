@@ -1,15 +1,21 @@
-import type { Effect, Interaction, PickRequest, ToolName } from "./interaction";
+import type {
+  Effect,
+  Interaction,
+  PickRequest,
+  ToolName,
+  TrainHandle,
+} from "./interaction";
 import type { Session } from "./session";
 import type {
   BlockID,
   Destination,
   DirectedBlockID,
   DirectedTrackID,
-  Element,
+  Handle,
   LayoutCommand,
   LogicalBlockID,
-  Point,
   SelectionContext,
+  Subject,
   SwitchControl,
   TrackConnectionID,
   TrackID,
@@ -68,23 +74,23 @@ export type Offer = {
   reason: string | null;
 };
 
-const covered = <T>(ctx: ActionContext, pick: (element: Element) => T | null) =>
+const covered = <T>(ctx: ActionContext, pick: (subject: Subject) => T | null) =>
   (ctx.context?.covered ?? [])
     .map(pick)
     .filter((found): found is T => found !== null);
 const tracks = (ctx: ActionContext): TrackID[] =>
-  covered(ctx, (element) => ("Track" in element ? element.Track : null));
+  covered(ctx, (subject) => "Track" in subject ? subject.Track : null);
 const blocks = (ctx: ActionContext): BlockID[] =>
-  covered(ctx, (element) => ("Block" in element ? element.Block : null));
+  covered(ctx, (subject) => "Block" in subject ? subject.Block : null);
 const markers = (ctx: ActionContext): TrackID[] =>
-  covered(ctx, (element) => ("Marker" in element ? element.Marker : null));
+  covered(ctx, (subject) => "Marker" in subject ? subject.Marker : null);
 const portals = (ctx: ActionContext): TrackConnectionID[] =>
-  covered(ctx, (element) => ("Portal" in element ? element.Portal : null));
+  covered(ctx, (subject) => "Connection" in subject ? subject.Connection : null);
 
 /** The one train the selection covers, with its definition. */
 function train(ctx: ActionContext): [TrainID, TrainData] | null {
-  const [id, ...more] = covered(ctx, (element) =>
-    "Train" in element ? element.Train : null,
+  const [id, ...more] = covered(ctx, (subject) =>
+    "Train" in subject ? subject.Train : null,
   );
   const data = id === undefined ? undefined : ctx.session.trains().get(id);
   return data && more.length === 0 ? [id, data] : null;
@@ -99,8 +105,8 @@ function controlled(ctx: ActionContext): TrainControl | null {
 
 /** The one switch the selection covers, as control state has it. */
 function controlledSwitch(ctx: ActionContext): SwitchControl | null {
-  const [id, ...more] = covered(ctx, (element) =>
-    "Switch" in element ? element.Switch : null,
+  const [id, ...more] = covered(ctx, (subject) =>
+    "Switch" in subject ? subject.Switch : null,
   );
   if (id === undefined || more.length) return null;
   const switches = ctx.session.controlView()?.switches ?? [];
@@ -162,10 +168,10 @@ function endOf(session: Session, marker: TrackID): { block: BlockID; end: "A" | 
  */
 const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest => ({
   prompt: `Choose the marker ${data.name}'s sensor stops on at home`,
-  carries: { train: id, part: "home" },
+  carries: { train: id, by: "HomeRing" },
   kinds: ["Marker"],
-  next: (element) => {
-    const at = "Marker" in element ? endOf(session, element.Marker) : null;
+  next: (handle) => {
+    const at = "Marker" in handle ? endOf(session, handle.Marker) : null;
     if (!at) return null;
     const home: DirectedBlockID = {
       block: at.block,
@@ -188,22 +194,22 @@ const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest =
 const sensorAt = (block: BlockID, end: "A" | "B"): Destination =>
   headed({ block, direction: end === "B" ? "Aligned" : "Against" });
 
-/** The destination an element stands for: a block, or one of its endpoint markers. */
-function destinationOf(session: Session, element: Element): Destination | null {
-  if ("Block" in element) return anyWay(element.Block);
-  if (!("Marker" in element)) return null;
-  const at = endOf(session, element.Marker);
+/** The destination a handle stands for: a block, or one of its endpoint markers. */
+function destinationOf(session: Session, handle: Handle): Destination | null {
+  if ("Block" in handle) return anyWay(handle.Block);
+  if (!("Marker" in handle)) return null;
+  const at = endOf(session, handle.Marker);
   return at && sensorAt(at.block, at.end);
 }
 
 /**
- * Where a train is put by the element it is relocated to: at one of a
+ * Where a train is put by the handle it is relocated to: at one of a
  * block's endpoint markers, facing forward with its sensor past that marker.
  * A block alone does not say which way round.
  */
-export function putAt(session: Session, element: Element): LogicalBlockID | null {
-  if (!("Marker" in element)) return null;
-  const at = endOf(session, element.Marker);
+export function putAt(session: Session, handle: Handle): LogicalBlockID | null {
+  if (!("Marker" in handle)) return null;
+  const at = endOf(session, handle.Marker);
   return (
     at && {
       block: at.block,
@@ -219,10 +225,10 @@ export function putAt(session: Session, element: Element): LogicalBlockID | null
  */
 const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
   prompt: `Choose the marker ${train.name}'s sensor is on`,
-  carries: { train: train.id, part: "symbol" },
+  carries: { train: train.id, by: "Symbol" },
   kinds: ["Marker"],
-  next: (element) => {
-    const block = putAt(session, element);
+  next: (handle) => {
+    const block = putAt(session, handle);
     const now = train.position;
     const there =
       block?.block === now.block &&
@@ -239,51 +245,16 @@ const relocatePick = (train: TrainControl, session: Session): PickRequest => ({
  */
 const sendPick = (train: TrainControl, session: Session): PickRequest => ({
   prompt: `Choose the block ${train.name} drives to, or the marker its sensor stops on`,
-  carries: { train: train.id, part: "symbol" },
+  carries: { train: train.id, by: "Symbol" },
   kinds: ["Block", "Marker"],
-  next: (element) => {
-    const destination = destinationOf(session, element);
+  next: (handle) => {
+    const destination = destinationOf(session, handle);
     const there = destination && reached(destination, train.position);
     return destination && (train.driving || !there)
       ? { control: { SetDestination: { train: train.id, destination } } }
       : null;
   },
 });
-
-/**
- * Which of a train's two handles a point is at: its home ring, or its
- * symbol where it stands. A train is one element with both in its shape, so
- * the nearer of the two it is.
- */
-export function trainPart(session: Session, id: TrainID, point: Point): "home" | "symbol" {
-  const parts =
-    session
-      .view()
-      .elements.find(({ element }) => "Train" in element && element.Train === id)
-      ?.shape.parts ?? [];
-  const to = ([x, y]: Point) => Math.hypot(point[0] - x, point[1] - y);
-  let [home, symbol] = [Infinity, Infinity];
-  for (const part of parts) {
-    if ("Disc" in part) {
-      home = Math.min(home, to(part.Disc.centre) - part.Disc.radius);
-    } else {
-      const { line, half_width } = part.Band;
-      const nearest = Math.min(
-        ...line.map((from, i) => {
-          const [ax, ay] = from;
-          const [bx, by] = line[Math.min(i + 1, line.length - 1)];
-          const along = (bx - ax) ** 2 + (by - ay) ** 2;
-          const share = along
-            ? Math.max(0, Math.min(1, ((point[0] - ax) * (bx - ax) + (point[1] - ay) * (by - ay)) / along))
-            : 0;
-          return to([ax + (bx - ax) * share, ay + (by - ay) * share]);
-        }),
-      );
-      symbol = Math.min(symbol, nearest - half_width);
-    }
-  }
-  return home <= symbol ? "home" : "symbol";
-}
 
 /**
  * What a tap on a train's home ring does: the train goes home, to stand as
@@ -312,9 +283,9 @@ export function goHome(session: Session, id: TrainID): Effect | null {
 export function trainDrag(
   session: Session,
   id: TrainID,
-  part: "home" | "symbol",
+  by: TrainHandle,
 ): PickRequest | null {
-  if (part === "home") {
+  if (by === "HomeRing") {
     const data = session.trains().get(id);
     return data ? homePick(id, data, session) : null;
   }
@@ -395,8 +366,8 @@ export const actions: Action[] = [
             command: addBlock(context.section),
             // The tracks are a block now: it is what stays selected.
             select: (created) => {
-              const block = created.find((element) => "Block" in element);
-              return block ? { Element: block } : null;
+              const block = created.find((subject) => "Block" in subject);
+              return block ? { Subject: block } : null;
             },
           }
         : null,
@@ -440,12 +411,12 @@ export const actions: Action[] = [
             command: { MoveTracks: { tracks: moved, dx, dy } },
             // What was selected stays selected where it now is.
             select: (created) => {
-              const made = <T>(pick: (element: Element) => T | null) =>
+              const made = <T>(pick: (subject: Subject) => T | null) =>
                 created.map(pick).filter((found): found is T => found !== null);
-              const block = created.filter((element) => "Block" in element);
-              if (whole && block.length === 1) return { Element: block[0] };
+              const block = created.filter((subject) => "Block" in subject);
+              if (whole && block.length === 1) return { Subject: block[0] };
               return {
-                Tracks: made((element) => ("Track" in element ? element.Track : null)),
+                Tracks: made((subject) => ("Track" in subject ? subject.Track : null)),
               };
             },
           }),
@@ -474,14 +445,14 @@ export const actions: Action[] = [
       const [track, ...more] = tracks(ctx);
       if (track === undefined || more.length) return null;
       const marked = [...(ctx.context?.covered ?? []), ...(ctx.context?.related ?? [])]
-        .some((element) => "Marker" in element && element.Marker === track);
+        .some((subject) => "Marker" in subject && subject.Marker === track);
       if (marked) return null;
       return {
         // A marker of no colour is the wildcard.
         command: setMarker(track, "None"),
         select: (created) => {
-          const marker = created.find((element) => "Marker" in element);
-          return marker ? { Element: marker } : null;
+          const marker = created.find((subject) => "Marker" in subject);
+          return marker ? { Subject: marker } : null;
         },
       };
     },
@@ -504,23 +475,23 @@ export const actions: Action[] = [
     mode: "edit",
     label: "Add portal",
     run: (ctx) => {
-      const [from, ...more] = covered(ctx, (element) =>
-        "OpenEnd" in element ? element.OpenEnd : null,
+      const [from, ...more] = covered(ctx, (subject) =>
+        "OpenEnd" in subject ? subject.OpenEnd : null,
       );
       if (from === undefined || more.length) return null;
       return {
         pick: {
           prompt: "Choose the open end the portal leads to",
           kinds: ["OpenEnd"],
-          next: (element) => {
-            if (!("OpenEnd" in element) || element.OpenEnd.track === from.track) {
+          next: (handle) => {
+            if (!("OpenEnd" in handle) || handle.OpenEnd.track === from.track) {
               return null;
             }
             return {
-              command: { AddConnection: { track_a: from, track_b: element.OpenEnd } },
+              command: { AddConnection: { track_a: from, track_b: handle.OpenEnd } },
               select: (created) => {
-                const portal = created.find((element) => "Portal" in element);
-                return portal ? { Element: portal } : null;
+                const portal = created.find((subject) => "Connection" in subject);
+                return portal ? { Subject: portal } : null;
               },
             };
           },
@@ -547,7 +518,7 @@ export const actions: Action[] = [
     label: "Place train",
     run: (ctx) => {
       const [block, ...more] = blocks(ctx);
-      const homed = ctx.context?.related.some((element) => "Train" in element);
+      const homed = ctx.context?.related.some((subject) => "Train" in subject);
       if (block === undefined || more.length || homed) return null;
       const trains = ctx.session.trains();
       const [id, data] = [...trains].find(([, data]) => !data.home) ?? [
@@ -557,7 +528,7 @@ export const actions: Action[] = [
       const home: DirectedBlockID = { block, direction: "Aligned" };
       return {
         command: setTrain(id, { ...data, home }),
-        select: () => ({ Element: { Train: id } }),
+        select: () => ({ Subject: { Train: id } }),
       };
     },
   },
@@ -639,10 +610,10 @@ export const actions: Action[] = [
       return {
         pick: {
           prompt: `Choose the marker ${train.name}'s sensor is on`,
-          carries: { train: train.id, part: "symbol" },
+          carries: { train: train.id, by: "Symbol" },
           kinds: ["Marker"],
-          next: (element) => {
-            const block = putAt(ctx.session, element);
+          next: (handle) => {
+            const block = putAt(ctx.session, handle);
             const now = train.position;
             const there =
               block?.block === now.block &&

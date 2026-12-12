@@ -1,6 +1,7 @@
-//! What the user points at and selects: the elements the canvas shows of a
-//! layout, their shapes, picking, and the selection context. Everything
-//! here is derived from the layout, which holds no notion of an element. See
+//! What the user points at and selects: the subjects of a layout, the
+//! handles the canvas shows for them, their shapes, picking, and the
+//! selection context. Everything here is derived from the layout, which
+//! holds no notion of a handle. See
 //! `docs/design/interaction.md`.
 
 use std::collections::BTreeSet;
@@ -14,35 +15,67 @@ use crate::geometry::{
 use crate::layout::switch::SwitchPositions;
 use crate::layout::{Layout, LayoutChange};
 use crate::primitives::{BlockDirection, BlockID, DirectedTrackID, Facing, LogicalBlockID};
-use crate::primitives::{SwitchID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID};
 
-/// Something the canvas shows of the layout that the user can point at,
-/// named by the layout ID of what it shows.
+/// Something of the layout the user can select and act on, named by its
+/// layout ID.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
-pub enum Element {
+pub enum Subject {
     Block(BlockID),
     Track(TrackID),
-    /// A connection between two tracks that are not adjacent.
-    Portal(TrackConnectionID),
+    Connection(TrackConnectionID),
     Switch(SwitchID),
     /// A directed track with no connection at the end it heads toward.
     OpenEnd(DirectedTrackID),
     /// The marker on a track.
     Marker(TrackID),
     Train(TrainID),
+    Destination(DestinationID),
+    Strategy(StrategyID),
 }
 
-impl Element {
-    /// Where the element lies in element order, the bottom at zero. A switch
-    /// and an open end never share a track end, so they share a place.
+/// Something the canvas shows that stands for one subject: its kind, with
+/// what names the subject.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum Handle {
+    Block(BlockID),
+    Track(TrackID),
+    /// A connection between two tracks that are not adjacent.
+    Portal(TrackConnectionID),
+    Switch(SwitchID),
+    OpenEnd(DirectedTrackID),
+    Marker(TrackID),
+    /// A train where it is.
+    Symbol(TrainID),
+    /// A train's home.
+    HomeRing(TrainID),
+}
+
+impl Handle {
+    /// The subject the handle stands for.
+    pub fn subject(&self) -> Subject {
+        match *self {
+            Handle::Block(block) => Subject::Block(block),
+            Handle::Track(track) => Subject::Track(track),
+            Handle::Portal(conn) => Subject::Connection(conn),
+            Handle::Switch(switch) => Subject::Switch(switch),
+            Handle::OpenEnd(end) => Subject::OpenEnd(end),
+            Handle::Marker(track) => Subject::Marker(track),
+            Handle::Symbol(train) | Handle::HomeRing(train) => Subject::Train(train),
+        }
+    }
+
+    /// Where the handle lies in handle order, the bottom at zero. A switch
+    /// and an open end never share a track end, so they share a place, and
+    /// so do the two handles of a train.
     pub fn order(&self) -> u8 {
         match self {
-            Element::Block(_) => 0,
-            Element::Track(_) => 1,
-            Element::Portal(_) => 2,
-            Element::Switch(_) | Element::OpenEnd(_) => 3,
-            Element::Marker(_) => 4,
-            Element::Train(_) => 5,
+            Handle::Block(_) => 0,
+            Handle::Track(_) => 1,
+            Handle::Portal(_) => 2,
+            Handle::Switch(_) | Handle::OpenEnd(_) => 3,
+            Handle::Marker(_) => 4,
+            Handle::Symbol(_) | Handle::HomeRing(_) => 5,
         }
     }
 }
@@ -134,7 +167,7 @@ fn distance_to_line(line: &[Point], point: Vec2) -> f32 {
     }
 }
 
-/// The area an element takes on the canvas, in layout coordinates: what is
+/// The area a handle takes on the canvas, in layout coordinates: what is
 /// drawn of it and what a pointer picks it by.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Shape {
@@ -154,24 +187,24 @@ impl Shape {
     }
 }
 
-/// An element with its shape.
+/// A handle with its shape.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct ElementShape {
-    pub element: Element,
+pub struct HandleShape {
+    pub handle: Handle,
     pub shape: Shape,
 }
 
-/// The pick stack among `elements` for `point` on `layer`: every element
+/// The pick stack among `handles` for `point` on `layer`: every handle
 /// whose shape lies within `tolerance` of the point. Those whose shape holds
 /// the point come first and those the tolerance alone reaches after them,
-/// each group topmost in element order first. Elements at one place in the
+/// each group topmost in handle order first. Handles at one place in the
 /// order come nearest first.
-pub fn pick(elements: &[ElementShape], point: Vec2, layer: i32, tolerance: f32) -> Vec<Element> {
-    let mut hits: Vec<(bool, u8, f32, Element)> = elements
+pub fn pick(handles: &[HandleShape], point: Vec2, layer: i32, tolerance: f32) -> Vec<Handle> {
+    let mut hits: Vec<(bool, u8, f32, Handle)> = handles
         .iter()
-        .filter_map(|ElementShape { element, shape }| {
+        .filter_map(|HandleShape { handle, shape }| {
             let (outside, core) = shape.distances(point, layer)?;
-            (outside <= tolerance).then_some((outside > 0.0, element.order(), core, *element))
+            (outside <= tolerance).then_some((outside > 0.0, handle.order(), core, *handle))
         })
         .collect();
     hits.sort_by(|a, b| {
@@ -186,49 +219,53 @@ pub fn pick(elements: &[ElementShape], point: Vec2, layer: i32, tolerance: f32) 
 /// What the user has chosen to inspect or act on.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Selection {
-    Element(Element),
+    Subject(Subject),
     Tracks(BTreeSet<TrackID>),
 }
 
 /// What a selection means in the layout.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct SelectionContext {
-    /// The elements the selection covers: a selected element itself, or for
+    /// The subjects the selection covers: a selected subject itself, or for
     /// a set of tracks those tracks, the markers and switches on them, and
     /// every block whose whole section lies in the set. Nothing the layout
     /// does not have.
-    pub covered: Vec<Element>,
+    pub covered: Vec<Subject>,
     /// The section a selected set of tracks forms, if it is one chain of
     /// connected tracks.
     pub section: Option<Vec<DirectedTrackID>>,
-    /// The elements one relation away from a covered one.
-    pub related: Vec<Element>,
+    /// The subjects one relation away from a covered one.
+    pub related: Vec<Subject>,
 }
 
-/// The elements a list of changes created.
-pub fn created(changes: &[LayoutChange]) -> Vec<Element> {
-    let element = |change: &LayoutChange| match change {
-        LayoutChange::AddTrack(track) => Some(Element::Track(*track)),
-        LayoutChange::AddConnection(conn) if conn.is_portal() => Some(Element::Portal(*conn)),
-        LayoutChange::SetSwitch(set) if set.from.is_none() => Some(Element::Switch(set.id)),
-        LayoutChange::SetMarker(set) if set.from.is_none() => Some(Element::Marker(set.id)),
-        LayoutChange::SetBlock(set) if set.from.is_none() => Some(Element::Block(set.id)),
-        LayoutChange::SetTrain(set) if set.from.is_none() => Some(Element::Train(set.id)),
+/// The subjects a list of changes created.
+pub fn created(changes: &[LayoutChange]) -> Vec<Subject> {
+    let subject = |change: &LayoutChange| match change {
+        LayoutChange::AddTrack(track) => Some(Subject::Track(*track)),
+        LayoutChange::AddConnection(conn) if conn.is_portal() => Some(Subject::Connection(*conn)),
+        LayoutChange::SetSwitch(set) if set.from.is_none() => Some(Subject::Switch(set.id)),
+        LayoutChange::SetMarker(set) if set.from.is_none() => Some(Subject::Marker(set.id)),
+        LayoutChange::SetBlock(set) if set.from.is_none() => Some(Subject::Block(set.id)),
+        LayoutChange::SetTrain(set) if set.from.is_none() => Some(Subject::Train(set.id)),
+        LayoutChange::SetDestination(set) if set.from.is_none() => {
+            Some(Subject::Destination(set.id))
+        }
+        LayoutChange::SetStrategy(set) if set.from.is_none() => Some(Subject::Strategy(set.id)),
         _ => None,
     };
-    changes.iter().filter_map(element).collect()
+    changes.iter().filter_map(subject).collect()
 }
 
-/// What one layout shows that another does not: the elements a preview
-/// marks. A train that stands elsewhere is both removed, where it stood,
+/// What one layout shows that another does not: the handles a preview
+/// marks. A train's home that lies elsewhere is both removed, where it was,
 /// and added.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
-pub struct ElementDifference {
-    /// The elements only the later layout has.
-    pub added: Vec<Element>,
-    /// The elements only the earlier layout has, with the shapes they had
+pub struct HandleDifference {
+    /// The handles only the later layout has.
+    pub added: Vec<Handle>,
+    /// The handles only the earlier layout has, with the shapes they had
     /// there.
-    pub removed: Vec<ElementShape>,
+    pub removed: Vec<HandleShape>,
 }
 
 fn points(line: Vec<Vec2>) -> Vec<Point> {
@@ -324,16 +361,19 @@ impl Layout {
             .map(|(&id, _)| id)
     }
 
-    /// Whether the layout has what `element` names.
-    pub fn has_element(&self, element: Element) -> bool {
-        match element {
-            Element::Block(block) => self.blocks.contains_key(&block),
-            Element::Track(track) => self.tracks.contains(&track),
-            Element::Portal(conn) => conn.is_portal() && self.connections.contains(&conn),
-            Element::Switch(switch) => self.switches.contains_key(&switch),
-            Element::OpenEnd(end) => self.is_open(end),
-            Element::Marker(track) => self.markers.contains_key(&track),
-            Element::Train(train) => self.trains.contains_key(&train),
+    /// Whether the layout has what `subject` names. A connection is a
+    /// subject only while it is a portal: no other has a handle.
+    pub fn has_subject(&self, subject: Subject) -> bool {
+        match subject {
+            Subject::Block(block) => self.blocks.contains_key(&block),
+            Subject::Track(track) => self.tracks.contains(&track),
+            Subject::Connection(conn) => conn.is_portal() && self.connections.contains(&conn),
+            Subject::Switch(switch) => self.switches.contains_key(&switch),
+            Subject::OpenEnd(end) => self.is_open(end),
+            Subject::Marker(track) => self.markers.contains_key(&track),
+            Subject::Train(train) => self.trains.contains_key(&train),
+            Subject::Destination(id) => self.destinations.contains_key(&id),
+            Subject::Strategy(id) => self.strategies.contains_key(&id),
         }
     }
 
@@ -397,9 +437,9 @@ impl Layout {
         Shape { parts }
     }
 
-    /// A placed train's shape: its home ring in the panel of its home block,
-    /// at the end its sensor stops at.
-    fn train_shape(&self, train: TrainID) -> Option<Shape> {
+    /// The shape of a placed train's home ring: in the panel of its home
+    /// block, at the end its sensor stops at.
+    fn home_ring_shape(&self, train: TrainID) -> Option<Shape> {
         let home = self.trains.get(&train)?.home?;
         let layer = self.blocks.get(&home.block)?.section.first()?.track.cell.l;
         let centre = self.panel_place(home.block, PanelZone::of(home.forward()))?;
@@ -488,9 +528,10 @@ impl Layout {
         Some(zone.on(&self.block_panel(block)?))
     }
 
-    /// Every element of the layout with its shape, in element order from
-    /// the bottom.
-    pub fn elements(&self) -> Vec<ElementShape> {
+    /// Every canvas handle the layout alone gives, with its shape, in
+    /// handle order from the bottom. A train's symbol is where the train
+    /// is, which control state says: see [`Layout::control_handles`].
+    pub fn handles(&self) -> Vec<HandleShape> {
         let disc = |layer: i32, centre: Vec2, radius: f32| Shape {
             parts: vec![Part::Disc {
                 layer,
@@ -498,14 +539,13 @@ impl Layout {
                 radius,
             }],
         };
-        let mut elements: Vec<ElementShape> = Vec::new();
-        let mut add =
-            |element: Element, shape: Shape| elements.push(ElementShape { element, shape });
+        let mut handles: Vec<HandleShape> = Vec::new();
+        let mut add = |handle: Handle, shape: Shape| handles.push(HandleShape { handle, shape });
         for &block in self.blocks.keys() {
-            add(Element::Block(block), self.block_shape(block));
+            add(Handle::Block(block), self.block_shape(block));
         }
         for &track in &self.tracks {
-            add(Element::Track(track), self.track_shape(track));
+            add(Handle::Track(track), self.track_shape(track));
         }
         for conn in self.portals() {
             // One part at each of the two track ends, where their rail stops.
@@ -517,57 +557,57 @@ impl Layout {
             let shape = Shape {
                 parts: parts.into(),
             };
-            add(Element::Portal(conn), shape);
+            add(Handle::Portal(conn), shape);
         }
         for &switch in self.switches.keys() {
             add(
-                Element::Switch(switch),
+                Handle::Switch(switch),
                 self.switch_shape(switch, &SwitchPositions::new()),
             );
         }
         for &track in &self.tracks {
             for end in ends(track).into_iter().filter(|&end| self.is_open(end)) {
                 add(
-                    Element::OpenEnd(end),
+                    Handle::OpenEnd(end),
                     disc(track.cell.l, stub_end(end), OPEN_END_RADIUS),
                 );
             }
         }
         for &track in self.markers.keys() {
             let shape = disc(track.cell.l, track_centre(track), MARKER_RADIUS);
-            add(Element::Marker(track), shape);
+            add(Handle::Marker(track), shape);
         }
         for &train in self.trains.keys() {
-            if let Some(shape) = self.train_shape(train) {
-                add(Element::Train(train), shape);
+            if let Some(shape) = self.home_ring_shape(train) {
+                add(Handle::HomeRing(train), shape);
             }
         }
-        elements
+        handles
     }
 
     /// What `after` shows that this layout does not, and what this layout
-    /// shows that `after` does not. Elements are told apart by what names
-    /// them, which for all but a train is where they sit; a train counts as
-    /// another where its shape differs. Open ends are left out: one comes
-    /// and goes with the tracks around it and is no part of the layout.
-    pub fn element_difference(&self, after: &Layout) -> ElementDifference {
-        let listed = |layout: &Layout| -> Vec<ElementShape> {
-            let mut elements = layout.elements();
-            elements.retain(|shape| !matches!(shape.element, Element::OpenEnd(_)));
-            elements
+    /// shows that `after` does not. Handles are told apart by their kind and
+    /// what names their subject, which for all but a train's is where they
+    /// sit; a home ring counts as another where its shape differs. Open ends
+    /// are left out: one comes and goes with the tracks around it.
+    pub fn handle_difference(&self, after: &Layout) -> HandleDifference {
+        let listed = |layout: &Layout| -> Vec<HandleShape> {
+            let mut handles = layout.handles();
+            handles.retain(|shape| !matches!(shape.handle, Handle::OpenEnd(_)));
+            handles
         };
         let (before, after) = (listed(self), listed(after));
-        let missing_from = |others: &[ElementShape], one: &ElementShape| {
-            !others.iter().any(|other| match one.element {
-                Element::Train(_) => other == one,
-                _ => other.element == one.element,
+        let missing_from = |others: &[HandleShape], one: &HandleShape| {
+            !others.iter().any(|other| match one.handle {
+                Handle::HomeRing(_) => other == one,
+                _ => other.handle == one.handle,
             })
         };
-        ElementDifference {
+        HandleDifference {
             added: after
                 .iter()
                 .filter(|one| missing_from(&before, one))
-                .map(|one| one.element)
+                .map(|one| one.handle)
                 .collect(),
             removed: before
                 .into_iter()
@@ -614,8 +654,8 @@ impl Layout {
     }
 
     /// The pick stack for `point` on `layer`: see [`pick`].
-    pub fn pick(&self, point: Vec2, layer: i32, tolerance: f32) -> Vec<Element> {
-        pick(&self.elements(), point, layer, tolerance)
+    pub fn pick(&self, point: Vec2, layer: i32, tolerance: f32) -> Vec<Handle> {
+        pick(&self.handles(), point, layer, tolerance)
     }
 
     /// The tracks on `layer` whose centre lies in the box two corners span.
@@ -681,29 +721,29 @@ impl Layout {
         (section.len() == tracks.len()).then_some(section)
     }
 
-    /// The elements one relation away from `element`. The relations run
+    /// The subjects one relation away from `subject`. The relations run
     /// both ways.
-    fn relations(&self, element: Element) -> Vec<Element> {
+    fn relations(&self, subject: Subject) -> Vec<Subject> {
         let mut related = Vec::new();
-        match element {
-            Element::Track(track) => {
+        match subject {
+            Subject::Track(track) => {
                 related.extend(
                     self.markers
                         .contains_key(&track)
-                        .then_some(Element::Marker(track)),
+                        .then_some(Subject::Marker(track)),
                 );
                 for end in ends(track) {
                     if self.switches.contains_key(&SwitchID(end)) {
-                        related.push(Element::Switch(SwitchID(end)));
+                        related.push(Subject::Switch(SwitchID(end)));
                     }
                     if self.is_open(end) {
-                        related.push(Element::OpenEnd(end));
+                        related.push(Subject::OpenEnd(end));
                     }
                     // The portals at this end, and the switches a branch
                     // leads here from.
                     for conn in self.connections_at(end) {
                         if conn.is_portal() {
-                            related.push(Element::Portal(conn));
+                            related.push(Subject::Connection(conn));
                         }
                         let far = if conn.track_a == end {
                             conn.track_b
@@ -711,56 +751,98 @@ impl Layout {
                             conn.track_a
                         };
                         if self.switches.contains_key(&SwitchID(far)) {
-                            related.push(Element::Switch(SwitchID(far)));
+                            related.push(Subject::Switch(SwitchID(far)));
                         }
                     }
                 }
-                related.extend(self.block_of(track).map(Element::Block));
+                related.extend(self.block_of(track).map(Subject::Block));
             }
-            Element::Portal(conn) => {
-                related.push(Element::Track(conn.track_a.track));
-                related.push(Element::Track(conn.track_b.track));
+            Subject::Connection(conn) => {
+                related.push(Subject::Track(conn.track_a.track));
+                related.push(Subject::Track(conn.track_b.track));
             }
-            Element::Marker(track) => {
-                related.push(Element::Track(track));
+            Subject::Marker(track) => {
+                related.push(Subject::Track(track));
                 let ends_on = |id: &&BlockID| id.track_a == track || id.track_b == track;
                 related.extend(
                     self.blocks
                         .keys()
                         .find(ends_on)
-                        .map(|&id| Element::Block(id)),
+                        .map(|&id| Subject::Block(id)),
                 );
             }
-            Element::Switch(switch) => {
-                related.push(Element::Track(switch.0.track));
+            Subject::Switch(switch) => {
+                related.push(Subject::Track(switch.0.track));
                 for conn in self.connections_at(switch.0) {
                     let far = if conn.track_a == switch.0 {
                         conn.track_b
                     } else {
                         conn.track_a
                     };
-                    related.push(Element::Track(far.track));
+                    related.push(Subject::Track(far.track));
                 }
             }
-            Element::OpenEnd(end) => related.push(Element::Track(end.track)),
-            Element::Block(block) => {
+            Subject::OpenEnd(end) => related.push(Subject::Track(end.track)),
+            Subject::Block(block) => {
                 if let Some(data) = self.blocks.get(&block) {
                     related.extend(
                         data.section
                             .iter()
-                            .map(|directed| Element::Track(directed.track)),
+                            .map(|directed| Subject::Track(directed.track)),
                     );
                 }
                 for track in [block.track_a, block.track_b] {
                     if self.markers.contains_key(&track) {
-                        related.push(Element::Marker(track));
+                        related.push(Subject::Marker(track));
                     }
                 }
-                related.extend(self.home_of(block).map(Element::Train));
+                related.extend(self.home_of(block).map(Subject::Train));
+                let naming = self
+                    .destinations
+                    .iter()
+                    .filter(|(_, d)| d.names_block(block));
+                related.extend(naming.map(|(&id, _)| Subject::Destination(id)));
             }
-            Element::Train(train) => {
-                let home = self.trains.get(&train).and_then(|data| data.home);
-                related.extend(home.map(|home| Element::Block(home.block)));
+            Subject::Train(train) => {
+                let data = self.trains.get(&train);
+                let home = data.and_then(|data| data.home);
+                related.extend(home.map(|home| Subject::Block(home.block)));
+                let followed = data.and_then(|data| self.followed_strategy(data));
+                related.extend(followed.map(Subject::Strategy));
+            }
+            Subject::Destination(id) => {
+                if let Some(destination) = self.destinations.get(&id) {
+                    related.extend(
+                        destination
+                            .blocks
+                            .keys()
+                            .map(|&block| Subject::Block(block)),
+                    );
+                }
+                let naming = self
+                    .strategies
+                    .iter()
+                    .filter(|(_, s)| s.names_destination(id));
+                related.extend(naming.map(|(&id, _)| Subject::Strategy(id)));
+            }
+            Subject::Strategy(id) => {
+                if let Some(strategy) = self.strategies.get(&id) {
+                    related.extend(
+                        strategy
+                            .destinations()
+                            .iter()
+                            .map(|&d| Subject::Destination(d)),
+                    );
+                }
+                let following = |data: &&crate::layout::train::TrainData| {
+                    self.followed_strategy(data) == Some(id)
+                };
+                related.extend(
+                    self.trains
+                        .iter()
+                        .filter(|(_, data)| following(data))
+                        .map(|(&train, _)| Subject::Train(train)),
+                );
             }
         }
         related
@@ -768,25 +850,25 @@ impl Layout {
 
     /// What `selection` means in this layout.
     pub fn selection_context(&self, selection: &Selection) -> SelectionContext {
-        let mut covered: BTreeSet<Element> = BTreeSet::new();
+        let mut covered: BTreeSet<Subject> = BTreeSet::new();
         let mut section = None;
         match selection {
-            Selection::Element(element) => {
-                covered.extend(self.has_element(*element).then_some(*element));
+            Selection::Subject(subject) => {
+                covered.extend(self.has_subject(*subject).then_some(*subject));
             }
             Selection::Tracks(tracks) => {
                 let tracks: BTreeSet<TrackID> =
                     tracks.intersection(&self.tracks).copied().collect();
                 for &track in &tracks {
-                    covered.insert(Element::Track(track));
+                    covered.insert(Subject::Track(track));
                     covered.extend(
                         self.markers
                             .contains_key(&track)
-                            .then_some(Element::Marker(track)),
+                            .then_some(Subject::Marker(track)),
                     );
                     for end in ends(track) {
                         if self.switches.contains_key(&SwitchID(end)) {
-                            covered.insert(Element::Switch(SwitchID(end)));
+                            covered.insert(Subject::Switch(SwitchID(end)));
                         }
                     }
                 }
@@ -796,16 +878,16 @@ impl Layout {
                         .iter()
                         .all(|directed| tracks.contains(&directed.track))
                     {
-                        covered.insert(Element::Block(block));
+                        covered.insert(Subject::Block(block));
                     }
                 }
                 section = self.section_of(&tracks);
             }
         }
-        let related: BTreeSet<Element> = covered
+        let related: BTreeSet<Subject> = covered
             .iter()
-            .flat_map(|&element| self.relations(element))
-            .filter(|element| !covered.contains(element))
+            .flat_map(|&subject| self.relations(subject))
+            .filter(|subject| !covered.contains(subject))
             .collect();
         SelectionContext {
             covered: covered.into_iter().collect(),
@@ -829,26 +911,26 @@ mod tests {
         let fixture = straight_two_blocks();
         let layout = &fixture.layout;
         let at = |x: f32, y: f32| layout.pick(Vec2::new(x, y), 0, 0.0);
-        assert_eq!(at(4.0, 0.0), [Element::Track(ew(4, 0))]);
+        assert_eq!(at(4.0, 0.0), [Handle::Track(ew(4, 0))]);
         assert_eq!(
             at(1.0, 0.0),
-            [Element::Track(ew(1, 0)), Element::Block(fixture.a)]
+            [Handle::Track(ew(1, 0)), Handle::Block(fixture.a)]
         );
         assert_eq!(
             at(0.0, 0.0),
             [
-                Element::Marker(ew(0, 0)),
-                Element::Track(ew(0, 0)),
-                Element::Block(fixture.a)
+                Handle::Marker(ew(0, 0)),
+                Handle::Track(ew(0, 0)),
+                Handle::Block(fixture.a)
             ]
         );
         // Beside the rail the block's band still lies, the track's does not.
-        assert_eq!(at(1.0, 0.2), [Element::Block(fixture.a)]);
+        assert_eq!(at(1.0, 0.2), [Handle::Block(fixture.a)]);
         assert_eq!(at(1.0, 0.6), []);
         // Where two tracks meet both hold the point, the nearer one first.
         assert_eq!(
             at(4.45, 0.0),
-            [Element::Track(ew(4, 0)), Element::Track(ew(5, 0))]
+            [Handle::Track(ew(4, 0)), Handle::Track(ew(5, 0))]
         );
         // Another layer has nothing.
         assert_eq!(layout.pick(Vec2::new(1.0, 0.0), 1, 0.5), []);
@@ -859,13 +941,13 @@ mod tests {
         let fixture = straight_two_blocks();
         let layout = &fixture.layout;
         // On the track just beside its marker: the marker lies higher in
-        // element order, and is only near.
+        // handle order, and is only near.
         assert_eq!(
             layout.pick(Vec2::new(0.2, 0.0), 0, 0.1),
             [
-                Element::Track(ew(0, 0)),
-                Element::Block(fixture.a),
-                Element::Marker(ew(0, 0)),
+                Handle::Track(ew(0, 0)),
+                Handle::Block(fixture.a),
+                Handle::Marker(ew(0, 0)),
             ]
         );
         // Off the rail both are near misses, and the marker comes first.
@@ -873,9 +955,9 @@ mod tests {
         assert_eq!(
             near,
             [
-                Element::Marker(ew(0, 0)),
-                Element::Track(ew(0, 0)),
-                Element::Block(fixture.a)
+                Handle::Marker(ew(0, 0)),
+                Handle::Track(ew(0, 0)),
+                Handle::Block(fixture.a)
             ]
         );
         // With no tolerance a miss is a miss.
@@ -887,20 +969,20 @@ mod tests {
         let fixture = straight_two_blocks();
         let west = toward(ew(0, 0), Cardinal::W);
         let stack = fixture.layout.pick(Vec2::new(-0.25, 0.0), 0, 0.0);
-        assert_eq!(stack[0], Element::OpenEnd(west));
-        assert!(stack.contains(&Element::Track(ew(0, 0))));
+        assert_eq!(stack[0], Handle::OpenEnd(west));
+        assert!(stack.contains(&Handle::Track(ew(0, 0))));
         // A connected end is no open end.
-        let elements = fixture.layout.elements();
-        let open: Vec<Element> = elements
+        let handles = fixture.layout.handles();
+        let open: Vec<Handle> = handles
             .iter()
-            .map(|shape| shape.element)
-            .filter(|element| matches!(element, Element::OpenEnd(_)))
+            .map(|shape| shape.handle)
+            .filter(|handle| matches!(handle, Handle::OpenEnd(_)))
             .collect();
         assert_eq!(
             open,
             [
-                Element::OpenEnd(west),
-                Element::OpenEnd(toward(ew(9, 0), Cardinal::E))
+                Handle::OpenEnd(west),
+                Handle::OpenEnd(toward(ew(9, 0), Cardinal::E))
             ]
         );
 
@@ -917,18 +999,18 @@ mod tests {
             panic!("one band: {shape:?}");
         };
         let stack = siding.layout.pick(Vec2::from(line[line.len() / 2]), 0, 0.0);
-        assert_eq!(stack[0], Element::Switch(SwitchID(stem)));
+        assert_eq!(stack[0], Handle::Switch(SwitchID(stem)));
 
         // A train's ring lies in the panel of its home block, at the end its
         // sensor stops at, and nowhere before the train has a home.
         let mut layout = fixture.layout.clone();
-        let train = Element::Train(fixture.train);
-        assert!(!layout.elements().iter().any(|shape| shape.element == train));
+        let train = Handle::HomeRing(fixture.train);
+        assert!(!layout.handles().iter().any(|shape| shape.handle == train));
         home(&mut layout, fixture.train, aligned(fixture.a));
-        let elements = layout.elements();
-        let shape = &elements
+        let handles = layout.handles();
+        let shape = &handles
             .iter()
-            .find(|shape| shape.element == train)
+            .find(|shape| shape.handle == train)
             .unwrap()
             .shape;
         let [Part::Disc { centre, .. }] = &shape.parts[..] else {
@@ -939,14 +1021,14 @@ mod tests {
         assert!((Vec2::from(*centre) - Vec2::new(1.45, PANEL_BESIDE)).length() < 1e-4);
         assert_eq!(layout.pick(Vec2::from(*centre), 0, 0.0), [train]);
         home(&mut layout, fixture.train, against(fixture.a));
-        let west = layout.train_shape(fixture.train).unwrap();
+        let west = layout.home_ring_shape(fixture.train).unwrap();
         let [Part::Disc { centre, .. }] = &west.parts[..] else {
             panic!("a train's shape is one disc");
         };
         assert!((Vec2::from(*centre) - Vec2::new(0.55, PANEL_BESIDE)).length() < 1e-4);
-        let elements = layout.elements();
-        // Elements come in element order from the bottom.
-        let order: Vec<u8> = elements.iter().map(|shape| shape.element.order()).collect();
+        let handles = layout.handles();
+        // Handles come in handle order from the bottom.
+        let order: Vec<u8> = handles.iter().map(|shape| shape.handle.order()).collect();
         assert!(order.is_sorted());
     }
 
@@ -1001,81 +1083,128 @@ mod tests {
     }
 
     #[test]
-    fn the_context_of_an_element_is_itself_and_what_it_is_related_to() {
+    fn the_context_of_a_subject_is_itself_and_what_it_is_related_to() {
         let fixture = straight_two_blocks();
         let mut layout = fixture.layout.clone();
         home(&mut layout, fixture.train, aligned(fixture.a));
-        let of = |element: Element| layout.selection_context(&Selection::Element(element));
+        let of = |subject: Subject| layout.selection_context(&Selection::Subject(subject));
 
-        let block = of(Element::Block(fixture.a));
-        assert_eq!(block.covered, [Element::Block(fixture.a)]);
+        let block = of(Subject::Block(fixture.a));
+        assert_eq!(block.covered, [Subject::Block(fixture.a)]);
         assert_eq!(block.section, None);
         assert_eq!(
             block.related,
             [
-                Element::Track(ew(0, 0)),
-                Element::Track(ew(1, 0)),
-                Element::Track(ew(2, 0)),
-                Element::Marker(ew(0, 0)),
-                Element::Marker(ew(2, 0)),
-                Element::Train(fixture.train),
+                Subject::Track(ew(0, 0)),
+                Subject::Track(ew(1, 0)),
+                Subject::Track(ew(2, 0)),
+                Subject::Marker(ew(0, 0)),
+                Subject::Marker(ew(2, 0)),
+                Subject::Train(fixture.train),
             ]
         );
         assert_eq!(
-            of(Element::Train(fixture.train)).related,
-            [Element::Block(fixture.a)]
+            of(Subject::Train(fixture.train)).related,
+            [Subject::Block(fixture.a)]
         );
-        let west = Element::OpenEnd(toward(ew(0, 0), Cardinal::W));
+        let west = Subject::OpenEnd(toward(ew(0, 0), Cardinal::W));
         assert_eq!(
-            of(Element::Track(ew(0, 0))).related,
-            [Element::Block(fixture.a), west, Element::Marker(ew(0, 0))]
+            of(Subject::Track(ew(0, 0))).related,
+            [Subject::Block(fixture.a), west, Subject::Marker(ew(0, 0))]
         );
-        assert_eq!(of(west).related, [Element::Track(ew(0, 0))]);
+        assert_eq!(of(west).related, [Subject::Track(ew(0, 0))]);
         assert_eq!(
-            of(Element::Marker(ew(0, 0))).related,
-            [Element::Block(fixture.a), Element::Track(ew(0, 0))]
+            of(Subject::Marker(ew(0, 0))).related,
+            [Subject::Block(fixture.a), Subject::Track(ew(0, 0))]
         );
         // The relations run both ways.
-        for shape in layout.elements() {
-            for related in layout.relations(shape.element) {
+        for shape in layout.handles() {
+            for related in layout.relations(shape.handle.subject()) {
                 assert!(
-                    layout.relations(related).contains(&shape.element),
+                    layout.relations(related).contains(&shape.handle.subject()),
                     "{related:?} is not related back to {:?}",
-                    shape.element
+                    shape.handle.subject()
                 );
             }
         }
         // What the layout lacks covers nothing.
-        assert_eq!(of(Element::Track(ns(40, 0))), SelectionContext::default());
+        assert_eq!(of(Subject::Track(ns(40, 0))), SelectionContext::default());
+    }
+
+    #[test]
+    fn destinations_and_strategies_are_subjects_with_no_handle() {
+        use crate::layout::destination::Destination;
+        use crate::layout::strategy::{Policy, Strategy};
+        use crate::testing::{destination, strategy};
+        use crate::time::Duration;
+        let fixture = straight_two_blocks();
+        let mut layout = fixture.layout.clone();
+        let stop = destination(&mut layout, 1, Destination::block(fixture.b));
+        let schedule = Strategy {
+            name: "there".to_string(),
+            policy: Policy::Schedule {
+                destinations: vec![stop],
+                dwell: Duration::ZERO,
+            },
+        };
+        let followed = strategy(&mut layout, 1, schedule);
+        // The train follows the strategy as the layout's default.
+        layout.default_strategy = Some(followed);
+        let of = |subject: Subject| layout.selection_context(&Selection::Subject(subject));
+
+        let (stop, followed) = (Subject::Destination(stop), Subject::Strategy(followed));
+        assert_eq!(of(stop).covered, [stop]);
+        assert_eq!(of(stop).related, [Subject::Block(fixture.b), followed]);
+        assert_eq!(of(followed).related, [Subject::Train(fixture.train), stop]);
+        assert!(of(Subject::Block(fixture.b)).related.contains(&stop));
+        assert_eq!(of(Subject::Train(fixture.train)).related, [followed]);
+        // Neither shows on the canvas, and both relations run both ways.
+        let shown = |subject: Subject| {
+            layout
+                .handles()
+                .iter()
+                .any(|shape| shape.handle.subject() == subject)
+        };
+        assert!(!shown(stop) && !shown(followed));
+        for subject in [stop, followed] {
+            for related in layout.relations(subject) {
+                assert!(layout.relations(related).contains(&subject));
+            }
+        }
+        // One the layout lacks is no selection.
+        assert_eq!(
+            of(Subject::Destination(DestinationID(9))),
+            SelectionContext::default()
+        );
     }
 
     #[test]
     fn a_switch_is_related_to_its_track_and_where_its_branches_lead() {
         let layout = oval_with_siding().layout;
         let stem = track(0, 0, Orientation::NE);
-        let switch = Element::Switch(SwitchID(toward(stem, Cardinal::E)));
-        let context = layout.selection_context(&Selection::Element(switch));
+        let switch = Subject::Switch(SwitchID(toward(stem, Cardinal::E)));
+        let context = layout.selection_context(&Selection::Subject(switch));
         assert_eq!(
             context.related,
             [
-                Element::Track(stem),
-                Element::Track(ew(1, 0)),
-                Element::Track(track(1, 0, Orientation::NW)),
+                Subject::Track(stem),
+                Subject::Track(ew(1, 0)),
+                Subject::Track(track(1, 0, Orientation::NW)),
             ]
             .into_iter()
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>()
         );
-        for shape in layout.elements() {
-            for related in layout.relations(shape.element) {
-                assert!(layout.relations(related).contains(&shape.element));
+        for shape in layout.handles() {
+            for related in layout.relations(shape.handle.subject()) {
+                assert!(layout.relations(related).contains(&shape.handle.subject()));
             }
         }
     }
 
     #[test]
-    fn a_portal_is_an_element_at_both_track_ends_it_joins() {
+    fn a_portal_is_a_handle_at_both_track_ends_it_joins() {
         use crate::editing::{Editor, LayoutCommand};
         let mut editor = Editor::new(Layout::default());
         for tracks in [vec![ew(0, 0), ew(1, 0)], vec![ew(5, 3)]] {
@@ -1084,48 +1213,44 @@ mod tests {
         let (near, far) = (toward(ew(1, 0), Cardinal::E), toward(ew(5, 3), Cardinal::W));
         let conn = TrackConnectionID::new(near, far);
         let added = editor.command(LayoutCommand::AddConnection(conn)).unwrap();
-        let portal = Element::Portal(conn);
-        assert_eq!(added.created, [portal]);
+        let portal = Handle::Portal(conn);
+        assert_eq!(added.created, [portal.subject()]);
         let layout = editor.layout();
 
         // It lies where the rail of each end stops, above the track there,
         // and the two ends are open no longer.
         let at = |x: f32, y: f32| layout.pick(Vec2::new(x, y), 0, 0.0);
-        assert_eq!(at(1.25, 0.0), [portal, Element::Track(ew(1, 0))]);
-        assert_eq!(at(4.75, 3.0), [portal, Element::Track(ew(5, 3))]);
-        assert!(!layout.has_element(Element::OpenEnd(near)));
-        assert!(!layout.has_element(Element::OpenEnd(far)));
+        assert_eq!(at(1.25, 0.0), [portal, Handle::Track(ew(1, 0))]);
+        assert_eq!(at(4.75, 3.0), [portal, Handle::Track(ew(5, 3))]);
+        assert!(!layout.has_subject(Subject::OpenEnd(near)));
+        assert!(!layout.has_subject(Subject::OpenEnd(far)));
         // A continuous connection is no portal.
         let joined = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
-        assert!(!layout.has_element(Element::Portal(joined)));
+        assert!(!layout.has_subject(Subject::Connection(joined)));
 
-        let context = layout.selection_context(&Selection::Element(portal));
+        let context = layout.selection_context(&Selection::Subject(portal.subject()));
         assert_eq!(
             context.related,
-            [Element::Track(ew(1, 0)), Element::Track(ew(5, 3))]
+            [Subject::Track(ew(1, 0)), Subject::Track(ew(5, 3))]
         );
-        for shape in layout.elements() {
-            for related in layout.relations(shape.element) {
-                assert!(layout.relations(related).contains(&shape.element));
+        for shape in layout.handles() {
+            for related in layout.relations(shape.handle.subject()) {
+                assert!(layout.relations(related).contains(&shape.handle.subject()));
             }
         }
-        let order: Vec<u8> = layout
-            .elements()
-            .iter()
-            .map(|s| s.element.order())
-            .collect();
+        let order: Vec<u8> = layout.handles().iter().map(|s| s.handle.order()).collect();
         assert!(order.is_sorted());
 
-        // Removing it takes the element away and opens both ends again.
+        // Removing it takes the handle away and opens both ends again.
         let before = layout.clone();
         editor
             .command(LayoutCommand::RemoveConnection(conn))
             .unwrap();
-        let difference = before.element_difference(editor.layout());
+        let difference = before.handle_difference(editor.layout());
         assert_eq!(difference.added, []);
         assert_eq!(difference.removed.len(), 1);
-        assert_eq!(difference.removed[0].element, portal);
-        assert!(editor.layout().has_element(Element::OpenEnd(near)));
+        assert_eq!(difference.removed[0].handle, portal);
+        assert!(editor.layout().has_subject(Subject::OpenEnd(near)));
     }
 
     #[test]
@@ -1141,26 +1266,26 @@ mod tests {
         assert_eq!(
             context.covered,
             [
-                Element::Block(fixture.a),
-                Element::Track(ew(0, 0)),
-                Element::Track(ew(1, 0)),
-                Element::Track(ew(2, 0)),
-                Element::Track(ew(3, 0)),
-                Element::Marker(ew(0, 0)),
-                Element::Marker(ew(2, 0)),
+                Subject::Block(fixture.a),
+                Subject::Track(ew(0, 0)),
+                Subject::Track(ew(1, 0)),
+                Subject::Track(ew(2, 0)),
+                Subject::Track(ew(3, 0)),
+                Subject::Marker(ew(0, 0)),
+                Subject::Marker(ew(2, 0)),
             ]
         );
         assert_eq!(context.section.map(|section| section.len()), Some(4));
         assert_eq!(
             context.related,
-            [Element::OpenEnd(toward(ew(0, 0), Cardinal::W))]
+            [Subject::OpenEnd(toward(ew(0, 0), Cardinal::W))]
         );
         // Part of a block covers its tracks and is related to the block.
         let context = of(&[1, 2]);
-        assert!(!context.covered.contains(&Element::Block(fixture.a)));
-        assert_eq!(context.related, [Element::Block(fixture.a)]);
+        assert!(!context.covered.contains(&Subject::Block(fixture.a)));
+        assert_eq!(context.related, [Subject::Block(fixture.a)]);
         // Tracks the layout lacks drop out.
-        assert_eq!(of(&[4, 40]).covered, [Element::Track(ew(4, 0))]);
+        assert_eq!(of(&[4, 40]).covered, [Subject::Track(ew(4, 0))]);
     }
 
     #[test]
@@ -1173,52 +1298,52 @@ mod tests {
             let changes = resolve(&before, &command).unwrap();
             before.preview(&changes).unwrap()
         };
-        let removed = |difference: &ElementDifference| -> Vec<Element> {
-            difference.removed.iter().map(|one| one.element).collect()
+        let removed = |difference: &HandleDifference| -> Vec<Handle> {
+            difference.removed.iter().map(|one| one.handle).collect()
         };
         assert_eq!(
-            before.element_difference(&before),
-            ElementDifference::default()
+            before.handle_difference(&before),
+            HandleDifference::default()
         );
 
         // A track laid on from an open end is all that is added: the track
         // it connects to stays the one it was, and no open end counts.
-        let laid = before.element_difference(&after(LayoutCommand::AddTracks(vec![ew(10, 0)])));
-        assert_eq!(laid.added, [Element::Track(ew(10, 0))]);
+        let laid = before.handle_difference(&after(LayoutCommand::AddTracks(vec![ew(10, 0)])));
+        assert_eq!(laid.added, [Handle::Track(ew(10, 0))]);
         assert_eq!(removed(&laid), []);
 
         // A removed track takes its block, its marker and the train there;
         // the block's other endpoint marker stays on its track.
-        let gone = before.element_difference(&after(LayoutCommand::RemoveTracks(vec![ew(0, 0)])));
+        let gone = before.handle_difference(&after(LayoutCommand::RemoveTracks(vec![ew(0, 0)])));
         assert_eq!(gone.added, []);
         assert_eq!(
             removed(&gone),
             [
-                Element::Block(fixture.a),
-                Element::Track(ew(0, 0)),
-                Element::Marker(ew(0, 0)),
-                Element::Train(fixture.train),
+                Handle::Block(fixture.a),
+                Handle::Track(ew(0, 0)),
+                Handle::Marker(ew(0, 0)),
+                Handle::HomeRing(fixture.train),
             ]
         );
 
         // A train that moves is removed where it stood and added.
         let mut data = before.trains[&fixture.train].clone();
         data.home = Some(aligned(fixture.b));
-        let moved = before.element_difference(&after(LayoutCommand::SetTrain {
+        let moved = before.handle_difference(&after(LayoutCommand::SetTrain {
             train: fixture.train,
             data: Some(data),
         }));
-        assert_eq!(moved.added, [Element::Train(fixture.train)]);
-        assert_eq!(removed(&moved), [Element::Train(fixture.train)]);
-        let stood = before.elements();
+        assert_eq!(moved.added, [Handle::HomeRing(fixture.train)]);
+        assert_eq!(removed(&moved), [Handle::HomeRing(fixture.train)]);
+        let stood = before.handles();
         let stood = stood
             .iter()
-            .find(|one| one.element == Element::Train(fixture.train));
+            .find(|one| one.handle == Handle::HomeRing(fixture.train));
         assert_eq!(moved.removed.first(), stood);
     }
 
     #[test]
-    fn created_elements_are_those_a_change_sets_from_nothing() {
+    fn created_subjects_are_those_a_change_sets_from_nothing() {
         use crate::editing::{Editor, LayoutCommand};
         use crate::layout::block::BlockData;
         let mut editor = Editor::new(Layout::default());
@@ -1230,7 +1355,7 @@ mod tests {
             laid.created,
             tracks
                 .iter()
-                .map(|&t| Element::Track(t))
+                .map(|&t| Subject::Track(t))
                 .collect::<Vec<_>>()
         );
         let section = editor
@@ -1246,12 +1371,12 @@ mod tests {
             }))
             .unwrap();
         let block = *editor.layout().blocks.keys().next().unwrap();
-        assert!(added.created.contains(&Element::Block(block)));
-        assert!(added.created.contains(&Element::Marker(ew(0, 0))));
+        assert!(added.created.contains(&Subject::Block(block)));
+        assert!(added.created.contains(&Subject::Marker(ew(0, 0))));
         // Removing creates nothing, and undoing it brings the block back.
         let removed = editor.command(LayoutCommand::RemoveBlock(block)).unwrap();
         assert_eq!(removed.created, []);
         let undone = editor.command(LayoutCommand::Undo).unwrap();
-        assert_eq!(undone.created, [Element::Block(block)]);
+        assert_eq!(undone.created, [Subject::Block(block)]);
     }
 }

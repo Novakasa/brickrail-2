@@ -1,4 +1,4 @@
-import { putAt, goHome, trainDrag, trainPart } from "./actions";
+import { putAt, goHome, trainDrag } from "./actions";
 import type {
   Highlight,
   Interaction,
@@ -6,14 +6,15 @@ import type {
   PickRequest,
   Pointer,
   Tool,
+  TrainHandle,
 } from "./interaction";
 import { CANDIDATE_RIM } from "./canvas";
-import { kindOf, same } from "./interaction";
+import { kindOf, marked, same, subjectOf } from "./interaction";
 import type { Session } from "./session";
 import type {
   BlockID,
-  Element,
   GestureEnd,
+  Handle,
   LayoutCommand,
   Point,
   Selection,
@@ -161,18 +162,18 @@ function asCommand(runs: TrackID[][]): LayoutCommand | null {
   return { Batch: runs.map((run) => ({ AddTracks: run })) };
 }
 
-/** Tracks as hovered elements, those that are `null` left out. */
+/** Tracks as hovered subjects, those that are `null` left out. */
 function hovered(tracks: (TrackID | null | undefined)[]): Highlight[] {
   return tracks
     .filter((track) => track != null)
-    .map((track) => ({ element: { Track: track }, role: "hovered" }));
+    .map((track) => ({ subject: { Track: track }, role: "hovered" }));
 }
 
 const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /** The first track in a pick stack, whatever lies above it. */
-function trackIn(stack: Element[]): TrackID | null {
-  for (const element of stack) if ("Track" in element) return element.Track;
+function trackIn(stack: Handle[]): TrackID | null {
+  for (const handle of stack) if ("Track" in handle) return handle.Track;
   return null;
 }
 
@@ -217,8 +218,8 @@ function blockEnd(session: Session, id: BlockID, end: "A" | "B"): Heading | null
  * the marker the way the train travels, which is the way its front points if
  * it faces forward and the opposite if it faces backward.
  */
-function setsOut(session: Session, id: TrainID, part: "home" | "symbol"): Heading | null {
-  if (part === "home") {
+function setsOut(session: Session, id: TrainID, by: TrainHandle): Heading | null {
+  if (by === "HomeRing") {
     const home = session.trains().get(id)?.home;
     return home
       ? blockEnd(session, home.block, home.direction === "Aligned" ? "B" : "A")
@@ -251,7 +252,7 @@ function blockMiddle(session: Session, id: BlockID): Point | null {
  * which a train is sent to either way round, is its middle, with no way for
  * the front to point.
  */
-function arrives(session: Session, over: Element): { at: Point; way: Point | null } | null {
+function arrives(session: Session, over: Handle): { at: Point; way: Point | null } | null {
   if ("Marker" in over) {
     for (const { id: block, tracks } of session.view().blocks) {
       if (tracks[0] === over.Marker) return blockEnd(session, block, "A");
@@ -274,10 +275,10 @@ function arrives(session: Session, over: Element): { at: Point; way: Point | nul
  */
 function standsIn(
   session: Session,
-  over: Element,
-  part: "home" | "symbol",
+  over: Handle,
+  by: TrainHandle,
 ): { line: Point[]; sensor: boolean } | null {
-  if (part === "home") return null;
+  if (by === "HomeRing") return null;
   const blocks = session.view().blocks;
   if ("Block" in over) {
     const line = blocks.find((block) => block.id === over.Block)?.symbol;
@@ -301,10 +302,10 @@ function standsIn(
 function linkOf(
   session: Session,
   id: TrainID,
-  part: "home" | "symbol",
+  by: TrainHandle,
   from: Point,
   out: Point | null,
-  over: Element | null,
+  over: Handle | null,
   pointer: Point,
 ): Overlay {
   const to = over && arrives(session, over);
@@ -315,13 +316,13 @@ function linkOf(
       out,
       to: to?.at ?? pointer,
       in: to?.way ?? null,
-      stands: (over && standsIn(session, over, part)) || null,
+      stands: (over && standsIn(session, over, by)) || null,
     },
   };
 }
 
 /**
- * The candidate a pointer is on, of `candidates` in element order from the
+ * The candidate a pointer is on, of `candidates` in handle order from the
  * bottom. A candidate is reached on its rim as well as on its shape, and
  * where several are reached the topmost kind is taken, as the rims are
  * drawn: a marker's rim lies on the block the marker is in, and a press on
@@ -329,36 +330,36 @@ function linkOf(
  */
 function candidateOver(
   session: Session,
-  candidates: Element[],
+  candidates: Handle[],
   { point, tolerance }: Pointer,
-): Element | null {
-  const place = (element: Element) =>
-    candidates.findIndex((other) => same(element, other));
+): Handle | null {
+  const place = (handle: Handle) =>
+    candidates.findIndex((other) => same(handle, other));
   const reached = session
     .pick(point, Math.max(tolerance, CANDIDATE_RIM))
-    .filter((element) => place(element) >= 0);
+    .filter((handle) => place(handle) >= 0);
   if (reached.length === 0) return null;
   const top = reached.reduce((a, b) => (place(b) > place(a) ? b : a));
-  return reached.find((element) => kindOf(element) === kindOf(top)) ?? null;
+  return reached.find((handle) => kindOf(handle) === kindOf(top)) ?? null;
 }
 
 /** A train a drag carries, and the pick request the drag answers. */
 type Carried = {
-  train: Element;
   id: TrainID;
   /** The handle the train is dragged by. */
-  part: "home" | "symbol";
+  by: TrainHandle;
   /** Where the train sets out from, as it was when the drag began. */
   from: Heading | null;
   pick: PickRequest;
-  candidates: Element[];
+  candidates: Handle[];
   /** The candidate a release would choose. */
-  over: Element | null;
+  over: Handle | null;
 };
 
 /**
- * Tap or drag to select. A tap selects the top of the pick stack, and a tap
- * on nothing clears the selection. A drag that starts on a track selects the
+ * Tap or drag to select. A tap gives what the top handle of the pick stack
+ * gives for a tap, for most the selection of its subject, and a tap on
+ * nothing clears the selection. A drag that starts on a track selects the
  * tracks from that one to the one under the pointer; one that starts where
  * there is no track selects every track inside the box it spans. The
  * selection itself belongs to the interaction state, not to this tool.
@@ -368,10 +369,10 @@ type Carried = {
  * candidate is chosen, anywhere else nothing is.
  */
 export class SelectTool implements Tool {
-  private hovered: Element | null = null;
+  private hovered: Handle | null = null;
   private gesture: {
     start: Point;
-    stack: Element[];
+    stack: Handle[];
     track: TrackID | null;
     at: Point;
     dragged: boolean;
@@ -420,16 +421,20 @@ export class SelectTool implements Tool {
     if (!gesture.dragged && distance(gesture.start, point) <= tolerance) return;
     if (!gesture.dragged) {
       const top = gesture.stack[0];
-      const part =
-        top && "Train" in top ? trainPart(this.session, top.Train, gesture.start) : null;
-      const pick = top && "Train" in top && part ? trainDrag(this.session, top.Train, part) : null;
-      if (top && "Train" in top && part && pick) {
+      const [id, by]: [TrainID, TrainHandle] | [null, null] = !top
+        ? [null, null]
+        : "Symbol" in top
+          ? [top.Symbol, "Symbol"]
+          : "HomeRing" in top
+            ? [top.HomeRing, "HomeRing"]
+            : [null, null];
+      const pick = id !== null ? trainDrag(this.session, id, by) : null;
+      if (id !== null && pick) {
         const candidates = this.interaction.candidates(pick);
         gesture.carried = {
-          train: top,
-          id: top.Train,
-          part,
-          from: setsOut(this.session, top.Train, part),
+          id,
+          by,
+          from: setsOut(this.session, id, by),
           pick,
           candidates,
           over: null,
@@ -470,12 +475,12 @@ export class SelectTool implements Tool {
     // A train's home ring is a button: it sends the train home while control
     // runs and puts it there in edit mode. It selects nothing, also where
     // the train is at home already: the symbol is what selects a train.
-    if (top && "Train" in top && trainPart(this.session, top.Train, gesture.start) === "home") {
-      const home = goHome(this.session, top.Train);
+    if (top && "HomeRing" in top) {
+      const home = goHome(this.session, top.HomeRing);
       if (home) void this.interaction.perform(home);
       return;
     }
-    this.interaction.select(top ? { Element: top } : null);
+    this.interaction.select(top ? { Subject: subjectOf(top) } : null);
   }
 
   cancel() {
@@ -489,23 +494,23 @@ export class SelectTool implements Tool {
     const carried = this.gesture?.carried;
     if (carried) {
       return [
-        ...carried.candidates.map((element) => ({ element, role: "candidate" as const })),
-        { element: carried.train, role: "hovered" },
-        ...(carried.over ? [{ element: carried.over, role: "hovered" as const }] : []),
+        ...carried.candidates.map((handle) => marked(handle, "candidate")),
+        { subject: { Train: carried.id }, role: "hovered" },
+        ...(carried.over ? [marked(carried.over, "hovered")] : []),
       ];
     }
     const hovered = this.gesture === null ? this.hovered : null;
-    return hovered ? [{ element: hovered, role: "hovered" }] : [];
+    return hovered ? [marked(hovered, "hovered")] : [];
   }
 
   overlay(): Overlay {
     const gesture = this.gesture;
     if (gesture?.carried) {
-      const { id, part, from, over } = gesture.carried;
+      const { id, by, from, over } = gesture.carried;
       return linkOf(
         this.session,
         id,
-        part,
+        by,
         from?.at ?? gesture.start,
         from?.way ?? null,
         over,
@@ -527,8 +532,8 @@ export class SelectTool implements Tool {
  * stand.
  */
 export class RequestTool implements Tool {
-  private hovered: Element | null = null;
-  private pressed: Element | null | undefined = undefined;
+  private hovered: Handle | null = null;
+  private pressed: Handle | null | undefined = undefined;
   /** Where the pointer is, while it is over the canvas. */
   private at: Point | null = null;
   /** Where the train the request moves sets out from, as it began. */
@@ -536,19 +541,19 @@ export class RequestTool implements Tool {
 
   constructor(
     private session: Session,
-    private candidates: Element[],
-    private chosen: (element: Element | null) => void,
+    private candidates: Handle[],
+    private chosen: (handle: Handle | null) => void,
     /** The command choosing a candidate gives, if it gives one at once. */
-    private commandOf: (element: Element) => LayoutCommand | null,
+    private commandOf: (handle: Handle) => LayoutCommand | null,
     /** The train the request moves, and the handle it moves it by. */
-    private carries: { train: TrainID; part: "home" | "symbol" } | null,
+    private carries: { train: TrainID; by: TrainHandle } | null,
   ) {
-    this.from = carries && setsOut(session, carries.train, carries.part);
+    this.from = carries && setsOut(session, carries.train, carries.by);
   }
 
   /**
   /** The candidate at the pointer. */
-  private candidateAt(at: Pointer): Element | null {
+  private candidateAt(at: Pointer): Handle | null {
     return candidateOver(this.session, this.candidates, at);
   }
 
@@ -581,19 +586,19 @@ export class RequestTool implements Tool {
   highlights(): Highlight[] {
     return [
       ...(this.carries
-        ? [{ element: { Train: this.carries.train }, role: "hovered" as const }]
+        ? [{ subject: { Train: this.carries.train }, role: "hovered" as const }]
         : []),
-      ...(this.hovered ? [{ element: this.hovered, role: "hovered" as const }] : []),
+      ...(this.hovered ? [marked(this.hovered, "hovered")] : []),
     ];
   }
 
   overlay(): Overlay {
     if (!this.carries || !this.from || !this.at) return {};
-    const { train, part } = this.carries;
+    const { train, by } = this.carries;
     return linkOf(
       this.session,
       train,
-      part,
+      by,
       this.from.at,
       this.from.way,
       this.hovered,

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::interaction::ElementShape;
+use crate::interaction::HandleShape;
 use crate::layout::Layout;
 use crate::layout::switch::SwitchPositions;
 use crate::primitives::{
@@ -468,9 +468,9 @@ pub struct LayoutView {
     pub markers: Vec<MarkerView>,
     /// The placed trains.
     pub trains: Vec<TrainView>,
-    /// Every element with its shape, in element order from the bottom: what
-    /// is drawn of each and what a pointer picks it by.
-    pub elements: Vec<ElementShape>,
+    /// Every canvas handle with its shape, in handle order from the bottom:
+    /// what is drawn of each and what a pointer picks it by.
+    pub handles: Vec<HandleShape>,
 }
 
 impl Layout {
@@ -644,7 +644,7 @@ impl Layout {
             })
             .collect();
         LayoutView {
-            elements: self.elements(),
+            handles: self.handles(),
             dead_ends,
             portals,
             blocks,
