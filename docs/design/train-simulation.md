@@ -273,14 +273,10 @@ that home block.
 When control begins, a train stands where [persistent
 state](architecture.md) recorded it, and a recorded position always holds. A
 train with nothing recorded stands in its home block if that block is free.
-If a recorded train stands there, the train is **displaced**: it looks to the
-home block of the train in its way, and if a recorded train stands there too,
-to that train's home block, and so on until it reaches a home block that is
-free, where it stands with that home's travel direction, facing forward. Homes
-being one to a block, this search always ends, and no two displaced trains end
-in the same block. Every displaced train raises a [notice](#notices), since
-where it really stands is the user's to check; relocating the train resolves
-it.
+If a recorded train stands there, the train is **displaced**: it is put in a
+free home block instead, and no two displaced trains end in the same block.
+Every displaced train raises a [notice](#notices), since where it really
+stands is the user's to check; relocating the train resolves it.
 
 From then on the position block changes when a leg completes, becoming the
 completed leg's target, and by **relocation**, which sets it directly while
@@ -418,14 +414,10 @@ while the simulation derives its own state independently from the marker hits.
 ### Driver Behavior
 
 The driver keeps a queue of legs. Each leg carries its markers, with speed and
-detection data, and a facing.
-
-1. Execute the current leg, advancing through its markers in order.
-2. Drive at each marker's speed; with no next leg queued, or a next leg of
-   another facing, slow when one marker remains and stop after the last.
-3. When the current leg is complete, advance immediately to the next queued
-   leg, or stop when there is none.
-4. Report each marker hit to the simulation.
+detection data, and a facing. The driver executes the legs in order, driving
+at each marker's speed and reporting each marker hit to the simulation. It
+goes straight on to the next queued leg, and slows and stops as its markers
+run out where there is none or the next one turns the train around.
 
 The driver's leg data holds only markers and facing: no block sections, block
 identities or locks. The planner controls when a train proceeds by controlling
@@ -435,16 +427,11 @@ the driver only knows whether it has more legs to execute.
 
 ### BLE Driver
 
-The **BLE driver** is backed by a MicroPython train hub that reacts to sensor
-detections locally, without a round trip to the simulation. The simulation
-downloads committed legs to the hub's queue; each encodes the marker sequence
-with expected colors and speeds, and the facing.
-
-The hub's onboard logic handles sensor reading and color matching, speed control
-from marker speeds, autonomous advancement when the next leg is already queued,
-and slowing and stopping as the markers run out when none is or the next one
-turns the train around. It reports asynchronously: a marker passed, with its
-index, or an unexpected marker, a color mismatch treated as a safety event.
+The **BLE driver** is backed by a train hub that runs the driver's behavior
+itself, reacting to sensor detections without a round trip to the simulation.
+The simulation downloads committed legs to the hub's queue, and the hub
+reports back asynchronously: a marker passed, or an unexpected marker, which
+is treated as a safety event.
 
 Only committed legs are sent to the hub: a leg on the train is safe to traverse.
 
