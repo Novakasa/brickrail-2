@@ -181,7 +181,7 @@ pub enum InvalidLayout {
     BlockEndpointWithoutMarker(BlockID, TrackID),
     EmptyDestination(DestinationID),
     DestinationWithoutBlock(DestinationID, BlockID),
-    ScheduleWithoutDestination(StrategyID, DestinationID),
+    StrategyWithoutDestination(StrategyID, DestinationID),
     TrainWithoutStrategy(TrainID, StrategyID),
     /// The default strategy is not a strategy of the layout.
     DefaultWithoutStrategy(StrategyID),
@@ -421,11 +421,9 @@ impl Layout {
             }
         }
         for (id, strategy) in &self.strategies {
-            if let strategy::Policy::Schedule { destinations, .. } = &strategy.policy {
-                for destination in destinations {
-                    if !self.destinations.contains_key(destination) {
-                        return Err(InvalidLayout::ScheduleWithoutDestination(*id, *destination));
-                    }
+            for destination in strategy.destinations() {
+                if !self.destinations.contains_key(destination) {
+                    return Err(InvalidLayout::StrategyWithoutDestination(*id, *destination));
                 }
             }
         }
@@ -511,7 +509,7 @@ impl Layout {
         Ok(())
     }
 
-    /// Adds a strategy; a schedule's destinations must exist.
+    /// Adds a strategy; the destinations it names must exist.
     pub fn add_strategy(&mut self, id: StrategyID, strategy: Strategy) -> Result<(), LayoutError> {
         if self.strategies.contains_key(&id) {
             return Err(LayoutError::DuplicateStrategy(id));
@@ -537,11 +535,9 @@ impl Layout {
 
     /// Checks that a strategy names only existing destinations.
     pub fn check_strategy(&self, strategy: &Strategy) -> Result<(), StrategyError> {
-        if let strategy::Policy::Schedule { destinations, .. } = &strategy.policy {
-            for destination in destinations {
-                if !self.destinations.contains_key(destination) {
-                    return Err(StrategyError::UnknownDestination(*destination));
-                }
+        for destination in strategy.destinations() {
+            if !self.destinations.contains_key(destination) {
+                return Err(StrategyError::UnknownDestination(*destination));
             }
         }
         Ok(())

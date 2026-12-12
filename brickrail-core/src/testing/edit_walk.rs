@@ -270,9 +270,8 @@ fn strategy(layout: &Layout, draws: &mut Draws) -> Strategy {
             dwell,
         }
     } else {
-        // A set of its own, or now and then none: every block.
         Policy::Random {
-            destinations: (!draws.one_in(3)).then_some(destinations),
+            destinations,
             dwell,
             seed: draws.next(),
         }

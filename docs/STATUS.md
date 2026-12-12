@@ -31,11 +31,11 @@ Full rules: the `driftless:conventions` skill.
 | Editor geometry queries | active | 2026-12-09 | The layout view, element shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | active | 2026-12-12 | Schedule and random strategies run with dwells, the random one drawing from its set or from every block, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-12-12 | Schedule and random strategies run with dwells, the random one drawing from its set of destinations, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
-| Soak runs and generated inputs | deferred | 2026-12-12 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run can be built on the random draw from every block, generated inputs wait for a soak failure. | [testing](design/testing.md) |
+| Soak runs and generated inputs | deferred | 2026-12-12 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run can be built on random strategies over a destination per block, generated inputs wait for a soak failure. | [testing](design/testing.md) |
 
 ### Hosts and UI
 
@@ -67,7 +67,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-05 | In-block reversal, a leg from a logical block to its reversed twin completed by the enter marker seen again on the way out, needs a place in the design | Simulation (leg queue, position, state events) |
 | 2026-12-05 | Schedule entries may each gain a departure time, a timetable, which random order cannot carry; schedule and random stay separate policies | Plans, destinations, strategies |
 | 2026-12-06 | Progress check in the soak run, every train keeps arriving, once deadlock detection is settled | Soak runs and generated inputs |
-| 2026-12-06 | The layout's validity check and the strategy check cover the destinations of schedule policies only; a random policy may name a destination the layout lacks | Layout model and layout commands |
 | 2026-12-06 | Start soak runs from layouts an edit walk has made, beside the fixtures | Soak runs and generated inputs |
 | 2026-12-07 | Generate the TypeScript types from the core in place of the hand-written `web/src/types.ts` | wasm wrapper |
 | 2026-12-07 | The wasm module is 640 kB unoptimized; run wasm-opt in the build once size matters | wasm wrapper |
@@ -137,7 +136,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-12 | The default strategy has a command and no place in the web UI; it waits for the strategy panel | Web UI |
 | 2026-12-12 | The core, wasm wrapper and web UI still speak of elements; rename to subjects and handles, and let the selection name a destination or strategy | Editor geometry queries |
 | 2026-12-12 | A stored destination is a set of logical blocks; store blocks with an optional heading and have the planner expand them | Layout model and layout commands |
-| 2026-12-12 | Remove the random policy's draw from every block, then validate its set like a schedule's and give the soak run destinations | Plans, destinations, strategies |
 | 2026-12-12 | Build fields, the per-kind entry descriptions, the inventory and its marks in the web UI, starting with names and the default strategy | Web UI |
 | 2026-12-12 | Idea: picking a block in a schedule's stop list makes a destination for it and adds the stop, as one batch | Web UI |
 | 2026-12-12 | Open: whether an open end and a switch should become one track-end subject | Editor geometry queries |

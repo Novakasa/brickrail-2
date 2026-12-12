@@ -133,7 +133,7 @@ impl Simulation {
                 Policy::Random {
                     destinations, seed, ..
                 } => {
-                    let candidates = self.random_candidates(root, destinations.as_deref());
+                    let candidates = self.random_candidates(root, destinations);
                     if candidates.is_empty() {
                         return None;
                     }
@@ -153,31 +153,20 @@ impl Simulation {
         }
     }
 
-    /// What a random strategy may send a train to from `root`: of its own
-    /// set of destinations, or of every block of the layout when it has
-    /// none, those the train does not stand at. Where other trains are is
-    /// no business of a strategy; a stop one of them holds is the planner's
-    /// to wait on.
+    /// What a random strategy may send a train to from `root`: those of
+    /// its destinations the train does not stand at. Where other trains are
+    /// is no business of a strategy; a stop one of them holds is the
+    /// planner's to wait on.
     fn random_candidates(
         &self,
         root: LogicalBlockID,
-        destinations: Option<&[DestinationID]>,
+        destinations: &[DestinationID],
     ) -> Vec<(Destination, Option<DestinationID>)> {
-        match destinations {
-            Some(destinations) => destinations
-                .iter()
-                .filter_map(|id| Some((self.layout.destinations.get(id)?, *id)))
-                .filter(|(destination, _)| !destination.matches(root))
-                .map(|(destination, id)| (destination.clone(), Some(id)))
-                .collect(),
-            None => self
-                .layout
-                .blocks
-                .keys()
-                .map(|&block| Destination::block(block))
-                .filter(|destination| !destination.matches(root))
-                .map(|destination| (destination, None))
-                .collect(),
-        }
+        destinations
+            .iter()
+            .filter_map(|id| Some((self.layout.destinations.get(id)?, *id)))
+            .filter(|(destination, _)| !destination.matches(root))
+            .map(|(destination, id)| (destination.clone(), Some(id)))
+            .collect()
     }
 }

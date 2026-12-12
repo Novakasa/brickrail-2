@@ -31,36 +31,11 @@ fn random(destinations: Vec<DestinationID>, dwell: Duration, seed: u64) -> Strat
     Strategy {
         name: "random".to_string(),
         policy: Policy::Random {
-            destinations: Some(destinations),
+            destinations,
             dwell,
             seed,
         },
     }
-}
-
-/// A random strategy with no set of its own: it draws from every block.
-fn random_anywhere(dwell: Duration, seed: u64) -> Strategy {
-    Strategy {
-        name: "random".to_string(),
-        policy: Policy::Random {
-            destinations: None,
-            dwell,
-            seed,
-        },
-    }
-}
-
-/// Every plan the simulation has set so far, in order.
-fn plans_set(h: &Harness) -> Vec<brickrail_core::simulation::Plan> {
-    h.events
-        .iter()
-        .filter_map(|e| match e {
-            StateEvent::SetPlan {
-                plan: Some(plan), ..
-            } => Some(plan.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// A destination for each block of the oval with siding.
@@ -740,46 +715,14 @@ fn a_random_strategy_draws_from_its_destinations_and_never_where_it_stands() {
 }
 
 #[test]
-fn a_random_strategy_with_no_set_of_its_own_draws_from_every_block() {
-    let mut f = oval_with_siding();
-    let s = strategy(
-        &mut f.layout,
-        1,
-        random_anywhere(Duration::from_millis(200), 4),
-    );
-    assign(&mut f.layout, f.train_1, s);
-    let mut h = Harness::new(f.layout.clone());
-    place(&mut h, f.train_1, against(f.top));
-    start(&mut h, f.train_1);
-    for _ in 0..3000 {
-        h.step(DT);
-        h.check_invariants();
-    }
-
-    // Every plan is for one block, reached any way, and never the block the
-    // train has just reached; no layout destination stands behind it.
-    let blocks: Vec<BlockID> = plans_set(&h)
-        .iter()
-        .map(|plan| {
-            assert_eq!(plan.source, None);
-            let block = plan.destination.blocks.first().unwrap().block;
-            assert_eq!(plan.destination, Destination::block(block));
-            block
-        })
-        .collect();
-    assert!(blocks.len() >= 6, "{blocks:?}");
-    for pair in blocks.windows(2) {
-        assert_ne!(pair[0], pair[1], "{blocks:?}");
-    }
-    for block in [f.top, f.bottom, f.siding] {
-        assert!(blocks.contains(&block), "{blocks:?}");
-    }
-}
-
-#[test]
 fn a_random_strategy_draws_without_regard_to_other_trains() {
     let mut f = oval();
-    let s = strategy(&mut f.layout, 1, random_anywhere(Duration::ZERO, 1));
+    let stops = [f.top, f.bottom]
+        .into_iter()
+        .zip(1..)
+        .map(|(block, id)| destination(&mut f.layout, id, Destination::block(block)))
+        .collect();
+    let s = strategy(&mut f.layout, 1, random(stops, Duration::ZERO, 1));
     assign(&mut f.layout, f.train_1, s);
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.bottom));

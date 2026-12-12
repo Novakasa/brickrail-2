@@ -73,12 +73,12 @@ pub enum LayoutCommand {
         data: Option<TrainData>,
     },
     /// Add, change or remove a destination. It must name at least one
-    /// existing block. Removing it drops it from every schedule.
+    /// existing block. Removing it drops it from every strategy.
     SetDestination {
         destination: DestinationID,
         data: Option<Destination>,
     },
-    /// Add, change or remove a strategy. A schedule's destinations must
+    /// Add, change or remove a strategy. The destinations it names must
     /// exist. Removing it unassigns it from every train and as the default.
     SetStrategy {
         strategy: StrategyID,

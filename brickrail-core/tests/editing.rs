@@ -1057,7 +1057,7 @@ fn removing_a_strategy_unassigns_it_as_the_default() {
 }
 
 #[test]
-fn a_random_strategy_keeps_a_set_of_its_own_when_its_destinations_go() {
+fn a_random_strategy_names_only_what_exists_and_loses_what_goes() {
     let f = straight_two_blocks();
     let mut client = straight_by_commands();
     let random = |destinations| Strategy {
@@ -1068,18 +1068,16 @@ fn a_random_strategy_keeps_a_set_of_its_own_when_its_destinations_go() {
             seed: 1,
         },
     };
-    client.must(set_destination(1, Some(Destination::block(f.b))));
-    client.must(set_strategy(1, Some(random(Some(vec![DestinationID(1)])))));
-    client.must(set_strategy(2, Some(random(None))));
-
-    // Left with an empty set the strategy draws nothing, where one with no
-    // set of its own draws from every block.
-    client.must(set_destination(1, None));
     assert_eq!(
-        client.layout().strategies[&StrategyID(1)],
-        random(Some(vec![]))
+        client.command(set_strategy(1, Some(random(vec![DestinationID(9)])))),
+        Err(Rejection::UnknownDestination(DestinationID(9)))
     );
-    assert_eq!(client.layout().strategies[&StrategyID(2)], random(None));
+    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_strategy(1, Some(random(vec![DestinationID(1)]))));
+
+    client.must(set_destination(1, None));
+    assert_eq!(client.layout().strategies[&StrategyID(1)], random(vec![]));
+    client.layout().validate().unwrap();
 }
 
 // ---- switches ------------------------------------------------------------

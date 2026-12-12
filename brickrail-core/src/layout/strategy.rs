@@ -25,10 +25,10 @@ pub enum Policy {
         dwell: Duration,
     },
     /// One of a set of destinations at random, never one the train stands
-    /// at, each assigned after dwelling at the previous one. With no set of its own, `None`, it draws from every block of the
-    /// layout, each to be reached any way. Deterministic for a given seed.
+    /// at, each assigned after dwelling at the previous one. Deterministic
+    /// for a given seed.
     Random {
-        destinations: Option<Vec<DestinationID>>,
+        destinations: Vec<DestinationID>,
         dwell: Duration,
         seed: u64,
     },
@@ -41,12 +41,12 @@ impl Strategy {
         }
     }
 
-    /// The destinations the policy names, in its order: none for a random
-    /// policy with no set of its own.
+    /// The destinations the policy names, in its order.
     pub fn destinations(&self) -> &[DestinationID] {
         match &self.policy {
-            Policy::Schedule { destinations, .. } => destinations,
-            Policy::Random { destinations, .. } => destinations.as_deref().unwrap_or_default(),
+            Policy::Schedule { destinations, .. } | Policy::Random { destinations, .. } => {
+                destinations
+            }
         }
     }
 
@@ -55,8 +55,7 @@ impl Strategy {
         self.destinations().contains(&destination)
     }
 
-    /// The strategy with every entry for `destination` dropped. A random
-    /// policy's set stays a set of its own, even when it is left empty.
+    /// The strategy with every entry for `destination` dropped.
     pub fn without_destination(&self, destination: DestinationID) -> Self {
         let keep = |destinations: &Vec<DestinationID>| {
             destinations
@@ -78,7 +77,7 @@ impl Strategy {
                 dwell,
                 seed,
             } => Policy::Random {
-                destinations: destinations.as_ref().map(keep),
+                destinations: keep(destinations),
                 dwell: *dwell,
                 seed: *seed,
             },
