@@ -8,11 +8,8 @@ the UI offers what can be done.
 ## Subjects and handles
 
 A **subject** is something of the [layout](layout.md) the user can select and
-act on, named by its layout ID: a track, a connection, a switch, a marker, a
-block, a train, a destination, a strategy or an open end. An **open end** is a
-directed track with no connection at the end it heads toward. It is the one
-subject that is not an [entry](editing.md) of the layout. Selection, hover,
-highlights and relations are all about subjects.
+act on, named by its layout ID: a block, a train, a destination. Selection,
+hover, highlights and relations are all about subjects.
 
 A **handle** is something visible that stands for one subject: a kind
 together with that subject. The layout holds no notion of handles, and a
@@ -24,28 +21,19 @@ _Avoid_: element.
 A **canvas handle** has a **shape**: the area it is pointed at by, in layout
 coordinates. The core derives the canvas handles and their shapes from the
 layout and the view carries them: a handle is picked by its shape, and the UI
-draws it from that shape. Their kinds are the track, the **portal**, which
-stands for a connection between two tracks that are not adjacent, the switch,
-the open end, the marker, the block, and the two of a train. A connection
-between adjacent tracks, a destination and a strategy have no canvas handle.
+draws it from that shape. Not every subject has one: a destination has none.
 
-A **panel handle** is a control in a panel that stands for a subject: a row
-of the [inventory](#the-inventory), a related subject in the
-[inspector](#the-inspector), a [field](#fields) that refers to a subject.
-Pressed it selects its subject, and pointed at it hovers it.
+A **panel handle** is a control in a panel that stands for a subject, such as
+a row of the [inventory](#the-inventory). Pressed it selects its subject, and
+pointed at it hovers it.
 
-A train has two canvas handles: its **home ring**, which stands for its home,
-and its **symbol**, which stands for the train where it is. In edit mode the
-train is where the [resting state](architecture.md) has it. A tap on the
-symbol selects the train; one on the home ring takes the train home: while
-control runs the train is sent there, and in edit mode it is relocated there.
-Dragged, the symbol moves the train: while control runs it is sent where it is
-let go, and in edit mode it is [relocated](architecture.md) there. The home
-ring dragged moves the train's home, in either mode. A train without a home
-has neither handle.
+A train shows how loose the tie is. It has two canvas handles: its **symbol**
+stands for the train where it is, and its **home ring** for its home. A tap
+on the symbol selects the train and a drag moves it; a tap on the home ring
+takes the train home and a drag moves its home. A train without a home has
+neither, and is reached by its panel handle.
 
-Canvas handles lie in **handle order**, from the bottom: block, track, portal,
-switch and open end, marker, train. A smaller handle lies on top of the larger
+Canvas handles lie in **handle order**, a smaller handle on top of the larger
 one it sits on, so each can be pointed at on its own.
 
 ## Picking
@@ -66,16 +54,10 @@ subject, or a set of tracks. The UI holds it apart from any
 [tool](#tools). It stays through a change of tool, until the user clears it or
 the layout loses what it names.
 
-The select tool makes it:
-
-- A tap gives what the top handle of the pick stack gives for a tap, for most
-  kinds the selection of its subject. A tap on nothing clears the selection.
-- A drag that starts on a handle of a train gives what that handle gives for
-  a drag, and answers the pick request of that drag where it is let go.
-- A drag starts on the first track in the pick stack, whatever lies above it,
-  and selects the tracks from that one to the one under the pointer.
-- A drag that starts where the pick stack has no track selects every track
-  inside the box it spans.
+The select tool makes it. A tap gives what the top handle of the pick stack
+gives for a tap, for most kinds the selection of its subject, and a tap on
+nothing clears the selection. A drag gives what the handle it starts on gives
+for a drag; where that is nothing, it selects a set of tracks.
 
 A set of tracks that forms one chain of connected tracks is a section. The
 core tells whether a set is one and gives it as a directed section, so the
@@ -91,24 +73,14 @@ The **selection context** is what the selection means in the layout, derived
 by the core. It holds:
 
 - the subjects the selection **covers**: a selected subject itself, or for a
-  set of tracks those tracks, the markers and switches on them, and every
-  block whose whole section lies in the set;
+  set of tracks those tracks and what lies wholly on them;
 - the section the set forms, if it forms one;
 - the **related** subjects: those one relation away from a covered subject.
 
-The relations run both ways:
-
-| Subject | Related to |
-|---|---|
-| Track | its marker, the switches, open ends and portals at its ends, the block it lies in |
-| Connection | the two tracks it joins |
-| Marker | its track, the block whose endpoint marker it is |
-| Switch | the track whose end it is, the tracks its branches lead to |
-| Open end | its track |
-| Block | its tracks, its markers, the train whose home it is, the destinations that name it |
-| Train | its home block, the strategy it follows |
-| Destination | its blocks, the strategies that name it |
-| Strategy | its destinations, the trains that follow it |
+A relation joins two subjects of which one refers to the other, and runs both
+ways: a block is related to the train whose home it is, a strategy to the
+destinations it names. Following relations leads from any subject to those
+that depend on it and those it depends on.
 
 Everything the UI offers for a selection is decided from its context.
 
@@ -120,29 +92,22 @@ nothing but the preview. Over the canvas the active tool takes it from the
 pick stack; a panel handle pointed at sets it for its subject. A gesture in
 progress shows its own preview and no hover.
 
-A **highlight** is a subject together with a role: selected, hovered or
-[candidate](#actions). Every handle of the subject shows the roles it
-carries, each role with a look of its own, and a subject can carry several.
+A **highlight** is a subject together with a role, such as selected or
+hovered. Every handle of the subject shows the roles it carries, and a
+subject can carry several.
 
 A [preview](editing.md) is drawn as the layout it gives, marked by its
-difference so that it reads as not yet done: the canvas handles it adds are
-drawn as added, and those it removes show as their shape, where it was, in a
-look of its own. Every preview is marked alike, that of a gesture in progress
-and that of an action pointed at.
+difference so that it reads as not yet done. Every preview is marked alike,
+that of a gesture in progress and that of an action pointed at.
 
 Feedback that stands for no subject belongs to the tool that gives it and is
-that tool's **overlay**: the cell and the ways on that the draw tool marks,
-the box of a box selection.
+that tool's **overlay**, such as the box of a box selection.
 
 ## Tools
 
 A **tool** decides what a pointer gesture on the canvas does. The select tool
-is the one in force by default. The draw tool lays track. The pan tool moves
-the view with the gesture every other tool acts with. Tracks are removed by
-selecting them and deleting the selection.
-
-The view moves under every tool: by two fingers, the middle button, a
-touchpad's scroll and the keyboard.
+is the one in force by default; the draw tool, which lays track, is another.
+The view moves under every tool.
 
 ## Actions
 
@@ -156,76 +121,65 @@ the selection context that gives the action's effect, one of:
 
 An action is offered where it gives an effect. One whose command the
 [editor would reject](editing.md) is offered disabled, with the rejection as
-its reason. Undo, redo and the tools are actions that give an effect in every
-context.
+its reason. Some actions, such as undo, give an effect in every context.
 
 All actions sit in one list, and every place that offers them, a button, a
 keyboard shortcut or a menu, reads that list. Hovering a control for an action
 shows what it would do: the [preview](editing.md) of its command, or hover on
 the subjects it would select.
 
-A **pick request** is an action asking for one more choice on the canvas: the
-block a train moves to, the open end a portal leads to. It names the kinds of
-canvas handle it takes. While it stands, the **candidates** are highlighted:
-the subjects with which the action's command would be accepted. A press on a
-candidate's handle gives the action's next effect, a command or a further
-pick request; a press anywhere else ends the request. Hovering a candidate
-whose effect is a command shows that command's preview. A request that moves a
-train or its home shows what dragging that handle of the train shows: it is
-the same request, answered by a press where the drag answers it by letting go.
-The selection stays as it was throughout.
+A **pick request** is an action asking for one more choice on the canvas,
+such as the block a train moves to. It names the kinds of canvas handle it
+takes. While it stands, the **candidates** are highlighted: the subjects with
+which the action's command would be accepted. A press on a candidate's handle
+gives the action's next effect, a command or a further pick request; a press
+anywhere else ends the request. Hovering a candidate whose effect is a command
+shows that command's preview. The selection stays as it was throughout.
+
+A drag of a handle and a pick request can be the same request, answered by
+letting go in the one case and by a press in the other: moving a train's home
+is one.
 
 A request may take several kinds, each standing for a choice of its own.
-Where a request asks for a block a train is to stand in, a block's handle
-stands for the block any way round and one of its endpoint markers for the
-block with the [heading](train-simulation.md) of that end. Sending a train
-and adding a block to a destination take either. Relocating a train and
-moving its home take a marker only: both need a heading.
+Where a request asks for a block a train is to stand in, the block's handle
+stands for the block any way round and an endpoint marker for the block with
+the [heading](train-simulation.md) of that end.
 
 ## Fields
 
-A **field** is one part of an entry that the user can change. The UI defines
-it, as it defines an action, as a function of the entry: it gives the part's
-value and, for a new value, the layout command that sets the entry with that
-part changed. A value whose command the editor would reject is not committed
-and shows the rejection as its reason.
+A **field** is one part of a subject that the user can change. The UI defines
+it, as it defines an action, as a function of the subject: it gives the
+part's value and, for a new value, the layout command that sets it. A value
+whose command the editor would reject is not committed and shows the
+rejection as its reason.
 
-A field is of one of a few kinds:
+A field has a kind, which decides the control it shows as: a text, a choice,
+a reference to another subject, a list whose rows are fields. A reference
+shows as a panel handle for the subject it names, and can be set by a pick
+request where that subject has canvas handles.
 
-- a text, a number or a duration, any of which may be optional;
-- a choice among fixed alternatives;
-- a reference to a subject, shown as a panel handle for it and set by
-  choosing among the subjects of its kind, or by a pick request where they
-  have canvas handles;
-- a list, in order or as a set, whose rows are fields.
+A field and a canvas handle that stand for the same part of a subject give
+the same effect: a train's home is set by the pick request that dragging its
+home ring answers.
 
-A field and a canvas handle that stand for the same part of an entry give the
-same effect: a train's home is set by the pick request that dragging its home
-ring answers.
-
-The UI describes each kind of entry once: its name, its fields, its
-[marks](#the-inventory) and the actions that create and remove it. The
-inspector and the inventory both read that description.
+The UI describes each kind of subject once: its name, its fields, its
+[marks](#the-inventory) and the actions that create and remove it. Every
+panel reads that description.
 
 ## The inspector
 
-The **inspector** is the panel that shows the selection. It holds:
-
-- the fields of the selected subject, where it is an entry; for a set of
-  tracks, the count of what it covers;
-- the actions the context offers;
-- the related subjects, each a panel handle.
-
-The toolbar holds the actions that every context offers.
+The **inspector** is the panel that shows the selection. It holds the fields
+of the selected subject, the actions the context offers, and the related
+subjects, each a panel handle. The actions that every context offers sit
+outside it.
 
 ## The inventory
 
-The **inventory** is the panel that lists the layout's trains, destinations
-and strategies, each row a panel handle. It is the way to a subject that has
-no canvas handle, and it holds the actions that create one.
+The **inventory** is the panel that lists subjects by kind, each row a panel
+handle. It is the way to a subject that has no canvas handle, and it holds
+the actions that create one.
 
 A **mark** is a short flag on a row that says something the row's name does
-not: that a strategy is the [default strategy](train-simulation.md), that a
-train has no home. Marks are derived from the layout and from control state
-and are never stored. Making a strategy the default is an action on the
-selected strategy.
+not, such as that a strategy is the
+[default strategy](train-simulation.md). Marks are derived from the layout
+and from control state and are never stored.
