@@ -120,9 +120,8 @@ them, and which strategy, if any, is the default for trains without one of
 their own. These are edited like the rest of the layout, with the same
 commands, changes and history.
 
-A **train definition** is a train's entry in the layout: its name, its
-hardware configuration, the strategy assigned to it, if any, and its home
-block, if any. A train exists from its definition and is placed on the track
+A **train definition** is what the layout holds of a train, such as its name
+and its home block. A train exists from its definition and is placed on the track
 by its home block, a block with a heading that is no other train's
 home; where it stands and what it drives are simulation state. Destinations
 and strategies, and what a train and its home block are, are defined in the

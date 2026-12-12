@@ -47,15 +47,9 @@ reaches a broken one fails.
 An **invariant** is a relation over the whole layout or the whole of control
 state that no single step relies on, so that breaking it may go unnoticed for
 a long time. The harnesses state the invariants and check them between
-inputs:
-
-- the layout is valid after every accepted layout command, and unchanged
-  after a rejected one;
-- each train holds exactly the tracks of the block it stands in or of the
-  footprints of its queued legs;
-- the simulation reports nothing unexpected from its drivers. A virtual
-  driver passes exactly the markers it was sent, so under a harness any such
-  report is a defect in the core.
+inputs: that the layout is valid after every accepted layout command, that
+each train holds exactly the tracks of the block it stands in or of the
+footprints of its queued legs.
 
 A **run property** is a statement about a whole run that holds at no single
 moment: every train keeps making progress, and the same inputs produce the
@@ -74,10 +68,10 @@ A **scenario test** is a hand-written sequence of inputs on a fixture that
 asserts one specific outcome. Each behaviour of the simulation and each
 validation, cascade and rejection of a layout command has scenario tests.
 
+A **soak run** puts a fixture's trains under random strategies that draw from
 a destination for every block and runs them for many ticks, checking the
-invariants after every
-input and the run properties at the end. The soak run is where the properties
-input and the run properties at the end. The soak run is where the properties
+invariants after every input and the run properties at the end. The soak run
+is where the properties
 that emerge from several trains sharing a layout are tested: locking, commits,
 waiting and reversal. A strategy draws from a seed, so a soak run is named by
 its fixture and its seeds, and a failing one is rerun exactly.

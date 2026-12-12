@@ -13,10 +13,8 @@ WebAssembly as readily as to native code. Its components:
 
 - the layout model, and the [editor](editing.md) that resolves layout
   commands into layout changes and keeps the history that undoes them;
-- geometry queries for [interaction](interaction.md): handle shapes,
-  picking, the selection context, snapping candidates, tracks in a region,
-  the section a set of tracks forms, and train positions interpolated for a
-  given time;
+- geometry queries for [interaction](interaction.md), such as picking and
+  the selection context;
 - the **simulation**: the behaviour that moves trains, as described in the
   train simulation design;
 - the **state mirror**: simulation state together with the one function that
@@ -60,11 +58,9 @@ single human-readable, versioned document.
 that the layout does not say: where each train stands and how each switch is
 set. It is kept with its layout: a cache, not a save file.
 
-**Control state** is the simulation's runtime state: where each train stands
-and what it has committed to, the lock table, the position of each switch, the
-destination each train's plan serves, whether its strategy
-runs and until when it dwells, and the [notices](train-simulation.md) that
-stand. It lives inside the simulation and is created fresh when control mode
+**Control state** is the simulation's runtime state, such as where each train
+stands, what it has committed to and how each switch is set. It lives inside
+the simulation and is created fresh when control mode
 begins, each placed train standing where persistent state recorded it or else
 in its [home block](train-simulation.md), each switch set as recorded or else
 to its default branch.
@@ -96,8 +92,8 @@ The host that embeds the session keeps the **layout store**: the named
 layouts it knows, each with its persistent state. Where the store lives is
 the host's own: a folder of layout documents on disk for the daemon and the
 desktop app, the browser's storage in the browser. The UI knows layouts by
-name only: it lists, opens, creates, renames and deletes them through the
-host and draws the picker itself. A host has one layout open at a time, the
+name only: it manages them through the host and draws the picker itself. A
+host has one layout open at a time, the
 one its session holds, and opens another only in edit mode.
 
 The store holds two copies of the open layout. The **working copy** is the

@@ -103,10 +103,9 @@ the block.
 
 ## Trains
 
-A **train** (code: `TrainID`) is a physical or virtual train. Its
-definition in the layout holds its name, hardware configuration, assigned
-strategy and home block; its position, speed and leg queue are simulation
-state.
+A **train** (code: `TrainID`) is a physical or virtual train. What the user
+sets of it is its [definition](layout.md) in the layout; where it stands and
+what it drives are simulation state.
 
 A standing train's **heading** is the end of its block that its sensor side
 points toward. It is the way round a train stands as the user sees and
@@ -364,13 +363,9 @@ defined independently of trains and assigned to them; several trains may share
 one, and a train has at most one. The layout may also name a **default
 strategy**, which every train without an assignment of its own follows.
 
-- A **schedule strategy** is a fixed, repeating sequence of destinations with
-  a dwell between them.
-- A **random strategy** picks its next destination at random from a set of
-  destinations, with a dwell between them. It never picks one the train
-  stands at, and takes no account of other trains.
-- Further strategies, such as demand-driven or priority-based, fit the same
-  slot.
+A **schedule strategy**, a fixed, repeating sequence of destinations with a
+dwell between them, is one; a random strategy, which draws its next
+destination from a set, is another.
 
 Whether the strategy a train follows is **running**, and until when the train
 **dwells** before the strategy sends it on, are simulation state; the user

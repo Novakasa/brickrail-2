@@ -8,8 +8,8 @@ split between core, hosts and UI are in the [architecture](architecture.md).
 ## Commands and changes
 
 A **layout command** is a user's intent to change the layout: add these
-tracks, make a block from these two tracks, set this block's passthrough
-speed, remove this track. It is valid only in edit mode. An edit in progress
+tracks, set this block's passthrough speed. It is valid only in edit mode. An
+edit in progress
 accumulates in the UI and flushes as one command, so a command is as large as
 one gesture: a dragged run of tracks is one command, and so is one field
 changed in an inspector. A **batch** is a command made of commands that
@@ -27,27 +27,17 @@ state, and are a vocabulary of their own.
 
 **Resolving** a command turns it into its changes against the current layout,
 or rejects it with the reason. Resolution is a pure function of the layout and
-the command and has no state of its own. It validates: a command that names a
-track the layout does not have, or asks for a block whose section is not a
-chain of at least two connected tracks, crosses a switch or shares a track with
-another block, is rejected, and so is a connection that would make a switch
-between two tracks of a block's section: the block and its configuration stay.
-A block's section may be given either way round: it is stored in the one
-order the [layout](layout.md) design names, each direction's configuration
-staying with its way of travelling.
-A home block the layout does not have, or whose block is another train's home,
-is rejected.
-A run of tracks lays what it can: it leaves such a connection out and keeps the
-rest. It cascades: a command's changes include whatever keeps the layout valid
-after it. A connection that gives a track end its second branch adds that end's
-switch, and removing a connection that leaves a switch one branch removes the
-switch. Adding a block sets its endpoint markers where none sit. Removing a
-track removes its connections, its marker, and every block whose section runs
-through it. Removing a block takes it out of every destination that names it
-and clears it as a train's home, and a strategy loses the destinations that
-are gone. Removing a strategy
-unassigns it from every train and as the default. A command is rejected only
-when its own intent cannot be met, never because of what depends on it.
+the command and has no state of its own.
+
+It validates: a command that names something the layout does not have, or
+that asks for something the layout cannot hold, such as a block whose section
+crosses a switch, is rejected.
+
+It cascades: a command's changes include whatever keeps the layout valid
+after it. Removing a track removes every block whose section runs through it,
+and a connection that gives a track end its second branch adds that end's
+switch. A command is rejected only when its own intent cannot be met, never
+because of what depends on it.
 
 A batch resolves in order, each command seeing the changes of those before it.
 If any command in it is rejected, the batch is rejected and nothing is applied.
@@ -79,22 +69,19 @@ by applying changes. The simulation holds a layout mirror as well, and is the
 one holder that acts on what it applies: the changes it takes while control
 runs reach its plans and strategies, as the [train
 simulation](train-simulation.md) describes. The graphs derived from the
-layout, the connection graph, the logical graph and the leg graph, are
-recomputed from the layout when queried and never carried in changes.
+layout are recomputed from it when queried and never carried in changes.
 
 ## Editing in control mode
 
 Layout commands stay open while control runs, within what the simulation can
 take. Before anything is applied the session resolves the command, a query, and
 asks the simulation whether it can take the resolved changes, another query.
-The simulation takes changes to trains, destinations and strategies, with two
-exceptions: one that takes a moving train off the track, by removing it or
-clearing its home block, and one that places a train in a block another train
-holds. It refuses changes to tracks, connections, switches, markers and
-blocks, which its leg graph, lock table and committed legs are built on. The
-answer thus depends on the
-simulation's state as well as on the changes. A refused command is rejected
-with the reason. An accepted one is applied by the editor, then by the
+The simulation takes a change it can react to, such as one to a strategy, and
+refuses one to what its leg graph, lock table and committed legs are built
+on, such as one to a track. The answer depends on the simulation's state as
+well as on the changes: one that takes a moving train off the track is
+refused. A refused command is rejected with the reason. An accepted one is
+applied by the editor, then by the
 simulation, whose reaction produces state events like any other input.
 Clients receive the layout changes before the state events, so an event never
 names something a client has not yet seen. The session does this as one
@@ -120,8 +107,6 @@ history, shared by every client editing it.
 
 ## Identity under edit
 
-Tracks, connections, switches, markers and blocks are identified by where they
-sit, so
-nothing in the layout moves. Relocating tracks is their removal and
-re-addition, together with the connections, markers and blocks that depended
-on them.
+The parts of the physical track are identified by where they sit, so nothing
+in the layout moves. Relocating tracks is their removal and re-addition,
+together with what depended on them.
