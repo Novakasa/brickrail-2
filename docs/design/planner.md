@@ -36,8 +36,8 @@ move at a time, so a train that has moved always stands where it may wait.
 A train with a plan moves in the search. A train without one stands where it
 is, an obstacle to the others.
 
-A train **arrives** when a move ends in a logical block of its destination. An
-arrived train stands there for the rest of the search.
+A train **arrives** when a move ends in a logical block that satisfies its
+destination. An arrived train stands there for the rest of the search.
 
 The moves that lead to a search state are in an order, not on a timetable.
 Moves that do not wait on each other are driven at the same time.

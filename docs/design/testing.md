@@ -74,8 +74,9 @@ A **scenario test** is a hand-written sequence of inputs on a fixture that
 asserts one specific outcome. Each behaviour of the simulation and each
 validation, cascade and rejection of a layout command has scenario tests.
 
-A **soak run** puts a fixture's trains under random strategies that draw from
-every block and runs them for many ticks, checking the invariants after every
+a destination for every block and runs them for many ticks, checking the
+invariants after every
+input and the run properties at the end. The soak run is where the properties
 input and the run properties at the end. The soak run is where the properties
 that emerge from several trains sharing a layout are tested: locking, commits,
 waiting and reversal. A strategy draws from a seed, so a soak run is named by

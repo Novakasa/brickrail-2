@@ -15,10 +15,12 @@ one gesture: a dragged run of tracks is one command, and so is one field
 changed in an inspector. A **batch** is a command made of commands that
 applies as a whole or not at all.
 
-A **layout change** is a primitive change to one entry of one of the layout's
-collections: a track or connection added or removed, or a switch, marker,
-block, train, destination or strategy set from a previous value to a next one. A
-change carries both values, so each change has an inverse that is itself a
+An **entry** is one item of one of the layout's collections: a track, a
+connection, a switch, a marker, a block, a train, a destination or a
+strategy. A **layout change** is a primitive change to one entry: a track or
+connection added or removed, or a switch, marker, block, train, destination
+or strategy set from a previous value to a next one. A change carries both
+values, so each change has an inverse that is itself a
 change. Layout changes are the only way the layout changes. They play for the
 layout the role [state events](architecture.md) play for simulation
 state, and are a vocabulary of their own.
@@ -60,12 +62,13 @@ place of the true layout while the gesture lasts and discarded when the
 command is flushed. The editor and its history never see a preview.
 
 A preview's **difference** is what tells it from the true layout: the
-[elements](interaction.md) it adds and those it removes, the removed ones with
-the shapes they had. The core derives it by comparing the elements of the two
-layouts. An element is the same in both where the same ID names it, which for
-all but a train is where it sits; a train that stands elsewhere is removed
-where it stood and added where it stands. Open ends are no part of the
-difference: one comes and goes with the tracks around it.
+[canvas handles](interaction.md) it adds and those it removes, the removed
+ones with the shapes they had. The core derives it by comparing the canvas
+handles of the two layouts. A handle is the same in both where it is of the
+same kind and the same ID names its subject, which for all but a train's is
+where it sits; a train's handle that sits elsewhere is removed where it was
+and added where it is. Open ends are no part of the difference: one comes and
+goes with the tracks around it.
 
 ## The editor and its mirrors
 

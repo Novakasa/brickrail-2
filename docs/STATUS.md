@@ -135,3 +135,9 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
 | 2026-12-10 | Passive plan, open: which trains are passive (a passive default strategy?), and whether a moved train stays put or drifts back to its home block | Locking and planner |
 | 2026-12-12 | The default strategy has a command and no place in the web UI; it waits for the strategy panel | Web UI |
+| 2026-12-12 | The core, wasm wrapper and web UI still speak of elements; rename to subjects and handles, and let the selection name a destination or strategy | Editor geometry queries |
+| 2026-12-12 | A stored destination is a set of logical blocks; store blocks with an optional heading and have the planner expand them | Layout model and layout commands |
+| 2026-12-12 | Remove the random policy's draw from every block, then validate its set like a schedule's and give the soak run destinations | Plans, destinations, strategies |
+| 2026-12-12 | Build fields, the per-kind entry descriptions, the inventory and its marks in the web UI, starting with names and the default strategy | Web UI |
+| 2026-12-12 | Idea: picking a block in a schedule's stop list makes a destination for it and adds the stop, as one batch | Web UI |
+| 2026-12-12 | Open: whether an open end and a switch should become one track-end subject | Editor geometry queries |

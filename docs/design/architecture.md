@@ -13,7 +13,7 @@ WebAssembly as readily as to native code. Its components:
 
 - the layout model, and the [editor](editing.md) that resolves layout
   commands into layout changes and keeps the history that undoes them;
-- geometry queries for [interaction](interaction.md): element shapes,
+- geometry queries for [interaction](interaction.md): handle shapes,
   picking, the selection context, snapping candidates, tracks in a region,
   the section a set of tracks forms, and train positions interpolated for a
   given time;

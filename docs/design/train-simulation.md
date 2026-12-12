@@ -108,10 +108,16 @@ definition in the layout holds its name, hardware configuration, assigned
 strategy and home block; its position, speed and leg queue are simulation
 state.
 
+A standing train's **heading** is the end of its block that its sensor side
+points toward. It is the way round a train stands as the user sees and
+chooses it: travel direction and facing give it together, and a train that
+reverses where it stands keeps it.
+
 A train's **home block** is the block it stands in when nothing else is known
-about where it is, together with the travel direction the user sets it on the
-track with. A train stands in its home block facing forward; one set on the
-track the other way round is relocated once control runs. A train is
+about where it is, together with the heading the user sets it on the track
+with. A train stands in its home block facing forward, so travelling toward
+that end; one set on the track the other way round is relocated once control
+runs. A train is
 **placed** exactly while it has a home block; a train without one is defined
 and off the track. A block is the home of at most one train, and a block that
 is passthrough-only in a direction is no train's home in that direction.
@@ -334,12 +340,15 @@ the trains around it move. Only the committed queue is fixed.
 
 ### Destinations
 
-A **destination** is a target a train wants to reach: a set of logical blocks
-of which any one satisfies it. A block appears once per travel direction and
-facing that is acceptable, so a block a train may reach any way appears four
-times. A logical block that is passthrough-only in its direction is part of
-no destination. Destinations are part of the layout, defined once and named,
-so that strategies can refer to them.
+A **destination** is a target a train wants to reach: a set of blocks of
+which any one satisfies it, each with a heading or without. A block without a
+heading is reached any way round: its logical blocks of either travel
+direction and either facing all satisfy the destination. A block with a
+heading is reached by the train standing there with that heading, facing
+forward: one logical block satisfies it, and a train that comes in facing
+backward reverses where it stands. A logical block that is passthrough-only
+in its direction satisfies no destination. Destinations are part of the
+layout, defined once and named, so that strategies can refer to them.
 
 A train gets its destination from its strategy or is given one directly, and
 with it a plan that serves that destination. If the destination a plan serves
@@ -359,8 +368,7 @@ strategy**, which every train without an assignment of its own follows.
   a dwell between them.
 - A **random strategy** picks its next destination at random from a set of
   destinations, with a dwell between them. It never picks one the train
-  stands at, and takes no account of other trains. With no set of its own it
-  draws from every block of the layout, each to be reached any way.
+  stands at, and takes no account of other trains.
 - Further strategies, such as demand-driven or priority-based, fit the same
   slot.
 
