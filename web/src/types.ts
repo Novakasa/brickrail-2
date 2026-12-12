@@ -54,10 +54,13 @@ export type BlockData = {
   against: DirectedBlockConfig;
 };
 
+/** A way through a block: with its section or against it. */
+export type BlockDirection = "Aligned" | "Against";
+
 /** A block with a travel direction: a train's home. */
 export type DirectedBlockID = {
   block: BlockID;
-  direction: "Aligned" | "Against";
+  direction: BlockDirection;
 };
 export type TrainData = {
   name: string;
@@ -180,8 +183,15 @@ export type LogicalBlockID = {
   facing: "Forward" | "Backward";
 };
 
-/** A target a train is sent to: any one of a set of logical blocks. */
-export type Destination = { name: string; blocks: LogicalBlockID[] };
+/**
+ * A target a train is sent to: any one of a set of blocks, each reached with
+ * a heading, the direction a train standing there would travel facing
+ * forward, or with `null` any way round.
+ */
+export type Destination = {
+  name: string;
+  blocks: Record<BlockID, BlockDirection | null>;
+};
 
 /** Something the user should know about and may have to act on. */
 export type Notice = { Displaced: { train: TrainID; block: LogicalBlockID } };

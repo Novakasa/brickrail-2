@@ -107,16 +107,16 @@ A **train** (code: `TrainID`) is a physical or virtual train. What the user
 sets of it is its [definition](layout.md) in the layout; where it stands and
 what it drives are simulation state.
 
-A standing train's **heading** is the end of its block that its sensor side
-points toward. It is the way round a train stands as the user sees and
-chooses it: travel direction and facing give it together, and a train that
-reverses where it stands keeps it.
+A standing train's **heading** is the direction through its block that it
+would travel facing forward. It is the way round a train stands as the user
+sees and chooses it: travel direction and facing give it together, and a
+train that reverses where it stands keeps it.
 
 A train's **home block** is the block it stands in when nothing else is known
 about where it is, together with the heading the user sets it on the track
-with. A train stands in its home block facing forward, so travelling toward
-that end; one set on the track the other way round is relocated once control
-runs. A train is
+with. A train stands in its home block facing forward, so its travel
+direction there is its heading; one set on the track the other way round is
+relocated once control runs. A train is
 **placed** exactly while it has a home block; a train without one is defined
 and off the track. A block is the home of at most one train, and a block that
 is passthrough-only in a direction is no train's home in that direction.

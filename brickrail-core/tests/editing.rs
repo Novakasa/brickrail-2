@@ -3,7 +3,7 @@
 //! mirror applying the emitted changes equals the editor's layout and that
 //! the layout is valid.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use brickrail_core::editing::{Editor, LayoutCommand, Rejection, resolve};
 use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
@@ -873,7 +873,7 @@ fn a_destination_names_at_least_one_existing_block() {
     );
     let empty = Destination {
         name: "nowhere".to_string(),
-        blocks: BTreeSet::new(),
+        blocks: BTreeMap::new(),
     };
     assert_eq!(
         client.command(set_destination(1, Some(empty))),

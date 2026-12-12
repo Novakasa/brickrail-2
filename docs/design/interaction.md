@@ -143,7 +143,7 @@ is one.
 A request may take several kinds, each standing for a choice of its own.
 Where a request asks for a block a train is to stand in, the block's handle
 stands for the block any way round and an endpoint marker for the block with
-the [heading](train-simulation.md) of that end.
+the [heading](train-simulation.md) toward that end.
 
 ## Fields
 

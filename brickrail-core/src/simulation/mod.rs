@@ -275,9 +275,9 @@ impl Simulation {
                     .train(train)?
                     .ok_or(CommandError::TrainNotPlaced(train))?
                     .plan_root();
-                for logical in &destination.blocks {
-                    if !self.layout.blocks.contains_key(&logical.block) {
-                        return Err(CommandError::UnknownBlock(logical.block));
+                for block in destination.blocks.keys() {
+                    if !self.layout.blocks.contains_key(block) {
+                        return Err(CommandError::UnknownBlock(*block));
                     }
                 }
                 let plan = self

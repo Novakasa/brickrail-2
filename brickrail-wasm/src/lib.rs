@@ -439,10 +439,7 @@ mod tests {
         let standing = value(&mirror.control_view(&state));
         assert_eq!(standing["trains"][0]["driving"], false);
 
-        let logical = |facing: &str, direction: &str| json!({ "block": b, "direction": direction, "facing": facing });
-        let destination = json!({ "name": "", "blocks": [
-            logical("Forward", "Aligned"), logical("Backward", "Aligned"),
-            logical("Forward", "Against"), logical("Backward", "Against")] });
+        let destination = json!({ "name": "", "blocks": { b.as_str().unwrap(): null } });
         let go = json!({ "Control": { "SetDestination":
             { "train": 1, "destination": destination } } });
         let outcome = handle(&mut session, 0.0, go);

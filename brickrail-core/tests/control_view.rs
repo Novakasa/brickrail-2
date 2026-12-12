@@ -193,37 +193,46 @@ fn the_route_through_a_block_has_the_rail_of_that_block_once() {
 #[test]
 fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     let mut f = straight_two_blocks();
-    home(&mut f.layout, f.train, aligned(f.a));
+    home(&mut f.layout, f.train, aligned(f.b));
     let mut h = Harness::new(f.layout);
     let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
     let standing = view(&h).trains.remove(0);
 
-    h.command(ControlCommand::SetDestination {
-        train: f.train,
-        destination: Destination::logical_block(LogicalBlockID {
-            block: f.a,
-            direction: BlockDirection::Against,
-            facing: Facing::Backward,
-        }),
-    })
-    .unwrap();
+    // It stands at the east end of b, so its way to a begins by turning
+    // around where it stands.
+    go_to(&mut h, f.train, f.a);
     let turning = view(&h).trains.remove(0);
     assert!(turning.driving);
-    // It stops once it has turned, so it is slow.
-    assert_eq!(turning.speed, Some(TrainSpeed::Slow));
-    // It awaits the marker on track 2 again and has yet to cross it: its
+    // It awaits the marker on track 9 again and has yet to cross it: its
     // sensor is where it stood, east of the marker, and it travels backward.
-    assert_eq!(turning.passed, Some(centre(ew(2, 0))));
-    assert_eq!(turning.awaited, Some(centre(ew(2, 0))));
-    assert!(standing.sensor.unwrap()[0] > 2.0);
+    assert_eq!(turning.passed, Some(centre(ew(9, 0))));
+    assert_eq!(turning.awaited, Some(centre(ew(9, 0))));
+    assert!(standing.sensor.unwrap()[0] > 9.0);
     assert_eq!(turning.sensor, standing.sensor);
     assert_eq!(turning.travels, Some(Facing::Backward));
     // Its stretch is back from that marker to the one before it in its
-    // block, on track 0.
-    assert_eq!(tracks(&turning.stretch), along(0, 2));
+    // block, on track 7.
+    assert_eq!(tracks(&turning.stretch), along(7, 9));
+}
 
-    // The second hit takes the sensor across: it stands west of the marker.
-    arrive(&mut h, f.train);
+#[test]
+fn a_train_that_stands_turned_has_its_sensor_inside_and_turns_back() {
+    let mut f = straight_two_blocks();
+    home(&mut f.layout, f.train, aligned(f.a));
+    let mut h = Harness::new(f.layout);
+    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+
+    // Set on the track the other way round, it stands west of the marker
+    // on track 2 that a train facing forward stands past.
+    h.command(ControlCommand::RelocateTrain {
+        train: f.train,
+        block: LogicalBlockID {
+            block: f.a,
+            direction: BlockDirection::Against,
+            facing: Facing::Backward,
+        },
+    })
+    .unwrap();
     let turned = view(&h).trains.remove(0);
     assert_eq!(turned.travels, None);
     assert!(turned.sensor.unwrap()[0] < 2.0);
@@ -232,7 +241,7 @@ fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     // past the marker that way: the stretch is the same rail again.
     h.command(ControlCommand::SetDestination {
         train: f.train,
-        destination: Destination::logical_block(aligned_forward(f.a)),
+        destination: Destination::headed(aligned(f.a)),
     })
     .unwrap();
     let turning_back = view(&h).trains.remove(0);
@@ -274,7 +283,7 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     // the leg's markers are on track 2, on track 2 again and on track 0.
     h.command(ControlCommand::SetDestination {
         train,
-        destination: Destination::logical_block(against_forward(a)),
+        destination: Destination::headed(against(a)),
     })
     .unwrap();
     let rounding = view(&h).trains.remove(0);

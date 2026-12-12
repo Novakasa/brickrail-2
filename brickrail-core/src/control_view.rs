@@ -422,7 +422,7 @@ impl Layout {
     fn goals(&self, state: &SimulationState) -> BTreeMap<TrainID, Vec<Point>> {
         let mut goals: BTreeMap<TrainID, Vec<Point>> = BTreeMap::new();
         for (&train, plan) in &state.plans {
-            let ways: Vec<LogicalBlockID> = plan.destination.blocks.iter().copied().collect();
+            let ways: Vec<LogicalBlockID> = plan.destination.logical_blocks().collect();
             for ways in ways.chunk_by(|a, b| a.block == b.block) {
                 let zones: BTreeSet<PanelZone> =
                     ways.iter().map(|&way| PanelZone::of(way)).collect();
@@ -480,12 +480,10 @@ impl Layout {
             route_awaited,
             goals: Vec::new(),
             in_panel: self.in_panel(train.position()),
-            destination: state.plans.get(&id).map(|plan| {
-                let mut blocks: Vec<BlockID> =
-                    plan.destination.blocks.iter().map(|b| b.block).collect();
-                blocks.dedup();
-                blocks
-            }),
+            destination: state
+                .plans
+                .get(&id)
+                .map(|plan| plan.destination.blocks.keys().copied().collect()),
             has_strategy: data.is_some_and(|data| self.followed_strategy(data).is_some()),
             strategy_running: strategy.is_some_and(|run| run.running),
             dwells_until: strategy.and_then(|run| run.due),

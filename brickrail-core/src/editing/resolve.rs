@@ -13,8 +13,8 @@ use crate::layout::{
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::primitives::{
-    BlockID, CellID, DestinationID, DirectedBlockID, DirectedTrackID, LogicalBlockID, StrategyID,
-    SwitchID, TrackConnectionID, TrackID,
+    BlockID, CellID, DestinationID, DirectedBlockID, DirectedTrackID, StrategyID, SwitchID,
+    TrackConnectionID, TrackID,
 };
 
 use super::command::{LayoutCommand, Rejection};
@@ -362,11 +362,8 @@ impl Resolver {
             let blocks = destination
                 .blocks
                 .iter()
-                .map(|&logical| LogicalBlockID {
-                    block: *renamed.get(&logical.block).unwrap_or(&logical.block),
-                    ..logical
-                })
-                .filter(|logical| self.layout.blocks.contains_key(&logical.block))
+                .map(|(block, &heading)| (*renamed.get(block).unwrap_or(block), heading))
+                .filter(|(block, _)| self.layout.blocks.contains_key(block))
                 .collect();
             self.set(
                 id,

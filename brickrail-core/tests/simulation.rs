@@ -400,16 +400,11 @@ fn an_unreachable_destination_is_refused() {
     let f = straight_two_blocks();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train, aligned(f.a));
-    // Facing forward and aligned, a can only be re-entered after two reversals
-    // and a trip to b; a aligned backward is unreachable without a turnaround.
-    let unreachable = LogicalBlockID {
-        block: f.a,
-        direction: BlockDirection::Aligned,
-        facing: Facing::Backward,
-    };
+    // A train keeps its heading on a straight: without a turnaround it
+    // never stands in a headed the other way.
     let result = h.command(ControlCommand::SetDestination {
         train: f.train,
-        destination: Destination::logical_block(unreachable),
+        destination: Destination::headed(against(f.a)),
     });
     assert_eq!(result, Err(CommandError::Unreachable));
 }
@@ -419,13 +414,11 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
     let f = straight_two_blocks();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train, aligned(f.a));
-
-    let b_reversed = LogicalBlockID {
-        block: f.b,
-        direction: BlockDirection::Against,
-        facing: Facing::Backward,
-    };
-    go_to(&mut h, f.train, Destination::logical_block(b_reversed));
+    // Set on the track the other way round, the train travels to b facing
+    // backward and reverses there to stand with its heading.
+    relocate(&mut h, f.train, aligned_backward(f.a)).unwrap();
+    let b_reversed = against_forward(f.b);
+    go_to(&mut h, f.train, Destination::headed(against(f.b)));
     // The traversal has no marker of its own for Approaching, so the
     // reversal is committed along with it.
     assert_eq!(h.train(f.train).legs().count(), 2);
@@ -450,12 +443,7 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
 
     go_to(&mut h, f.train, Destination::block(f.a));
     assert!(run_until_standing(&mut h, f.train));
-    let a_reversed = LogicalBlockID {
-        block: f.a,
-        direction: BlockDirection::Against,
-        facing: Facing::Backward,
-    };
-    assert_eq!(h.standing_in(f.train), Some(a_reversed));
+    assert_eq!(h.standing_in(f.train), Some(against_forward(f.a)));
     h.check_invariants();
 }
 
@@ -472,13 +460,9 @@ fn the_next_leg_is_committed_once_the_train_is_approaching() {
         .unwrap();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train, aligned(f.a));
-
-    let b_reversed = LogicalBlockID {
-        block: f.b,
-        direction: BlockDirection::Against,
-        facing: Facing::Backward,
-    };
-    go_to(&mut h, f.train, Destination::logical_block(b_reversed));
+    relocate(&mut h, f.train, aligned_backward(f.a)).unwrap();
+    let b_reversed = against_forward(f.b);
+    go_to(&mut h, f.train, Destination::headed(against(f.b)));
     assert_eq!(h.train(f.train).legs().count(), 1);
     assert_eq!(h.sim().state().holdings(f.train).len(), 10);
     h.check_invariants();
@@ -536,11 +520,7 @@ fn a_fully_held_route_commits_nothing_until_it_frees() {
 
     // Train 2 wants the top block, which train 1 holds: a head-to-head on a
     // loop, and both stay put.
-    go_to(
-        &mut h,
-        f.train_2,
-        Destination::logical_block(against_forward(f.top)),
-    );
+    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
     assert!(h.train(f.train_2).is_standing());
     h.run_until(DT, 50, |_| false);
     assert!(h.train(f.train_1).is_standing());

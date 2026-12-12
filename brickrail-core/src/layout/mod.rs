@@ -414,9 +414,9 @@ impl Layout {
             if destination.blocks.is_empty() {
                 return Err(InvalidLayout::EmptyDestination(*id));
             }
-            for logical in &destination.blocks {
-                if !self.blocks.contains_key(&logical.block) {
-                    return Err(InvalidLayout::DestinationWithoutBlock(*id, logical.block));
+            for block in destination.blocks.keys() {
+                if !self.blocks.contains_key(block) {
+                    return Err(InvalidLayout::DestinationWithoutBlock(*id, *block));
                 }
             }
         }
@@ -525,9 +525,9 @@ impl Layout {
         if destination.blocks.is_empty() {
             return Err(DestinationError::Empty);
         }
-        for logical in &destination.blocks {
-            if !self.blocks.contains_key(&logical.block) {
-                return Err(DestinationError::UnknownBlock(logical.block));
+        for block in destination.blocks.keys() {
+            if !self.blocks.contains_key(block) {
+                return Err(DestinationError::UnknownBlock(*block));
             }
         }
         Ok(())

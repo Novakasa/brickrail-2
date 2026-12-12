@@ -241,10 +241,13 @@ fn destination(layout: &Layout, draws: &mut Draws) -> Destination {
     Destination {
         name: format!("destination {}", draws.below(100)),
         blocks: (0..count)
-            .map(|_| LogicalBlockID {
-                block: block(layout, draws),
-                direction: draws.of(&[BlockDirection::Aligned, BlockDirection::Against]),
-                facing: draws.of(&[Facing::Forward, Facing::Backward]),
+            .map(|_| {
+                let heading: Option<BlockDirection> = draws.of(&[
+                    None,
+                    Some(BlockDirection::Aligned),
+                    Some(BlockDirection::Against),
+                ]);
+                (block(layout, draws), heading)
             })
             .collect(),
     }

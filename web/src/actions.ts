@@ -109,12 +109,20 @@ function controlledSwitch(ctx: ActionContext): SwitchControl | null {
 }
 
 /** A block reached any way round: in either direction, facing either way. */
-const anyWay = (block: BlockID): Destination => ({
+const anyWay = (block: BlockID): Destination => ({ name: "", blocks: { [block]: null } });
+
+/** A block reached with a heading: travelling that way, facing forward. */
+const headed = ({ block, direction }: DirectedBlockID): Destination => ({
   name: "",
-  blocks: (["Aligned", "Against"] as const).flatMap((direction) =>
-    (["Forward", "Backward"] as const).map((facing) => ({ block, direction, facing })),
-  ),
+  blocks: { [block]: direction },
 });
+
+/** Whether a train standing in a logical block has reached a destination. */
+function reached(destination: Destination, at: LogicalBlockID): boolean {
+  const heading = destination.blocks[at.block];
+  if (heading === undefined) return false;
+  return heading === null || (heading === at.direction && at.facing === "Forward");
+}
 
 const count = (n: number, one: string) => (n === 1 ? one : `${n} ${one}s`);
 
@@ -177,12 +185,8 @@ const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest =
  * backward, has its sensor at the same marker on the side inside the block,
  * and gets there by reversing where it stands.
  */
-const sensorAt = (block: BlockID, end: "A" | "B"): Destination => ({
-  name: "",
-  blocks: [
-    { block, direction: end === "B" ? "Aligned" : "Against", facing: "Forward" },
-  ],
-});
+const sensorAt = (block: BlockID, end: "A" | "B"): Destination =>
+  headed({ block, direction: end === "B" ? "Aligned" : "Against" });
 
 /** The destination an element stands for: a block, or one of its endpoint markers. */
 function destinationOf(session: Session, element: Element): Destination | null {
@@ -200,7 +204,13 @@ function destinationOf(session: Session, element: Element): Destination | null {
 export function putAt(session: Session, element: Element): LogicalBlockID | null {
   if (!("Marker" in element)) return null;
   const at = endOf(session, element.Marker);
-  return at && sensorAt(at.block, at.end).blocks[0];
+  return (
+    at && {
+      block: at.block,
+      direction: at.end === "B" ? "Aligned" : "Against",
+      facing: "Forward",
+    }
+  );
 }
 
 /**
@@ -233,11 +243,7 @@ const sendPick = (train: TrainControl, session: Session): PickRequest => ({
   kinds: ["Block", "Marker"],
   next: (element) => {
     const destination = destinationOf(session, element);
-    const { block, direction, facing } = train.position;
-    const there = destination?.blocks.some(
-      (one) =>
-        one.block === block && one.direction === direction && one.facing === facing,
-    );
+    const there = destination && reached(destination, train.position);
     return destination && (train.driving || !there)
       ? { control: { SetDestination: { train: train.id, destination } } }
       : null;
@@ -295,8 +301,7 @@ export function goHome(session: Session, id: TrainID): Effect | null {
   const at: LogicalBlockID = { ...home, facing: "Forward" };
   if (!session.inControl) return there ? null : { relocate: { train: id, block: at } };
   if (there && !train.driving) return null;
-  const destination: Destination = { name: "", blocks: [at] };
-  return { control: { SetDestination: { train: id, destination } } };
+  return { control: { SetDestination: { train: id, destination: headed(home) } } };
 }
 
 /**
