@@ -188,12 +188,6 @@ export const entries = {
     placeholder: true,
     text: "Home of",
   },
-  "relation.follows": {
-    where:
-      "Inspector, related subjects: label over the strategy a train follows by default, having none of its own",
-    placeholder: true,
-    text: "Follows",
-  },
   "relation.followed_by": {
     where: "Inspector, related subjects: label over the trains that follow a strategy",
     placeholder: true,
@@ -261,19 +255,25 @@ export const entries = {
     text: "Name",
   },
   "field.reference.choose": {
-    where: "Inspector: a reference field's dropdown while the field names nothing",
+    where:
+      "Inspector: a reference field's dropdown while the field names nothing and has to name something",
     text: "Choose…",
   },
-  "field.reference.change": {
-    where: "Inspector: a reference field's dropdown while the field names something",
-    text: "Change…",
+  "field.reference.add": {
+    where:
+      "Inspector: the dropdown or the pick button under a list that adds a row to it, with the list's own text for adding",
+    placeholder: true,
+    text: (adding: string) => `${adding}…`,
   },
   "field.reference.pick": {
-    where: "Inspector: a reference field's button that starts a pick on the canvas",
-    text: "Select…",
+    where:
+      "Inspector: a reference field's button that starts a pick on the canvas, with the kind of subject picked",
+    placeholder: true,
+    text: (kind: string) => `Pick ${kind}…`,
   },
   "field.reference.clear": {
-    where: "Inspector: a reference field's button that sets it to nothing, and its tooltip",
+    where:
+      "Inspector: the button of a reference field without a dropdown that sets it to nothing, and its tooltip",
     text: "Clear",
   },
   "row.up": {
@@ -515,8 +515,10 @@ export const entries = {
     text: "Strategy",
   },
   "field.train.strategy.none": {
-    where: "Inspector: a train's strategy while it has none of its own",
-    text: "Uses default",
+    where:
+      "Inspector: the option of a train's strategy dropdown for having none of its own, and what stands before the default strategy's name, which follows in brackets, while the train has none",
+    placeholder: true,
+    text: "Default",
   },
   "field.train.home": {
     where: "Inspector: label of a train's home",
@@ -594,7 +596,7 @@ export const entries = {
     text: "Blocks",
   },
   "field.destination.blocks.add": {
-    where: "Inspector: beside the control that adds a block to a destination",
+    where: "Inspector: on the button that adds a block to a destination, before an ellipsis",
     text: "Add block",
   },
   "field.destination.blocks.add.prompt": {
@@ -702,7 +704,7 @@ export const entries = {
     text: "Stops",
   },
   "field.strategy.stops.add": {
-    where: "Inspector: beside the control that adds a destination to a schedule",
+    where: "Inspector: in the dropdown that adds a destination to a schedule, before an ellipsis",
     text: "Add stop",
   },
   "field.strategy.destinations": {
@@ -710,7 +712,7 @@ export const entries = {
     text: "Destinations",
   },
   "field.strategy.destinations.add": {
-    where: "Inspector: beside the control that adds a destination to a random strategy",
+    where: "Inspector: in the dropdown that adds a destination to a random strategy, before an ellipsis",
     text: "Add destination",
   },
 } satisfies Record<string, Entry>;

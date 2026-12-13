@@ -162,6 +162,12 @@ a reference to another subject, a list whose rows are fields. A reference
 shows as a panel handle for the subject it names, and can be set by a pick
 request where that subject has canvas handles.
 
+A reference that names nothing may have a subject that stands in, as the
+[default strategy](train-simulation.md) does for a train with no strategy of
+its own. It shows the panel handle of that subject and still says that it
+names nothing. Naming nothing is a choice like any other the reference
+offers.
+
 Fields and relations are defined apart, and neither reads the other. What
 joins them is one question the UI can ask of any two subjects: which
 reference fields of the one name the other, and what command takes those
@@ -187,8 +193,8 @@ status and the fields of the selected subject, the actions the context
 offers, and the related subjects, each a panel handle, grouped by their
 relation. The actions that every context offers sit outside it.
 
-A related subject that a field of the selected subject names shows as that
-field and not among the related. One whose own fields name the selected
+A related subject that a field of the selected subject shows as its panel
+handle shows there and not among the related. One whose own fields name the selected
 subject offers the command that takes those references out, however many
 they are: a destination shown on a block can let go of that block there.
 

@@ -42,8 +42,19 @@ export type Field = { label: Text } & (
   | {
       /** Another subject, shown as a panel handle for it. */
       kind: "reference";
+      /** The kind of subject it names. */
+      of: SubjectKind;
       value: Subject | null;
-      /** What it shows as while it names nothing. */
+      /**
+       * The subject that stands in while it names nothing, such as the
+       * default strategy for a train with none of its own. It shows as the
+       * panel handle; the field still names nothing.
+       */
+      fallback?: Subject | null;
+      /**
+       * What naming nothing is called. The panel handle of the subject
+       * that stands in shows inside it.
+       */
       none?: Text;
       /** The subjects it can be set to from the panel. */
       options: Subject[];
@@ -69,21 +80,26 @@ export type Field = { label: Text } & (
 /**
  * The references `from` holds to `to`: how many of its fields name it, rows
  * of a list each counted, and the command that takes them all out, or `null`
- * where they cannot be taken out.
+ * where they cannot be taken out. Also whether a field of `from` shows `to`
+ * as its panel handle, which one that names nothing does for the subject
+ * standing in.
  */
 export function referencesTo(
   from: Subject,
   to: Subject,
   session: Session,
-): { count: number; remove: LayoutCommand | null } {
+): { count: number; shown: boolean; remove: LayoutCommand | null } {
   const names = (field: Field) =>
     field.kind === "reference" && field.value !== null && same(field.value, to);
   let count = 0;
+  let shown = false;
   const removes: (LayoutCommand | null)[] = [];
   for (const field of fieldsOf(from, session)) {
     if (names(field) && field.kind === "reference") {
       count += 1;
       removes.push(field.optional ? field.set(null) : null);
+    } else if (field.kind === "reference") {
+      shown ||= field.value === null && !!field.fallback && same(field.fallback, to);
     } else if (field.kind === "list") {
       const rows = field.rows.filter((row) => row.fields.some(names)).length;
       if (rows === 0) continue;
@@ -92,7 +108,11 @@ export function referencesTo(
     }
   }
   // A command stands for one field, and those of two fields do not combine.
-  return { count, remove: removes.length === 1 ? removes[0] : null };
+  return {
+    count,
+    shown: shown || count > 0,
+    remove: removes.length === 1 ? removes[0] : null,
+  };
 }
 
 /** A row of a list: its fields, and the commands that take it out or move it. */
@@ -429,12 +449,14 @@ function markerFields(track: TrackID, session: Session): Field[] {
 function trainFields(id: TrainID, session: Session): Field[] {
   const data = session.trains().get(id);
   if (!data) return [];
-  const { strategies } = session.definitions();
+  const { strategies, default_strategy } = session.definitions();
   return [
     {
       kind: "reference",
+      of: "Strategy",
       label: t("field.train.strategy"),
       value: data.strategy === null ? null : { Strategy: data.strategy },
+      fallback: default_strategy === null ? null : { Strategy: default_strategy },
       none: t("field.train.strategy.none"),
       options: Object.keys(strategies).map((key) => ({ Strategy: Number(key) })),
       optional: true,
@@ -447,6 +469,7 @@ function trainFields(id: TrainID, session: Session): Field[] {
     },
     {
       kind: "reference",
+      of: "Block",
       label: t("field.train.home"),
       value: data.home ? { Block: data.home.block } : null,
       none: t("field.train.home.none"),
@@ -522,6 +545,7 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
         fields: [
           {
             kind: "reference",
+            of: "Block",
             label: NO_TEXT,
             value: { Block: block },
             options: [],
@@ -545,6 +569,7 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
           : null,
       add: {
         kind: "reference",
+        of: "Block",
         label: t("field.destination.blocks.add"),
         value: null,
         options: [],
@@ -608,6 +633,7 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
         fields: [
           {
             kind: "reference",
+            of: "Destination",
             label: NO_TEXT,
             value: { Destination: stop },
             options: [],
@@ -626,6 +652,7 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
           : null,
       add: {
         kind: "reference",
+        of: "Destination",
         label: scheduled
           ? t("field.strategy.stops.add")
           : t("field.strategy.destinations.add"),

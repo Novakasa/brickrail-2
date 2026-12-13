@@ -183,37 +183,54 @@ function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choi
 
 /**
  * A reference to another subject: a panel handle for the subject it names,
- * with the ways to set it, from the panel or by a pick on the canvas.
+ * or for the one that stands in while it names nothing, with the ways to
+ * set it: a dropdown that shows what it names, and a pick on the canvas. One
+ * that adds a row has no value to show, and its control says what it adds.
  */
 function ReferenceField({
   field,
+  adds,
   ...props
-}: Props & { field: Field & { kind: "reference" } }) {
+}: Props & { field: Field & { kind: "reference" }; adds?: boolean }) {
   const { session, interaction } = props;
   const [problem, setProblem] = useState<Text | null>(null);
-  const cleared = field.optional && field.value ? field.set(null) : null;
+  const dropdown = field.options.length > 0;
+  const shown = field.value ?? field.fallback ?? null;
+  // Where a dropdown offers naming nothing, that is how it is cleared.
+  const cleared = field.optional && field.value && !dropdown ? field.set(null) : null;
+  const at = field.options.findIndex((one) => field.value !== null && same(one, field.value));
+  const prompt = adds ? t("field.reference.add", field.label) : t("field.reference.choose");
   return (
     <div className="row">
-      {field.value ? (
-        <Link
-          subjects={[field.value]}
-          label={titleOf(field.value, session)}
-          interaction={interaction}
-        />
+      {shown === null ? null : field.value === null && field.none ? (
+        // One that only stands in shows inside what naming nothing is called.
+        <span className="standin">
+          {field.none} (
+          <Link subjects={[shown]} label={titleOf(shown, session)} interaction={interaction} />)
+        </span>
       ) : (
-        field.none && <span className="none">{field.none}</span>
+        <Link subjects={[shown]} label={titleOf(shown, session)} interaction={interaction} />
       )}
-      {field.options.length > 0 && (
+      {shown === null && !dropdown && field.none && <span className="none">{field.none}</span>}
+      {dropdown && (
         <select
-          value=""
+          value={at < 0 ? "" : at}
           aria-label={field.label}
-          onChange={(event) =>
-            setProblem(commit(props, field.set(field.options[Number(event.target.value)])))
-          }
+          onChange={(event) => {
+            const chosen = event.target.value;
+            const to = chosen === "" ? null : field.options[Number(chosen)];
+            setProblem(commit(props, field.set(to)));
+          }}
         >
-          <option value="" disabled>
-            {field.value ? t("field.reference.change") : t("field.reference.choose")}
-          </option>
+          {field.optional ? (
+            <option value="">{field.none}</option>
+          ) : (
+            field.value === null && (
+              <option value="" disabled>
+                {prompt}
+              </option>
+            )
+          )}
           {field.options.map((subject, at) => (
             <option key={at} value={at}>
               {titleOf(subject, session)}
@@ -223,7 +240,9 @@ function ReferenceField({
       )}
       {field.pick && (
         <button onClick={() => void interaction.perform({ pick: field.pick! })}>
-          {t("field.reference.pick")}
+          {adds
+            ? t("field.reference.add", field.label)
+            : t("field.reference.pick", descriptions[field.of].name)}
         </button>
       )}
       {cleared && (
@@ -289,12 +308,15 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
           {field.rows.map((row) => (
             <ListRow key={row.key} row={row} {...props} />
           ))}
-          {field.add && (
-            <div className="row">
-              <span className="none">{field.add.label}</span>
-              <FieldControl field={field.add} {...props} />
-            </div>
-          )}
+          {field.add &&
+            (field.add.kind === "reference" ? (
+              <ReferenceField field={field.add} adds {...props} />
+            ) : (
+              <div className="row">
+                <span className="none">{field.add.label}</span>
+                <FieldControl field={field.add} {...props} />
+              </div>
+            ))}
         </div>
       );
   }
@@ -409,7 +431,6 @@ const TRACKS_LISTED = 4;
  */
 const RELATION_LABELS = {
   HomeOf: "relation.home_of",
-  Follows: "relation.follows",
   FollowedBy: "relation.followed_by",
   NamedBy: "relation.named_by",
   StopOf: "relation.stop_of",
@@ -429,7 +450,7 @@ function Relations({
   const { session, interaction } = props;
   const groups = new Map<string, { label: Text; subjects: Subject[] }>();
   for (const { relation, subject } of related) {
-    if (selected && referencesTo(selected, subject, session).count > 0) continue;
+    if (selected && referencesTo(selected, subject, session).shown) continue;
     const kind = subjectKind(subject);
     const key = `${relation} ${kind}`;
     const label =
