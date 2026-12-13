@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
 import { same, subjectKind, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
-import { descriptions, titleOf, type Field, type Row } from "./subjects";
+import { descriptions, fieldsOf, titleOf, type Field, type Row } from "./subjects";
 import { t, type Text } from "./text";
 import type {
   LayoutCommand,
@@ -293,7 +293,7 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
 
 /** The fields of a subject, each under its label. */
 function Fields({ subject, ...props }: Props & { subject: Subject }) {
-  const fields = descriptions[subjectKind(subject)].fields?.(subject, props.session) ?? [];
+  const fields = fieldsOf(subject, props.session);
   return (
     <div className="fields">
       {fields.map((field) => (

@@ -120,8 +120,10 @@ them, and which strategy, if any, is the default for trains without one of
 their own. These are edited like the rest of the layout, with the same
 commands, changes and history.
 
-Blocks, trains, destinations and strategies can each carry a name the user
-gives. Two of one kind never share a name; any number go without one.
+Blocks, trains, destinations and strategies are the **named** kinds: every
+one of them has a name, given when it is made and the user's to change, and
+no two of one kind share theirs. A kind is named or it is not; none has
+names for some of its own and not for others.
 
 A **train definition** is what the layout holds of a train, such as its name
 and its home block. A train exists from its definition and is placed on the track

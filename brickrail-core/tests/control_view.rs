@@ -99,7 +99,10 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // and is slow from the second marker on, entering the block it stops in.
     assert_eq!(leaving.speed, Some(TrainSpeed::Cruise));
     assert_eq!(leaving.destination, Some([(f.b, None)].into()));
-    assert_eq!(leaving.destination_source, None, "it was sent there directly");
+    assert_eq!(
+        leaving.destination_source, None,
+        "it was sent there directly"
+    );
     // Either end of block b will do: it has a place at both ends of b's
     // panel, which lies above tracks 7 to 9.
     let [west, east] = leaving.goals[..] else {

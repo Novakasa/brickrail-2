@@ -54,7 +54,7 @@ export type LayoutCommand =
 export type MarkerData = { color: string };
 export type DirectedBlockConfig = { passthrough_speed: string | null };
 export type BlockData = {
-  name: string | null;
+  name: string;
   section: DirectedTrackID[];
   aligned: DirectedBlockConfig;
   against: DirectedBlockConfig;
@@ -125,7 +125,7 @@ export type LayoutView = {
   portals: { id: TrackConnectionID; rails: [[Point, Point], [Point, Point]] }[];
   blocks: {
     id: BlockID;
-    name: string | null;
+    name: string;
     tracks: TrackID[];
     rail: ConnectionShape[];
     /**

@@ -205,9 +205,7 @@ fn block(layout: &Layout, draws: &mut Draws) -> BlockID {
 
 fn block_data(section: Vec<DirectedTrackID>, draws: &mut Draws) -> BlockData {
     BlockData {
-        name: draws
-            .one_in(2)
-            .then(|| format!("block {}", draws.below(100))),
+        name: format!("block {}", draws.below(100)),
         section,
         aligned: DirectedBlockConfig {
             passthrough_speed: draws.of(&SPEEDS),

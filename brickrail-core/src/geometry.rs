@@ -372,7 +372,7 @@ pub struct Headings {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct BlockView {
     pub id: BlockID,
-    pub name: Option<String>,
+    pub name: String,
     /// The tracks of the section, in its stored order.
     pub tracks: Vec<TrackID>,
     /// The rail of the section, from its first track's centre to its last's:
@@ -669,12 +669,14 @@ impl Layout {
                 symbol: self
                     .block_symbol(id)
                     .map(|line| line.into_iter().map(Point::from).collect()),
-                headings: data.section.first().zip(data.section.last()).map(
-                    |(first, last)| Headings {
+                headings: data
+                    .section
+                    .first()
+                    .zip(data.section.last())
+                    .map(|(first, last)| Headings {
                         aligned: Compass::of(chord(*last)),
                         against: Compass::of(chord(first.opposite())),
-                    },
-                ),
+                    }),
             })
             .collect();
         let markers = self
@@ -1094,7 +1096,10 @@ mod tests {
             assert_eq!(block.rail.len(), block.tracks.len() - 1);
             // Its section runs east: a train heading with it points east.
             let headings = block.headings.unwrap();
-            assert_eq!((headings.aligned, headings.against), (Compass::E, Compass::W));
+            assert_eq!(
+                (headings.aligned, headings.against),
+                (Compass::E, Compass::W)
+            );
             for end in [block.id.track_a, block.id.track_b] {
                 assert!(view.markers.iter().any(|marker| marker.track == end
                     && marker.at == <[f32; 2]>::from(track_centre(end))));

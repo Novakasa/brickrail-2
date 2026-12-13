@@ -1364,7 +1364,7 @@ mod tests {
             .unwrap();
         let added = editor
             .command(LayoutCommand::AddBlock(BlockData {
-                name: None,
+                name: "a".to_string(),
                 section,
                 aligned: Default::default(),
                 against: Default::default(),

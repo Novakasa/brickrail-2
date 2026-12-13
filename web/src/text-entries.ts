@@ -189,7 +189,7 @@ export const entries = {
   },
   "title.unnamed": {
     where:
-      "What a subject without a name of its own is called, everywhere one is named: the name of its kind and its id",
+      "What a subject of a kind without names is called, everywhere one is named: the name of its kind and its id",
     placeholder: true,
     text: (kind: string, id: string) =>
       `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${id}`,
@@ -299,7 +299,7 @@ export const entries = {
     text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),
   },
   "block.new_name": {
-    where: "The name a new block is given, with the first number no block has yet",
+    where: "The name a new block is given, with the first number no block's name has yet",
     placeholder: true,
     text: (n: number) => `Block ${n}`,
   },
@@ -531,6 +531,11 @@ export const entries = {
     where: "Inventory: heading over the destinations",
     text: "destinations",
   },
+  "destination.new_name": {
+    where: "The name a new destination is given, with the first number no destination's name has yet",
+    placeholder: true,
+    text: (n: number) => `Destination ${n}`,
+  },
   "action.destination.add": {
     where: "Inventory: button under the destinations",
     text: "Create destination",
@@ -609,6 +614,11 @@ export const entries = {
   "strategy.mark.default": {
     where: "Mark on the default strategy",
     text: "default",
+  },
+  "strategy.new_name": {
+    where: "The name a new strategy is given, with the first number no strategy's name has yet",
+    placeholder: true,
+    text: (n: number) => `Strategy ${n}`,
   },
   "action.strategy.add": {
     where: "Inventory: button under the strategies",

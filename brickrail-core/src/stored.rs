@@ -11,7 +11,9 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::layout::{InvalidLayout, Layout};
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::layout::{InvalidLayout, Layout, Named};
 use crate::persistent::PersistentState;
 
 /// The version of the stored form this build writes and reads. Version 0 is
@@ -92,9 +94,35 @@ pub fn encode_layout(layout: &Layout) -> String {
 
 /// Reads a layout from its stored form. The layout it answers is valid.
 pub fn decode_layout(text: &str) -> Result<Layout, DecodeError> {
-    let LayoutRead { layout } = read(text)?;
+    let LayoutRead { mut layout } = read(text)?;
+    settle_names(&mut layout.blocks, |id| id.to_string());
+    settle_names(&mut layout.trains, |id| id.0.to_string());
+    settle_names(&mut layout.destinations, |id| id.0.to_string());
+    settle_names(&mut layout.strategies, |id| id.0.to_string());
     layout.validate().map_err(DecodeError::Invalid)?;
     Ok(layout)
+}
+
+/// Makes the names of one kind fit the rule for names, which documents
+/// written before the rule may break: one without a name is named by its
+/// id, and one whose name an earlier one has gets a number after it.
+fn settle_names<I: Ord + Copy, T: Named>(all: &mut BTreeMap<I, T>, id: impl Fn(&I) -> String) {
+    let mut taken = BTreeSet::new();
+    for (key, one) in all.iter_mut() {
+        let base = match one.name() {
+            "" => id(key),
+            name => name.to_string(),
+        };
+        let mut name = base.clone();
+        let mut n = 1;
+        while !taken.insert(name.clone()) {
+            n += 1;
+            name = format!("{base} {n}");
+        }
+        if name != one.name() {
+            one.set_name(name);
+        }
+    }
 }
 
 /// The stored form of `state`.

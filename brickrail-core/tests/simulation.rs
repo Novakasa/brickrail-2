@@ -712,7 +712,7 @@ fn a_random_strategy_draws_without_regard_to_other_trains() {
     // The strategy draws the block train 2 holds; getting there is the
     // planner's business, and it waits.
     let plan = h.sim().plan(f.train_1).expect("a destination is drawn");
-    assert_eq!(plan.destination, Destination::block(f.top));
+    assert_eq!(plan.destination.blocks, Destination::block(f.top).blocks);
     assert_eq!(h.sim().strategy(f.train_1).map(|s| s.step), Some(1));
     h.run_until(DT, 50, |_| false);
     assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
@@ -820,7 +820,10 @@ fn a_destination_edit_reaches_the_plan_that_serves_it() {
     // its end and the plan beyond it is rebuilt.
     h.edit(&LayoutCommand::SetDestination {
         destination: d,
-        data: Some(Destination::block(f.siding)),
+        data: Some(Destination {
+            name: "siding".to_string(),
+            ..Destination::block(f.siding)
+        }),
     })
     .unwrap();
     let plan = h.sim().plan(f.train_1).unwrap();
@@ -997,7 +1000,11 @@ fn a_train_without_a_strategy_of_its_own_follows_the_default() {
 fn every_strategy_is_started_and_paused_at_once() {
     let mut f = oval();
     let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let s = strategy(&mut f.layout, 1, schedule(vec![top], Duration::from_secs(1)));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![top], Duration::from_secs(1)),
+    );
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.bottom));
     let running = |h: &Harness| h.sim().strategy(f.train_1).is_some_and(|run| run.running);

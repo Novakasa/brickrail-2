@@ -11,7 +11,7 @@ use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
 use brickrail_core::layout::strategy::{Policy, Strategy};
 use brickrail_core::layout::train::TrainData;
-use brickrail_core::layout::{ApplyError, Layout, LayoutChange};
+use brickrail_core::layout::{ApplyError, Layout, LayoutChange, Named};
 use brickrail_core::primitives::*;
 use brickrail_core::testing::{
     EditClient, against, aligned, ew, ns, straight_two_blocks, toward, track,
@@ -24,7 +24,7 @@ fn east(x: i32) -> DirectedTrackID {
 
 fn block_data(name: &str, section: Vec<DirectedTrackID>) -> BlockData {
     BlockData {
-        name: Some(name.to_string()),
+        name: name.to_string(),
         section,
         ..BlockData::default()
     }
@@ -203,7 +203,7 @@ fn moved_tracks_take_what_lies_wholly_on_them() {
     let destination = DestinationID(1);
     client.must(LayoutCommand::SetDestination {
         destination,
-        data: Some(Destination::blocks([fixture.a, fixture.b])),
+        data: Some(d(1, Destination::blocks([fixture.a, fixture.b]))),
     });
     let portal = TrackConnectionID::new(toward(ew(0, 0), Cardinal::W), east(9));
     client.must(LayoutCommand::AddConnection(portal));
@@ -243,7 +243,7 @@ fn moved_tracks_take_what_lies_wholly_on_them() {
     assert_eq!(layout.trains[&fixture.train].home, Some(against(a)));
     assert_eq!(
         layout.destinations[&destination],
-        Destination::blocks([a, fixture.b])
+        d(1, Destination::blocks([a, fixture.b]))
     );
 
     // One undo puts all of it back.
@@ -672,7 +672,7 @@ fn a_name_another_of_the_same_kind_has_is_rejected() {
     let renamed = |block: BlockID, name: &str| LayoutCommand::SetBlock {
         block,
         data: BlockData {
-            name: Some(name.to_string()),
+            name: name.to_string(),
             ..blocks[&block].clone()
         },
     };
@@ -695,9 +695,8 @@ fn a_name_another_of_the_same_kind_has_is_rejected() {
     };
     client.must(stop(1, "depot"));
     assert_eq!(client.command(stop(2, "depot")), taken("depot"));
-    // Any number of a kind go without a name.
-    client.must(stop(2, ""));
-    client.must(stop(3, ""));
+    // None of a named kind goes without a name.
+    assert_eq!(client.command(stop(2, "")), Err(Rejection::Unnamed));
 
     let named = |id: u32, name: &str| {
         let strategy = Strategy {
@@ -894,7 +893,7 @@ fn changes_and_commands_round_trip_through_json() {
 
 fn schedule(destinations: Vec<DestinationID>) -> Strategy {
     Strategy {
-        // Unnamed: several strategies of a test may be alike.
+        // Named by `set_strategy`, for its id.
         name: String::new(),
         policy: Policy::Schedule {
             destinations,
@@ -903,17 +902,34 @@ fn schedule(destinations: Vec<DestinationID>) -> Strategy {
     }
 }
 
+/// A destination or strategy as the helpers below set it: one written
+/// without a name is named for its id, as every one has a name of its own.
+fn named<T: Named>(prefix: &str, id: u32, mut data: T) -> T {
+    if data.name().is_empty() {
+        data.set_name(format!("{prefix}{id}"));
+    }
+    data
+}
+
+fn d(id: u32, data: Destination) -> Destination {
+    named("d", id, data)
+}
+
+fn s(id: u32, data: Strategy) -> Strategy {
+    named("s", id, data)
+}
+
 fn set_destination(id: u32, data: Option<Destination>) -> LayoutCommand {
     LayoutCommand::SetDestination {
         destination: DestinationID(id),
-        data,
+        data: data.map(|data| d(id, data)),
     }
 }
 
 fn set_strategy(id: u32, data: Option<Strategy>) -> LayoutCommand {
     LayoutCommand::SetStrategy {
         strategy: StrategyID(id),
-        data,
+        data: data.map(|data| s(id, data)),
     }
 }
 
@@ -952,7 +968,7 @@ fn a_destination_names_at_least_one_existing_block() {
     client.must(set_destination(1, Some(Destination::block(f.b))));
     assert_eq!(
         client.layout().destinations[&DestinationID(1)],
-        Destination::block(f.b)
+        d(1, Destination::block(f.b))
     );
 }
 
@@ -1005,12 +1021,12 @@ fn removing_a_block_cascades_through_destinations_into_schedules() {
     // entry. The train keeps its strategy.
     assert_eq!(
         client.layout().destinations[&DestinationID(1)],
-        Destination::block(f.a)
+        d(1, Destination::block(f.a))
     );
     assert!(!client.layout().destinations.contains_key(&DestinationID(2)));
     assert_eq!(
         client.layout().strategies[&StrategyID(1)],
-        schedule(vec![DestinationID(1), DestinationID(1)])
+        s(1, schedule(vec![DestinationID(1), DestinationID(1)]))
     );
     assert_eq!(
         client.layout().trains[&TrainID(1)].strategy,
@@ -1040,9 +1056,12 @@ fn removing_a_destination_drops_it_from_every_schedule() {
     client.must(set_destination(2, None));
     assert_eq!(
         client.layout().strategies[&StrategyID(1)],
-        schedule(vec![DestinationID(1)])
+        s(1, schedule(vec![DestinationID(1)]))
     );
-    assert_eq!(client.layout().strategies[&StrategyID(2)], schedule(vec![]));
+    assert_eq!(
+        client.layout().strategies[&StrategyID(2)],
+        s(2, schedule(vec![]))
+    );
 
     client.undo();
     assert_eq!(*client.layout(), before);
@@ -1142,7 +1161,10 @@ fn a_random_strategy_names_only_what_exists_and_loses_what_goes() {
     client.must(set_strategy(1, Some(random(vec![DestinationID(1)]))));
 
     client.must(set_destination(1, None));
-    assert_eq!(client.layout().strategies[&StrategyID(1)], random(vec![]));
+    assert_eq!(
+        client.layout().strategies[&StrategyID(1)],
+        s(1, random(vec![]))
+    );
     client.layout().validate().unwrap();
 }
 

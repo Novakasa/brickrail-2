@@ -4,7 +4,7 @@
 use brickrail_core::layout::marker::MarkerData;
 use brickrail_core::layout::{InvalidLayout, Layout};
 use brickrail_core::persistent::PersistentState;
-use brickrail_core::primitives::StrategyID;
+use brickrail_core::primitives::{StrategyID, TrainID};
 use brickrail_core::stored::{
     DecodeError, VERSION, decode_layout, decode_state, encode_layout, encode_state,
 };
@@ -105,4 +105,30 @@ fn a_damaged_document_is_an_error_wherever_it_breaks() {
         decode_layout(&short),
         Err(DecodeError::Malformed(_))
     ));
+}
+
+#[test]
+fn a_document_from_before_the_rule_for_names_is_read_with_names_that_fit_it() {
+    let mut fixture = straight_two_blocks();
+    let train = fixture.train;
+    let (a, b) = (fixture.a, fixture.b);
+    // Written with a block that has no name, as `null`, and with two trains
+    // of one name.
+    let name = fixture.layout.trains[&train].name.clone();
+    let mut twin = fixture.layout.trains[&train].clone();
+    twin.home = None;
+    fixture.layout.trains.insert(TrainID(train.0 + 1), twin);
+    fixture.layout.blocks.get_mut(&b).unwrap().name.clear();
+    let written = encode_layout(&fixture.layout);
+    let mut document: serde_json::Value = serde_json::from_str(&written).unwrap();
+    document["layout"]["blocks"][b.to_string()]["name"] = serde_json::Value::Null;
+
+    let read = decode_layout(&document.to_string()).unwrap();
+    // The block is named by its id; the later train has a number after its
+    // name. What had a name of its own keeps it.
+    assert_eq!(read.blocks[&b].name, b.to_string());
+    assert_eq!(read.blocks[&a].name, fixture.layout.blocks[&a].name);
+    assert_eq!(read.trains[&train].name, name);
+    assert_eq!(read.trains[&TrainID(train.0 + 1)].name, format!("{name} 2"));
+    read.validate().unwrap();
 }

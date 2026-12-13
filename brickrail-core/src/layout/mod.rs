@@ -161,6 +161,50 @@ impl From<TrainError> for LayoutError {
     }
 }
 
+/// A kind of thing the layout holds that the user names: a block, a train, a
+/// destination, a strategy. Every one of a named kind has a name, and no two
+/// of one kind share theirs.
+pub trait Named {
+    fn name(&self) -> &str;
+    fn set_name(&mut self, name: String);
+}
+
+macro_rules! named {
+    ($($kind:ty),*) => {$(
+        impl Named for $kind {
+            fn name(&self) -> &str {
+                &self.name
+            }
+            fn set_name(&mut self, name: String) {
+                self.name = name;
+            }
+        }
+    )*};
+}
+named!(BlockData, TrainData, Destination, Strategy);
+
+/// How the names of a kind break the rule for names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NameError {
+    /// One of the kind has no name.
+    Unnamed,
+    /// Two of the kind have this name.
+    Taken(String),
+}
+
+fn check_names<'a, T: Named + 'a>(all: impl Iterator<Item = &'a T>) -> Result<(), NameError> {
+    let mut seen = BTreeSet::new();
+    for one in all {
+        if one.name().is_empty() {
+            return Err(NameError::Unnamed);
+        }
+        if !seen.insert(one.name()) {
+            return Err(NameError::Taken(one.name().to_string()));
+        }
+    }
+    Ok(())
+}
+
 /// An invariant a layout breaks. See [`Layout::validate`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InvalidLayout {
@@ -188,6 +232,9 @@ pub enum InvalidLayout {
     TrainWithoutHomeBlock(TrainID, BlockID),
     /// Two trains have their home in the same block.
     HomeShared(TrainID, TrainID, BlockID),
+    /// A block, train, destination or strategy without a name, or two of
+    /// one kind with the same.
+    Names(NameError),
 }
 
 impl Layout {
@@ -365,7 +412,8 @@ impl Layout {
     /// blocks share a track, every block
     /// endpoint carries a marker, destinations, schedules, train assignments
     /// and home blocks name only what exists, and no two trains have their
-    /// home in the same block.
+    /// home in the same block, and the names of each kind are there and
+    /// differ.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
         for conn in &self.connections {
             for directed in [conn.track_a, conn.track_b] {
@@ -446,7 +494,16 @@ impl Layout {
                 }
             }
         }
-        Ok(())
+        self.check_names().map_err(InvalidLayout::Names)
+    }
+
+    /// Checks the rule for names: every block, train, destination and
+    /// strategy has one, and no two of one kind share theirs.
+    pub fn check_names(&self) -> Result<(), NameError> {
+        check_names(self.blocks.values())?;
+        check_names(self.trains.values())?;
+        check_names(self.destinations.values())?;
+        check_names(self.strategies.values())
     }
 
     /// Adds a train definition; see [`Layout::check_train`].

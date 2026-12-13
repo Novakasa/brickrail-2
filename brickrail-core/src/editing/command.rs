@@ -134,8 +134,11 @@ pub enum Rejection {
         last: DirectedTrackID,
     },
     DuplicateBlock(BlockID),
-    /// Another block, train, destination or strategy, whichever the command
-    /// sets, has the name already.
+    /// The command would leave a block, train, destination or strategy
+    /// without a name.
+    Unnamed,
+    /// The command would leave two of one kind, blocks, trains, destinations
+    /// or strategies, with this name.
     NameTaken(String),
     /// The block is another train's home.
     HomeTaken {

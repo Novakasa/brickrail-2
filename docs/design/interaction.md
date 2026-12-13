@@ -166,8 +166,10 @@ The UI describes each kind of subject once: its name, its fields, its
 [status](#the-inspector), its [marks](#the-inventory) and the actions that
 create and remove it. Every panel reads that description.
 
-A subject is called by the name the user gave it. One without a name is
-called by the name of its kind and its ID, the same way for every kind.
+A subject of a [named](layout.md) kind is called by its name, and its
+description says once how that name is read, set and first given: the name
+field, what the subject is called and a new one's name all follow from it.
+A subject of any other kind is called by the name of its kind and its ID.
 
 ## The inspector
 

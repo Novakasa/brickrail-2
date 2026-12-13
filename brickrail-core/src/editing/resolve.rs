@@ -8,7 +8,8 @@ use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
 use crate::layout::switch::SwitchData;
 use crate::layout::{
-    DestinationError, Entry, Layout, LayoutChange, SectionError, Set, StrategyError, TrainError,
+    DestinationError, Entry, Layout, LayoutChange, NameError, SectionError, Set, StrategyError,
+    TrainError,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,20 +31,6 @@ pub fn resolve(layout: &Layout, command: &LayoutCommand) -> Result<Vec<LayoutCha
     Ok(resolver.changes)
 }
 
-/// Rejects a name another of the same kind has. Two of a kind may both go
-/// without a name: an empty name is none.
-fn free_name<'a>(
-    name: Option<&str>,
-    mut others: impl Iterator<Item = &'a str>,
-) -> Result<(), Rejection> {
-    match name.filter(|name| !name.is_empty()) {
-        Some(name) if others.any(|other| other == name) => {
-            Err(Rejection::NameTaken(name.to_string()))
-        }
-        _ => Ok(()),
-    }
-}
-
 /// A scratch layout that the changes resolved so far are applied to, so that
 /// later steps see the earlier ones.
 struct Resolver {
@@ -59,7 +46,22 @@ impl Resolver {
         self.changes.push(change);
     }
 
+    /// Resolves one command. The rule for names is one for the layout a
+    /// command leaves, whatever the command and whatever it cascaded to: it
+    /// is checked here, for every kind at once, after each command of a
+    /// batch as after a command on its own.
     fn command(&mut self, command: &LayoutCommand) -> Result<(), Rejection> {
+        self.changes_of(command)?;
+        if matches!(command, LayoutCommand::Batch(_)) {
+            return Ok(());
+        }
+        self.layout.check_names().map_err(|error| match error {
+            NameError::Unnamed => Rejection::Unnamed,
+            NameError::Taken(name) => Rejection::NameTaken(name),
+        })
+    }
+
+    fn changes_of(&mut self, command: &LayoutCommand) -> Result<(), Rejection> {
         match command {
             LayoutCommand::AddTracks(tracks) => self.add_tracks(tracks),
             LayoutCommand::RemoveTracks(tracks) => {
@@ -89,8 +91,6 @@ impl Resolver {
                 if self.layout.blocks.contains_key(&id) {
                     return Err(Rejection::DuplicateBlock(id));
                 }
-                let names = self.layout.blocks.values().map(|other| other.name.as_deref());
-                free_name(data.name.as_deref(), names.flatten())?;
                 self.layout.check_block_section(&data.section, None)?;
                 for endpoint in [id.track_a, id.track_b] {
                     if !self.layout.markers.contains_key(&endpoint) {
@@ -115,9 +115,6 @@ impl Resolver {
                         last: data.section[data.section.len() - 1],
                     });
                 }
-                let others = self.layout.blocks.iter().filter(|(id, _)| *id != block);
-                let names = others.filter_map(|(_, other)| other.name.as_deref());
-                free_name(data.name.as_deref(), names)?;
                 self.set(*block, Some(data));
                 Ok(())
             }
@@ -131,8 +128,6 @@ impl Resolver {
             LayoutCommand::SetTrain { train, data } => {
                 if let Some(data) = data {
                     self.layout.check_train(*train, data)?;
-                    let others = self.layout.trains.iter().filter(|(id, _)| *id != train);
-                    free_name(Some(&data.name), others.map(|(_, other)| other.name.as_str()))?;
                 }
                 self.set(*train, data.clone());
                 Ok(())
@@ -141,9 +136,6 @@ impl Resolver {
                 match data {
                     Some(data) => {
                         self.layout.check_destination(data)?;
-                        let others = self.layout.destinations.iter();
-                        let others = others.filter(|(id, _)| *id != destination);
-                        free_name(Some(&data.name), others.map(|(_, other)| other.name.as_str()))?;
                         self.set(*destination, Some(data.clone()));
                     }
                     None => {
@@ -159,9 +151,6 @@ impl Resolver {
                 match data {
                     Some(data) => {
                         self.layout.check_strategy(data)?;
-                        let others = self.layout.strategies.iter();
-                        let others = others.filter(|(id, _)| *id != strategy);
-                        free_name(Some(&data.name), others.map(|(_, other)| other.name.as_str()))?;
                         self.set(*strategy, Some(data.clone()));
                     }
                     None => {

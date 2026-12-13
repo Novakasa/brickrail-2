@@ -59,7 +59,7 @@ pub fn add_chain(layout: &mut Layout, tracks: &[TrackID]) {
 pub fn block(layout: &mut Layout, name: &str, section: Vec<DirectedTrackID>) -> BlockID {
     layout
         .add_block(BlockData {
-            name: Some(name.to_string()),
+            name: name.to_string(),
             section,
             ..BlockData::default()
         })
@@ -80,13 +80,23 @@ pub fn train(layout: &mut Layout, id: u32, name: &str) -> TrainID {
     id
 }
 
-pub fn destination(layout: &mut Layout, id: u32, destination: Destination) -> DestinationID {
+/// Adds a destination. One written without a name is named for its id.
+pub fn destination(layout: &mut Layout, id: u32, mut destination: Destination) -> DestinationID {
+    if destination.name.is_empty() {
+        destination.name = format!("destination {id}");
+    }
     let id = DestinationID(id);
     layout.add_destination(id, destination).unwrap();
     id
 }
 
-pub fn strategy(layout: &mut Layout, id: u32, strategy: Strategy) -> StrategyID {
+/// Adds a strategy. One written without a name, or with one another
+/// strategy has, gets its id into its name.
+pub fn strategy(layout: &mut Layout, id: u32, mut strategy: Strategy) -> StrategyID {
+    let taken = |name: &str| layout.strategies.values().any(|other| other.name == name);
+    if strategy.name.is_empty() || taken(&strategy.name) {
+        strategy.name = format!("{} {id}", strategy.name).trim().to_string();
+    }
     let id = StrategyID(id);
     layout.add_strategy(id, strategy).unwrap();
     id

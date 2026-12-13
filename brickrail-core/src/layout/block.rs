@@ -11,12 +11,19 @@ pub struct DirectedBlockConfig {
 /// Layout data for a block.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BlockData {
-    pub name: Option<String>,
+    /// Read leniently: a block once could go without a name, stored as
+    /// `null`. See [`crate::stored`].
+    #[serde(deserialize_with = "name_or_none")]
+    pub name: String,
     pub section: Vec<DirectedTrackID>,
     /// Config for travel aligned with the section direction.
     pub aligned: DirectedBlockConfig,
     /// Config for travel against the section direction.
     pub against: DirectedBlockConfig,
+}
+
+fn name_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 impl BlockData {

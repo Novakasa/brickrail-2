@@ -359,7 +359,7 @@ const general: Action[] = [
       const trains = ctx.session.trains();
       const [id, data] = [...trains].find(([, data]) => !data.home) ?? [
         Math.max(-1, ...trains.keys()) + 1,
-        { name: newName("train.new_name", [...trains.values()]), strategy: null, home: null },
+        { name: newName("Train", ctx.session), strategy: null, home: null },
       ];
       const home: DirectedBlockID = { block, direction: "Aligned" };
       return {

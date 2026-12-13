@@ -463,7 +463,7 @@ mod tests {
                 .section_between(&tracks[from].to_string(), &tracks[to].to_string())
                 .unwrap();
             let config = json!({ "passthrough_speed": null });
-            let data = json!({ "name": null, "section": value(&section),
+            let data = json!({ "name": format!("block {from}"), "section": value(&section),
                 "aligned": config, "against": config });
             edit(&mut session, &mut mirror, json!({ "AddBlock": data }));
         };
