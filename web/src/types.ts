@@ -287,7 +287,8 @@ export type ControlCommand =
   | { PauseStrategy: { train: TrainID } }
   /** Start, or pause, the strategy of every train that follows one. */
   | "StartStrategies"
-  | "PauseStrategies";
+  | "PauseStrategies"
+  | "StopTrains";
 
 /** Something that reaches the host's session from the UI. */
 export type Input =

@@ -674,6 +674,35 @@ fn a_random_strategy_draws_again_past_an_unreachable_destination() {
 }
 
 #[test]
+fn stopping_the_trains_pauses_every_strategy_and_drops_every_plan() {
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![top, bottom], Duration::from_millis(200)),
+    );
+    assign(&mut f.layout, f.train_1, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned(f.bottom));
+    start(&mut h, f.train_1);
+    assert!(h.is_moving(f.train_1));
+
+    h.command(ControlCommand::StopTrains).unwrap();
+    assert_eq!(h.sim().plan(f.train_1), None);
+    let status = h.sim().strategy(f.train_1).unwrap().status;
+    assert_eq!(status, StrategyStatus::Paused);
+    // The train ends the leg it has committed and then stays.
+    assert!(h.run_until(DT, 10_000, |h| h.train(f.train_1).is_standing()));
+    assert_eq!(h.standing_in(f.train_1), Some(against_forward(f.top)));
+    h.check_invariants();
+    let before = h.events.len();
+    h.run_until(DT, 50, |_| false);
+    assert_eq!(h.events.len(), before, "{:?}", h.events);
+}
+
+#[test]
 fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
     let mut f = oval();
     let top = destination(&mut f.layout, 1, Destination::block(f.top));

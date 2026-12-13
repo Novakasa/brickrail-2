@@ -71,6 +71,9 @@ pub enum ControlCommand {
     StartStrategies,
     /// Pause the strategy of every placed train that follows one.
     PauseStrategies,
+    /// Pause every strategy and drop every plan, so that each train comes to
+    /// a stand at the end of the legs it has committed.
+    StopTrains,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,7 +327,9 @@ impl Simulation {
                     .ok_or(CommandError::NoStrategy(train))?;
                 self.run_strategy(train, StrategyStatus::Paused, &mut out);
             }
-            ControlCommand::StartStrategies | ControlCommand::PauseStrategies => {
+            ControlCommand::StartStrategies
+            | ControlCommand::PauseStrategies
+            | ControlCommand::StopTrains => {
                 let status = if command == ControlCommand::StartStrategies {
                     StrategyStatus::Running
                 } else {
@@ -334,6 +339,9 @@ impl Simulation {
                 for train in trains {
                     if self.followed_strategy(train).is_some() {
                         self.run_strategy(train, status, &mut out);
+                    }
+                    if command == ControlCommand::StopTrains {
+                        self.set_plan(train, None, &mut out);
                     }
                 }
             }

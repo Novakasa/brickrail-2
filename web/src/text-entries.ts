@@ -56,13 +56,36 @@ export const entries = {
   },
   "action.strategies.start": {
     where: "Toolbar, in control mode: starts the strategy of every train",
-    placeholder: true,
     text: "Start strategies",
   },
   "action.strategies.pause": {
     where: "Toolbar, in control mode: pauses the strategy of every train",
-    placeholder: true,
     text: "Pause strategies",
+  },
+  "action.strategies.none": {
+    where: "Toolbar, in control mode: why Start strategies and Pause strategies are disabled when no train on the track follows a strategy",
+    placeholder: true,
+    text: "No train follows a strategy",
+  },
+  "action.strategies.start.all": {
+    where: "Toolbar, in control mode: why Start strategies is disabled when every strategy runs",
+    placeholder: true,
+    text: "Every strategy is running",
+  },
+  "action.strategies.pause.none": {
+    where: "Toolbar, in control mode: why Pause strategies is disabled when no strategy runs",
+    placeholder: true,
+    text: "No strategy is running",
+  },
+  "action.trains.stop": {
+    where: "Toolbar, in control mode, beside Start strategies and Pause strategies: pauses every strategy and clears every train's destination",
+    placeholder: true,
+    text: "Stop trains",
+  },
+  "action.trains.stop.nothing": {
+    where: "Toolbar, in control mode: why Stop trains is disabled when no train has a destination and no strategy runs",
+    placeholder: true,
+    text: "No train has a destination and no strategy is running",
   },
   "action.layout.save": {
     where: "Toolbar",
@@ -181,17 +204,14 @@ export const entries = {
   },
   "inspector.status": {
     where: "Inspector: heading over the selected subject's status, in control mode",
-    placeholder: true,
     text: "Status",
   },
   "inspector.actions": {
     where: "Inspector: heading over the actions the selection offers, and over the prompt of a pick request",
-    placeholder: true,
     text: "Actions",
   },
   "inspector.fields": {
     where: "Inspector: heading over the selected subject's fields",
-    placeholder: true,
     text: "Properties",
   },
   "inspector.related": {
@@ -200,41 +220,34 @@ export const entries = {
   },
   "relation.home_of": {
     where: "Inspector, related subjects: label over the train that has its home in a block",
-    placeholder: true,
     text: "Home of",
   },
   "relation.followed_by": {
     where: "Inspector, related subjects: label over the trains that follow a strategy",
-    placeholder: true,
-    text: "Followed by",
+    text: "Assigned trains",
   },
   "relation.named_by": {
     where: "Inspector, related subjects: label over the destinations that name a block",
-    placeholder: true,
-    text: "Named by",
+    text: "Destinations",
   },
   "relation.stop_of": {
     where:
       "Inspector, related subjects: label over the strategies that send trains to a destination",
-    placeholder: true,
-    text: "Stop of",
+    text: "Strategies",
   },
   "relation.remove": {
     where:
       "Inspector, related subjects: tooltip of the ✕ button that takes the selected subject out of the related one, with the related one's name",
-    placeholder: true,
     text: (from: string) => `Remove from ${from}`,
   },
   "relation.remove.several": {
     where:
       "Inspector, related subjects: tooltip of the ✕ button where the related subject names the selected one several times, with how often and the related one's name",
-    placeholder: true,
     text: (n: number, from: string) => `Remove all ${n} from ${from}`,
   },
   "relation.remove.symbol.several": {
     where:
       "Inspector, related subjects: the ✕ button where the related subject names the selected one several times, with how often",
-    placeholder: true,
     text: (n: number) => `✕ ×${n}`,
   },
   "inspector.covers": {
@@ -244,7 +257,6 @@ export const entries = {
   "title.unnamed": {
     where:
       "What a subject of a kind without names is called, everywhere one is named: the name of its kind and its id",
-    placeholder: true,
     text: (kind: string, id: string) =>
       `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${id}`,
   },
@@ -260,15 +272,13 @@ export const entries = {
   },
   "notice.unreachable": {
     where: "Notice box in control mode: a train's strategy passed over a destination the train could not reach",
-    placeholder: true,
     text: (train: string, destination: string) =>
-      `${train} could not reach ${destination}: Its strategy went on to the next destination.`,
+      `${train}: ${destination} unreachable. Destination skipped.`,
   },
   "notice.strategyFailed": {
     where: "Notice box in control mode: a train's strategy found no destination the train could go to, and stopped",
-    placeholder: true,
     text: (train: string) =>
-      `The strategy of ${train} failed: No destination it could go to.`,
+      `${train}: No destination in strategy reachable.`,
   },
   "notice.dismiss": {
     where: "Notice box: button on each notice",
@@ -289,14 +299,12 @@ export const entries = {
   "field.reference.add": {
     where:
       "Inspector: the dropdown or the pick button under a list that adds a row to it, with the list's own text for adding",
-    placeholder: true,
     text: (adding: string) => `${adding}…`,
   },
   "field.reference.pick": {
     where:
       "Inspector: a reference field's button that starts a pick on the canvas, with the kind of subject picked",
-    placeholder: true,
-    text: (kind: string) => `Pick ${kind}…`,
+    text: (kind: string) => `Click ${kind}…`,
   },
   "field.reference.clear": {
     where:
@@ -344,7 +352,6 @@ export const entries = {
   },
   "action.delete": {
     where: "Inspector action on a selected subject, beside Move",
-    placeholder: true,
     text: "Delete",
   },
   "action.track.delete": {
@@ -372,7 +379,6 @@ export const entries = {
   },
   "block.new_name": {
     where: "The name a new block is given, with the first number no block's name has yet",
-    placeholder: true,
     text: (n: number) => `Block ${n}`,
   },
   "action.block.add": {
@@ -463,22 +469,18 @@ export const entries = {
   },
   "switch.status.position": {
     where: "Inspector: a switch's status in control mode, label of the slot for its position",
-    placeholder: true,
     text: "Position",
   },
   "switch.turn.straight": {
     where: "Inspector: a switch's status in control mode, its position while set to the branch that leads straight on",
-    placeholder: true,
     text: "Straight",
   },
   "switch.turn.left": {
     where: "Inspector: a switch's status in control mode, its position while set to the branch that leads left",
-    placeholder: true,
     text: "Left",
   },
   "switch.turn.right": {
     where: "Inspector: a switch's status in control mode, its position while set to the branch that leads right",
-    placeholder: true,
     text: "Right",
   },
   "action.switch.throw": {
@@ -564,7 +566,6 @@ export const entries = {
   "field.train.strategy.none": {
     where:
       "Inspector: the option of a train's strategy dropdown for having none of its own, and what stands before the default strategy's name, which follows in brackets, while the train has none",
-    placeholder: true,
     text: "Default",
   },
   "field.train.home": {
@@ -577,7 +578,6 @@ export const entries = {
   },
   "block.status.occupancy": {
     where: "Inspector: a block's status in control mode, label of the slot for whether a train holds it",
-    placeholder: true,
     text: "Occupancy",
   },
   "block.status.free": {
@@ -587,73 +587,59 @@ export const entries = {
   },
   "block.status.held": {
     where: "Inspector: a block's status in control mode, occupancy slot while a train holds it, before a link to that train",
-    placeholder: true,
     text: "Occupied by",
   },
   "train.status.leg": {
     where: "Inspector: a train's status in control mode, label of the slot for the leg it is on",
-    placeholder: true,
     text: "Leg",
   },
   "train.status.plan": {
     where: "Inspector: a train's status in control mode, label of the slot for its plan",
-    placeholder: true,
     text: "Plan",
   },
   "train.status.strategy": {
     where: "Inspector: a train's status in control mode, label of the slot for the strategy it follows",
-    placeholder: true,
     text: "Strategy",
   },
   "train.status.standing": {
     where: "Inspector: a train's status in control mode, leg slot while it stands, before a link to its block",
-    placeholder: true,
-    text: "Standing in",
+    text: "Stationed at",
   },
   "train.status.driving": {
     where: "Inspector: a train's status in control mode, leg slot while it drives, before a link to the block its leg ends in",
-    placeholder: true,
-    text: "Driving to",
+    text: "Moving to",
   },
   "train.status.heading": {
     where: "Inspector: a train's status in control mode, leg and plan slots: after a block, the heading the train has there or is to have",
-    placeholder: true,
-    text: (heading: string) => `heading ${heading}`,
+    text: (heading: string) => `facing ${heading}`,
   },
   "train.status.bound": {
     where: "Inspector: a train's status in control mode, plan slot while it has a destination, before a link to that destination or to the blocks it was sent to",
-    placeholder: true,
     text: "Bound for",
   },
   "train.status.unbound": {
     where: "Inspector: a train's status in control mode, plan slot while it has no destination",
-    placeholder: true,
     text: "No destination",
   },
   "train.status.strategy.none": {
     where: "Inspector: a train's status in control mode, strategy slot of a train that follows no strategy",
-    placeholder: true,
     text: "None",
   },
   "train.status.strategy.running": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it runs",
-    placeholder: true,
-    text: "running",
+    text: "plan set",
   },
   "train.status.strategy.paused": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it is paused",
-    placeholder: true,
     text: "paused",
   },
   "train.status.strategy.failed": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, after it found no destination the train could go to and stopped",
-    placeholder: true,
     text: "failed",
   },
   "train.status.strategy.dwelling": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while the train dwells before it is sent on",
-    placeholder: true,
-    text: "dwelling",
+    text: "waiting",
   },
 
   // Destinations.
@@ -668,7 +654,6 @@ export const entries = {
   },
   "destination.new_name": {
     where: "The name a new destination is given, with the first number no destination's name has yet",
-    placeholder: true,
     text: (n: number) => `Destination ${n}`,
   },
   "action.destination.add": {
@@ -677,7 +662,6 @@ export const entries = {
   },
   "action.destination.wrap": {
     where: "Inspector action on a block",
-    placeholder: true,
     text: "Create destination",
   },
   "action.destination.add.prompt": {
@@ -702,42 +686,34 @@ export const entries = {
   },
   "compass.n": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "North",
   },
   "compass.ne": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "Northeast",
   },
   "compass.e": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "East",
   },
   "compass.se": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "Southeast",
   },
   "compass.s": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "South",
   },
   "compass.sw": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "Southwest",
   },
   "compass.w": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "West",
   },
   "compass.nw": {
     where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
-    placeholder: true,
     text: "Northwest",
   },
 
@@ -757,7 +733,6 @@ export const entries = {
   },
   "strategy.new_name": {
     where: "The name a new strategy is given, with the first number no strategy's name has yet",
-    placeholder: true,
     text: (n: number) => `Strategy ${n}`,
   },
   "action.strategy.add": {

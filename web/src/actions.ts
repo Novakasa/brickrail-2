@@ -96,6 +96,10 @@ function controlled(ctx: ActionContext): TrainControl | null {
   return trains.find((one) => one.id === id) ?? null;
 }
 
+/** The trains on the track that follow a strategy, as control state has them. */
+const strategyTrains = (session: Session): TrainControl[] =>
+  (session.controlView()?.trains ?? []).filter((train) => train.has_strategy);
+
 /** The one switch the selection covers, as control state has it. */
 function controlledSwitch(ctx: ActionContext): SwitchControl | null {
   const [found, ...more] = ctx.context?.covered ?? [];
@@ -260,6 +264,13 @@ const general: Action[] = [
     label: t("action.strategies.start"),
     bar: "control",
     mode: "control",
+    disabled: ({ session }) => {
+      const following = strategyTrains(session);
+      if (following.length === 0) return t("action.strategies.none");
+      return following.every((train) => train.strategy_status === "Running")
+        ? t("action.strategies.start.all")
+        : null;
+    },
     run: () => ({ control: "StartStrategies" }),
   },
   {
@@ -267,7 +278,29 @@ const general: Action[] = [
     label: t("action.strategies.pause"),
     bar: "control",
     mode: "control",
+    disabled: ({ session }) => {
+      const following = strategyTrains(session);
+      if (following.length === 0) return t("action.strategies.none");
+      return following.some((train) => train.strategy_status === "Running")
+        ? null
+        : t("action.strategies.pause.none");
+    },
     run: () => ({ control: "PauseStrategies" }),
+  },
+  {
+    id: "trains.stop",
+    label: t("action.trains.stop"),
+    bar: "control",
+    mode: "control",
+    disabled: ({ session }) =>
+      (session.controlView()?.trains ?? []).some(
+        (train) =>
+          train.destination !== null ||
+          (train.has_strategy && train.strategy_status === "Running"),
+      )
+        ? null
+        : t("action.trains.stop.nothing"),
+    run: () => ({ control: "StopTrains" }),
   },
   tool("Select", t("tool.select"), "v"),
   tool("Pan", t("tool.pan"), "h"),
