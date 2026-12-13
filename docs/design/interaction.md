@@ -163,15 +163,23 @@ the same effect: a train's home is set by the pick request that dragging its
 home ring answers.
 
 The UI describes each kind of subject once: its name, its fields, its
-[marks](#the-inventory) and the actions that create and remove it. Every
-panel reads that description.
+[status](#the-inspector), its [marks](#the-inventory) and the actions that
+create and remove it. Every panel reads that description.
+
+A subject is called by the name the user gave it. One without a name is
+called by the name of its kind and its ID, the same way for every kind.
 
 ## The inspector
 
-The **inspector** is the panel that shows the selection. It holds the fields
-of the selected subject, the actions the context offers, and the related
-subjects, each a panel handle. The actions that every context offers sit
-outside it.
+The **inspector** is the panel that shows the selection. It holds the
+status and the fields of the selected subject, the actions the context
+offers, and the related subjects, each a panel handle. The actions that
+every context offers sit outside it.
+
+A subject's **status** is what control state says of it, in pieces that each
+say one thing whatever the others say: that a train stands in a block is one
+piece, that it has a destination another. Like a mark it is derived and
+never stored.
 
 ## The inventory
 

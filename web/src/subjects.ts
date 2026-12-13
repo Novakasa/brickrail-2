@@ -12,12 +12,14 @@ import type {
   DirectedTrackID,
   Duration,
   LayoutCommand,
+  LogicalBlockID,
   Policy,
   Strategy,
   StrategyID,
   Subject,
   TrackConnectionID,
   TrackID,
+  TrainControl,
   TrainData,
   TrainID,
 } from "./types";
@@ -76,8 +78,13 @@ export type Description = {
   /** What the kind is called, and several of it. */
   name: Text;
   plural: Text;
-  /** What one subject of the kind is called. */
-  title(subject: Subject, session: Session): Text;
+  /** The name the user gave one subject of the kind, where it has one. */
+  named?(subject: Subject, session: Session): string | undefined;
+  /**
+   * What control state says of a subject, in pieces that each say one thing
+   * whatever the others say. Nothing in edit mode.
+   */
+  status?(subject: Subject, session: Session): Text[];
   fields?(subject: Subject, session: Session): Field[];
   /** Short flags that say what the title does not. Derived, never stored. */
   marks?(subject: Subject, session: Session): Text[];
@@ -125,14 +132,35 @@ export function train(ctx: ActionContext): [TrainID, TrainData] | null {
 const batch = (commands: LayoutCommand[]): LayoutCommand =>
   commands.length === 1 ? commands[0] : { Batch: commands };
 
-const addBlock = (section: DirectedTrackID[]): LayoutCommand => ({
-  AddBlock: {
-    name: null,
-    section,
-    aligned: { passthrough_speed: null },
-    against: { passthrough_speed: null },
-  },
-});
+/**
+ * The name a new subject is given: the numbered one of its kind with the
+ * first number none of that kind has yet, as two of a kind share no name.
+ */
+export function newName(
+  key: "block.new_name" | "train.new_name",
+  others: { name: string | null }[],
+): string {
+  const taken = new Set(others.map(({ name }) => name));
+  let n = 1;
+  while (taken.has(given(key, n))) n += 1;
+  return given(key, n);
+}
+
+/**
+ * A new block over a section, named by the first number no block's name of
+ * that form has yet: its id reads as two tracks, which says little.
+ */
+const addBlock = (section: DirectedTrackID[], session: Session): LayoutCommand => {
+  const { blocks } = session.definitions();
+  return {
+    AddBlock: {
+      name: newName("block.new_name", Object.values(blocks)),
+      section,
+      aligned: { passthrough_speed: null },
+      against: { passthrough_speed: null },
+    },
+  };
+};
 
 const setMarker = (track: TrackID, color: string | null): LayoutCommand => ({
   SetMarker: { track, marker: color === null ? null : { color } },
@@ -173,6 +201,13 @@ export function endOf(
  */
 export const headingToward = (end: "A" | "B"): BlockDirection =>
   end === "B" ? "Aligned" : "Against";
+
+/**
+ * The heading of a train that stands in a logical block: the direction it
+ * would travel there facing forward.
+ */
+const headingOf = ({ direction, facing }: LogicalBlockID): BlockDirection =>
+  (direction === "Aligned") === (facing === "Forward") ? "Aligned" : "Against";
 
 /**
  * Asks for a block a train is to stand in: the block's handle stands for
@@ -352,6 +387,55 @@ function trainFields(id: TrainID, session: Session): Field[] {
   ];
 }
 
+/**
+ * A train's status: whether it stands or drives, and apart from that
+ * whether it has a destination, whether the strategy it follows runs and
+ * whether it dwells.
+ */
+function trainStatus(id: TrainID, session: Session): Text[] {
+  const train = session.controlView()?.trains.find((one) => one.id === id);
+  if (!train) return [];
+  // A block, with the heading a train has or is to have there where one
+  // is known.
+  const block = (block: BlockID, heading: BlockDirection | null): Text => {
+    const title = titleOf({ Block: block }, session);
+    const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
+    if (!headings || heading === null) return title;
+    const compass = heading === "Aligned" ? headings.aligned : headings.against;
+    return t("block.heading", title, COMPASS[compass]);
+  };
+  const standing = (at: LogicalBlockID) => block(at.block, headingOf(at));
+  // The strategy it follows: its own, or else the layout's default.
+  const strategy =
+    session.trains().get(id)?.strategy ?? session.definitions().default_strategy;
+  const followed =
+    train.has_strategy && strategy !== null
+      ? titleOf({ Strategy: strategy }, session)
+      : null;
+  // Where it is bound for, in one name: the destination its plan serves, or
+  // the block it was sent to directly.
+  const bound = ({ destination_source, destination }: TrainControl): Text => {
+    if (destination_source !== null) {
+      return titleOf({ Destination: destination_source }, session);
+    }
+    const [first, ...more] = Object.entries(destination ?? {});
+    return more.length
+      ? t("count", more.length + 1, descriptions.Block.name, descriptions.Block.plural)
+      : block(...first);
+  };
+  return [
+    train.driving && train.leg_to !== null
+      ? t("train.status.driving", standing(train.leg_to))
+      : t("train.status.standing", standing(train.position)),
+    train.destination && t("train.status.destination", bound(train)),
+    followed !== null &&
+      (train.strategy_running
+        ? t("train.status.strategy.running", followed)
+        : t("train.status.strategy.paused", followed)),
+    train.dwells_until !== null && t("train.status.dwelling"),
+  ].filter((piece): piece is Text => typeof piece === "string");
+}
+
 function destinationFields(id: DestinationID, session: Session): Field[] {
   const data = session.definitions().destinations[id];
   if (!data) return [];
@@ -492,8 +576,6 @@ export const descriptions: Record<SubjectKind, Description> = {
   Track: {
     name: t("kind.track"),
     plural: t("kind.tracks"),
-    title: (subject) =>
-      "Track" in subject ? t("title.track", subject.Track) : NO_TEXT,
     listed: (session) => session.view().tracks.map(({ id }) => ({ Track: id })),
     removeLabel: (ctx) => t("action.track.delete", tracks(ctx).length),
     remove: (ctx) => {
@@ -504,21 +586,20 @@ export const descriptions: Record<SubjectKind, Description> = {
   Block: {
     name: t("kind.block"),
     plural: t("kind.blocks"),
-    title: (subject, session) => {
-      if (!("Block" in subject)) return NO_TEXT;
-      const name = session.definitions().blocks[subject.Block]?.name;
-      return t("title.block", name || subject.Block);
-    },
+    named: (subject, session) =>
+      "Block" in subject
+        ? (session.definitions().blocks[subject.Block]?.name ?? undefined)
+        : undefined,
     fields: (subject, session) =>
       "Block" in subject ? blockFields(subject.Block, session) : [],
     create: {
       id: "block.add",
       label: t("action.block.add"),
       mode: "edit",
-      run: ({ context }) =>
+      run: ({ context, session }) =>
         context?.section
           ? {
-              command: addBlock(context.section),
+              command: addBlock(context.section, session),
               // The tracks are a block now: it is what stays selected.
               select: selectCreated("Block"),
             }
@@ -536,8 +617,6 @@ export const descriptions: Record<SubjectKind, Description> = {
   Marker: {
     name: t("kind.marker"),
     plural: t("kind.markers"),
-    title: (subject) =>
-      "Marker" in subject ? t("title.marker", subject.Marker) : NO_TEXT,
     fields: (subject, session) =>
       "Marker" in subject ? markerFields(subject.Marker, session) : [],
     create: {
@@ -566,11 +645,6 @@ export const descriptions: Record<SubjectKind, Description> = {
   Connection: {
     name: t("kind.portal"),
     plural: t("kind.portals"),
-    title: (subject) => {
-      if (!("Connection" in subject)) return NO_TEXT;
-      const { track_a, track_b } = subject.Connection;
-      return t("title.portal", track_a.track, track_b.track);
-    },
     create: {
       // An open end leads on to another, wherever that lies.
       id: "portal.add",
@@ -610,8 +684,6 @@ export const descriptions: Record<SubjectKind, Description> = {
   Switch: {
     name: t("kind.switch"),
     plural: t("kind.switches"),
-    title: (subject) =>
-      "Switch" in subject ? t("title.switch", subject.Switch) : NO_TEXT,
     listed: (session) =>
       session
         .view()
@@ -620,17 +692,14 @@ export const descriptions: Record<SubjectKind, Description> = {
   OpenEnd: {
     name: t("kind.open_end"),
     plural: t("kind.open_ends"),
-    title: (subject) =>
-      "OpenEnd" in subject ? t("title.open_end", subject.OpenEnd.track) : NO_TEXT,
   },
   Train: {
     name: t("kind.train"),
     plural: t("kind.trains"),
-    title: (subject, session) => {
-      if (!("Train" in subject)) return NO_TEXT;
-      const name = session.trains().get(subject.Train)?.name;
-      return name === undefined ? t("title.train", subject.Train) : verbatim(name);
-    },
+    named: (subject, session) =>
+      "Train" in subject ? session.trains().get(subject.Train)?.name : undefined,
+    status: (subject, session) =>
+      "Train" in subject ? trainStatus(subject.Train, session) : [],
     fields: (subject, session) =>
       "Train" in subject ? trainFields(subject.Train, session) : [],
     marks: (subject, session) =>
@@ -645,7 +714,7 @@ export const descriptions: Record<SubjectKind, Description> = {
       run: ({ session }) => {
         const { trains } = session.definitions();
         const id = fresh(trains);
-        const name = given("train.new_name", Object.keys(trains).length + 1);
+        const name = newName("train.new_name", Object.values(trains));
         return {
           command: setTrain(id, { name, strategy: null, home: null }),
           select: () => ({ Subject: { Train: id } }),
@@ -660,11 +729,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   Destination: {
     name: t("kind.destination"),
     plural: t("kind.destinations"),
-    title: (subject, session) => {
-      if (!("Destination" in subject)) return NO_TEXT;
-      const name = session.definitions().destinations[subject.Destination]?.name;
-      return name ? verbatim(name) : t("title.destination", subject.Destination);
-    },
+    named: (subject, session) =>
+      "Destination" in subject
+        ? session.definitions().destinations[subject.Destination]?.name
+        : undefined,
     fields: (subject, session) =>
       "Destination" in subject ? destinationFields(subject.Destination, session) : [],
     listed: (session) =>
@@ -698,11 +766,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   Strategy: {
     name: t("kind.strategy"),
     plural: t("kind.strategies"),
-    title: (subject, session) => {
-      if (!("Strategy" in subject)) return NO_TEXT;
-      const name = session.definitions().strategies[subject.Strategy]?.name;
-      return name ? verbatim(name) : t("title.strategy", subject.Strategy);
-    },
+    named: (subject, session) =>
+      "Strategy" in subject
+        ? session.definitions().strategies[subject.Strategy]?.name
+        : undefined,
     fields: (subject, session) =>
       "Strategy" in subject ? strategyFields(subject.Strategy, session) : [],
     marks: (subject, session) =>
@@ -742,8 +809,26 @@ export const descriptions: Record<SubjectKind, Description> = {
 export const strategy = (ctx: ActionContext): StrategyID | null =>
   only(ctx, (subject) => ("Strategy" in subject ? subject.Strategy : null));
 
-/** What a subject is called in a panel. */
+/**
+ * A subject's id as it reads: every kind's in a form of its own, so that
+ * with the name of the kind before it it names the subject.
+ */
+function idOf(subject: Subject): string {
+  if ("Connection" in subject) {
+    const { track_a, track_b } = subject.Connection;
+    return `${track_a.track}..${track_b.track}`;
+  }
+  if ("OpenEnd" in subject) return `${subject.OpenEnd.track}>${subject.OpenEnd.direction}`;
+  return String(Object.values(subject)[0]);
+}
+
+/**
+ * What a subject is called, wherever one is named: the name the user gave
+ * it, or else the name of its kind and its id.
+ */
 export function titleOf(subject: Subject, session: Session): Text {
   const kind = Object.keys(subject)[0] as SubjectKind;
-  return descriptions[kind].title(subject, session);
+  const { name, named } = descriptions[kind];
+  const given = named?.(subject, session);
+  return given ? verbatim(given) : t("title.unnamed", name, idOf(subject));
 }

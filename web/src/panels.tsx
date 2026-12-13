@@ -11,7 +11,6 @@ import type {
   Notice,
   Result,
   Subject,
-  TrainControl,
 } from "./types";
 
 type Props = { session: Session; interaction: Interaction };
@@ -19,17 +18,6 @@ type Props = { session: Session; interaction: Interaction };
 /** So many of a kind of subject. */
 const count = (n: number, kind: SubjectKind) =>
   t("count", n, descriptions[kind].name, descriptions[kind].plural);
-
-/** What a train is doing, as control state has it. */
-function doing(train: TrainControl, session: Session): Text {
-  const block = (id: string) => titleOf({ Block: id }, session);
-  const to = train.destination && t("train.either", train.destination.map(block));
-  if (train.driving) return to ? t("train.driving_to", to) : t("train.driving_last_leg");
-  const at = block(train.position.block);
-  if (to) return t("train.standing_waiting", at, to);
-  if (train.dwells_until !== null) return t("train.standing_dwelling", at);
-  return t("train.standing", at);
-}
 
 /** A notice in words. */
 function wording(notice: Notice, session: Session): Text {
@@ -407,9 +395,9 @@ function Inventory({ session, interaction, offered }: Props & { offered: Offer[]
 const TRACKS_LISTED = 4;
 
 /**
- * The panel that shows the selection: what it is, the actions its context
- * offers, the fields of the selected subject, and the related subjects as
- * panel handles.
+ * The panel that shows the selection: what it is, its status, the actions
+ * its context offers, the fields of the selected subject, and the related
+ * subjects as panel handles.
  */
 function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) {
   const selection = interaction.selection();
@@ -440,12 +428,10 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
   const relatedTracks = context.related.filter((e) => "Track" in e);
   const collapsed = relatedTracks.length > TRACKS_LISTED;
   const listed = context.related.filter((e) => !collapsed || !("Track" in e));
-  const train =
-    "Subject" in selection && "Train" in selection.Subject
-      ? session
-          .controlView()
-          ?.trains.find(({ id }) => id === (selection.Subject as { Train: number }).Train)
-      : undefined;
+  const status =
+    "Subject" in selection
+      ? (descriptions[subjectKind(selection.Subject)].status?.(selection.Subject, session) ?? [])
+      : [];
   const button = (offer: Offer) => (
     <ActionButton
       key={offer.action.id}
@@ -460,7 +446,15 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
         {title}
         {"Subject" in selection && <Marks subject={selection.Subject} session={session} />}
       </h2>
-      {train && <p className="covers">{doing(train, session)}</p>}
+      {status.length > 0 && (
+        <div className="status">
+          {status.map((piece) => (
+            <span key={piece} className="mark">
+              {piece}
+            </span>
+          ))}
+        </div>
+      )}
       {"Tracks" in selection && also.length > 0 && (
         <p className="covers">{t("inspector.covers", also)}</p>
       )}

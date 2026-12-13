@@ -319,6 +319,8 @@ export type TrainControl = {
   name: string;
   position: LogicalBlockID;
   driving: boolean;
+  /** The block the leg a driving train is on ends in, the way round it comes to be there. */
+  leg_to: LogicalBlockID | null;
   /**
    * The speed a driving train is taken to drive at, by its driver's rule:
    * not a measurement.
@@ -357,8 +359,13 @@ export type TrainControl = {
   route_behind: number;
   /** How many of the route's lines lie before the end of that stretch. */
   route_awaited: number;
-  /** The blocks the train's plan leads to, if it has one. */
-  destination: BlockID[] | null;
+  /**
+   * The blocks the train's plan leads to, if it has one, each with the
+   * heading it is to be reached with or `null` for any way round.
+   */
+  destination: Record<BlockID, BlockDirection | null> | null;
+  /** The destination of the layout that plan serves, where it serves one. */
+  destination_source: DestinationID | null;
   /**
    * The train's places in the panels of those blocks: in each the end its
    * sensor is to stop at, or both ends where either will do. Trains heading

@@ -15,7 +15,8 @@ use crate::interaction::{Handle, HandleShape, PanelZone, Part, Shape, pick};
 use crate::layout::Layout;
 use crate::leg_progress::LegProgress;
 use crate::persistent::PersistentState;
-use crate::primitives::{BlockID, LogicalBlockID, TrackConnectionID, TrainID};
+use crate::primitives::{BlockDirection, BlockID, DestinationID, LogicalBlockID};
+use crate::primitives::{TrackConnectionID, TrainID};
 use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrackID, TrainSpeed};
 use crate::route::RouteLeg;
 use crate::simulation::{Notice, Simulation, SimulationState, TrainState};
@@ -31,6 +32,9 @@ pub struct TrainControl {
     pub position: LogicalBlockID,
     /// Whether the train is executing a leg.
     pub driving: bool,
+    /// The block the leg a driving train is on ends in, the way round the
+    /// train comes to be there.
+    pub leg_to: Option<LogicalBlockID>,
     /// The speed a driving train's driver aims for, along
     /// [`TrainControl::heading`]: its [`target_speed`] as the train's legs
     /// and progress give it, not a measurement.
@@ -75,8 +79,12 @@ pub struct TrainControl {
     /// those behind it and its own. A train that turns around has the
     /// stretch in its route the way it leaves by.
     pub route_awaited: usize,
-    /// The blocks the train's plan leads to, if it has one.
-    pub destination: Option<Vec<BlockID>>,
+    /// The blocks the train's plan leads to, if it has one, each with the
+    /// heading it is to be reached with or `None` for any way round.
+    pub destination: Option<BTreeMap<BlockID, Option<BlockDirection>>>,
+    /// The destination of the layout that plan serves, where it serves one:
+    /// a train sent somewhere directly has none.
+    pub destination_source: Option<DestinationID>,
     /// The train's places in the panels of those blocks: in each the end
     /// its sensor is to stop at, or both ends where either will do. Trains
     /// heading for the same place of a block have the same point.
@@ -465,6 +473,10 @@ impl Layout {
             name: data.map(|data| data.name.clone()).unwrap_or_default(),
             position: train.position(),
             driving: !train.is_standing(),
+            leg_to: match train {
+                TrainState::Driving { front, .. } => Some(front.target_logical_block_id()),
+                TrainState::Standing(_) => None,
+            },
             speed: speed(train),
             held,
             stretch: on_rail.stretch,
@@ -483,7 +495,8 @@ impl Layout {
             destination: state
                 .plans
                 .get(&id)
-                .map(|plan| plan.destination.blocks.keys().copied().collect()),
+                .map(|plan| plan.destination.blocks.clone()),
+            destination_source: state.plans.get(&id).and_then(|plan| plan.source),
             has_strategy: data.is_some_and(|data| self.followed_strategy(data).is_some()),
             strategy_running: strategy.is_some_and(|run| run.running),
             dwells_until: strategy.and_then(|run| run.due),

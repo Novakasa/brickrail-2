@@ -70,6 +70,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
 
     let standing = view(&h).trains.remove(0);
     assert!(!standing.driving);
+    assert_eq!(standing.leg_to, None);
     assert_eq!(standing.speed, None);
     // It is in all of block a, tracks 0 to 2, its sensor past the marker on
     // track 2, and awaits no marker.
@@ -93,10 +94,12 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     go_to(&mut h, f.train, f.b);
     let leaving = view(&h).trains.remove(0);
     assert!(leaving.driving);
+    assert_eq!(leaving.leg_to.map(|to| to.block), Some(f.b));
     // Three markers and no leg after this one: it leaves at cruise speed
     // and is slow from the second marker on, entering the block it stops in.
     assert_eq!(leaving.speed, Some(TrainSpeed::Cruise));
-    assert_eq!(leaving.destination, Some(vec![f.b]));
+    assert_eq!(leaving.destination, Some([(f.b, None)].into()));
+    assert_eq!(leaving.destination_source, None, "it was sent there directly");
     // Either end of block b will do: it has a place at both ends of b's
     // panel, which lies above tracks 7 to 9.
     let [west, east] = leaving.goals[..] else {

@@ -134,6 +134,9 @@ pub enum Rejection {
         last: DirectedTrackID,
     },
     DuplicateBlock(BlockID),
+    /// Another block, train, destination or strategy, whichever the command
+    /// sets, has the name already.
+    NameTaken(String),
     /// The block is another train's home.
     HomeTaken {
         block: BlockID,

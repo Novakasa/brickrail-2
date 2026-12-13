@@ -646,6 +646,71 @@ fn a_train_definition_is_added_changed_and_removed() {
     assert_eq!(client.layout().trains[&TrainID(1)].name, "crimson");
 }
 
+#[test]
+fn a_name_another_of_the_same_kind_has_is_rejected() {
+    let mut client = straight_by_commands();
+    let (a, b) = (
+        BlockID::new(ew(0, 0), ew(2, 0)),
+        BlockID::new(ew(7, 0), ew(9, 0)),
+    );
+    let taken = |name: &str| Err(Rejection::NameTaken(name.to_string()));
+    let train = |id: u32, name: &str| LayoutCommand::SetTrain {
+        train: TrainID(id),
+        data: Some(TrainData {
+            name: name.to_string(),
+            ..TrainData::default()
+        }),
+    };
+
+    // A second train may not be called what the first is; a block may.
+    assert_eq!(client.command(train(2, "red")), taken("red"));
+    client.must(train(2, "a"));
+    // A train keeps its own name through a change to itself.
+    client.must(train(1, "red"));
+
+    let blocks = client.layout().blocks.clone();
+    let renamed = |block: BlockID, name: &str| LayoutCommand::SetBlock {
+        block,
+        data: BlockData {
+            name: Some(name.to_string()),
+            ..blocks[&block].clone()
+        },
+    };
+    assert_eq!(client.command(renamed(b, "a")), taken("a"));
+    client.must(renamed(a, "a"));
+    assert_eq!(
+        client.command(LayoutCommand::AddBlock(block_data(
+            "b",
+            (3..=5).map(east).collect()
+        ))),
+        taken("b")
+    );
+
+    let stop = |id: u32, name: &str| LayoutCommand::SetDestination {
+        destination: DestinationID(id),
+        data: Some(Destination {
+            name: name.to_string(),
+            ..Destination::block(a)
+        }),
+    };
+    client.must(stop(1, "depot"));
+    assert_eq!(client.command(stop(2, "depot")), taken("depot"));
+    // Any number of a kind go without a name.
+    client.must(stop(2, ""));
+    client.must(stop(3, ""));
+
+    let named = |id: u32, name: &str| {
+        let strategy = Strategy {
+            name: name.to_string(),
+            ..schedule(vec![])
+        };
+        set_strategy(id, Some(strategy))
+    };
+    client.must(named(1, "loop"));
+    assert_eq!(client.command(named(2, "loop")), taken("loop"));
+    client.must(named(2, "depot"));
+}
+
 // ---- batches ----------------------------------------------------------------
 
 #[test]
@@ -829,7 +894,8 @@ fn changes_and_commands_round_trip_through_json() {
 
 fn schedule(destinations: Vec<DestinationID>) -> Strategy {
     Strategy {
-        name: "s".to_string(),
+        // Unnamed: several strategies of a test may be alike.
+        name: String::new(),
         policy: Policy::Schedule {
             destinations,
             dwell: Duration::from_secs(1),

@@ -120,6 +120,9 @@ them, and which strategy, if any, is the default for trains without one of
 their own. These are edited like the rest of the layout, with the same
 commands, changes and history.
 
+Blocks, trains, destinations and strategies can each carry a name the user
+gives. Two of one kind never share a name; any number go without one.
+
 A **train definition** is what the layout holds of a train, such as its name
 and its home block. A train exists from its definition and is placed on the track
 by its home block, a block with a heading that is no other train's

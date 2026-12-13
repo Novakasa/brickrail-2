@@ -187,9 +187,16 @@ export const entries = {
     where: "Inspector: under the heading of a selection of tracks, what else it covers",
     text: (counts: string[]) => `attached ${counts.join(", ")}`,
   },
+  "title.unnamed": {
+    where:
+      "What a subject without a name of its own is called, everywhere one is named: the name of its kind and its id",
+    placeholder: true,
+    text: (kind: string, id: string) =>
+      `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${id}`,
+  },
   count: {
     where:
-      "Inspector: the heading of a selection of tracks, what it covers, and the link to many related tracks",
+      "Inspector: the heading of a selection of tracks, what it covers, the link to many related tracks, and a train's destination tag for several unnamed blocks",
     text: (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`),
   },
   "notice.displaced": {
@@ -252,16 +259,12 @@ export const entries = {
   // Tracks.
 
   "kind.track": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector; what a track without a name is called, before its id",
     text: "track",
   },
   "kind.tracks": {
     where: "Counts in the inspector, and inventory: heading over the tracks",
     text: "tracks",
-  },
-  "title.track": {
-    where: "What a track is called, in the inspector's heading and in links",
-    text: (id: string) => `${id}`,
   },
   "action.move": {
     where: "Inspector action on tracks, blocks and trains, beside Delete",
@@ -284,20 +287,21 @@ export const entries = {
   // Blocks.
 
   "kind.block": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector; what a block without a name is called, before its id",
     text: "block",
   },
   "kind.blocks": {
     where: "Counts in the inspector, and inventory: heading over the blocks",
     text: "blocks",
   },
-  "title.block": {
-    where: "What a block is called, by its name or else its id",
-    text: (name: string) => `Block ${name}`,
-  },
   "action.block.remove": {
     where: "Inspector action on a selection of tracks that covers blocks",
     text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),
+  },
+  "block.new_name": {
+    where: "The name a new block is given, with the first number no block has yet",
+    placeholder: true,
+    text: (n: number) => `Block ${n}`,
   },
   "action.block.add": {
     where: "Inspector action on tracks that can form a block",
@@ -307,16 +311,12 @@ export const entries = {
   // Markers.
 
   "kind.marker": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector; what a marker without a name is called, before its id",
     text: "marker",
   },
   "kind.markers": {
     where: "Counts in the inspector, and inventory: heading over the markers",
     text: "markers",
-  },
-  "title.marker": {
-    where: "What a marker is called, by the track it is on",
-    text: (track: string) => `Marker on ${track}`,
   },
   "action.marker.remove": {
     where: "Inspector action on a selection of tracks that covers markers",
@@ -366,16 +366,12 @@ export const entries = {
   // Portals, switches and open ends.
 
   "kind.portal": {
-    where: "Not shown yet",
+    where: "What a portal without a name is called, before its id",
     text: "portal",
   },
   "kind.portals": {
     where: "Inventory: heading over the portals",
     text: "portals",
-  },
-  "title.portal": {
-    where: "What a portal is called, by the tracks it joins",
-    text: (from: string, to: string) => `Portal ${from} to ${to}`,
   },
   "action.portal.add": {
     where: "Inspector action on an open end",
@@ -386,16 +382,12 @@ export const entries = {
     text: "Click to connect",
   },
   "kind.switch": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector; what a switch without a name is called, before its id",
     text: "switch",
   },
   "kind.switches": {
     where: "Counts in the inspector, and inventory: heading over the switches",
     text: "switches",
-  },
-  "title.switch": {
-    where: "What a switch is called",
-    text: (id: string) => `Switch ${id}`,
   },
   "action.switch.throw": {
     where: "Inspector action on a switch, in control mode",
@@ -406,34 +398,26 @@ export const entries = {
     text: "Locked by train",
   },
   "kind.open_end": {
-    where: "Not shown yet",
+    where: "What an open end without a name is called, before its id",
     text: "dead end",
   },
   "kind.open_ends": {
     where: "Not shown yet",
     text: "dead ends",
   },
-  "title.open_end": {
-    where: "What an open end is called, by its track",
-    text: (track: string) => `Dead end of ${track}`,
-  },
 
   // Trains.
 
   "kind.train": {
-    where: "Not shown yet",
+    where: "What a train without a name is called, before its id",
     text: "train",
   },
   "kind.trains": {
     where: "Inventory: heading over the trains",
     text: "trains",
   },
-  "title.train": {
-    where: "What a train is called where its definition is not to be had",
-    text: (id: number) => `Train ${id}`,
-  },
   "train.new_name": {
-    where: "The name a new train is given, with its number among the trains",
+    where: "The name a new train is given, with the first number no train has yet",
     text: (n: number) => `Train ${n}`,
   },
   "train.mark.not_placed": {
@@ -497,45 +481,55 @@ export const entries = {
     where: "Inspector: a train's home while it has none",
     text: "Inactive",
   },
-  "train.driving_to": {
-    where: "Inspector: under a train's heading, in control mode",
-    text: (to: string) => `Travelling to ${to}`,
+  "block.heading": {
+    where:
+      "Inside a train's status tags: a block with the heading the train has there, or is to have",
+    placeholder: true,
+    text: (block: string, heading: string) => `${block}, heading ${heading}`,
   },
-  "train.driving_last_leg": {
-    where: "Inspector: under a train's heading, while it drives with no destination",
-    text: "Final leg",
-  },
-  "train.standing": {
-    where: "Inspector: under a train's heading, in control mode",
+  "train.status.standing": {
+    where: "Inspector: tag under a train's heading while it stands, in control mode, with its block and heading",
+    placeholder: true,
     text: (block: string) => `Stationed at ${block}`,
   },
-  "train.standing_waiting": {
-    where: "Inspector: under a train's heading, while it has a destination and stands",
-    text: (block: string, to: string) =>
-      `Stationed at ${block}, queued to ${to}`,
+  "train.status.driving": {
+    where: "Inspector: tag under a train's heading while it drives, with the block its leg ends in and the heading it arrives with",
+    placeholder: true,
+    text: (block: string) => `Travelling to ${block}`,
   },
-  "train.standing_dwelling": {
-    where: "Inspector: under a train's heading, while it dwells",
-    text: (block: string) => `Waiting at ${block}`,
+  "train.status.destination": {
+    where:
+      "Inspector: tag under a train's heading while it has a destination, with that destination's name, or the block it was sent to and the heading asked for",
+    placeholder: true,
+    text: (to: string) => `Destination: ${to}`,
   },
-  "train.either": {
-    where: "Inside a train's status: the blocks of its destination",
-    text: (blocks: string[]) => blocks.join(" or "),
+  "train.status.strategy.running": {
+    where:
+      "Inspector: tag under a train's heading while the strategy it follows runs, with that strategy's name",
+    placeholder: true,
+    text: (strategy: string) => `${strategy}: running`,
+  },
+  "train.status.strategy.paused": {
+    where:
+      "Inspector: tag under a train's heading while the strategy it follows is paused, with that strategy's name",
+    placeholder: true,
+    text: (strategy: string) => `${strategy}: paused`,
+  },
+  "train.status.dwelling": {
+    where: "Inspector: tag under a train's heading while it dwells before its strategy sends it on",
+    placeholder: true,
+    text: "Waiting",
   },
 
   // Destinations.
 
   "kind.destination": {
-    where: "Not shown yet",
+    where: "What a destination without a name is called, before its id",
     text: "destination",
   },
   "kind.destinations": {
     where: "Inventory: heading over the destinations",
     text: "destinations",
-  },
-  "title.destination": {
-    where: "What a destination without a name is called",
-    text: (id: number) => `Destination ${id}`,
   },
   "action.destination.add": {
     where: "Inventory: button under the destinations",
@@ -562,42 +556,42 @@ export const entries = {
     text: "Any direction",
   },
   "compass.n": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "North",
   },
   "compass.ne": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "Northeast",
   },
   "compass.e": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "East",
   },
   "compass.se": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "Southeast",
   },
   "compass.s": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "South",
   },
   "compass.sw": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "Southwest",
   },
   "compass.w": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "West",
   },
   "compass.nw": {
-    where: "Inspector: the heading a destination's block is reached with",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
     placeholder: true,
     text: "Northwest",
   },
@@ -605,16 +599,12 @@ export const entries = {
   // Strategies.
 
   "kind.strategy": {
-    where: "Not shown yet",
+    where: "What a strategy without a name is called, before its id",
     text: "strategy",
   },
   "kind.strategies": {
     where: "Inventory: heading over the strategies",
     text: "strategies",
-  },
-  "title.strategy": {
-    where: "What a strategy without a name is called",
-    text: (id: number) => `Strategy ${id}`,
   },
   "strategy.mark.default": {
     where: "Mark on the default strategy",

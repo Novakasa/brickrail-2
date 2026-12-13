@@ -12,12 +12,13 @@ import {
   endOf,
   headingToward,
   homePick,
+  newName,
   setTrain,
   strategy,
   train,
   tracks,
 } from "./subjects";
-import { given, t, type Text } from "./text";
+import { t, type Text } from "./text";
 import type {
   BlockID,
   Destination,
@@ -358,7 +359,7 @@ const general: Action[] = [
       const trains = ctx.session.trains();
       const [id, data] = [...trains].find(([, data]) => !data.home) ?? [
         Math.max(-1, ...trains.keys()) + 1,
-        { name: given("train.new_name", trains.size + 1), strategy: null, home: null },
+        { name: newName("train.new_name", [...trains.values()]), strategy: null, home: null },
       ];
       const home: DirectedBlockID = { block, direction: "Aligned" };
       return {
