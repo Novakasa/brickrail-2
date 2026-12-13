@@ -558,17 +558,35 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
         {"Subject" in selection && <Marks subject={selection.Subject} session={session} />}
       </h2>
       {status.length > 0 && (
-        <div className="status">
-          {status.map((piece) => (
-            <span key={piece} className="mark">
-              {piece}
-            </span>
-          ))}
-        </div>
+        <>
+          <h3>{t("inspector.status")}</h3>
+          <dl className="status">
+            {status.map(({ label, parts }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>
+                  {parts.map((part, at) =>
+                    typeof part === "string" ? (
+                      <span key={at}>{part}</span>
+                    ) : (
+                      <Link
+                        key={at}
+                        subjects={[part]}
+                        label={titleOf(part, session)}
+                        interaction={interaction}
+                      />
+                    ),
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </>
       )}
       {"Tracks" in selection && also.length > 0 && (
         <p className="covers">{t("inspector.covers", also)}</p>
       )}
+      {(prompt !== null || shown.length > 0) && <h3>{t("inspector.actions")}</h3>}
       {prompt ? (
         <div className="prompt">
           <p>{prompt}</p>
@@ -585,6 +603,9 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
             </div>
           </>
         )
+      )}
+      {"Subject" in selection && fieldsOf(selection.Subject, session).length > 0 && (
+        <h3>{t("inspector.fields")}</h3>
       )}
       {"Subject" in selection && (
         <Fields subject={selection.Subject} session={session} interaction={interaction} />

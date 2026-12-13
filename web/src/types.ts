@@ -410,6 +410,14 @@ export type SwitchControl = {
   id: SwitchID;
   branches: TrackConnectionID[];
   position: TrackConnectionID;
+  /** Where the branch it is set to leads. */
+  turn: "Straight" | "Left" | "Right";
+  held_by: TrainID | null;
+};
+
+export type BlockControl = {
+  id: BlockID;
+  /** The train holding the block's tracks, standing in it or under way. */
   held_by: TrainID | null;
 };
 
@@ -417,5 +425,6 @@ export type SwitchControl = {
 export type ControlView = {
   trains: TrainControl[];
   switches: SwitchControl[];
+  blocks: BlockControl[];
   notices: Notice[];
 };

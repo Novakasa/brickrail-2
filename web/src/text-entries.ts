@@ -179,6 +179,21 @@ export const entries = {
     where: "Inspector: button under the prompt of a pick or place request",
     text: "Cancel",
   },
+  "inspector.status": {
+    where: "Inspector: heading over the selected subject's status, in control mode",
+    placeholder: true,
+    text: "Status",
+  },
+  "inspector.actions": {
+    where: "Inspector: heading over the actions the selection offers, and over the prompt of a pick request",
+    placeholder: true,
+    text: "Actions",
+  },
+  "inspector.fields": {
+    where: "Inspector: heading over the selected subject's fields",
+    placeholder: true,
+    text: "Properties",
+  },
   "inspector.related": {
     where: "Inspector: heading over the related subjects",
     text: "Related",
@@ -434,6 +449,26 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the switches",
     text: "switches",
   },
+  "switch.status.position": {
+    where: "Inspector: a switch's status in control mode, label of the slot for its position",
+    placeholder: true,
+    text: "Position",
+  },
+  "switch.turn.straight": {
+    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads straight on",
+    placeholder: true,
+    text: "Straight",
+  },
+  "switch.turn.left": {
+    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads left",
+    placeholder: true,
+    text: "Left",
+  },
+  "switch.turn.right": {
+    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads right",
+    placeholder: true,
+    text: "Right",
+  },
   "action.switch.throw": {
     where: "Inspector action on a switch, in control mode",
     text: "Cycle switch position",
@@ -528,44 +563,80 @@ export const entries = {
     where: "Inspector: a train's home while it has none",
     text: "Inactive",
   },
-  "block.heading": {
-    where:
-      "Inside a train's status tags: a block with the heading the train has there, or is to have",
+  "block.status.occupancy": {
+    where: "Inspector: a block's status in control mode, label of the slot for whether a train holds it",
     placeholder: true,
-    text: (block: string, heading: string) => `${block}, heading ${heading}`,
+    text: "Occupancy",
+  },
+  "block.status.free": {
+    where: "Inspector: a block's status in control mode, occupancy slot while no train holds it",
+    placeholder: true,
+    text: "Free",
+  },
+  "block.status.held": {
+    where: "Inspector: a block's status in control mode, occupancy slot while a train holds it, before a link to that train",
+    placeholder: true,
+    text: "Occupied by",
+  },
+  "train.status.leg": {
+    where: "Inspector: a train's status in control mode, label of the slot for the leg it is on",
+    placeholder: true,
+    text: "Leg",
+  },
+  "train.status.plan": {
+    where: "Inspector: a train's status in control mode, label of the slot for its plan",
+    placeholder: true,
+    text: "Plan",
+  },
+  "train.status.strategy": {
+    where: "Inspector: a train's status in control mode, label of the slot for the strategy it follows",
+    placeholder: true,
+    text: "Strategy",
   },
   "train.status.standing": {
-    where: "Inspector: tag under a train's heading while it stands, in control mode, with its block and heading",
+    where: "Inspector: a train's status in control mode, leg slot while it stands, before a link to its block",
     placeholder: true,
-    text: (block: string) => `Stationed at ${block}`,
+    text: "Standing in",
   },
   "train.status.driving": {
-    where: "Inspector: tag under a train's heading while it drives, with the block its leg ends in and the heading it arrives with",
+    where: "Inspector: a train's status in control mode, leg slot while it drives, before a link to the block its leg ends in",
     placeholder: true,
-    text: (block: string) => `Travelling to ${block}`,
+    text: "Driving to",
   },
-  "train.status.destination": {
-    where:
-      "Inspector: tag under a train's heading while it has a destination, with that destination's name, or the block it was sent to and the heading asked for",
+  "train.status.heading": {
+    where: "Inspector: a train's status in control mode, leg and plan slots: after a block, the heading the train has there or is to have",
     placeholder: true,
-    text: (to: string) => `Destination: ${to}`,
+    text: (heading: string) => `heading ${heading}`,
+  },
+  "train.status.bound": {
+    where: "Inspector: a train's status in control mode, plan slot while it has a destination, before a link to that destination or to the blocks it was sent to",
+    placeholder: true,
+    text: "Bound for",
+  },
+  "train.status.unbound": {
+    where: "Inspector: a train's status in control mode, plan slot while it has no destination",
+    placeholder: true,
+    text: "No destination",
+  },
+  "train.status.strategy.none": {
+    where: "Inspector: a train's status in control mode, strategy slot of a train that follows no strategy",
+    placeholder: true,
+    text: "None",
   },
   "train.status.strategy.running": {
-    where:
-      "Inspector: tag under a train's heading while the strategy it follows runs, with that strategy's name",
+    where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it runs",
     placeholder: true,
-    text: (strategy: string) => `${strategy}: running`,
+    text: "running",
   },
   "train.status.strategy.paused": {
-    where:
-      "Inspector: tag under a train's heading while the strategy it follows is paused, with that strategy's name",
+    where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it is paused",
     placeholder: true,
-    text: (strategy: string) => `${strategy}: paused`,
+    text: "paused",
   },
-  "train.status.dwelling": {
-    where: "Inspector: tag under a train's heading while it dwells before its strategy sends it on",
+  "train.status.strategy.dwelling": {
+    where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while the train dwells before it is sent on",
     placeholder: true,
-    text: "Waiting",
+    text: "dwelling",
   },
 
   // Destinations.
@@ -613,42 +684,42 @@ export const entries = {
     text: "Any direction",
   },
   "compass.n": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "North",
   },
   "compass.ne": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "Northeast",
   },
   "compass.e": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "East",
   },
   "compass.se": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "Southeast",
   },
   "compass.s": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "South",
   },
   "compass.sw": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "Southwest",
   },
   "compass.w": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "West",
   },
   "compass.nw": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status tags",
+    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
     placeholder: true,
     text: "Northwest",
   },

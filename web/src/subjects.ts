@@ -17,6 +17,7 @@ import type {
   Policy,
   Strategy,
   StrategyID,
+  SwitchControl,
   Subject,
   TrackConnectionID,
   TrackID,
@@ -124,6 +125,12 @@ export type Row = {
   down?: LayoutCommand | null;
 };
 
+/** A part of a status slot: words, or a subject shown as its panel handle. */
+export type StatusPart = Text | Subject;
+
+/** One piece of a subject's status: what it is the state of, and that state. */
+export type StatusSlot = { label: Text; parts: StatusPart[] };
+
 /**
  * A kind of subject as the UI describes it, once, for every panel to read:
  * what it is called, its fields, its marks, the action that creates it and
@@ -141,10 +148,10 @@ export type Description = {
    */
   named?: Naming;
   /**
-   * What control state says of a subject, in pieces that each say one thing
+   * What control state says of a subject, in slots that each say one thing
    * whatever the others say. Nothing in edit mode.
    */
-  status?(subject: Subject, session: Session): Text[];
+  status?(subject: Subject, session: Session): StatusSlot[];
   fields?(subject: Subject, session: Session): Field[];
   /** Short flags that say what the title does not. Derived, never stored. */
   marks?(subject: Subject, session: Session): Text[];
@@ -390,6 +397,13 @@ const COMPASS: Record<Compass, Text> = {
   NW: t("compass.nw"),
 };
 
+/** Where the branch a switch is set to leads. */
+const TURN: Record<SwitchControl["turn"], Text> = {
+  Straight: t("switch.turn.straight"),
+  Left: t("switch.turn.left"),
+  Right: t("switch.turn.right"),
+};
+
 /**
  * How a destination's block is reached, as a choice has it: any way round,
  * or with one of the block's two headings, each named by the way a train
@@ -482,52 +496,61 @@ function trainFields(id: TrainID, session: Session): Field[] {
 }
 
 /**
- * A train's status: whether it stands or drives, and apart from that
- * whether it has a destination, whether the strategy it follows runs and
- * whether it dwells.
+ * A train's status, a slot for each thing that has a state of its own: the
+ * leg it is on, the plan it has and the strategy it follows. Every slot
+ * shows whatever its state is, the lack of a plan or a strategy too.
  */
-function trainStatus(id: TrainID, session: Session): Text[] {
+function trainStatus(id: TrainID, session: Session): StatusSlot[] {
   const train = session.controlView()?.trains.find((one) => one.id === id);
   if (!train) return [];
   // A block, with the heading a train has or is to have there where one
   // is known.
-  const block = (block: BlockID, heading: BlockDirection | null): Text => {
-    const title = titleOf({ Block: block }, session);
+  const block = (block: BlockID, heading: BlockDirection | null): StatusPart[] => {
     const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
-    if (!headings || heading === null) return title;
+    if (!headings || heading === null) return [{ Block: block }];
     const compass = heading === "Aligned" ? headings.aligned : headings.against;
-    return t("block.heading", title, COMPASS[compass]);
+    return [{ Block: block }, t("train.status.heading", COMPASS[compass])];
   };
   const standing = (at: LogicalBlockID) => block(at.block, headingOf(at));
   // The strategy it follows: its own, or else the layout's default.
   const strategy =
     session.trains().get(id)?.strategy ?? session.definitions().default_strategy;
-  const followed =
-    train.has_strategy && strategy !== null
-      ? titleOf({ Strategy: strategy }, session)
-      : null;
-  // Where it is bound for, in one name: the destination its plan serves, or
-  // the block it was sent to directly.
-  const bound = ({ destination_source, destination }: TrainControl): Text => {
-    if (destination_source !== null) {
-      return titleOf({ Destination: destination_source }, session);
-    }
-    const [first, ...more] = Object.entries(destination ?? {});
-    return more.length
-      ? t("count", more.length + 1, descriptions.Block.name, descriptions.Block.plural)
-      : block(...first);
+  // Where it is bound for: the destination its plan serves, or the blocks
+  // it was sent to directly.
+  const bound = ({ destination_source, destination }: TrainControl): StatusPart[] => {
+    if (destination_source !== null) return [{ Destination: destination_source }];
+    const blocks = Object.entries(destination ?? {});
+    return blocks.length === 1
+      ? block(...blocks[0])
+      : blocks.map(([one]) => ({ Block: one }));
   };
+  const strategyState = train.strategy_running
+    ? train.dwells_until !== null
+      ? t("train.status.strategy.dwelling")
+      : t("train.status.strategy.running")
+    : t("train.status.strategy.paused");
   return [
-    train.driving && train.leg_to !== null
-      ? t("train.status.driving", standing(train.leg_to))
-      : t("train.status.standing", standing(train.position)),
-    train.destination && t("train.status.destination", bound(train)),
-    followed !== null &&
-      (train.strategy_running
-        ? t("train.status.strategy.running", followed)
-        : t("train.status.strategy.paused", followed)),
-    train.dwells_until !== null && t("train.status.dwelling"),
-  ].filter((piece): piece is Text => typeof piece === "string");
+    {
+      label: t("train.status.leg"),
+      parts:
+        train.driving && train.leg_to !== null
+          ? [t("train.status.driving"), ...standing(train.leg_to)]
+          : [t("train.status.standing"), ...standing(train.position)],
+    },
+    {
+      label: t("train.status.plan"),
+      parts: train.destination
+        ? [t("train.status.bound"), ...bound(train)]
+        : [t("train.status.unbound")],
+    },
+    {
+      label: t("train.status.strategy"),
+      parts:
+        train.has_strategy && strategy !== null
+          ? [{ Strategy: strategy }, strategyState]
+          : [t("train.status.strategy.none")],
+    },
+  ];
 }
 
 function destinationFields(id: DestinationID, session: Session): Field[] {
@@ -686,6 +709,21 @@ export const descriptions: Record<SubjectKind, Description> = {
   Block: {
     name: t("kind.block"),
     plural: t("kind.blocks"),
+    status: (subject, session) => {
+      const found = session
+        .controlView()
+        ?.blocks.find(({ id }) => "Block" in subject && id === subject.Block);
+      if (!found) return [];
+      return [
+        {
+          label: t("block.status.occupancy"),
+          parts:
+            found.held_by === null
+              ? [t("block.status.free")]
+              : [t("block.status.held"), { Train: found.held_by }],
+        },
+      ];
+    },
     named: naming<BlockData>("block.new_name", (subject, session) => {
       if (!("Block" in subject)) return null;
       const block = subject.Block;
@@ -784,6 +822,14 @@ export const descriptions: Record<SubjectKind, Description> = {
   Switch: {
     name: t("kind.switch"),
     plural: t("kind.switches"),
+    status: (subject, session) => {
+      const found = session
+        .controlView()
+        ?.switches.find(({ id }) => "Switch" in subject && id === subject.Switch);
+      return found
+        ? [{ label: t("switch.status.position"), parts: [TURN[found.turn]] }]
+        : [];
+    },
     listed: (session) =>
       session
         .view()

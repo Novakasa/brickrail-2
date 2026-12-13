@@ -17,7 +17,7 @@ use crate::leg_progress::LegProgress;
 use crate::persistent::PersistentState;
 use crate::primitives::{BlockDirection, BlockID, DestinationID, LogicalBlockID};
 use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrackID, TrainSpeed};
-use crate::primitives::{TrackConnectionID, TrainID};
+use crate::primitives::{TrackConnectionID, TrainID, Turn};
 use crate::route::RouteLeg;
 use crate::simulation::{Notice, Simulation, SimulationState, TrainState};
 use crate::time::Time;
@@ -108,7 +108,18 @@ pub struct SwitchControl {
     pub id: SwitchID,
     pub branches: Vec<TrackConnectionID>,
     pub position: TrackConnectionID,
+    /// Where the branch it is set to leads.
+    pub turn: Turn,
     /// The train holding the switch's track, which keeps it as it is set.
+    pub held_by: Option<TrainID>,
+}
+
+/// A block in control mode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BlockControl {
+    pub id: BlockID,
+    /// The train holding the block's tracks: one that stands in it, is on
+    /// its way to it or has yet to leave it wholly.
     pub held_by: Option<TrainID>,
 }
 
@@ -117,6 +128,7 @@ pub struct SwitchControl {
 pub struct ControlView {
     pub trains: Vec<TrainControl>,
     pub switches: Vec<SwitchControl>,
+    pub blocks: Vec<BlockControl>,
     pub notices: Vec<Notice>,
 }
 
@@ -412,15 +424,28 @@ impl Layout {
                 let position = Layout::switch_position(id, &branches, &state.switches)?;
                 Some(SwitchControl {
                     id,
+                    turn: position.turn_from(id.0.track)?,
                     held_by: state.locks.get(&id.0.track).copied(),
                     branches,
                     position,
                 })
             })
             .collect();
+        let blocks = self
+            .blocks
+            .iter()
+            .map(|(&id, block)| BlockControl {
+                id,
+                held_by: block
+                    .section
+                    .iter()
+                    .find_map(|at| state.locks.get(&at.track).copied()),
+            })
+            .collect();
         ControlView {
             trains,
             switches,
+            blocks,
             notices: state.notices.iter().copied().collect(),
         }
     }

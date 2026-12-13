@@ -328,6 +328,15 @@ impl DirectedTrackID {
     }
 }
 
+/// Where a branch of a switch leads from the shared slot: what the branch is
+/// named by. See "Switches" in `docs/design/layout.md`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Turn {
+    Straight,
+    Left,
+    Right,
+}
+
 /// Identifies a physical connection between two tracks at a shared cell edge.
 /// Both directed tracks point toward each other across the shared edge.
 /// Normalized: track_a < track_b to avoid duplicate connections.
@@ -362,6 +371,22 @@ impl TrackConnectionID {
         } else {
             None
         }
+    }
+
+    /// Where the connection leads a train that comes to it from `from`: the
+    /// way the track beyond bends, seen along the train's travel.
+    pub fn turn_from(&self, from: TrackID) -> Option<Turn> {
+        let onto = self.other(from)?;
+        let travel = onto.from_cardinal().get_vec2();
+        let leads = onto.opposite().to_cardinal().get_vec2();
+        let bend = travel.perp_dot(leads);
+        Some(if bend > 0.0 {
+            Turn::Left
+        } else if bend < 0.0 {
+            Turn::Right
+        } else {
+            Turn::Straight
+        })
     }
 
     /// A connection is continuous (non-portal) if the two tracks are in adjacent cells

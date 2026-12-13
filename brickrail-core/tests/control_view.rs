@@ -351,7 +351,13 @@ fn a_committed_leg_sets_the_switches_it_comes_to_from_their_branching_side() {
     let shown = view.switches.iter().find(|s| s.id == diverge).unwrap();
     assert_eq!(shown.branches.len(), 2);
     assert_eq!(shown.position, h.sim().switch_position(diverge).unwrap());
+    // Eastbound, the siding's first track bends north: to the left.
+    assert_eq!(shown.turn, Turn::Left);
     assert_eq!(shown.held_by, Some(f.train_1));
+    // The train holds the block it is bound for, and no other train any.
+    let holder = |block| view.blocks.iter().find(|b| b.id == block).unwrap().held_by;
+    assert_eq!(holder(f.siding), Some(f.train_1));
+    assert_eq!(holder(f.bottom), None);
     arrive(&mut h, f.train_1);
 
     // Leaving the siding the train comes to the other switch by a branch:
