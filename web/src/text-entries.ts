@@ -183,6 +183,51 @@ export const entries = {
     where: "Inspector: heading over the related subjects",
     text: "Related",
   },
+  "relation.home_of": {
+    where: "Inspector, related subjects: label over the train that has its home in a block",
+    placeholder: true,
+    text: "Home of",
+  },
+  "relation.follows": {
+    where:
+      "Inspector, related subjects: label over the strategy a train follows by default, having none of its own",
+    placeholder: true,
+    text: "Follows",
+  },
+  "relation.followed_by": {
+    where: "Inspector, related subjects: label over the trains that follow a strategy",
+    placeholder: true,
+    text: "Followed by",
+  },
+  "relation.named_by": {
+    where: "Inspector, related subjects: label over the destinations that name a block",
+    placeholder: true,
+    text: "Named by",
+  },
+  "relation.stop_of": {
+    where:
+      "Inspector, related subjects: label over the strategies that send trains to a destination",
+    placeholder: true,
+    text: "Stop of",
+  },
+  "relation.remove": {
+    where:
+      "Inspector, related subjects: tooltip of the ✕ button that takes the selected subject out of the related one, with the related one's name",
+    placeholder: true,
+    text: (from: string) => `Remove from ${from}`,
+  },
+  "relation.remove.several": {
+    where:
+      "Inspector, related subjects: tooltip of the ✕ button where the related subject names the selected one several times, with how often and the related one's name",
+    placeholder: true,
+    text: (n: number, from: string) => `Remove all ${n} from ${from}`,
+  },
+  "relation.remove.symbol.several": {
+    where:
+      "Inspector, related subjects: the ✕ button where the related subject names the selected one several times, with how often",
+    placeholder: true,
+    text: (n: number) => `✕ ×${n}`,
+  },
   "inspector.covers": {
     where: "Inspector: under the heading of a selection of tracks, what else it covers",
     text: (counts: string[]) => `attached ${counts.join(", ")}`,

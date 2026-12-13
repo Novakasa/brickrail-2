@@ -3,12 +3,21 @@ import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
 import { same, subjectKind, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
-import { descriptions, fieldsOf, titleOf, type Field, type Row } from "./subjects";
+import {
+  descriptions,
+  fieldsOf,
+  referencesTo,
+  titleOf,
+  type Field,
+  type Row,
+} from "./subjects";
 import { t, type Text } from "./text";
 import type {
   LayoutCommand,
   Listing,
   Notice,
+  Related,
+  Relation,
   Result,
   Subject,
 } from "./types";
@@ -395,6 +404,90 @@ function Inventory({ session, interaction, offered }: Props & { offered: Offer[]
 const TRACKS_LISTED = 4;
 
 /**
+ * What a relation is called over the subjects related by it. One without an
+ * entry is called by the kind of those subjects.
+ */
+const RELATION_LABELS = {
+  HomeOf: "relation.home_of",
+  Follows: "relation.follows",
+  FollowedBy: "relation.followed_by",
+  NamedBy: "relation.named_by",
+  StopOf: "relation.stop_of",
+} as const satisfies Partial<Record<Relation, string>>;
+
+/**
+ * The related subjects, grouped by what they are to the selection, each a
+ * panel handle. One that a field of the selected subject names shows there
+ * and not here. One whose own fields name the selected subject comes with
+ * the command that takes those references out.
+ */
+function Relations({
+  selected,
+  related,
+  ...props
+}: Props & { selected: Subject | null; related: Related[] }) {
+  const { session, interaction } = props;
+  const groups = new Map<string, { label: Text; subjects: Subject[] }>();
+  for (const { relation, subject } of related) {
+    if (selected && referencesTo(selected, subject, session).count > 0) continue;
+    const kind = subjectKind(subject);
+    const key = `${relation} ${kind}`;
+    const label =
+      relation in RELATION_LABELS
+        ? t(RELATION_LABELS[relation as keyof typeof RELATION_LABELS])
+        : descriptions[kind].plural;
+    const group = groups.get(key) ?? { label, subjects: [] };
+    groups.set(key, group);
+    group.subjects.push(subject);
+  }
+  if (groups.size === 0) return null;
+  const row = (subject: Subject) => {
+    const title = titleOf(subject, session);
+    const { count: n, remove } = selected
+      ? referencesTo(subject, selected, session)
+      : { count: 0, remove: null };
+    return (
+      <div key={JSON.stringify(subject)} className="row">
+        <Link subjects={[subject]} label={title} interaction={interaction} />
+        {remove && (
+          <CommandButton
+            {...props}
+            command={remove}
+            label={n > 1 ? t("relation.remove.symbol.several", n) : t("row.remove.symbol")}
+            title={
+              n > 1 ? t("relation.remove.several", n, title) : t("relation.remove", title)
+            }
+          />
+        )}
+      </div>
+    );
+  };
+  return (
+    <>
+      <h3>{t("inspector.related")}</h3>
+      <div className="related">
+        {[...groups].map(([key, { label, subjects }]) => (
+          <div key={key} className="field">
+            <span className="label">{label}</span>
+            <div className="list">
+              {"Track" in subjects[0] && subjects.length > TRACKS_LISTED ? (
+                <Link
+                  subjects={subjects}
+                  label={count(subjects.length, "Track")}
+                  interaction={interaction}
+                />
+              ) : (
+                subjects.map(row)
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/**
  * The panel that shows the selection: what it is, its status, the actions
  * its context offers, the fields of the selected subject, and the related
  * subjects as panel handles.
@@ -425,9 +518,6 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       return n ? count(n, kind) : null;
     })
     .filter((line) => line !== null);
-  const relatedTracks = context.related.filter((e) => "Track" in e);
-  const collapsed = relatedTracks.length > TRACKS_LISTED;
-  const listed = context.related.filter((e) => !collapsed || !("Track" in e));
   const status =
     "Subject" in selection
       ? (descriptions[subjectKind(selection.Subject)].status?.(selection.Subject, session) ?? [])
@@ -478,28 +568,12 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       {"Subject" in selection && (
         <Fields subject={selection.Subject} session={session} interaction={interaction} />
       )}
-      {context.related.length > 0 && (
-        <>
-          <h3>{t("inspector.related")}</h3>
-          <div className="related">
-            {collapsed && (
-              <Link
-                subjects={relatedTracks}
-                label={count(relatedTracks.length, "Track")}
-                interaction={interaction}
-              />
-            )}
-            {listed.map((subject) => (
-              <Link
-                key={JSON.stringify(subject)}
-                subjects={[subject]}
-                label={titleOf(subject, session)}
-                interaction={interaction}
-              />
-            ))}
-          </div>
-        </>
-      )}
+      <Relations
+        selected={"Subject" in selection ? selection.Subject : null}
+        related={context.related}
+        session={session}
+        interaction={interaction}
+      />
     </aside>
   );
 }

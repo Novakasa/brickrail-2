@@ -222,9 +222,31 @@ export type SelectionContext = {
   covered: Subject[];
   /** The section a selected set of tracks forms, if it is one chain. */
   section: DirectedTrackID[] | null;
-  /** The subjects one relation away from a covered one. */
-  related: Subject[];
+  /**
+   * The subjects one relation away from a covered one, each with what it is
+   * to the covered subject, in the order of `Relation`.
+   */
+  related: Related[];
 };
+
+/**
+ * What a related subject is to the subject it is related to. Structure is
+ * part of how the track is put together; each of the rest comes with its
+ * inverse, which the first subject is to the related one.
+ */
+export type Relation =
+  | "Structure"
+  | "Home"
+  | "HomeOf"
+  | "Follows"
+  | "FollowedBy"
+  | "Names"
+  | "NamedBy"
+  | "Stop"
+  | "StopOf";
+
+/** A subject one relation away from another, with what it is to that one. */
+export type Related = { relation: Relation; subject: Subject };
 
 /** A block with a travel direction and a facing: where a train stands. */
 export type LogicalBlockID = {

@@ -223,6 +223,13 @@ pub enum Selection {
     Tracks(BTreeSet<TrackID>),
 }
 
+#[cfg(test)]
+impl SelectionContext {
+    fn related_subjects(&self) -> Vec<Subject> {
+        self.related.iter().map(|related| related.subject).collect()
+    }
+}
+
 /// What a selection means in the layout.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct SelectionContext {
@@ -234,8 +241,57 @@ pub struct SelectionContext {
     /// The section a selected set of tracks forms, if it is one chain of
     /// connected tracks.
     pub section: Option<Vec<DirectedTrackID>>,
-    /// The subjects one relation away from a covered one.
-    pub related: Vec<Subject>,
+    /// The subjects one relation away from a covered one, each with what it
+    /// is to the covered subject, grouped by that.
+    pub related: Vec<Related>,
+}
+
+/// What a related subject is to the subject it is related to. Every relation
+/// has an inverse, which the first subject is to the related one.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum Relation {
+    /// Part of how the track is put together: a block's tracks, the marker
+    /// on a track, the switch at its end. Its own inverse.
+    Structure,
+    /// The block a train has its home in.
+    Home,
+    /// The train that has its home in a block.
+    HomeOf,
+    /// The strategy a train follows, its own or the default.
+    Follows,
+    /// A train that follows a strategy.
+    FollowedBy,
+    /// A block a destination names.
+    Names,
+    /// A destination that names a block.
+    NamedBy,
+    /// A destination a strategy sends trains to.
+    Stop,
+    /// A strategy that sends trains to a destination.
+    StopOf,
+}
+
+impl Relation {
+    pub fn inverse(self) -> Self {
+        match self {
+            Relation::Structure => Relation::Structure,
+            Relation::Home => Relation::HomeOf,
+            Relation::HomeOf => Relation::Home,
+            Relation::Follows => Relation::FollowedBy,
+            Relation::FollowedBy => Relation::Follows,
+            Relation::Names => Relation::NamedBy,
+            Relation::NamedBy => Relation::Names,
+            Relation::Stop => Relation::StopOf,
+            Relation::StopOf => Relation::Stop,
+        }
+    }
+}
+
+/// A subject one relation away from another, with what it is to that one.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub struct Related {
+    pub relation: Relation,
+    pub subject: Subject,
 }
 
 /// The subjects a list of changes created.
@@ -721,10 +777,15 @@ impl Layout {
         (section.len() == tracks.len()).then_some(section)
     }
 
-    /// The subjects one relation away from `subject`. The relations run
-    /// both ways.
-    fn relations(&self, subject: Subject) -> Vec<Subject> {
+    /// The subjects one relation away from `subject`, each with what it is
+    /// to `subject`. The relations run both ways.
+    fn relations(&self, subject: Subject) -> Vec<Related> {
+        // Those that are part of how the track is put together, and the rest.
         let mut related = Vec::new();
+        let mut named = Vec::new();
+        let mut name = |relation: Relation, subject: Subject| {
+            named.push(Related { relation, subject });
+        };
         match subject {
             Subject::Track(track) => {
                 related.extend(
@@ -796,56 +857,54 @@ impl Layout {
                         related.push(Subject::Marker(track));
                     }
                 }
-                related.extend(self.home_of(block).map(Subject::Train));
-                let naming = self
-                    .destinations
-                    .iter()
-                    .filter(|(_, d)| d.names_block(block));
-                related.extend(naming.map(|(&id, _)| Subject::Destination(id)));
+                if let Some(train) = self.home_of(block) {
+                    name(Relation::HomeOf, Subject::Train(train));
+                }
+                for (&id, destination) in &self.destinations {
+                    if destination.names_block(block) {
+                        name(Relation::NamedBy, Subject::Destination(id));
+                    }
+                }
             }
             Subject::Train(train) => {
                 let data = self.trains.get(&train);
-                let home = data.and_then(|data| data.home);
-                related.extend(home.map(|home| Subject::Block(home.block)));
-                let followed = data.and_then(|data| self.followed_strategy(data));
-                related.extend(followed.map(Subject::Strategy));
+                if let Some(home) = data.and_then(|data| data.home) {
+                    name(Relation::Home, Subject::Block(home.block));
+                }
+                if let Some(followed) = data.and_then(|data| self.followed_strategy(data)) {
+                    name(Relation::Follows, Subject::Strategy(followed));
+                }
             }
             Subject::Destination(id) => {
                 if let Some(destination) = self.destinations.get(&id) {
-                    related.extend(
-                        destination
-                            .blocks
-                            .keys()
-                            .map(|&block| Subject::Block(block)),
-                    );
+                    for &block in destination.blocks.keys() {
+                        name(Relation::Names, Subject::Block(block));
+                    }
                 }
-                let naming = self
-                    .strategies
-                    .iter()
-                    .filter(|(_, s)| s.names_destination(id));
-                related.extend(naming.map(|(&id, _)| Subject::Strategy(id)));
+                for (&strategy, data) in &self.strategies {
+                    if data.names_destination(id) {
+                        name(Relation::StopOf, Subject::Strategy(strategy));
+                    }
+                }
             }
             Subject::Strategy(id) => {
                 if let Some(strategy) = self.strategies.get(&id) {
-                    related.extend(
-                        strategy
-                            .destinations()
-                            .iter()
-                            .map(|&d| Subject::Destination(d)),
-                    );
+                    for &destination in strategy.destinations() {
+                        name(Relation::Stop, Subject::Destination(destination));
+                    }
                 }
-                let following = |data: &&crate::layout::train::TrainData| {
-                    self.followed_strategy(data) == Some(id)
-                };
-                related.extend(
-                    self.trains
-                        .iter()
-                        .filter(|(_, data)| following(data))
-                        .map(|(&train, _)| Subject::Train(train)),
-                );
+                for (&train, data) in &self.trains {
+                    if self.followed_strategy(data) == Some(id) {
+                        name(Relation::FollowedBy, Subject::Train(train));
+                    }
+                }
             }
         }
-        related
+        let structure = related.into_iter().map(|subject| Related {
+            relation: Relation::Structure,
+            subject,
+        });
+        structure.chain(named).collect()
     }
 
     /// What `selection` means in this layout.
@@ -884,10 +943,10 @@ impl Layout {
                 section = self.section_of(&tracks);
             }
         }
-        let related: BTreeSet<Subject> = covered
+        let related: BTreeSet<Related> = covered
             .iter()
             .flat_map(|&subject| self.relations(subject))
-            .filter(|subject| !covered.contains(subject))
+            .filter(|related| !covered.contains(&related.subject))
             .collect();
         SelectionContext {
             covered: covered.into_iter().collect(),
@@ -899,6 +958,15 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
+    /// Whether `subject` is related back to one it is related to, by the
+    /// inverse relation.
+    fn related_back(layout: &Layout, related: Related, subject: Subject) -> bool {
+        layout.relations(related.subject).contains(&Related {
+            relation: related.relation.inverse(),
+            subject,
+        })
+    }
+
     use super::*;
     use crate::primitives::{Cardinal, Orientation};
     use crate::testing::{
@@ -1093,7 +1161,7 @@ mod tests {
         assert_eq!(block.covered, [Subject::Block(fixture.a)]);
         assert_eq!(block.section, None);
         assert_eq!(
-            block.related,
+            block.related_subjects(),
             [
                 Subject::Track(ew(0, 0)),
                 Subject::Track(ew(1, 0)),
@@ -1104,24 +1172,24 @@ mod tests {
             ]
         );
         assert_eq!(
-            of(Subject::Train(fixture.train)).related,
+            of(Subject::Train(fixture.train)).related_subjects(),
             [Subject::Block(fixture.a)]
         );
         let west = Subject::OpenEnd(toward(ew(0, 0), Cardinal::W));
         assert_eq!(
-            of(Subject::Track(ew(0, 0))).related,
+            of(Subject::Track(ew(0, 0))).related_subjects(),
             [Subject::Block(fixture.a), west, Subject::Marker(ew(0, 0))]
         );
-        assert_eq!(of(west).related, [Subject::Track(ew(0, 0))]);
+        assert_eq!(of(west).related_subjects(), [Subject::Track(ew(0, 0))]);
         assert_eq!(
-            of(Subject::Marker(ew(0, 0))).related,
+            of(Subject::Marker(ew(0, 0))).related_subjects(),
             [Subject::Block(fixture.a), Subject::Track(ew(0, 0))]
         );
         // The relations run both ways.
         for shape in layout.handles() {
             for related in layout.relations(shape.handle.subject()) {
                 assert!(
-                    layout.relations(related).contains(&shape.handle.subject()),
+                    related_back(&layout, related, shape.handle.subject()),
                     "{related:?} is not related back to {:?}",
                     shape.handle.subject()
                 );
@@ -1154,10 +1222,36 @@ mod tests {
 
         let (stop, followed) = (Subject::Destination(stop), Subject::Strategy(followed));
         assert_eq!(of(stop).covered, [stop]);
-        assert_eq!(of(stop).related, [Subject::Block(fixture.b), followed]);
-        assert_eq!(of(followed).related, [Subject::Train(fixture.train), stop]);
-        assert!(of(Subject::Block(fixture.b)).related.contains(&stop));
-        assert_eq!(of(Subject::Train(fixture.train)).related, [followed]);
+        assert_eq!(
+            of(stop).related_subjects(),
+            [Subject::Block(fixture.b), followed]
+        );
+        assert_eq!(
+            of(followed).related_subjects(),
+            [Subject::Train(fixture.train), stop]
+        );
+        assert!(
+            of(Subject::Block(fixture.b))
+                .related_subjects()
+                .contains(&stop)
+        );
+        assert_eq!(
+            of(Subject::Train(fixture.train)).related_subjects(),
+            [followed]
+        );
+        // Each says what it is to the subject it is related to.
+        let relation = |of_subject: Subject, to: Subject| {
+            let found = of(of_subject).related.into_iter().find(|r| r.subject == to);
+            found.map(|related| related.relation)
+        };
+        let train = Subject::Train(fixture.train);
+        assert_eq!(relation(train, followed), Some(Relation::Follows));
+        assert_eq!(relation(followed, train), Some(Relation::FollowedBy));
+        assert_eq!(relation(followed, stop), Some(Relation::Stop));
+        assert_eq!(relation(stop, followed), Some(Relation::StopOf));
+        let block = Subject::Block(fixture.b);
+        assert_eq!(relation(stop, block), Some(Relation::Names));
+        assert_eq!(relation(block, stop), Some(Relation::NamedBy));
         // Neither shows on the canvas, and both relations run both ways.
         let shown = |subject: Subject| {
             layout
@@ -1168,7 +1262,7 @@ mod tests {
         assert!(!shown(stop) && !shown(followed));
         for subject in [stop, followed] {
             for related in layout.relations(subject) {
-                assert!(layout.relations(related).contains(&subject));
+                assert!(related_back(&layout, related, subject));
             }
         }
         // One the layout lacks is no selection.
@@ -1185,7 +1279,7 @@ mod tests {
         let switch = Subject::Switch(SwitchID(toward(stem, Cardinal::E)));
         let context = layout.selection_context(&Selection::Subject(switch));
         assert_eq!(
-            context.related,
+            context.related_subjects(),
             [
                 Subject::Track(stem),
                 Subject::Track(ew(1, 0)),
@@ -1198,7 +1292,7 @@ mod tests {
         );
         for shape in layout.handles() {
             for related in layout.relations(shape.handle.subject()) {
-                assert!(layout.relations(related).contains(&shape.handle.subject()));
+                assert!(related_back(&layout, related, shape.handle.subject()));
             }
         }
     }
@@ -1230,12 +1324,12 @@ mod tests {
 
         let context = layout.selection_context(&Selection::Subject(portal.subject()));
         assert_eq!(
-            context.related,
+            context.related_subjects(),
             [Subject::Track(ew(1, 0)), Subject::Track(ew(5, 3))]
         );
         for shape in layout.handles() {
             for related in layout.relations(shape.handle.subject()) {
-                assert!(layout.relations(related).contains(&shape.handle.subject()));
+                assert!(related_back(layout, related, shape.handle.subject()));
             }
         }
         let order: Vec<u8> = layout.handles().iter().map(|s| s.handle.order()).collect();
@@ -1275,15 +1369,15 @@ mod tests {
                 Subject::Marker(ew(2, 0)),
             ]
         );
-        assert_eq!(context.section.map(|section| section.len()), Some(4));
+        assert_eq!(context.section.as_ref().map(Vec::len), Some(4));
         assert_eq!(
-            context.related,
+            context.related_subjects(),
             [Subject::OpenEnd(toward(ew(0, 0), Cardinal::W))]
         );
         // Part of a block covers its tracks and is related to the block.
         let context = of(&[1, 2]);
         assert!(!context.covered.contains(&Subject::Block(fixture.a)));
-        assert_eq!(context.related, [Subject::Block(fixture.a)]);
+        assert_eq!(context.related_subjects(), [Subject::Block(fixture.a)]);
         // Tracks the layout lacks drop out.
         assert_eq!(of(&[4, 40]).covered, [Subject::Track(ew(4, 0))]);
     }

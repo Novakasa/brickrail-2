@@ -82,6 +82,10 @@ ways: a block is related to the train whose home it is, a strategy to the
 destinations it names. Following relations leads from any subject to those
 that depend on it and those it depends on.
 
+A related subject comes with its **relation**: what it is to the covered
+subject. A relation read from its other end is its inverse: the block is the
+train's home, the train the one the block is home of.
+
 Everything the UI offers for a selection is decided from its context.
 
 ## Hover and highlights
@@ -158,6 +162,11 @@ a reference to another subject, a list whose rows are fields. A reference
 shows as a panel handle for the subject it names, and can be set by a pick
 request where that subject has canvas handles.
 
+Fields and relations are defined apart, and neither reads the other. What
+joins them is one question the UI can ask of any two subjects: which
+reference fields of the one name the other, and what command takes those
+references out.
+
 A field and a canvas handle that stand for the same part of a subject give
 the same effect: a train's home is set by the pick request that dragging its
 home ring answers.
@@ -175,8 +184,13 @@ A subject of any other kind is called by the name of its kind and its ID.
 
 The **inspector** is the panel that shows the selection. It holds the
 status and the fields of the selected subject, the actions the context
-offers, and the related subjects, each a panel handle. The actions that
-every context offers sit outside it.
+offers, and the related subjects, each a panel handle, grouped by their
+relation. The actions that every context offers sit outside it.
+
+A related subject that a field of the selected subject names shows as that
+field and not among the related. One whose own fields name the selected
+subject offers the command that takes those references out, however many
+they are: a destination shown on a block can let go of that block there.
 
 A subject's **status** is what control state says of it, in pieces that each
 say one thing whatever the others say: that a train stands in a block is one

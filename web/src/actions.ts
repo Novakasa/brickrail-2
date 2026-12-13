@@ -354,7 +354,7 @@ const general: Action[] = [
     label: t("action.train.place"),
     run: (ctx) => {
       const [block, ...more] = blocks(ctx);
-      const homed = ctx.context?.related.some((subject) => "Train" in subject);
+      const homed = ctx.context?.related.some(({ relation }) => relation === "HomeOf");
       if (block === undefined || more.length || homed) return null;
       const trains = ctx.session.trains();
       const [id, data] = [...trains].find(([, data]) => !data.home) ?? [

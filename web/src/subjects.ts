@@ -1,5 +1,5 @@
 import type { Action, ActionContext } from "./actions";
-import type { PickRequest, SubjectKind } from "./interaction";
+import { same, type PickRequest, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
 import { given, NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
@@ -58,8 +58,42 @@ export type Field = { label: Text } & (
       rows: Row[];
       /** The field that adds a row once it is set. */
       add: Field | null;
+      /**
+       * The command that takes out every row that names `subject`, or
+       * `null` where none does.
+       */
+      without(subject: Subject): LayoutCommand | null;
     }
 );
+
+/**
+ * The references `from` holds to `to`: how many of its fields name it, rows
+ * of a list each counted, and the command that takes them all out, or `null`
+ * where they cannot be taken out.
+ */
+export function referencesTo(
+  from: Subject,
+  to: Subject,
+  session: Session,
+): { count: number; remove: LayoutCommand | null } {
+  const names = (field: Field) =>
+    field.kind === "reference" && field.value !== null && same(field.value, to);
+  let count = 0;
+  const removes: (LayoutCommand | null)[] = [];
+  for (const field of fieldsOf(from, session)) {
+    if (names(field) && field.kind === "reference") {
+      count += 1;
+      removes.push(field.optional ? field.set(null) : null);
+    } else if (field.kind === "list") {
+      const rows = field.rows.filter((row) => row.fields.some(names)).length;
+      if (rows === 0) continue;
+      count += rows;
+      removes.push(field.without(to));
+    }
+  }
+  // A command stands for one field, and those of two fields do not combine.
+  return { count, remove: removes.length === 1 ? removes[0] : null };
+}
 
 /** A row of a list: its fields, and the commands that take it out or move it. */
 export type Row = {
@@ -505,6 +539,10 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
         ],
         remove: set(without(block)),
       })),
+      without: (subject) =>
+        "Block" in subject && subject.Block in data.blocks
+          ? set(without(subject.Block))
+          : null,
       add: {
         kind: "reference",
         label: t("field.destination.blocks.add"),
@@ -582,6 +620,10 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
         up: scheduled && at > 0 ? swapped(at, at - 1) : undefined,
         down: scheduled && at < stops.length - 1 ? swapped(at, at + 1) : undefined,
       })),
+      without: (subject) =>
+        "Destination" in subject && stops.includes(subject.Destination)
+          ? set({ destinations: stops.filter((stop) => stop !== subject.Destination) })
+          : null,
       add: {
         kind: "reference",
         label: scheduled
