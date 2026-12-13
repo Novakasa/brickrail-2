@@ -64,28 +64,23 @@ export const entries = {
   },
   "action.strategies.none": {
     where: "Toolbar, in control mode: why Start strategies and Pause strategies are disabled when no train on the track follows a strategy",
-    placeholder: true,
-    text: "No train follows a strategy",
+    text: "No active strategies",
   },
   "action.strategies.start.all": {
     where: "Toolbar, in control mode: why Start strategies is disabled when every strategy runs",
-    placeholder: true,
-    text: "Every strategy is running",
+    text: "No inactive strategies",
   },
   "action.strategies.pause.none": {
     where: "Toolbar, in control mode: why Pause strategies is disabled when no strategy runs",
-    placeholder: true,
-    text: "No strategy is running",
+    text: "No active strategies",
   },
   "action.trains.stop": {
     where: "Toolbar, in control mode, beside Start strategies and Pause strategies: pauses every strategy and clears every train's destination",
-    placeholder: true,
     text: "Stop trains",
   },
   "action.trains.stop.nothing": {
     where: "Toolbar, in control mode: why Stop trains is disabled when no train has a destination and no strategy runs",
-    placeholder: true,
-    text: "No train has a destination and no strategy is running",
+    text: "No active strategies or plans",
   },
   "action.layout.save": {
     where: "Toolbar",
@@ -582,7 +577,6 @@ export const entries = {
   },
   "block.status.free": {
     where: "Inspector: a block's status in control mode, occupancy slot while no train holds it",
-    placeholder: true,
     text: "Free",
   },
   "block.status.held": {
