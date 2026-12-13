@@ -31,7 +31,7 @@ Full rules: the `driftless:conventions` skill.
 | Editor geometry queries | active | 2026-12-12 | The layout view, handle shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
-| Plans, destinations, strategies | active | 2026-12-12 | Schedule and random strategies run with dwells, the random one drawing from its set of destinations, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
+| Plans, destinations, strategies | active | 2026-12-13 | Schedule and random strategies run with dwells, pass over destinations a train cannot reach and fail with a notice when none is left, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-13 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host, and ends control with trains driving. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
@@ -136,3 +136,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-12 | The fields and the per-kind descriptions in `web/src/subjects.ts` need no DOM and could be tested against the wasm core | Web UI |
 | 2026-12-12 | Rejections and store errors in words of their own; they show as the rejection's JSON or the decoder's message | Web UI |
 | 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | BLE driver |
+| 2026-12-13 | Standing conditions that resolve by themselves, derived from simulation state and shown in the notice box as a concept of their own beside notices | Web UI |
+| 2026-12-13 | A failed strategy stays failed when it or the layout is edited so that it could run again; whether such an edit should restart it is open | Plans, destinations, strategies |

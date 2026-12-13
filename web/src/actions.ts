@@ -433,14 +433,14 @@ const general: Action[] = [
     id: "train.strategy",
     mode: "control",
     label: (ctx) =>
-      controlled(ctx)?.strategy_running
+      controlled(ctx)?.strategy_status === "Running"
         ? t("action.train.strategy.pause")
         : t("action.train.strategy.start"),
     run: (ctx) => {
       const train = controlled(ctx);
       if (!train?.has_strategy) return null;
       return {
-        control: train.strategy_running
+        control: train.strategy_status === "Running"
           ? { PauseStrategy: { train: train.id } }
           : { StartStrategy: { train: train.id } },
       };

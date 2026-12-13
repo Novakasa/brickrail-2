@@ -10,7 +10,7 @@ use brickrail_core::layout::train::TrainData;
 use brickrail_core::primitives::*;
 use brickrail_core::simulation::{
     ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Notice, SimulationState,
-    StateEvent, TrainState,
+    StateEvent, StrategyStatus, TrainState,
 };
 use brickrail_core::testing::*;
 use brickrail_core::time::Duration;
@@ -215,10 +215,10 @@ fn a_train_whose_home_a_recorded_train_stands_in_is_displaced() {
     assert_eq!(h.sim().state().notices, BTreeSet::from([notice]));
     h.check_invariants();
 
-    // Relocating the train, even to where it stands, resolves the notice.
+    // The notice says what happened, so relocating the train leaves it.
     relocate(&mut h, f.train_1, against_forward(f.top)).unwrap();
     assert_eq!(h.standing_in(f.train_1), Some(against_forward(f.top)));
-    assert!(h.sim().state().notices.is_empty());
+    assert_eq!(h.sim().state().notices, BTreeSet::from([notice]));
     h.check_invariants();
 }
 
@@ -549,6 +549,130 @@ fn a_marker_hit_from_a_standing_train_is_a_safety_fault() {
     assert_eq!(h.faults, vec![MarkerHitError::TrainStanding(f.train)]);
 }
 
+/// The straight with a train standing in `a` and two destinations: one the
+/// train cannot reach, `a` headed the other way, and block `b`.
+fn straight_with_a_dead_end() -> (StraightTwoBlocks, DestinationID, DestinationID) {
+    let mut f = straight_two_blocks();
+    let dead = destination(&mut f.layout, 1, Destination::headed(against(f.a)));
+    let b = destination(&mut f.layout, 2, Destination::block(f.b));
+    (f, dead, b)
+}
+
+#[test]
+fn a_schedule_passes_over_an_unreachable_destination_and_says_so() {
+    let (mut f, dead, b) = straight_with_a_dead_end();
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![dead, b], Duration::from_secs(1)),
+    );
+    assign(&mut f.layout, f.train, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+    start(&mut h, f.train);
+
+    // In the one step the train is sent to the next stop of the schedule.
+    assert_eq!(h.sim().plan(f.train).unwrap().source, Some(b));
+    let run = h.sim().strategy(f.train).unwrap();
+    assert_eq!((run.status, run.step), (StrategyStatus::Running, 2));
+    let notice = Notice::Unreachable {
+        train: f.train,
+        destination: dead,
+    };
+    assert_eq!(h.sim().state().notices, BTreeSet::from([notice]));
+    assert_eq!(h.mirror().notices, BTreeSet::from([notice]));
+
+    // The notice stands though the train got somewhere.
+    assert!(run_until_standing(&mut h, f.train));
+    assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.b)));
+    assert_eq!(h.sim().state().notices, BTreeSet::from([notice]));
+    h.check_invariants();
+
+    // It goes with the destination it names.
+    h.edit(&LayoutCommand::SetDestination {
+        destination: dead,
+        data: None,
+    })
+    .unwrap();
+    assert!(h.sim().state().notices.is_empty());
+}
+
+#[test]
+fn a_strategy_with_nowhere_to_send_its_train_fails() {
+    let (mut f, dead, _) = straight_with_a_dead_end();
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![dead, dead], Duration::from_secs(1)),
+    );
+    assign(&mut f.layout, f.train, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+    start(&mut h, f.train);
+
+    // It fails where it was, with the one notice of that.
+    let failed = Notice::StrategyFailed { train: f.train };
+    let run = |h: &Harness| {
+        let run = h.sim().strategy(f.train).unwrap();
+        (run.status, run.step)
+    };
+    assert_eq!(run(&h), (StrategyStatus::Failed, 0));
+    assert_eq!(h.sim().plan(f.train), None);
+    assert_eq!(h.sim().state().notices, BTreeSet::from([failed]));
+    assert_eq!(h.wake_at, None);
+
+    // A failed strategy tries nothing more by itself.
+    h.command(ControlCommand::DismissNotice { notice: failed })
+        .unwrap();
+    let before = h.events.len();
+    h.run_until(DT, 20, |_| false);
+    assert_eq!(h.events.len(), before, "{:?}", h.events);
+    assert_eq!(run(&h), (StrategyStatus::Failed, 0));
+
+    // Started again it tries again, and pausing it ends the failure.
+    start(&mut h, f.train);
+    assert_eq!(run(&h), (StrategyStatus::Failed, 0));
+    assert_eq!(h.sim().state().notices, BTreeSet::from([failed]));
+    h.command(ControlCommand::PauseStrategy { train: f.train })
+        .unwrap();
+    assert_eq!(h.sim().strategy(f.train), None);
+    h.check_invariants();
+}
+
+#[test]
+fn a_random_strategy_draws_again_past_an_unreachable_destination() {
+    let (f, dead, b) = straight_with_a_dead_end();
+    let mut passed_over = 0;
+    for seed in 0..16 {
+        let mut layout = f.layout.clone();
+        let s = strategy(
+            &mut layout,
+            1,
+            random(vec![dead, b], Duration::from_secs(1), seed),
+        );
+        assign(&mut layout, f.train, s);
+        let mut h = Harness::new(layout);
+        place(&mut h, f.train, aligned(f.a));
+        start(&mut h, f.train);
+        assert_eq!(h.sim().plan(f.train).unwrap().source, Some(b));
+        // A notice exactly where the dead end was drawn first.
+        let step = h.sim().strategy(f.train).unwrap().step;
+        let notices = &h.sim().state().notices;
+        if step == 2 {
+            passed_over += 1;
+            let notice = Notice::Unreachable {
+                train: f.train,
+                destination: dead,
+            };
+            assert_eq!(*notices, BTreeSet::from([notice]));
+        } else {
+            assert_eq!(step, 1);
+            assert!(notices.is_empty());
+        }
+    }
+    assert!(0 < passed_over && passed_over < 16, "{passed_over}");
+}
+
 #[test]
 fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
     let mut f = oval();
@@ -573,7 +697,10 @@ fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
     // strategy runs.
     let mirror = h.mirror();
     assert_eq!(mirror.plans[&f.train_1].source, Some(top));
-    assert!(mirror.strategies[&f.train_1].running);
+    assert_eq!(
+        mirror.strategies[&f.train_1].status,
+        StrategyStatus::Running
+    );
     assert_eq!(mirror.strategies[&f.train_1].due, None);
 
     // Arrive at the top, dwell, then leave again no earlier than the dwell.
@@ -936,7 +1063,11 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.bottom));
     // A fresh strategy has no runtime; starting it assigns the first stop.
-    let run = |h: &Harness| h.sim().strategy(f.train_1).map(|s| (s.running, s.step));
+    let run = |h: &Harness| {
+        h.sim()
+            .strategy(f.train_1)
+            .map(|s| (s.status == StrategyStatus::Running, s.step))
+    };
     assert_eq!(run(&h), None);
     start(&mut h, f.train_1);
     assert_eq!(run(&h), Some((true, 1)));
@@ -1007,7 +1138,11 @@ fn every_strategy_is_started_and_paused_at_once() {
     );
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.bottom));
-    let running = |h: &Harness| h.sim().strategy(f.train_1).is_some_and(|run| run.running);
+    let running = |h: &Harness| {
+        h.sim()
+            .strategy(f.train_1)
+            .is_some_and(|run| run.status == StrategyStatus::Running)
+    };
 
     // A train that follows no strategy is passed over.
     h.command(ControlCommand::StartStrategies).unwrap();
@@ -1043,7 +1178,11 @@ fn a_new_default_starts_afresh_for_the_trains_that_follow_it() {
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, against(f.top));
     place(&mut h, f.train_2, aligned(f.bottom));
-    let run = |h: &Harness, train| h.sim().strategy(train).map(|s| (s.running, s.step));
+    let run = |h: &Harness, train| {
+        h.sim()
+            .strategy(train)
+            .map(|s| (s.status == StrategyStatus::Running, s.step))
+    };
     start(&mut h, f.train_1);
     start(&mut h, f.train_2);
     assert_eq!(run(&h, f.train_1), Some((true, 1)));

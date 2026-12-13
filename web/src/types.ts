@@ -265,8 +265,17 @@ export type Destination = {
   blocks: Record<BlockID, BlockDirection | null>;
 };
 
-/** Something the user should know about and may have to act on. */
-export type Notice = { Displaced: { train: TrainID; block: LogicalBlockID } };
+/** Something that happened which the user should know about. */
+export type Notice =
+  | { Displaced: { train: TrainID; block: LogicalBlockID } }
+  | { Unreachable: { train: TrainID; destination: DestinationID } }
+  | { StrategyFailed: { train: TrainID } };
+
+/**
+ * Whether the strategy a train follows assigns destinations: one that
+ * failed was running and found nowhere its train could go.
+ */
+export type StrategyStatus = "Paused" | "Running" | "Failed";
 
 export type ControlCommand =
   | { RelocateTrain: { train: TrainID; block: LogicalBlockID } }
@@ -402,7 +411,7 @@ export type TrainControl = {
    */
   in_panel: Point[];
   has_strategy: boolean;
-  strategy_running: boolean;
+  strategy_status: StrategyStatus;
   dwells_until: number | null;
 };
 

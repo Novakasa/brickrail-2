@@ -19,7 +19,7 @@ use crate::primitives::{BlockDirection, BlockID, DestinationID, LogicalBlockID};
 use crate::primitives::{DirectedTrackID, Facing, SwitchID, TrackID, TrainSpeed};
 use crate::primitives::{TrackConnectionID, TrainID, Turn};
 use crate::route::RouteLeg;
-use crate::simulation::{Notice, Simulation, SimulationState, TrainState};
+use crate::simulation::{Notice, Simulation, SimulationState, StrategyStatus, TrainState};
 use crate::time::Time;
 
 /// A placed train in control mode. Rails are lines along the track, one or
@@ -96,8 +96,8 @@ pub struct TrainControl {
     pub in_panel: Vec<Point>,
     /// Whether the train follows a strategy: its own or the layout's default.
     pub has_strategy: bool,
-    /// Whether that strategy runs.
-    pub strategy_running: bool,
+    /// Whether that strategy runs, is paused or has failed.
+    pub strategy_status: StrategyStatus,
     /// Until when the train dwells before its strategy sends it on.
     pub dwells_until: Option<Time>,
 }
@@ -523,7 +523,7 @@ impl Layout {
                 .map(|plan| plan.destination.blocks.clone()),
             destination_source: state.plans.get(&id).and_then(|plan| plan.source),
             has_strategy: data.is_some_and(|data| self.followed_strategy(data).is_some()),
-            strategy_running: strategy.is_some_and(|run| run.running),
+            strategy_status: strategy.map(|run| run.status).unwrap_or_default(),
             dwells_until: strategy.and_then(|run| run.due),
         }
     }

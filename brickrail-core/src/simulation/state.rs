@@ -90,14 +90,26 @@ pub struct Plan {
     pub source: Option<DestinationID>,
 }
 
+/// Whether the strategy a train follows assigns destinations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StrategyStatus {
+    /// The user paused it, or never started it.
+    #[default]
+    Paused,
+    Running,
+    /// It was running and found no destination the train could reach, so it
+    /// stopped. Only the user starting or pausing it ends this.
+    Failed,
+}
+
 /// The runtime of the strategy assigned to one train. The default is a fresh
-/// strategy: not running, nothing assigned, no dwell. A fresh strategy has no
+/// strategy: paused, nothing assigned, no dwell. A fresh strategy has no
 /// entry in `SimulationState::strategies`; the default is never stored.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StrategyState {
-    /// Whether the strategy assigns destinations. The user starts and pauses
-    /// it; a paused strategy keeps the train's current plan.
-    pub running: bool,
+    /// Whether the strategy assigns destinations. A strategy that does not
+    /// keeps the train's current plan.
+    pub status: StrategyStatus,
     /// How many destinations the strategy has assigned since it was fresh:
     /// the schedule's position, and the number of the next random draw.
     pub step: u64,
@@ -105,18 +117,38 @@ pub struct StrategyState {
     pub due: Option<Time>,
 }
 
-/// Something the user should know about and may have to act on. It says what
-/// it is about and leaves the wording to the UI, and it stands until what
-/// raised it is resolved or the user dismisses it.
+/// Something that happened which the user should know about. It says what it
+/// is about and leaves the wording to the UI, and it stands until the user
+/// dismisses it or what it is about is gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Notice {
     /// When control began the train had no recorded position and a recorded
     /// train stood in its home block, so it was put in `block`, the home of
-    /// a train in its way. Relocating the train resolves it.
+    /// a train in its way.
     Displaced {
         train: TrainID,
         block: LogicalBlockID,
     },
+    /// The train's strategy picked `destination`, which the train could not
+    /// reach from where it stood, and went on to its next.
+    Unreachable {
+        train: TrainID,
+        destination: DestinationID,
+    },
+    /// The train's strategy found none of its destinations for the train to
+    /// go to, and failed.
+    StrategyFailed { train: TrainID },
+}
+
+impl Notice {
+    /// The train the notice is about.
+    pub fn train(&self) -> TrainID {
+        match *self {
+            Notice::Displaced { train, .. }
+            | Notice::Unreachable { train, .. }
+            | Notice::StrategyFailed { train } => train,
+        }
+    }
 }
 
 /// Control state: the positions and leg queues of the placed trains, the

@@ -276,7 +276,7 @@ train with nothing recorded stands in its home block if that block is free.
 If a recorded train stands there, the train is **displaced**: it is put in a
 free home block instead, and no two displaced trains end in the same block.
 Every displaced train raises a [notice](#notices), since where it really
-stands is the user's to check; relocating the train resolves it.
+stands is the user's to check.
 
 From then on the position block changes when a leg completes, becoming the
 completed leg's target, and by **relocation**, which sets it directly while
@@ -363,12 +363,15 @@ A **schedule strategy**, a fixed, repeating sequence of destinations with a
 dwell between them, is one; a random strategy, which draws its next
 destination from a set, is another.
 
-Whether the strategy a train follows is **running**, and until when the train
-**dwells** before the strategy sends it on, are simulation state; the user
-starts and pauses the strategy. A running strategy gives the train its next
-destination once its dwell at the previous stop ends. When the strategy a
-train follows changes, the new one starts afresh; whether it runs, and the
-train's current plan, are kept.
+Whether the strategy a train follows is **running**, **paused** or
+**failed**, and until when the train **dwells** before the strategy sends it
+on, are simulation state; the user starts and pauses the strategy. A running
+strategy gives the train its next destination once its dwell at the previous
+stop ends. If a destination is refused, the strategy gives its next at once
+and a [notice](#notices) is raised; with none left it fails, raising a
+notice, until the user starts or pauses it. When the strategy a train follows
+changes, the new one starts afresh; its status and the train's current plan
+are kept.
 
 ## Switch Positions
 
@@ -386,10 +389,10 @@ so the switches of a committed leg stay as the commit set them.
 
 ## Notices
 
-A **notice** is something the user should know about and may have to act on,
+A **notice** is something that happened which the user should know about,
 such as a displaced train. A notice says what it is about and leaves the
-wording to the UI. It stands until what raised it is resolved or the user
-dismisses it, so a user who looks later still finds it.
+wording to the UI. It stands until the user dismisses it, so a user who looks
+later still finds it.
 
 ## Train Driver
 

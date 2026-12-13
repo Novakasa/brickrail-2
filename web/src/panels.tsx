@@ -30,10 +30,20 @@ const count = (n: number, kind: SubjectKind) =>
 
 /** A notice in words. */
 function wording(notice: Notice, session: Session): Text {
-  const { train, block } = notice.Displaced;
-  const name = titleOf({ Train: train }, session);
-  const where = titleOf({ Block: block.block }, session);
-  return t("notice.displaced", name, where);
+  if ("Displaced" in notice) {
+    const { train, block } = notice.Displaced;
+    const where = titleOf({ Block: block.block }, session);
+    return t("notice.displaced", titleOf({ Train: train }, session), where);
+  }
+  if ("Unreachable" in notice) {
+    const { train, destination } = notice.Unreachable;
+    return t(
+      "notice.unreachable",
+      titleOf({ Train: train }, session),
+      titleOf({ Destination: destination }, session),
+    );
+  }
+  return t("notice.strategyFailed", titleOf({ Train: notice.StrategyFailed.train }, session));
 }
 
 /**

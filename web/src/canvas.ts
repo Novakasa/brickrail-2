@@ -678,8 +678,26 @@ function drawCapsule(
 }
 
 /**
+ * What a train's symbol says the train is doing: the first of these that
+ * holds. It drives, it waits to be let on toward its destination, it dwells
+ * before its strategy sends it on, or its strategy has failed. What its
+ * strategy does shows only while the train has nowhere to go.
+ */
+type Doing = "driving" | "waiting" | "dwelling" | "failed" | null;
+
+function doing(train: TrainControl): Doing {
+  if (train.driving) return "driving";
+  if (train.destination !== null) return "waiting";
+  if (!train.has_strategy) return null;
+  if (train.strategy_status === "Failed") return "failed";
+  if (train.strategy_status === "Running" && train.dwells_until !== null) return "dwelling";
+  return null;
+}
+
+/**
  * What a train is doing, marked on its capsule behind the sensor: chevrons
- * for the speed of one that drives, dots for one that waits. `body` is the
+ * for the speed of one that drives, dots for one that waits, a ring for one
+ * that dwells, a cross for one whose strategy has failed. `body` is the
  * capsule's line.
  */
 function drawCapsuleMarks(
@@ -687,8 +705,8 @@ function drawCapsuleMarks(
   train: TrainControl,
   body: Point[],
 ) {
-  const waiting = !train.driving && train.destination !== null;
-  const count = train.speed ? SPEED_MARKS[train.speed] : waiting ? 3 : 0;
+  const what = doing(train);
+  const count = train.speed ? SPEED_MARKS[train.speed] : what === "waiting" ? 3 : 0;
   // A capsule runs rearward: that is the way a train travels backward, and
   // against the way it travels forward.
   const way = train.travels === "Backward" ? 1 : -1;
@@ -711,6 +729,21 @@ function drawCapsuleMarks(
   }
   if (train.speed) ctx.stroke();
   else ctx.fill();
+  const [[x, y]] = pointAlong(body, MARKS_FROM + MARK_SPACING / 2);
+  const arm = 0.04;
+  if (what === "dwelling") {
+    ctx.beginPath();
+    ctx.arc(x, y, arm, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  if (what === "failed") {
+    ctx.beginPath();
+    ctx.moveTo(x - arm, y - arm);
+    ctx.lineTo(x + arm, y + arm);
+    ctx.moveTo(x - arm, y + arm);
+    ctx.lineTo(x + arm, y - arm);
+    ctx.stroke();
+  }
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 }

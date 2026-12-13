@@ -481,8 +481,10 @@ impl Harness {
             "the trains with a position are the trains with a home block"
         );
         for notice in &state.notices {
-            let crate::simulation::Notice::Displaced { train, .. } = notice;
-            assert!(placed.contains(train), "a notice for a train off the track");
+            assert!(
+                placed.contains(&notice.train()),
+                "a notice for a train off the track"
+            );
         }
         for (&train, train_state) in &state.trains {
             let needed: BTreeSet<TrackID> = match train_state {

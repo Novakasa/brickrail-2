@@ -5,9 +5,8 @@
 //! `docs/design/train-simulation.md`.
 
 use super::event::StateEvent;
-use super::state::StrategyState;
+use super::state::{Notice, StrategyState, StrategyStatus};
 use super::{Output, Simulation};
-use crate::layout::destination::Destination;
 use crate::layout::strategy::{Policy, Strategy};
 use crate::primitives::{DestinationID, LogicalBlockID, TrainID};
 use crate::time::Time;
@@ -55,13 +54,13 @@ impl Simulation {
         }
     }
 
-    /// Makes a train's strategy start afresh, keeping only whether it was
-    /// running. Called when the train comes to follow another strategy or
+    /// Makes a train's strategy start afresh, keeping only its status: one
+    /// that failed stays failed until the user starts it. Called when the train comes to follow another strategy or
     /// the one it follows is edited.
     pub(super) fn reset_strategy(&mut self, train: TrainID, out: &mut Output) {
         let state = match self.state.strategies.get(&train) {
             Some(run) if self.followed_strategy(train).is_some() => Some(StrategyState {
-                running: run.running,
+                status: run.status,
                 ..StrategyState::default()
             }),
             _ => None,
@@ -73,7 +72,7 @@ impl Simulation {
     /// starts the dwell if the train's strategy is running.
     pub(super) fn strategy_arrived(&mut self, train: TrainID, now: Time, out: &mut Output) {
         let run = self.strategy_state(train);
-        if run.running
+        if run.status == StrategyStatus::Running
             && let Some(strategy) = self.followed_strategy(train)
         {
             let due = Some(now + strategy.dwell());
@@ -88,7 +87,7 @@ impl Simulation {
         let trains: Vec<TrainID> = self.state.strategies.keys().copied().collect();
         for train in trains {
             let run = &self.state.strategies[&train];
-            if !run.running {
+            if run.status != StrategyStatus::Running {
                 continue;
             }
             let standing_without_plan = !self.state.plans.contains_key(&train)
@@ -106,50 +105,74 @@ impl Simulation {
         self.state
             .strategies
             .values()
-            .filter(|s| s.running)
+            .filter(|s| s.status == StrategyStatus::Running)
             .filter_map(|s| s.due)
             .min()
     }
 
-    /// Ends the dwell and assigns the strategy's next destination. A
-    /// scheduled destination the train already stands at counts as reached,
-    /// so the train dwells again; a random draw never picks one.
+    /// Ends the dwell and assigns the strategy's next destination: the first
+    /// of its picks the train can reach from where it stands. Every pick
+    /// passed over on the way raises a notice. With no pick the train can
+    /// reach, the strategy fails where it was and raises a notice of that
+    /// alone. A scheduled destination the train already stands at counts as
+    /// reached, so the train dwells again; a random draw never picks one.
     fn assign_next_destination(&mut self, train: TrainID, now: Time, out: &mut Output) {
         let Some(root) = self.state.train(train).map(|t| t.plan_root()) else {
             return;
         };
+        let Some(strategy) = self.followed_strategy(train) else {
+            return;
+        };
         let mut run = self.strategy_state(train);
         run.due = None;
-        let picked = self
-            .followed_strategy(train)
-            .and_then(|strategy| match &strategy.policy {
-                Policy::Schedule { destinations, .. } => {
-                    if destinations.is_empty() {
-                        return None;
-                    }
-                    let id = destinations[(run.step as usize) % destinations.len()];
-                    Some((self.layout.destinations.get(&id)?.clone(), Some(id)))
+        // What is left to pick from, and how to pick from it at a step.
+        let (mut left, seed) = match &strategy.policy {
+            Policy::Schedule { destinations, .. } => (destinations.clone(), None),
+            Policy::Random {
+                destinations, seed, ..
+            } => (self.random_candidates(root, destinations), Some(*seed)),
+        };
+        let picks = left.len();
+        let mut step = run.step;
+        let mut passed_over = Vec::new();
+        let mut found = None;
+        for _ in 0..picks {
+            let id = match seed {
+                // A schedule goes round its sequence, so a full round tries
+                // every entry once.
+                None => left[(step as usize) % left.len()],
+                // A draw that fails is not drawn again.
+                Some(seed) => left.remove((splitmix64(seed, step) % left.len() as u64) as usize),
+            };
+            step += 1;
+            let plan = self
+                .layout
+                .destinations
+                .get(&id)
+                .and_then(|destination| self.build_plan(root, destination.clone(), Some(id)));
+            match plan {
+                Some(plan) => {
+                    found = Some(plan);
+                    break;
                 }
-                Policy::Random {
-                    destinations, seed, ..
-                } => {
-                    let candidates = self.random_candidates(root, destinations);
-                    if candidates.is_empty() {
-                        return None;
-                    }
-                    let pick = (splitmix64(*seed, run.step) % candidates.len() as u64) as usize;
-                    Some(candidates[pick].clone())
-                }
-            });
-        if picked.is_some() {
-            run.step += 1;
+                None => passed_over.push(id),
+            }
         }
-        self.set_strategy_state(train, Some(run), out);
-        if let Some((destination, source)) = picked
-            && let Some(plan) = self.build_plan(root, destination, source)
-        {
-            self.set_plan(train, Some(plan), out);
-            self.check_arrival(train, now, out);
+        match found {
+            Some(plan) => {
+                run.step = step;
+                self.set_strategy_state(train, Some(run), out);
+                for destination in passed_over {
+                    self.raise_notice(Notice::Unreachable { train, destination }, out);
+                }
+                self.set_plan(train, Some(plan), out);
+                self.check_arrival(train, now, out);
+            }
+            None => {
+                run.status = StrategyStatus::Failed;
+                self.set_strategy_state(train, Some(run), out);
+                self.raise_notice(Notice::StrategyFailed { train }, out);
+            }
         }
     }
 
@@ -161,12 +184,16 @@ impl Simulation {
         &self,
         root: LogicalBlockID,
         destinations: &[DestinationID],
-    ) -> Vec<(Destination, Option<DestinationID>)> {
+    ) -> Vec<DestinationID> {
         destinations
             .iter()
-            .filter_map(|id| Some((self.layout.destinations.get(id)?, *id)))
-            .filter(|(destination, _)| !destination.matches(root))
-            .map(|(destination, id)| (destination.clone(), Some(id)))
+            .filter(|id| {
+                self.layout
+                    .destinations
+                    .get(id)
+                    .is_some_and(|destination| !destination.matches(root))
+            })
+            .copied()
             .collect()
     }
 }

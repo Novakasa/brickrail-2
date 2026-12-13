@@ -258,6 +258,18 @@ export const entries = {
     text: (train: string, block: string) =>
       `${train} was displaced to ${block}: Original block occupied.`,
   },
+  "notice.unreachable": {
+    where: "Notice box in control mode: a train's strategy passed over a destination the train could not reach",
+    placeholder: true,
+    text: (train: string, destination: string) =>
+      `${train} could not reach ${destination}: Its strategy went on to the next destination.`,
+  },
+  "notice.strategyFailed": {
+    where: "Notice box in control mode: a train's strategy found no destination the train could go to, and stopped",
+    placeholder: true,
+    text: (train: string) =>
+      `The strategy of ${train} failed: No destination it could go to.`,
+  },
   "notice.dismiss": {
     where: "Notice box: button on each notice",
     text: "Dismiss",
@@ -632,6 +644,11 @@ export const entries = {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it is paused",
     placeholder: true,
     text: "paused",
+  },
+  "train.status.strategy.failed": {
+    where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, after it found no destination the train could go to and stopped",
+    placeholder: true,
+    text: "failed",
   },
   "train.status.strategy.dwelling": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while the train dwells before it is sent on",

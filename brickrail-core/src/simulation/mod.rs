@@ -15,7 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 pub use event::StateEvent;
-pub use state::{ApplyError, Notice, Plan, SimulationState, StrategyState, TrainState};
+pub use state::{
+    ApplyError, Notice, Plan, SimulationState, StrategyState, StrategyStatus, TrainState,
+};
 
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
@@ -40,7 +42,7 @@ pub struct Output {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlCommand {
     /// Set the position block of a placed, standing train: the user has
-    /// moved it by hand. Resolves the train's displaced notice.
+    /// moved it by hand.
     RelocateTrain {
         train: TrainID,
         block: LogicalBlockID,
@@ -266,7 +268,6 @@ impl Simulation {
                 }
                 self.stand(train, block, &mut out);
                 self.set_plan(train, None, &mut out);
-                self.clear_displaced(train, &mut out);
             }
             ControlCommand::DismissNotice { notice } => {
                 if !self.state.notices.contains(&notice) {
@@ -315,20 +316,24 @@ impl Simulation {
                 self.train(train)?;
                 self.followed_strategy(train)
                     .ok_or(CommandError::NoStrategy(train))?;
-                self.run_strategy(train, true, &mut out);
+                self.run_strategy(train, StrategyStatus::Running, &mut out);
             }
             ControlCommand::PauseStrategy { train } => {
                 self.train(train)?;
                 self.followed_strategy(train)
                     .ok_or(CommandError::NoStrategy(train))?;
-                self.run_strategy(train, false, &mut out);
+                self.run_strategy(train, StrategyStatus::Paused, &mut out);
             }
             ControlCommand::StartStrategies | ControlCommand::PauseStrategies => {
-                let running = command == ControlCommand::StartStrategies;
+                let status = if command == ControlCommand::StartStrategies {
+                    StrategyStatus::Running
+                } else {
+                    StrategyStatus::Paused
+                };
                 let trains: Vec<TrainID> = self.state.trains.keys().copied().collect();
                 for train in trains {
                     if self.followed_strategy(train).is_some() {
-                        self.run_strategy(train, running, &mut out);
+                        self.run_strategy(train, status, &mut out);
                     }
                 }
             }
@@ -339,9 +344,9 @@ impl Simulation {
     }
 
     /// Starts or pauses the strategy a train follows.
-    fn run_strategy(&mut self, train: TrainID, running: bool, out: &mut Output) {
+    fn run_strategy(&mut self, train: TrainID, status: StrategyStatus, out: &mut Output) {
         let run = self.strategy_state(train);
-        self.set_strategy_state(train, Some(StrategyState { running, ..run }), out);
+        self.set_strategy_state(train, Some(StrategyState { status, ..run }), out);
     }
 
     /// Handles a marker hit from a train's driver.
@@ -493,6 +498,15 @@ impl Simulation {
                         self.set_plan(train, rebuilt, &mut out);
                         self.check_arrival(train, now, &mut out);
                     }
+                    if to.is_none() {
+                        self.clear_notices(
+                            |notice| {
+                                matches!(notice, Notice::Unreachable { destination: d, .. }
+                                    if d == destination)
+                            },
+                            &mut out,
+                        );
+                    }
                 }
                 _ => {}
             }
@@ -533,24 +547,31 @@ impl Simulation {
         self.release_unneeded(train, out);
     }
 
-    /// Takes a standing train off the track: its plan, its notice and its
+    /// Takes a standing train off the track: its plan, its notices and its
     /// holdings go, then the train.
     fn take_off(&mut self, train: TrainID, out: &mut Output) {
         self.set_plan(train, None, out);
-        self.clear_displaced(train, out);
+        self.clear_notices(|notice| notice.train() == train, out);
         for track in self.state.holdings(train) {
             self.emit(out, StateEvent::LockReleased { track });
         }
         self.emit(out, StateEvent::RemoveTrain { train });
     }
 
-    /// Clears the train's displaced notice, if one stands.
-    fn clear_displaced(&mut self, train: TrainID, out: &mut Output) {
+    /// Raises a notice, unless it stands already.
+    pub(super) fn raise_notice(&mut self, notice: Notice, out: &mut Output) {
+        if !self.state.notices.contains(&notice) {
+            self.emit(out, StateEvent::RaiseNotice(notice));
+        }
+    }
+
+    /// Clears the standing notices that are about something now gone.
+    fn clear_notices(&mut self, gone: impl Fn(&Notice) -> bool, out: &mut Output) {
         let notices: Vec<Notice> = self
             .state
             .notices
             .iter()
-            .filter(|notice| matches!(notice, Notice::Displaced { train: t, .. } if *t == train))
+            .filter(|notice| gone(notice))
             .copied()
             .collect();
         for notice in notices {

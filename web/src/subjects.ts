@@ -524,11 +524,14 @@ function trainStatus(id: TrainID, session: Session): StatusSlot[] {
       ? block(...blocks[0])
       : blocks.map(([one]) => ({ Block: one }));
   };
-  const strategyState = train.strategy_running
-    ? train.dwells_until !== null
-      ? t("train.status.strategy.dwelling")
-      : t("train.status.strategy.running")
-    : t("train.status.strategy.paused");
+  const strategyState =
+    train.strategy_status === "Running"
+      ? train.dwells_until !== null
+        ? t("train.status.strategy.dwelling")
+        : t("train.status.strategy.running")
+      : train.strategy_status === "Failed"
+        ? t("train.status.strategy.failed")
+        : t("train.status.strategy.paused");
   return [
     {
       label: t("train.status.leg"),
