@@ -274,7 +274,7 @@ export const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand 
   SetTrain: { train, data },
 });
 
-const setDestination = (
+export const setDestination = (
   destination: DestinationID,
   data: Destination | null,
 ): LayoutCommand => ({ SetDestination: { destination, data } });
@@ -284,7 +284,7 @@ const setStrategy = (strategy: StrategyID, data: Strategy | null): LayoutCommand
 });
 
 /** An id no entry of a map has yet. */
-const fresh = (taken: Record<string, unknown>): number =>
+export const fresh = (taken: Record<string, unknown>): number =>
   Math.max(-1, ...Object.keys(taken).map(Number)) + 1;
 
 /** The block a marker is an endpoint marker of, and which end it is at. */

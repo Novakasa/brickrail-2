@@ -587,6 +587,11 @@ export const entries = {
     where: "Inventory: button under the destinations",
     text: "Create destination",
   },
+  "action.destination.wrap": {
+    where: "Inspector action on a block",
+    placeholder: true,
+    text: "Create destination",
+  },
   "action.destination.add.prompt": {
     where: "Inspector: prompt while New destination waits for a pick",
     text: "Click to add block",

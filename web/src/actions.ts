@@ -10,9 +10,11 @@ import {
   blocks,
   descriptions,
   endOf,
+  fresh,
   headingToward,
   homePick,
   newName,
+  setDestination,
   setTrain,
   strategy,
   train,
@@ -365,6 +367,27 @@ const general: Action[] = [
       return {
         command: setTrain(id, { ...data, home }),
         select: () => ({ Subject: { Train: id } }),
+      };
+    },
+  },
+  {
+    // A block becomes somewhere to send trains: a new destination that
+    // names it alone, reached any way round.
+    id: "destination.wrap",
+    label: t("action.destination.wrap"),
+    run: (ctx) => {
+      const selection = ctx.interaction.selection();
+      const [block, ...more] = blocks(ctx);
+      if (!selection || !("Subject" in selection) || block === undefined || more.length) {
+        return null;
+      }
+      const id = fresh(ctx.session.definitions().destinations);
+      return {
+        command: setDestination(id, {
+          name: newName("Destination", ctx.session),
+          blocks: { [block]: null },
+        }),
+        select: () => ({ Subject: { Destination: id } }),
       };
     },
   },
