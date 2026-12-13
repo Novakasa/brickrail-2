@@ -54,6 +54,16 @@ export const entries = {
     where: "Tooltip of Redo while it is disabled",
     text: "Nothing to redo",
   },
+  "action.strategies.start": {
+    where: "Toolbar, in control mode: starts the strategy of every train",
+    placeholder: true,
+    text: "Start strategies",
+  },
+  "action.strategies.pause": {
+    where: "Toolbar, in control mode: pauses the strategy of every train",
+    placeholder: true,
+    text: "Pause strategies",
+  },
   "action.layout.save": {
     where: "Toolbar",
     text: "Save",
@@ -246,24 +256,29 @@ export const entries = {
     text: "track",
   },
   "kind.tracks": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector, and inventory: heading over the tracks",
     text: "tracks",
   },
   "title.track": {
     where: "What a track is called, in the inspector's heading and in links",
     text: (id: string) => `${id}`,
   },
-  "action.track.move": {
-    where: "Inspector action on tracks and blocks",
+  "action.move": {
+    where: "Inspector action on tracks, blocks and trains, beside Delete",
     text: "Move",
+  },
+  "action.delete": {
+    where: "Inspector action on a selected subject, beside Move",
+    placeholder: true,
+    text: "Delete",
+  },
+  "action.track.delete": {
+    where: "Inspector action on a selection of tracks",
+    text: (n: number) => (n === 1 ? "Delete track" : `Delete ${n} tracks`),
   },
   "action.track.move.prompt": {
     where: "Inspector: prompt while Move waits for a place on the canvas",
     text: "Click to place",
-  },
-  "action.track.delete": {
-    where: "Inspector action on tracks",
-    text: (n: number) => (n === 1 ? "Delete track" : `Delete ${n} tracks`),
   },
 
   // Blocks.
@@ -273,20 +288,20 @@ export const entries = {
     text: "block",
   },
   "kind.blocks": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector, and inventory: heading over the blocks",
     text: "blocks",
   },
   "title.block": {
     where: "What a block is called, by its name or else its id",
     text: (name: string) => `Block ${name}`,
   },
+  "action.block.remove": {
+    where: "Inspector action on a selection of tracks that covers blocks",
+    text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),
+  },
   "action.block.add": {
     where: "Inspector action on tracks that can form a block",
     text: "Create block",
-  },
-  "action.block.remove": {
-    where: "Inspector action on blocks",
-    text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),
   },
 
   // Markers.
@@ -296,20 +311,20 @@ export const entries = {
     text: "marker",
   },
   "kind.markers": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector, and inventory: heading over the markers",
     text: "markers",
   },
   "title.marker": {
     where: "What a marker is called, by the track it is on",
     text: (track: string) => `Marker on ${track}`,
   },
+  "action.marker.remove": {
+    where: "Inspector action on a selection of tracks that covers markers",
+    text: (n: number) => (n === 1 ? "Remove marker" : `Remove ${n} markers`),
+  },
   "action.marker.add": {
     where: "Inspector action on a track without a marker",
     text: "Create marker",
-  },
-  "action.marker.remove": {
-    where: "Inspector action on markers",
-    text: (n: number) => (n === 1 ? "Remove marker" : `Remove ${n} markers`),
   },
   "field.colour": {
     where: "Inspector: label of a marker's colour",
@@ -355,7 +370,7 @@ export const entries = {
     text: "portal",
   },
   "kind.portals": {
-    where: "Not shown yet",
+    where: "Inventory: heading over the portals",
     text: "portals",
   },
   "title.portal": {
@@ -370,16 +385,12 @@ export const entries = {
     where: "Inspector: prompt while Add portal waits for a pick",
     text: "Click to connect",
   },
-  "action.portal.remove": {
-    where: "Inspector action on a portal",
-    text: "Remove portal",
-  },
   "kind.switch": {
     where: "Counts in the inspector",
     text: "switch",
   },
   "kind.switches": {
-    where: "Counts in the inspector",
+    where: "Counts in the inspector, and inventory: heading over the switches",
     text: "switches",
   },
   "title.switch": {
@@ -433,32 +444,20 @@ export const entries = {
     where: "Inventory: button under the trains",
     text: "Create train",
   },
-  "action.train.remove": {
-    where: "Inspector action on a train",
-    text: "Remove train",
-  },
   "action.train.place": {
     where: "Inspector action on a block that is no train's home",
     text: "Place train",
   },
-  "action.train.home": {
-    where: "Inspector action on a train, in edit mode",
-    text: "Move home",
-  },
   "action.train.home.prompt": {
-    where: "Inspector: prompt while a train's home waits for a pick",
-    text: (train: string) => `Click to set home`,
-  },
-  "action.train.relocate": {
-    where: "Inspector action on a train, in both modes",
-    text: "Relocate",
+    where: "Inspector: prompt while a train's home waits for a pick, from its field or its home ring",
+    text: (_train: string) => `Click to set home`,
   },
   "action.train.relocate.prompt": {
-    where: "Inspector: prompt while Put on another block waits for a pick",
-    text: (train: string) => `Click to relocate`,
+    where: "Inspector: prompt while Move waits for a pick of where a train stands",
+    text: (_train: string) => `Click to relocate`,
   },
   "action.train.relocate.driving": {
-    where: "Tooltip of Put on another block while it is disabled, in control mode",
+    where: "Tooltip of Move on a train while it is disabled, in control mode",
     text: "Train busy",
   },
   "action.train.send": {
@@ -467,7 +466,7 @@ export const entries = {
   },
   "action.train.send.prompt": {
     where: "Inspector: prompt while Send to block or marker waits for a pick",
-    text: (train: string) =>
+    text: (_train: string) =>
       `Click to send to block`,
   },
   "action.train.halt": {
@@ -546,10 +545,6 @@ export const entries = {
     where: "Inspector: prompt while New destination waits for a pick",
     text: "Click to add block",
   },
-  "action.destination.remove": {
-    where: "Inspector action on a destination",
-    text: "Remove destination",
-  },
   "field.destination.blocks": {
     where: "Inspector: label of a destination's blocks",
     text: "Blocks",
@@ -566,13 +561,45 @@ export const entries = {
     where: "Inspector: how a destination's block is reached",
     text: "Any direction",
   },
-  "way.marker_a": {
-    where: "Inspector: how a destination's block is reached",
-    text: "Looking at A",
+  "compass.n": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "North",
   },
-  "way.marker_b": {
-    where: "Inspector: how a destination's block is reached",
-    text: "Looking at B",
+  "compass.ne": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "Northeast",
+  },
+  "compass.e": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "East",
+  },
+  "compass.se": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "Southeast",
+  },
+  "compass.s": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "South",
+  },
+  "compass.sw": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "Southwest",
+  },
+  "compass.w": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "West",
+  },
+  "compass.nw": {
+    where: "Inspector: the heading a destination's block is reached with",
+    placeholder: true,
+    text: "Northwest",
   },
 
   // Strategies.
@@ -596,10 +623,6 @@ export const entries = {
   "action.strategy.add": {
     where: "Inventory: button under the strategies",
     text: "Create strategy",
-  },
-  "action.strategy.remove": {
-    where: "Inspector action on a strategy",
-    text: "Remove strategy",
   },
   "action.strategy.default.set": {
     where: "Inspector action on a strategy that is not the default",

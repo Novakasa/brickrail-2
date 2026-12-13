@@ -83,18 +83,22 @@ fn control_inputs_wait_for_control_mode() {
 }
 
 #[test]
-fn control_ends_only_while_every_train_stands() {
+fn control_that_ends_leaves_a_driving_train_where_its_committed_legs_end() {
     let f = straight();
     let mut session = open(f.layout);
     begin(&mut session, at(0));
     send(&mut session, at(0), f.train, f.b);
 
-    let outcome = session.handle(at(1), Input::EndControl);
-    assert_eq!(outcome.reply, Err(Rejection::TrainsMoving));
-    assert!(session.in_control());
+    let state = session.simulation().unwrap().state().clone();
+    let train = state.train(f.train).unwrap();
+    assert!(!train.is_standing());
+    let goal = train.plan_root();
+    assert_eq!(goal.block, f.b);
 
-    let outcome = session.handle(at(60), Input::EndControl);
+    let outcome = session.handle(at(1), Input::EndControl);
     assert_eq!(outcome.reply, Ok(Reply::Done));
+    assert!(outcome.persistent_changed);
+    assert_eq!(session.persistent().trains.get(&f.train), Some(&goal));
     // Edit mode has no control state: it is told what was recorded.
     let recorded = Update::Recorded(session.persistent().clone());
     assert!(outcome.updates.ends_with(&[Update::ControlEnded, recorded]));

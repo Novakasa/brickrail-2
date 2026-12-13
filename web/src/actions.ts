@@ -60,6 +60,11 @@ export type Action = {
    * with neither is offered in both.
    */
   mode?: "edit" | "control";
+  /**
+   * Whether it is one of the few every kind of subject has in its own way,
+   * such as moving and deleting: they sit together, apart from the rest.
+   */
+  common?: boolean;
   /** Whether a control for it shows as pressed. */
   pressed?: (ctx: ActionContext) => boolean;
   /** Why it cannot be had just now though it applies, or `null`. */
@@ -68,7 +73,7 @@ export type Action = {
 };
 
 /** The groups of the toolbar, in the order they sit in. */
-export const BAR_GROUPS = ["mode", "tool", "history", "layout"] as const;
+export const BAR_GROUPS = ["mode", "control", "tool", "history", "layout"] as const;
 export type BarGroup = (typeof BAR_GROUPS)[number];
 
 /** An action as a context offers it. */
@@ -240,13 +245,26 @@ const general: Action[] = [
     run: () => ({ mode: "edit" }),
   },
   {
-    // Control mode: the simulation moves the trains. It ends only once
-    // every train stands.
+    // Control mode: the simulation moves the trains.
     id: "mode.control",
     label: t("action.mode.control"),
     bar: "mode",
     pressed: ({ session }) => session.inControl,
     run: () => ({ mode: "control" }),
+  },
+  {
+    id: "strategies.start",
+    label: t("action.strategies.start"),
+    bar: "control",
+    mode: "control",
+    run: () => ({ control: "StartStrategies" }),
+  },
+  {
+    id: "strategies.pause",
+    label: t("action.strategies.pause"),
+    bar: "control",
+    mode: "control",
+    run: () => ({ control: "PauseStrategies" }),
   },
   tool("Select", t("tool.select"), "v"),
   tool("Pan", t("tool.pan"), "h"),
@@ -290,7 +308,8 @@ const general: Action[] = [
     // where it covers no track, are carried to another place.
     id: "track.move",
     mode: "edit",
-    label: t("action.track.move"),
+    common: true,
+    label: t("action.move"),
     shortcut: "m",
     run: (ctx) => {
       const wholeBlocks = new Set(blocks(ctx));
@@ -349,24 +368,12 @@ const general: Action[] = [
     },
   },
   {
-    // The train's home becomes another block, or the same one the other
-    // way round.
-    id: "train.home",
-    mode: "edit",
-    label: t("action.train.home"),
-    shortcut: "h",
-    run: (ctx) => {
-      const [id, data] = train(ctx) ?? [];
-      if (id === undefined || !data) return null;
-      return { pick: homePick(id, data, ctx.session) };
-    },
-  },
-  {
     // A train set elsewhere on the table: what is recorded of where it
     // stands is changed, and the layout is not.
     id: "train.relocate",
     mode: "edit",
-    label: t("action.train.relocate"),
+    common: true,
+    label: t("action.move"),
     shortcut: "m",
     run: (ctx) => {
       const [id] = train(ctx) ?? [];
@@ -419,7 +426,8 @@ const general: Action[] = [
     // A train moved by hand: the simulation is told where it stands now.
     id: "train.put",
     mode: "control",
-    label: t("action.train.relocate"),
+    common: true,
+    label: t("action.move"),
     shortcut: "m",
     disabled: (ctx) =>
       controlled(ctx)?.driving ? t("action.train.relocate.driving") : null,
@@ -481,14 +489,41 @@ const general: Action[] = [
 ];
 
 /**
+ * Deletes what the selection covers of one kind of subject. A selected
+ * subject has the one, called just that; a set of tracks has one for each
+ * kind it covers, named for what it takes away. The key takes the first:
+ * the tracks, and with them what lies on them.
+ */
+const removes: Action[] = Object.entries(descriptions).flatMap(
+  ([kind, { remove, removeLabel }]): Action[] =>
+    remove
+      ? [
+          {
+            id: `delete.${kind}`,
+            common: true,
+            label: (ctx) => {
+              const selection = ctx.interaction.selection();
+              const set = selection !== null && "Tracks" in selection;
+              return (set && removeLabel?.(ctx)) || t("action.delete");
+            },
+            shortcut: "Delete",
+            run: (ctx) => {
+              const command = remove(ctx);
+              return command && { command };
+            },
+          },
+        ]
+      : [],
+);
+
+/**
  * Every action there is: those of no one kind, then for each kind of
- * subject the one that creates it and the one that removes it.
+ * subject the one that deletes it and the one that creates it.
  */
 export const actions: Action[] = [
   ...general,
-  ...Object.values(descriptions).flatMap(({ create, remove }) =>
-    [create, remove].filter((action) => action !== undefined),
-  ),
+  ...removes,
+  ...Object.values(descriptions).flatMap(({ create }) => (create ? [create] : [])),
 ];
 
 /** The actions a context offers, each with what a control for it shows. */

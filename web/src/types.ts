@@ -141,6 +141,8 @@ export type LayoutView = {
      * line, one whose sensor stops at the last at its end.
      */
     symbol: Point[] | null;
+    /** The way a train points that stands in the block with each heading. */
+    headings: { aligned: Compass; against: Compass } | null;
   }[];
   markers: { track: TrackID; at: Point; color: string }[];
   /**
@@ -154,6 +156,9 @@ export type LayoutView = {
 };
 
 export type SwitchID = string;
+
+/** One of the eight ways a chord of a track can point. */
+export type Compass = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
 
 /**
  * Something of the layout the user can select and act on, named by its
@@ -248,7 +253,10 @@ export type ControlCommand =
   | { ClearDestination: { train: TrainID } }
   | { SetSwitch: { switch: SwitchID; position: TrackConnectionID } }
   | { StartStrategy: { train: TrainID } }
-  | { PauseStrategy: { train: TrainID } };
+  | { PauseStrategy: { train: TrainID } }
+  /** Start, or pause, the strategy of every train that follows one. */
+  | "StartStrategies"
+  | "PauseStrategies";
 
 /** Something that reaches the host's session from the UI. */
 export type Input =

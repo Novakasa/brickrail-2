@@ -32,7 +32,7 @@ Full rules: the `driftless:conventions` skill.
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-12 | Schedule and random strategies run with dwells, the random one drawing from its set of destinations, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
-| Session | active | 2026-12-08 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host. | [architecture](design/architecture.md) |
+| Session | active | 2026-12-13 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host, and ends control with trains driving. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
 | Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-12 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run can be built on random strategies over a destination per block, generated inputs wait for a soak failure. | [testing](design/testing.md) |
@@ -44,7 +44,7 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-12 | Edit and control mode have their tools and actions, the inspector edits a subject's fields, and the inventory lists trains, destinations and strategies with their marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-13 | Edit and control mode have their tools and actions, the inspector edits a subject's fields, and the inventory lists every kind of subject in folding sections with their marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-08 | Exposes the session opened from stored documents, the mirrors and the geometry, interaction and control view queries, with JSON across and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
@@ -101,7 +101,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | The session drives every train virtually; driver instructions for hubs leave it, and which trains a hub drives is set, with the BLE driver | Session |
 | 2026-12-08 | A host that slept long hands the session all that time at once; whether the host caps the catch-up is open | Session |
 | 2026-12-08 | A control command cannot be checked beforehand by a client, so a block another train holds is offered and then rejected | Web UI |
-| 2026-12-08 | Ending control needs every train standing, and the UI offers no way to stop them all at once | Web UI |
 | 2026-12-08 | Offer the test fixtures as ready-made layouts in the browser host's store, to try the UI on a built layout | Layout and persistent-state files |
 | 2026-12-08 | Unsaved changes, a save and a rename reach only the client that caused them; with several clients on one host the others need to hear of them | Host library and daemon |
 | 2026-12-08 | The layout menu asks for names and confirmations through the browser's own dialogs; whether it should have fields of its own is for the panels | Web UI |
@@ -136,3 +135,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-12 | Hovering a destination or strategy in a panel shows nothing on the canvas, as neither has a canvas handle; whether its blocks should show is open | Web UI |
 | 2026-12-12 | The fields and the per-kind descriptions in `web/src/subjects.ts` need no DOM and could be tested against the wasm core | Web UI |
 | 2026-12-12 | Rejections and store errors in words of their own; they show as the rejection's JSON or the decoder's message | Web UI |
+| 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | BLE driver |

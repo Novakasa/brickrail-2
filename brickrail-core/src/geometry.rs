@@ -241,6 +241,13 @@ pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> Stroke
 const TRACK_REACH: f32 = 0.25;
 
 /// A track's centre: the midpoint of its chord.
+/// The way a directed track points: along its chord, toward the end it
+/// heads for.
+fn chord(directed: DirectedTrackID) -> Vec2 {
+    SlotID::new(directed.track.cell, directed.to_cardinal()).position()
+        - track_centre(directed.track)
+}
+
 pub fn track_centre(track: TrackID) -> Vec2 {
     let (a, b) = track.slot_positions();
     (a + b) / 2.0
@@ -322,6 +329,45 @@ pub struct PortalView {
     pub rails: [[Point; 2]; 2],
 }
 
+/// One of the eight ways a chord of a track can point, north as +y.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Compass {
+    N,
+    NE,
+    E,
+    SE,
+    S,
+    SW,
+    W,
+    NW,
+}
+
+impl Compass {
+    /// The compass point nearest the way `direction` points.
+    pub fn of(direction: Vec2) -> Self {
+        const POINTS: [Compass; 8] = [
+            Compass::E,
+            Compass::NE,
+            Compass::N,
+            Compass::NW,
+            Compass::W,
+            Compass::SW,
+            Compass::S,
+            Compass::SE,
+        ];
+        let eighths = direction.y.atan2(direction.x) / core::f32::consts::FRAC_PI_4;
+        POINTS[(eighths.round() as i32).rem_euclid(8) as usize]
+    }
+}
+
+/// The two headings of a block as the user sees them: the way a train
+/// points that stands there with each.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Headings {
+    pub aligned: Compass,
+    pub against: Compass,
+}
+
 /// A block as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct BlockView {
@@ -343,6 +389,10 @@ pub struct BlockView {
     /// stops at the first track of the section has its sensor at the start
     /// of the line, one whose sensor stops at the last at its end.
     pub symbol: Option<Vec<Point>>,
+    /// The way a train points that stands in the block with each heading:
+    /// along the chord of the track its sensor stops on, out of the block.
+    /// `None` for a block without a section, which no valid layout has.
+    pub headings: Option<Headings>,
 }
 
 /// A marker as a renderer draws it, at its track's centre.
@@ -619,6 +669,12 @@ impl Layout {
                 symbol: self
                     .block_symbol(id)
                     .map(|line| line.into_iter().map(Point::from).collect()),
+                headings: data.section.first().zip(data.section.last()).map(
+                    |(first, last)| Headings {
+                        aligned: Compass::of(chord(*last)),
+                        against: Compass::of(chord(first.opposite())),
+                    },
+                ),
             })
             .collect();
         let markers = self
@@ -1036,6 +1092,9 @@ mod tests {
         assert_eq!(view.blocks.len(), 2);
         for block in &view.blocks {
             assert_eq!(block.rail.len(), block.tracks.len() - 1);
+            // Its section runs east: a train heading with it points east.
+            let headings = block.headings.unwrap();
+            assert_eq!((headings.aligned, headings.against), (Compass::E, Compass::W));
             for end in [block.id.track_a, block.id.track_b] {
                 assert!(view.markers.iter().any(|marker| marker.track == end
                     && marker.at == <[f32; 2]>::from(track_centre(end))));
@@ -1186,5 +1245,22 @@ mod tests {
         let portal =
             TrackConnectionID::new(toward(ew(0, 0), Cardinal::E), toward(ew(5, 5), Cardinal::W));
         assert_eq!(connection_shape(portal), None);
+    }
+}
+
+#[cfg(test)]
+mod compass_tests {
+    use super::*;
+
+    #[test]
+    fn a_direction_has_the_compass_point_nearest_it() {
+        assert_eq!(Compass::of(Vec2::new(0.0, 0.5)), Compass::N);
+        assert_eq!(Compass::of(Vec2::new(0.5, -0.5)), Compass::SE);
+        assert_eq!(Compass::of(Vec2::new(-0.5, 0.0)), Compass::W);
+        assert_eq!(Compass::of(Vec2::new(-0.5, -0.5)), Compass::SW);
+        // The chord of a bend runs diagonally.
+        let bend = TrackID::new(CellID::new(0, 0, 0), Orientation::NE);
+        let (a, b) = bend.slot_positions();
+        assert!(matches!(Compass::of(b - a), Compass::SE | Compass::NW));
     }
 }

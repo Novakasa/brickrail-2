@@ -994,6 +994,28 @@ fn a_train_without_a_strategy_of_its_own_follows_the_default() {
 }
 
 #[test]
+fn every_strategy_is_started_and_paused_at_once() {
+    let mut f = oval();
+    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let s = strategy(&mut f.layout, 1, schedule(vec![top], Duration::from_secs(1)));
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned(f.bottom));
+    let running = |h: &Harness| h.sim().strategy(f.train_1).is_some_and(|run| run.running);
+
+    // A train that follows no strategy is passed over.
+    h.command(ControlCommand::StartStrategies).unwrap();
+    assert!(!running(&h));
+
+    h.edit(&LayoutCommand::SetDefaultStrategy(Some(s))).unwrap();
+    h.command(ControlCommand::StartStrategies).unwrap();
+    assert!(running(&h));
+    assert_eq!(h.sim().plan(f.train_1).unwrap().source, Some(top));
+    h.command(ControlCommand::PauseStrategies).unwrap();
+    assert!(!running(&h));
+    h.check_invariants();
+}
+
+#[test]
 fn a_new_default_starts_afresh_for_the_trains_that_follow_it() {
     let mut f = oval_with_siding();
     let top = destination(&mut f.layout, 1, Destination::block(f.top));

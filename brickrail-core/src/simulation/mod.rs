@@ -65,6 +65,10 @@ pub enum ControlCommand {
     /// Stop the strategy the train follows from assigning destinations. The
     /// train's current plan is kept.
     PauseStrategy { train: TrainID },
+    /// Start the strategy of every placed train that follows one.
+    StartStrategies,
+    /// Pause the strategy of every placed train that follows one.
+    PauseStrategies,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,34 +315,33 @@ impl Simulation {
                 self.train(train)?;
                 self.followed_strategy(train)
                     .ok_or(CommandError::NoStrategy(train))?;
-                let run = self.strategy_state(train);
-                self.set_strategy_state(
-                    train,
-                    Some(StrategyState {
-                        running: true,
-                        ..run
-                    }),
-                    &mut out,
-                );
+                self.run_strategy(train, true, &mut out);
             }
             ControlCommand::PauseStrategy { train } => {
                 self.train(train)?;
                 self.followed_strategy(train)
                     .ok_or(CommandError::NoStrategy(train))?;
-                let run = self.strategy_state(train);
-                self.set_strategy_state(
-                    train,
-                    Some(StrategyState {
-                        running: false,
-                        ..run
-                    }),
-                    &mut out,
-                );
+                self.run_strategy(train, false, &mut out);
+            }
+            ControlCommand::StartStrategies | ControlCommand::PauseStrategies => {
+                let running = command == ControlCommand::StartStrategies;
+                let trains: Vec<TrainID> = self.state.trains.keys().copied().collect();
+                for train in trains {
+                    if self.followed_strategy(train).is_some() {
+                        self.run_strategy(train, running, &mut out);
+                    }
+                }
             }
         }
         self.strategies_step(now, &mut out);
         out.wake_at = self.next_due();
         Ok(out)
+    }
+
+    /// Starts or pauses the strategy a train follows.
+    fn run_strategy(&mut self, train: TrainID, running: bool, out: &mut Output) {
+        let run = self.strategy_state(train);
+        self.set_strategy_state(train, Some(StrategyState { running, ..run }), out);
     }
 
     /// Handles a marker hit from a train's driver.

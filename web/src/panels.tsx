@@ -196,7 +196,7 @@ function ReferenceField({
   const [problem, setProblem] = useState<Text | null>(null);
   const cleared = field.optional && field.value ? field.set(null) : null;
   return (
-    <>
+    <div className="row">
       {field.value ? (
         <Link
           subjects={[field.value]}
@@ -238,7 +238,7 @@ function ReferenceField({
         />
       )}
       {problem !== null && <span className="problem">{problem}</span>}
-    </>
+    </div>
   );
 }
 
@@ -328,36 +328,72 @@ function Marks({ subject, session }: { subject: Subject; session: Session }) {
   ));
 }
 
+/** The kinds the inventory lists, in the order of its sections. */
+const INVENTORY: SubjectKind[] = [
+  "Train",
+  "Destination",
+  "Strategy",
+  "Block",
+  "Marker",
+  "Switch",
+  "Connection",
+  "Track",
+];
+
 /**
- * The panel that lists subjects by kind, each row a panel handle with its
- * marks, and holds the actions that create one.
+ * The kinds made from nothing, by name: their sections start unfolded and
+ * hold the action that creates one. What is made of tracks is created from
+ * a selection, in the inspector.
+ */
+const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy"];
+
+/**
+ * The panel that lists subjects by kind, each kind a section that folds,
+ * each row a panel handle with its marks, and holds the actions that create
+ * one.
  */
 function Inventory({ session, interaction, offered }: Props & { offered: Offer[] }) {
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
+  // Blocks are few enough to start unfolded too; the rest of what the
+  // track is made of is many, and starts folded.
+  const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
   return (
     <aside id="inventory">
-      {Object.values(descriptions).map(({ plural, listed, create }) => {
+      {INVENTORY.map((kind) => {
+        const { plural, listed, create } = descriptions[kind];
         if (!listed) return null;
-        const offer = offered.find(({ action }) => action.id === create?.id);
+        const made = MADE_HERE.includes(kind);
+        const offer = made && offered.find(({ action }) => action.id === create?.id);
+        const subjects = listed(session);
+        const shut = folded[kind] ?? !(made || kind === "Block");
         return (
-          <section key={plural}>
-            <h3>{plural}</h3>
-            {listed(session).map((subject) => (
-              <div
-                key={JSON.stringify(subject)}
-                className="row"
-                aria-current={selected !== null && same(selected, subject)}
+          <section key={kind}>
+            <h3>
+              <button
+                className="fold"
+                aria-expanded={!shut}
+                onClick={() => setFolded({ ...folded, [kind]: !shut })}
               >
-                <Link
-                  subjects={[subject]}
-                  label={titleOf(subject, session)}
-                  interaction={interaction}
-                />
-                <Marks subject={subject} session={session} />
-              </div>
-            ))}
-            {offer && (
+                {shut ? "▸" : "▾"} {plural} <span className="count">{subjects.length}</span>
+              </button>
+            </h3>
+            {!shut &&
+              subjects.map((subject) => (
+                <div
+                  key={JSON.stringify(subject)}
+                  className="row"
+                  aria-current={selected !== null && same(selected, subject)}
+                >
+                  <Link
+                    subjects={[subject]}
+                    label={titleOf(subject, session)}
+                    interaction={interaction}
+                  />
+                  <Marks subject={subject} session={session} />
+                </div>
+              ))}
+            {!shut && offer && (
               <ActionButton offer={offer} session={session} interaction={interaction} />
             )}
           </section>
@@ -371,8 +407,8 @@ function Inventory({ session, interaction, offered }: Props & { offered: Offer[]
 const TRACKS_LISTED = 4;
 
 /**
- * The panel that shows the selection: what it is, the fields of the selected
- * subject, the actions its context offers, and the related subjects as
+ * The panel that shows the selection: what it is, the actions its context
+ * offers, the fields of the selected subject, and the related subjects as
  * panel handles.
  */
 function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) {
@@ -410,6 +446,14 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
           .controlView()
           ?.trains.find(({ id }) => id === (selection.Subject as { Train: number }).Train)
       : undefined;
+  const button = (offer: Offer) => (
+    <ActionButton
+      key={offer.action.id}
+      offer={offer}
+      session={session}
+      interaction={interaction}
+    />
+  );
   return (
     <aside id="inspector">
       <h2>
@@ -420,25 +464,25 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
       {"Tracks" in selection && also.length > 0 && (
         <p className="covers">{t("inspector.covers", also)}</p>
       )}
-      {"Subject" in selection && (
-        <Fields subject={selection.Subject} session={session} interaction={interaction} />
-      )}
       {prompt ? (
         <div className="prompt">
           <p>{prompt}</p>
           <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
         </div>
       ) : (
-        <div className="actions">
-          {shown.map((offer) => (
-            <ActionButton
-              key={offer.action.id}
-              offer={offer}
-              session={session}
-              interaction={interaction}
-            />
-          ))}
-        </div>
+        shown.length > 0 && (
+          <>
+            <div className="common">
+              {shown.filter(({ action }) => action.common).map(button)}
+            </div>
+            <div className="actions">
+              {shown.filter(({ action }) => !action.common).map(button)}
+            </div>
+          </>
+        )
+      )}
+      {"Subject" in selection && (
+        <Fields subject={selection.Subject} session={session} interaction={interaction} />
       )}
       {context.related.length > 0 && (
         <>
@@ -590,11 +634,7 @@ function Panels({ session, interaction }: Props) {
   };
   const offered = offers(ctx);
   // The actions that create a subject the inventory lists sit there.
-  const inInventory = new Set(
-    Object.values(descriptions).flatMap(({ listed, create }) =>
-      listed && create ? [create.id] : [],
-    ),
-  );
+  const inInventory = new Set(MADE_HERE.map((kind) => descriptions[kind].create?.id));
   return (
     <>
       <div id="toolbar">

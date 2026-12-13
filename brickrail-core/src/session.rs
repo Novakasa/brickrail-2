@@ -31,7 +31,8 @@ pub enum Input {
     Control(ControlCommand),
     /// Enter control mode on the layout as it stands.
     BeginControl,
-    /// Leave control mode. Every train must stand.
+    /// Leave control mode. A train that drives comes to stand where its
+    /// committed legs end.
     EndControl,
     /// Record that a train stands in a block, as the user says it does on
     /// the table: a change to persistent state alone. Valid in edit mode;
@@ -87,8 +88,6 @@ pub enum Rejection {
     AlreadyInControl,
     /// The input is valid in edit mode only.
     InControl,
-    /// Control mode ends only while every train stands.
-    TrainsMoving,
 }
 
 /// What one input produced.
@@ -367,13 +366,18 @@ impl Session {
                 Ok(Reply::Done)
             }
             Input::EndControl => {
-                let control = self.control.as_ref().ok_or(Rejection::NotInControl)?;
-                let state = control.simulation.state();
-                if !state.trains.values().all(|train| train.is_standing()) {
-                    return Err(Rejection::TrainsMoving);
+                if self.control.is_none() {
+                    return Err(Rejection::NotInControl);
                 }
                 self.record();
-                self.control = None;
+                // Every train is driven virtually, so one that drives is
+                // taken to have driven on: it stands where its committed
+                // legs end, in a block it holds.
+                if let Some(control) = self.control.take() {
+                    for (&train, state) in &control.simulation.state().trains {
+                        self.persistent.trains.insert(train, state.plan_root());
+                    }
+                }
                 collected.updates.push(Update::ControlEnded);
                 collected
                     .updates

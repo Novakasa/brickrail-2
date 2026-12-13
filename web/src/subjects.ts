@@ -5,6 +5,7 @@ import { given, NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
   BlockDirection,
   BlockID,
+  Compass,
   Destination,
   DestinationID,
   DirectedBlockID,
@@ -68,8 +69,8 @@ export type Row = {
 
 /**
  * A kind of subject as the UI describes it, once, for every panel to read:
- * what it is called, its fields, its marks, and the actions that create and
- * remove it.
+ * what it is called, its fields, its marks, the action that creates it and
+ * what removing it is.
  */
 export type Description = {
   /** What the kind is called, and several of it. */
@@ -83,7 +84,16 @@ export type Description = {
   /** The subjects of the kind, where the inventory lists it. */
   listed?(session: Session): Subject[];
   create?: Action;
-  remove?: Action;
+  /**
+   * The command that removes what the selection covers of the kind, or
+   * `null` where it covers none.
+   */
+  remove?(ctx: ActionContext): LayoutCommand | null;
+  /**
+   * What removing is called on a set of tracks, which may cover several
+   * kinds and takes each away on its own. A lone subject is just deleted.
+   */
+  removeLabel?(ctx: ActionContext): Text;
 };
 
 const covered = <T>(ctx: ActionContext, pick: (subject: Subject) => T | null) =>
@@ -230,12 +240,34 @@ const MARKER_COLOURS: { value: string; label: Text }[] = [
   { value: "Black", label: t("colour.black") },
 ];
 
-/** How a destination's block is reached, as a choice has it. */
-const WAYS: { value: string; label: Text }[] = [
-  { value: "Any", label: t("way.any") },
-  { value: "Against", label: t("way.marker_a") },
-  { value: "Aligned", label: t("way.marker_b") },
-];
+const COMPASS: Record<Compass, Text> = {
+  N: t("compass.n"),
+  NE: t("compass.ne"),
+  E: t("compass.e"),
+  SE: t("compass.se"),
+  S: t("compass.s"),
+  SW: t("compass.sw"),
+  W: t("compass.w"),
+  NW: t("compass.nw"),
+};
+
+/**
+ * How a destination's block is reached, as a choice has it: any way round,
+ * or with one of the block's two headings, each named by the way a train
+ * standing there with it points.
+ */
+function ways(block: BlockID, session: Session): { value: string; label: Text }[] {
+  const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
+  return [
+    { value: "Any", label: t("way.any") },
+    ...(headings
+      ? [
+          { value: "Against", label: COMPASS[headings.against] },
+          { value: "Aligned", label: COMPASS[headings.aligned] },
+        ]
+      : []),
+  ];
+}
 
 const seconds = ({ secs, nanos }: Duration) => String(secs + nanos / 1e9);
 function duration(value: string): Duration | null {
@@ -348,7 +380,7 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
             kind: "choice",
             label: NO_TEXT,
             value: heading ?? "Any",
-            options: WAYS,
+            options: ways(block, session),
             set: (way) =>
               set({ ...data.blocks, [block]: way === "Any" ? null : (way as BlockDirection) }),
           },
@@ -462,15 +494,11 @@ export const descriptions: Record<SubjectKind, Description> = {
     plural: t("kind.tracks"),
     title: (subject) =>
       "Track" in subject ? t("title.track", subject.Track) : NO_TEXT,
-    remove: {
-      id: "track.delete",
-      mode: "edit",
-      label: (ctx) => t("action.track.delete", tracks(ctx).length),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const removed = tracks(ctx);
-        return removed.length ? { command: { RemoveTracks: removed } } : null;
-      },
+    listed: (session) => session.view().tracks.map(({ id }) => ({ Track: id })),
+    removeLabel: (ctx) => t("action.track.delete", tracks(ctx).length),
+    remove: (ctx) => {
+      const removed = tracks(ctx);
+      return removed.length ? { RemoveTracks: removed } : null;
     },
   },
   Block: {
@@ -496,17 +524,13 @@ export const descriptions: Record<SubjectKind, Description> = {
             }
           : null,
     },
-    remove: {
-      id: "block.remove",
-      mode: "edit",
-      label: (ctx) => t("action.block.remove", blocks(ctx).length),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const removed = blocks(ctx);
-        return removed.length
-          ? { command: batch(removed.map((block) => ({ RemoveBlock: block }))) }
-          : null;
-      },
+    listed: (session) => session.view().blocks.map(({ id }) => ({ Block: id })),
+    removeLabel: (ctx) => t("action.block.remove", blocks(ctx).length),
+    remove: (ctx) => {
+      const removed = blocks(ctx);
+      return removed.length
+        ? batch(removed.map((block) => ({ RemoveBlock: block })))
+        : null;
     },
   },
   Marker: {
@@ -529,17 +553,14 @@ export const descriptions: Record<SubjectKind, Description> = {
         return { command: setMarker(track, "None"), select: selectCreated("Marker") };
       },
     },
-    remove: {
-      id: "marker.remove",
-      mode: "edit",
-      label: (ctx) => t("action.marker.remove", markers(ctx).length),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const removed = markers(ctx);
-        return removed.length
-          ? { command: batch(removed.map((track) => setMarker(track, null))) }
-          : null;
-      },
+    listed: (session) =>
+      Object.keys(session.definitions().markers).map((track) => ({ Marker: track })),
+    removeLabel: (ctx) => t("action.marker.remove", markers(ctx).length),
+    remove: (ctx) => {
+      const removed = markers(ctx);
+      return removed.length
+        ? batch(removed.map((track) => setMarker(track, null)))
+        : null;
     },
   },
   Connection: {
@@ -577,17 +598,13 @@ export const descriptions: Record<SubjectKind, Description> = {
         };
       },
     },
-    remove: {
-      id: "portal.remove",
-      mode: "edit",
-      label: t("action.portal.remove"),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const removed = portals(ctx);
-        return removed.length
-          ? { command: batch(removed.map((portal) => ({ RemoveConnection: portal }))) }
-          : null;
-      },
+    listed: (session) =>
+      session.view().portals.map(({ id }) => ({ Connection: id })),
+    remove: (ctx) => {
+      const removed = portals(ctx);
+      return removed.length
+        ? batch(removed.map((portal) => ({ RemoveConnection: portal })))
+        : null;
     },
   },
   Switch: {
@@ -595,6 +612,10 @@ export const descriptions: Record<SubjectKind, Description> = {
     plural: t("kind.switches"),
     title: (subject) =>
       "Switch" in subject ? t("title.switch", subject.Switch) : NO_TEXT,
+    listed: (session) =>
+      session
+        .view()
+        .handles.flatMap(({ handle }) => ("Switch" in handle ? [handle] : [])),
   },
   OpenEnd: {
     name: t("kind.open_end"),
@@ -631,14 +652,9 @@ export const descriptions: Record<SubjectKind, Description> = {
         };
       },
     },
-    remove: {
-      id: "train.remove",
-      label: t("action.train.remove"),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const [id] = train(ctx) ?? [];
-        return id === undefined ? null : { command: setTrain(id, null) };
-      },
+    remove: (ctx) => {
+      const [id] = train(ctx) ?? [];
+      return id === undefined ? null : setTrain(id, null);
     },
   },
   Destination: {
@@ -672,16 +688,11 @@ export const descriptions: Record<SubjectKind, Description> = {
         };
       },
     },
-    remove: {
-      id: "destination.remove",
-      label: t("action.destination.remove"),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const id = only(ctx, (subject) =>
-          "Destination" in subject ? subject.Destination : null,
-        );
-        return id === null ? null : { command: setDestination(id, null) };
-      },
+    remove: (ctx) => {
+      const id = only(ctx, (subject) =>
+        "Destination" in subject ? subject.Destination : null,
+      );
+      return id === null ? null : setDestination(id, null);
     },
   },
   Strategy: {
@@ -718,16 +729,11 @@ export const descriptions: Record<SubjectKind, Description> = {
         };
       },
     },
-    remove: {
-      id: "strategy.remove",
-      label: t("action.strategy.remove"),
-      shortcut: "Delete",
-      run: (ctx) => {
-        const id = only(ctx, (subject) =>
-          "Strategy" in subject ? subject.Strategy : null,
-        );
-        return id === null ? null : { command: setStrategy(id, null) };
-      },
+    remove: (ctx) => {
+      const id = only(ctx, (subject) =>
+        "Strategy" in subject ? subject.Strategy : null,
+      );
+      return id === null ? null : setStrategy(id, null);
     },
   },
 };

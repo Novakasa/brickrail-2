@@ -78,8 +78,10 @@ before any change is applied, and takes each accepted change as an input.
 Which changes it takes, and how an edit flows in control mode, are in the
 [editing design](editing.md).
 
-Control mode begins and ends by command, and ends only while every train
-stands, so persistent state says where each train is when it ends.
+Control mode begins and ends by command. It ends only while every train a
+hub drives stands. A train driven virtually may be driving: it is recorded
+as standing where its committed legs end, a block it holds. So persistent
+state says where each train is when control ends.
 
 In edit mode the user can say where a train stands on the table: the train is
 **relocated**, a change to persistent state alone that leaves the layout as it
