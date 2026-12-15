@@ -27,7 +27,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-15 | The layout holds blocks with a passthrough-only flag per heading, trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-15 | The layout holds blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-12 | The layout view, handle shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-15 | Footprint locking and commits are built, and a move through passthrough-only blocks is committed whole; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
@@ -135,6 +135,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | BLE driver |
 | 2026-12-13 | Standing conditions that resolve by themselves, derived from simulation state and shown in the notice box as a concept of their own beside notices | Web UI |
 | 2026-12-13 | A failed strategy stays failed when it or the layout is edited so that it could run again; whether such an edit should restart it is open | Plans, destinations, strategies |
-| 2026-12-15 | Build the non-reversible block flag: layout field, validity and the leg graph | Layout model and layout commands |
 | 2026-12-15 | A block's passthrough speed has no field in the web UI yet | Web UI |
 | 2026-12-15 | A commit sets a switch that an earlier committed leg of the same train may yet come to from its branching side, where a loop leads back to it; whether to keep such legs apart is open | Locking and planner |

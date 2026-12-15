@@ -60,6 +60,8 @@ export type BlockData = {
   against: DirectedBlockConfig;
   /** The headings a train never waits in the block with. */
   passthrough_only: BlockDirection[];
+  /** No train reverses in the block. */
+  non_reversible: boolean;
 };
 
 /** A way through a block: with its section or against it. */

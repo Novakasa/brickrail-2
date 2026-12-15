@@ -217,6 +217,7 @@ fn block_data(section: Vec<DirectedTrackID>, draws: &mut Draws) -> BlockData {
             .into_iter()
             .filter(|_| draws.one_in(4))
             .collect(),
+        non_reversible: draws.one_in(4),
     }
 }
 

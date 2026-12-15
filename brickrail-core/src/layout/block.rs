@@ -28,6 +28,9 @@ pub struct BlockData {
     /// it would travel facing forward.
     #[serde(default)]
     pub passthrough_only: BTreeSet<BlockDirection>,
+    /// No train reverses in the block.
+    #[serde(default)]
+    pub non_reversible: bool,
 }
 
 fn name_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
@@ -51,6 +54,7 @@ impl BlockData {
                     .iter()
                     .map(BlockDirection::opposite)
                     .collect(),
+                non_reversible: self.non_reversible,
                 name: self.name,
             },
             _ => self,

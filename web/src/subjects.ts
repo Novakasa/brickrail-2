@@ -34,6 +34,7 @@ import type {
  */
 export type Field = { label: Text } & (
   | { kind: "text"; value: string; set(value: string): LayoutCommand | null }
+  | { kind: "toggle"; value: boolean; set(value: boolean): LayoutCommand | null }
   | {
       kind: "choice";
       value: string;
@@ -271,6 +272,7 @@ const addBlock = (section: DirectedTrackID[], session: Session): LayoutCommand =
     aligned: { passthrough_speed: null },
     against: { passthrough_speed: null },
     passthrough_only: [],
+    non_reversible: false,
   },
 });
 
@@ -427,6 +429,7 @@ function ways(block: BlockID, session: Session): { value: string; label: Text }[
  * Which way round a train may wait in a block: either, one of the block's
  * two headings, each named by the way a train standing there with it
  * points, or neither. The block is passthrough-only for the other headings.
+ * And whether a train may reverse in it.
  */
 function blockFields(block: BlockID, session: Session): Field[] {
   const data = session.definitions().blocks[block];
@@ -471,6 +474,14 @@ function blockFields(block: BlockID, session: Session): Field[] {
                 ? ["Aligned"]
                 : ["Aligned", "Against"],
         ),
+    },
+    {
+      kind: "toggle",
+      label: t("field.block.reversing"),
+      value: !data.non_reversible,
+      set: (allowed) => ({
+        SetBlock: { block, data: { ...data, non_reversible: !allowed } },
+      }),
     },
   ];
 }

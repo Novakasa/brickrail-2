@@ -9,7 +9,8 @@ use crate::primitives::{Facing, LogicalTrackID, TrackConnectionID};
 /// Two kinds of edges:
 /// - **Connection edges** preserve facing: four per physical connection.
 /// - **Flip edges** at a block's endpoint tracks join a logical track to its
-///   reversed variant: two per block. Reversal happens only inside blocks.
+///   reversed variant: two per block. Reversal happens only inside blocks,
+///   and a non-reversible block has none.
 pub type LogicalGraph = DiGraphMap<LogicalTrackID, ()>;
 
 /// Builds the logical graph from the connections and the blocks.
@@ -40,6 +41,9 @@ pub fn build_logical_graph<'a>(
     //   at t0: (t0.opposite(), Forward) ↔ its reversed variant
     //     — connects (Against, Forward) enter to (Aligned, Backward) enter
     for data in blocks {
+        if data.non_reversible {
+            continue;
+        }
         let (Some(t0), Some(tn)) = (data.section.first(), data.section.last()) else {
             continue;
         };

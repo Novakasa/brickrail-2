@@ -191,6 +191,21 @@ function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choi
   );
 }
 
+function ToggleField({ field, ...props }: Props & { field: Field & { kind: "toggle" } }) {
+  const [problem, setProblem] = useState<Text | null>(null);
+  return (
+    <>
+      <input
+        type="checkbox"
+        checked={field.value}
+        aria-label={field.label}
+        onChange={(event) => setProblem(commit(props, field.set(event.target.checked)))}
+      />
+      {problem !== null && <span className="problem">{problem}</span>}
+    </>
+  );
+}
+
 /**
  * A reference to another subject: a panel handle for the subject it names,
  * or for the one that stands in while it names nothing, with the ways to
@@ -310,6 +325,8 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
       return <TextField key={field.value} field={field} {...props} />;
     case "choice":
       return <ChoiceField field={field} {...props} />;
+    case "toggle":
+      return <ToggleField field={field} {...props} />;
     case "reference":
       return <ReferenceField field={field} {...props} />;
     case "list":

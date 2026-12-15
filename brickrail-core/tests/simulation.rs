@@ -1410,3 +1410,25 @@ fn a_train_is_not_relocated_into_a_block_that_is_passthrough_only_for_its_headin
     assert_eq!(h.standing_in(f.train), Some(against_forward(m)));
     h.check_invariants();
 }
+
+#[test]
+fn a_destination_that_takes_a_reversal_in_a_non_reversible_block_is_unreachable() {
+    let mut f = straight_two_blocks();
+    f.layout.blocks.get_mut(&f.b).unwrap().non_reversible = true;
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+    relocate(&mut h, f.train, aligned_backward(f.a)).unwrap();
+
+    // The train backs east into `b` and would have to turn round there to
+    // stand in it heading west.
+    let result = h.command(ControlCommand::SetDestination {
+        train: f.train,
+        destination: Destination::headed(against(f.b)),
+    });
+    assert_eq!(result, Err(CommandError::Unreachable));
+    // It still reaches the block as it comes.
+    go_to(&mut h, f.train, Destination::block(f.b));
+    assert!(run_until_standing(&mut h, f.train));
+    assert_eq!(h.standing_in(f.train), Some(aligned_backward(f.b)));
+    h.check_invariants();
+}

@@ -158,7 +158,7 @@ whose command the editor would reject is not committed and shows the
 rejection as its reason.
 
 A field has a kind, which decides the control it shows as: a text, a choice,
-a reference to another subject, a list whose rows are fields. A reference
+a toggle, a reference to another subject, a list whose rows are fields. A reference
 shows as a panel handle for the subject it names, and can be set by a pick
 request where that subject has canvas handles.
 

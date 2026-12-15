@@ -59,10 +59,7 @@ that stops in the block has the driver override it (see Marker Speed). This
 models speed adjustments for track features, such as slowing for curves or
 climbing a ramp fast in one direction and descending slow in the other.
 
-A block that is **non-reversible** in a direction is one a train travelling
-that way cannot reverse in.
-
-### Passthrough-Only Blocks
+### Passthrough-Only and Non-Reversible Blocks
 
 A block is **passthrough-only** for a [heading](#trains) when a train with
 that heading never waits in it: the train enters only with its way out
@@ -71,10 +68,12 @@ time. The flag is set per heading because a train standing in a block is
 told from another only by which way round it stands; which way it came in
 leaves nothing behind.
 
-Passthrough-only and non-reversible are independent. A train may reverse in
-a block that is passthrough-only for its heading: it keeps its heading
-through the reversal and leaves again at once. A ramp is passthrough-only
-for both headings and non-reversible in both directions.
+A **non-reversible** block is one no train reverses in.
+
+The two are independent. A train may reverse in a block that is
+passthrough-only for its heading: it keeps its heading through the reversal
+and leaves again at once. A ramp is passthrough-only for both headings and
+non-reversible.
 
 ### Train-Block Position States
 

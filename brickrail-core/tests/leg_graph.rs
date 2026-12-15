@@ -251,3 +251,23 @@ fn a_reversal_does_not_let_a_train_wait_in_a_passthrough_only_block() {
     assert!(ends.contains(&vec![aligned_forward(m), m_reversed, a_reversed]));
     assert!(ends.iter().all(|blocks| blocks.last().unwrap().block != m));
 }
+
+#[test]
+fn no_leg_reverses_in_a_non_reversible_block() {
+    let mut f = straight_two_blocks();
+    let reversals = |layout: &brickrail_core::layout::Layout, block: BlockID| {
+        LegGraph::build(layout)
+            .legs()
+            .filter(|(_, leg)| leg.is_reversal() && leg.start_block.block_id == block)
+            .count()
+    };
+    assert_eq!(
+        (reversals(&f.layout, f.a), reversals(&f.layout, f.b)),
+        (4, 4)
+    );
+    f.layout.blocks.get_mut(&f.b).unwrap().non_reversible = true;
+    assert_eq!(
+        (reversals(&f.layout, f.a), reversals(&f.layout, f.b)),
+        (4, 0)
+    );
+}

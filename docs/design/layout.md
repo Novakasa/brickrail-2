@@ -105,9 +105,9 @@ It is built from the connection graph and the blocks by two rules:
   tracks, a logical track is joined both ways to its reversed variant, the
   opposite directed track with the opposite facing. A train therefore changes
   travel direction only by stopping in a block and leaving the way it came,
-  and doing so flips its facing. A block that is
-  [non-reversible](train-simulation.md#per-direction-configuration) in a
-  travel direction has no join out of the logical tracks of that direction.
+  and doing so flips its facing. A
+  [non-reversible](train-simulation.md#passthrough-only-and-non-reversible-blocks)
+  block has no such join.
 
 The logical graph depends only on the layout's tracks, connections and blocks,
 and changes only when they do.

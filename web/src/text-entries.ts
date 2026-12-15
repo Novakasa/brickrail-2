@@ -384,6 +384,10 @@ export const entries = {
     where: "Inspector: a block's waiting field, no train waits in the block",
     text: "Never",
   },
+  "field.block.reversing": {
+    where: "Inspector: label of a block's checkbox for whether a train may reverse in it",
+    text: "Reversing allowed",
+  },
   "action.block.remove": {
     where: "Inspector action on a selection of tracks that covers blocks",
     text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),
