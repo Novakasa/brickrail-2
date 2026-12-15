@@ -30,7 +30,7 @@ Full rules: the `driftless:conventions` skill.
 | Layout model and layout commands | active | 2026-12-15 | The layout holds blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-12 | The layout view, handle shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
-| Locking and planner | active | 2026-12-15 | Footprint locking and commits are built, and a move through passthrough-only blocks is committed whole; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
+| Locking and planner | active | 2026-12-16 | A pass runs the joint search of the planner design, without a bound, and commits each ready train's first move from its solution; a reversal costs one track of travel and a penalty of nine. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-13 | Schedule and random strategies run with dwells, pass over destinations a train cannot reach and fail with a notice when none is left, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-13 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host, and ends control with trains driving. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
@@ -121,7 +121,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-10 | A fixed price per train for staying unserved, so the joint search stops at a cost bound in place of exhausting | Locking and planner |
 | 2026-12-10 | Whether an unserved train raises a notice, and whether waiting on an occupied destination differs from having no joint solution | Locking and planner |
 | 2026-12-10 | Strategies publishing an upcoming destination into the plan, so the planner sees that an arrived train will leave | Plans, destinations, strategies |
-| 2026-12-10 | Count the reachable position combinations on the fixtures to size the joint search | Locking and planner |
 | 2026-12-10 | A per-train weight for trains held up repeatedly, if the soak run shows one train always yielding | Locking and planner |
 | 2026-12-10 | A train left standing in a passthrough-only block, by hand or by a lost connection, needs an answer, perhaps a notice | Simulation (leg queue, position, state events) |
 | 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
@@ -137,3 +136,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-13 | A failed strategy stays failed when it or the layout is edited so that it could run again; whether such an edit should restart it is open | Plans, destinations, strategies |
 | 2026-12-15 | A block's passthrough speed has no field in the web UI yet | Web UI |
 | 2026-12-15 | A commit sets a switch that an earlier committed leg of the same train may yet come to from its branching side, where a loop leads back to it; whether to keep such legs apart is open | Locking and planner |
+| 2026-12-16 | The joint search takes at most 20 states on the fixtures; four trains sent to one block on a 16-block ring take 29,000 states and half a second | Locking and planner |
+| 2026-12-16 | A pass runs on every input while an unserved train stands ready, so a search that exhausts is repeated at every marker hit | Locking and planner |
+| 2026-12-16 | Two random strategies can draw destinations that no pass serves, together or one at a time, and both trains then stand for good | Plans, destinations, strategies |

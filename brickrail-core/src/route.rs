@@ -28,8 +28,9 @@ pub struct RouteLeg {
     pub target_block: RouteLegBlock,
     /// All markers along the sensor trajectory, in travel order.
     pub markers: Vec<RouteLegMarker>,
-    /// Planning cost: the number of logical tracks on the sensor trajectory,
-    /// or [`REVERSAL_COST`] for a reversal leg.
+    /// Travel cost, the planner's stand-in for how long the leg takes to
+    /// drive: the number of logical tracks on the sensor trajectory, or
+    /// [`REVERSAL_TRAVEL_COST`] for a reversal leg.
     pub cost: u32,
 }
 
@@ -61,9 +62,10 @@ pub struct RouteLegMarker {
     pub position: f32,
 }
 
-/// The planning cost of a reversal leg. A train reverses by stopping and
-/// restarting, so a reversal is worth this many tracks of driving.
-pub const REVERSAL_COST: u32 = 10;
+/// The travel cost of a reversal leg: turning around takes about as long as
+/// driving this many tracks. What a train would rather do than reverse is
+/// the planner's penalty, charged apart from this.
+pub const REVERSAL_TRAVEL_COST: u32 = 1;
 
 /// Why a path could not be turned into legs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +224,7 @@ impl RouteLeg {
             },
             markers,
             cost: if is_reversal {
-                REVERSAL_COST
+                REVERSAL_TRAVEL_COST
             } else {
                 sensor_trajectory.len() as u32
             },

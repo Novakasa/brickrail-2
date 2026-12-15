@@ -505,36 +505,109 @@ fn a_held_block_makes_the_planner_take_the_alternative() {
 }
 
 #[test]
-fn a_fully_held_route_commits_nothing_until_it_frees() {
+fn trains_that_cannot_arrive_are_unserved_and_stay() {
     let f = oval_with_siding();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_2, aligned(f.bottom));
     place(&mut h, f.train_1, against(f.top));
 
-    // Train 1 wants the bottom block, which train 2 holds: nothing to commit.
+    // Train 1 wants the bottom block, where train 2 stands with nowhere to
+    // go: train 1 is unserved and nothing is committed.
     go_to(&mut h, f.train_1, Destination::block(f.bottom));
     assert!(h.train(f.train_1).is_standing());
     assert!(h.sim().plan(f.train_1).is_some());
     h.run_until(DT, 50, |_| false);
     assert!(h.train(f.train_1).is_standing());
+    h.check_invariants();
 
-    // Train 2 wants the top block, which train 1 holds: a head-to-head on a
-    // loop, and both stay put.
-    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
-    assert!(h.train(f.train_2).is_standing());
+    // Train 2 wants the siding, round by the top block. Neither train can
+    // arrive: whichever goes first, the other is left in its way. Both are
+    // unserved and stay.
+    go_to(&mut h, f.train_2, Destination::block(f.siding));
     h.run_until(DT, 50, |_| false);
     assert!(h.train(f.train_1).is_standing());
     assert!(h.train(f.train_2).is_standing());
     h.check_invariants();
 
-    // Send train 1 to the free siding instead. Once it has fully entered,
-    // the top block is released and train 2 commits on the spot.
-    go_to(&mut h, f.train_1, Destination::block(f.siding));
-    assert!(!h.train(f.train_1).is_standing());
+    // Sent to the top block instead, train 2 can arrive once train 1 has
+    // left it, and train 1 has the bottom block to go to.
+    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
+    assert!(run_until_standing(&mut h, f.train_2));
+    assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
+    h.check_invariants();
+}
+
+#[test]
+fn a_train_moves_aside_where_that_lets_another_arrive() {
+    let f = oval_with_siding();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_2, aligned(f.bottom));
+    place(&mut h, f.train_1, against(f.top));
+
+    // Each train wants the block the other stands in. Both cannot arrive:
+    // train 1 would have to come round by the top block again. Train 2 can,
+    // once train 1 has made way into the siding.
+    go_to(&mut h, f.train_1, Destination::block(f.bottom));
+    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
+    let TrainState::Driving { front, .. } = h.train(f.train_1) else {
+        panic!("train 1 should be driving");
+    };
+    assert_eq!(front.target_block.block_id, f.siding);
+    // Train 2's move waits on train 1's, which is still to be driven.
     assert!(h.train(f.train_2).is_standing());
-    assert!(run_until_standing(&mut h, f.train_1));
+    h.check_invariants();
+
+    assert!(h.run_until(DT, 10_000, |h| h.train(f.train_1).is_standing()));
     assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
     assert!(!h.train(f.train_2).is_standing());
+    assert!(run_until_standing(&mut h, f.train_2));
+    assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
+
+    // Train 1 is unserved and keeps its plan where it stands.
+    h.run_until(DT, 50, |_| false);
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
+    assert!(h.sim().plan(f.train_1).is_some());
+    h.check_invariants();
+}
+
+#[test]
+fn an_unserved_train_stays_where_moving_lets_no_train_arrive() {
+    let f = oval_with_siding();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_2, aligned(f.bottom));
+    place(&mut h, f.train_1, against(f.top));
+
+    // Both want the siding. Train 1 is nearer and arrives; train 2 would
+    // only come closer by moving up into the top block, which serves no
+    // train, so it stays.
+    go_to(&mut h, f.train_1, Destination::block(f.siding));
+    go_to(&mut h, f.train_2, Destination::block(f.siding));
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
+    h.run_until(DT, 200, |_| false);
+    assert_eq!(h.standing_in(f.train_2), Some(aligned_forward(f.bottom)));
+    assert!(h.sim().plan(f.train_2).is_some());
+    h.check_invariants();
+}
+
+#[test]
+fn two_trains_arrive_one_after_the_other_through_a_block_both_need() {
+    let f = oval_with_siding();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_2, aligned(f.siding));
+    place(&mut h, f.train_1, against(f.top));
+
+    // Train 2 is given its destination first and waits for the top block;
+    // train 1's destination makes a solution in which train 1 goes first.
+    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
+    assert!(h.train(f.train_2).is_standing());
+    go_to(&mut h, f.train_1, Destination::block(f.bottom));
+    assert!(!h.train(f.train_1).is_standing());
+    assert!(h.train(f.train_2).is_standing());
+    h.check_invariants();
+
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.bottom)));
     assert!(run_until_standing(&mut h, f.train_2));
     assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
     h.check_invariants();
@@ -775,14 +848,16 @@ fn random_strategies_on_two_trains_keep_every_invariant() {
         h.step(DT);
         h.check_invariants();
     }
-    // Two trains with fixed destinations on a loop can end up head to head,
-    // so only some progress is required here; deadlock handling is open.
+    // Each strategy draws without regard to the other train, so the two can
+    // come to hold destinations that no pass can serve together or apart,
+    // and then both stand; what to do about that is open. Only the progress
+    // up to there is required here.
     let completions = h
         .events
         .iter()
         .filter(|e| matches!(e, StateEvent::CompleteLeg { .. }))
         .count();
-    assert!(completions >= 4, "trains barely moved: {completions}");
+    assert!(completions >= 2, "trains barely moved: {completions}");
 }
 
 #[test]
