@@ -571,6 +571,17 @@ pub struct LogicalBlockID {
     pub facing: Facing,
 }
 
+impl LogicalBlockID {
+    /// The heading of a train standing here: the direction through the
+    /// block it would travel facing forward. A reversal keeps it.
+    pub fn heading(&self) -> BlockDirection {
+        match self.facing {
+            Facing::Forward => self.direction,
+            Facing::Backward => self.direction.opposite(),
+        }
+    }
+}
+
 /// Discrete speed level for trains.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum TrainSpeed {

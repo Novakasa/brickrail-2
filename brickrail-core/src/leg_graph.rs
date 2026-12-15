@@ -23,6 +23,8 @@ pub struct LegGraph {
     legs: Vec<RouteLeg>,
     outgoing: BTreeMap<LogicalBlockID, Vec<LegIndex>>,
     incoming: BTreeMap<LogicalBlockID, Vec<LegIndex>>,
+    /// The logical blocks a train never waits in.
+    passthrough_only: BTreeSet<LogicalBlockID>,
 }
 
 impl LegGraph {
@@ -38,6 +40,9 @@ impl LegGraph {
         for logical_block in layout.logical_blocks() {
             graph.outgoing.entry(logical_block).or_default();
             graph.incoming.entry(logical_block).or_default();
+            if layout.is_passthrough_only(logical_block) {
+                graph.passthrough_only.insert(logical_block);
+            }
         }
 
         for (&start, &start_block) in &enter_marker_map {
@@ -97,6 +102,46 @@ impl LegGraph {
     /// Legs arriving at a logical block.
     pub fn incoming(&self, block: LogicalBlockID) -> &[LegIndex] {
         self.incoming.get(&block).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Whether `block` is one a train never waits in.
+    pub fn is_passthrough_only(&self, block: LogicalBlockID) -> bool {
+        self.passthrough_only.contains(&block)
+    }
+
+    /// The moves out of a logical block: each one leg, or through
+    /// passthrough-only blocks as many legs as it takes to end in a block a
+    /// train may wait in. A move comes to no logical block twice. The order
+    /// is deterministic.
+    pub fn moves(&self, from: LogicalBlockID) -> Vec<Vec<LegIndex>> {
+        let mut moves = Vec::new();
+        let mut legs = Vec::new();
+        let mut visited = BTreeSet::from([from]);
+        self.extend_moves(from, &mut legs, &mut visited, &mut moves);
+        moves
+    }
+
+    fn extend_moves(
+        &self,
+        at: LogicalBlockID,
+        legs: &mut Vec<LegIndex>,
+        visited: &mut BTreeSet<LogicalBlockID>,
+        out: &mut Vec<Vec<LegIndex>>,
+    ) {
+        for &index in self.outgoing(at) {
+            let target = self.leg(index).target_logical_block_id();
+            if !visited.insert(target) {
+                continue;
+            }
+            legs.push(index);
+            if self.is_passthrough_only(target) {
+                self.extend_moves(target, legs, visited, out);
+            } else {
+                out.push(legs.clone());
+            }
+            legs.pop();
+            visited.remove(&target);
+        }
     }
 
     /// The cost of the cheapest path from every logical block to the nearest

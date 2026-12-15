@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::{BlockDirection, DirectedTrackID, Facing, LogicalTrackID, TrainSpeed};
@@ -20,6 +22,12 @@ pub struct BlockData {
     pub aligned: DirectedBlockConfig,
     /// Config for travel against the section direction.
     pub against: DirectedBlockConfig,
+    /// The headings the block is passthrough-only for: a train with one of
+    /// them never waits in the block, and enters it only with its way out
+    /// already committed. A heading is named by the direction a train with
+    /// it would travel facing forward.
+    #[serde(default)]
+    pub passthrough_only: BTreeSet<BlockDirection>,
 }
 
 fn name_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
@@ -30,14 +38,19 @@ impl BlockData {
     /// The same block with its section in the order its id has its
     /// endpoints, from the lesser endpoint track to the greater: a section
     /// given the other way round is reversed, and the two directions'
-    /// configurations change places with it, so that each still belongs to
-    /// the same way of travelling.
+    /// configurations change places with it, as do the headings, so that
+    /// each still belongs to the same way of travelling or standing.
     pub fn normalized(self) -> Self {
         match (self.section.first(), self.section.last()) {
             (Some(first), Some(last)) if first.track > last.track => BlockData {
                 section: self.directed_section(BlockDirection::Against),
                 aligned: self.against,
                 against: self.aligned,
+                passthrough_only: self
+                    .passthrough_only
+                    .iter()
+                    .map(BlockDirection::opposite)
+                    .collect(),
                 name: self.name,
             },
             _ => self,

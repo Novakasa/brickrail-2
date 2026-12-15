@@ -213,6 +213,10 @@ fn block_data(section: Vec<DirectedTrackID>, draws: &mut Draws) -> BlockData {
         against: DirectedBlockConfig {
             passthrough_speed: draws.of(&SPEEDS),
         },
+        passthrough_only: [BlockDirection::Aligned, BlockDirection::Against]
+            .into_iter()
+            .filter(|_| draws.one_in(4))
+            .collect(),
     }
 }
 

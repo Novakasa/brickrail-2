@@ -87,6 +87,9 @@ pub enum CommandError {
         block: BlockID,
         by: TrainID,
     },
+    /// A train is not relocated into a block that is passthrough-only for
+    /// the heading it would have there.
+    PassthroughOnly(LogicalBlockID),
     Unreachable,
     UnknownSwitch(SwitchID),
     /// The position is none of the switch's branches.
@@ -262,6 +265,9 @@ impl Simulation {
                 }
                 if !self.layout.blocks.contains_key(&block.block) {
                     return Err(CommandError::UnknownBlock(block.block));
+                }
+                if self.layout.is_passthrough_only(block) {
+                    return Err(CommandError::PassthroughOnly(block));
                 }
                 if let Some(by) = self.holder(block.block, train) {
                     return Err(CommandError::BlockHeld {
@@ -625,7 +631,7 @@ impl Simulation {
             .state
             .plans
             .get(&train)
-            .is_some_and(|plan| plan.destination.matches(block))
+            .is_some_and(|plan| self.layout.satisfies(&plan.destination, block))
         {
             self.set_plan(train, None, out);
             self.strategy_arrived(train, now, out);

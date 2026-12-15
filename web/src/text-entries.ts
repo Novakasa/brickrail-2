@@ -368,6 +368,22 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the blocks",
     text: "blocks",
   },
+  "field.block.waiting": {
+    where: "Inspector: label of a block's field for which way round a train may wait in it",
+    text: "Stopped trains allowed",
+  },
+  "field.block.waiting.either": {
+    where: "Inspector: a block's waiting field, a train may wait in the block either way round",
+    text: "Always",
+  },
+  "field.block.waiting.facing": {
+    where: "Inspector: a block's waiting field, a train may wait in the block only when it points the given compass direction",
+    text: (compass: string) => `Facing ${compass.toLowerCase()}`,
+  },
+  "field.block.waiting.never": {
+    where: "Inspector: a block's waiting field, no train waits in the block",
+    text: "Never",
+  },
   "action.block.remove": {
     where: "Inspector action on a selection of tracks that covers blocks",
     text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),

@@ -1460,8 +1460,7 @@ mod tests {
             .command(LayoutCommand::AddBlock(BlockData {
                 name: "a".to_string(),
                 section,
-                aligned: Default::default(),
-                against: Default::default(),
+                ..Default::default()
             }))
             .unwrap();
         let block = *editor.layout().blocks.keys().next().unwrap();

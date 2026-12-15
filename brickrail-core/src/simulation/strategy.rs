@@ -191,7 +191,7 @@ impl Simulation {
                 self.layout
                     .destinations
                     .get(id)
-                    .is_some_and(|destination| !destination.matches(root))
+                    .is_some_and(|destination| !self.layout.satisfies(destination, root))
             })
             .copied()
             .collect()

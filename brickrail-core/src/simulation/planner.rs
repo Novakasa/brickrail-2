@@ -33,7 +33,7 @@ impl Simulation {
         source: Option<DestinationID>,
     ) -> Option<Plan> {
         self.leg_graph
-            .distances_to(|b| destination.matches(b))
+            .distances_to(|b| self.layout.satisfies(&destination, b))
             .contains_key(&root)
             .then_some(Plan {
                 destination,
@@ -64,12 +64,16 @@ impl Simulation {
         }
     }
 
-    /// Commits legs for one train while it is ready for the next leg, its
-    /// plan has one, and that leg's footprint can be acquired. Returns
-    /// whether anything was committed.
+    /// Commits moves for one train while it is ready for the next leg, its
+    /// plan has a move, and the footprints of that move's legs can be
+    /// acquired. Returns whether anything was committed.
+    ///
+    /// A move is one leg, or through passthrough-only blocks as many legs
+    /// as it takes to end where the train may wait: its legs are committed
+    /// together, so the queue never ends where the train must not wait.
     ///
     /// The plan's subgraph is the leg graph with each logical block's
-    /// remaining cost to the destination; the planner commits any leg that
+    /// remaining cost to the destination; the planner commits any move that
     /// strictly reduces the remaining cost, cheapest first, so alternatives
     /// around a held leg are taken without discarding the plan. The leg graph
     /// is fixed while control runs, so the subgraph is recomputed from the
@@ -84,50 +88,51 @@ impl Simulation {
             let Some(plan) = self.state.plans.get(&train) else {
                 break;
             };
-            if plan.destination.matches(root) {
+            if self.layout.satisfies(&plan.destination, root) {
                 break;
             }
-            let remaining_cost = self.leg_graph.distances_to(|b| plan.destination.matches(b));
+            let remaining_cost = self
+                .leg_graph
+                .distances_to(|b| self.layout.satisfies(&plan.destination, b));
             let Some(&root_cost) = remaining_cost.get(&root) else {
                 break;
             };
 
-            let mut candidates: Vec<(u32, LegIndex)> = self
+            let mut candidates: Vec<(u32, Vec<LegIndex>)> = self
                 .leg_graph
-                .outgoing(root)
-                .iter()
-                .filter_map(|&index| {
-                    let leg = self.leg_graph.leg(index);
-                    let target_cost = *remaining_cost.get(&leg.target_logical_block_id())?;
-                    (target_cost < root_cost).then_some((target_cost + leg.cost, index))
+                .moves(root)
+                .into_iter()
+                .filter_map(|legs| {
+                    let end = self.leg_graph.leg(*legs.last()?).target_logical_block_id();
+                    let end_cost = *remaining_cost.get(&end)?;
+                    let cost: u32 = legs.iter().map(|&i| self.leg_graph.leg(i).cost).sum();
+                    (end_cost < root_cost).then_some((end_cost + cost, legs))
                 })
                 .collect();
             candidates.sort();
 
-            let Some(index) = candidates
-                .into_iter()
-                .map(|(_, index)| index)
-                .find(|&index| {
-                    self.footprint_is_free(train, &self.leg_graph.leg(index).footprint())
-                })
-            else {
+            let Some((legs, footprint)) = candidates.into_iter().find_map(|(_, indices)| {
+                let legs: Vec<RouteLeg> = indices
+                    .iter()
+                    .map(|&index| self.leg_graph.leg(index).clone())
+                    .collect();
+                let footprint: BTreeSet<TrackID> =
+                    legs.iter().flat_map(RouteLeg::footprint).collect();
+                self.footprint_is_free(train, &footprint)
+                    .then_some((legs, footprint))
+            }) else {
                 break;
             };
 
-            let leg = self.leg_graph.leg(index).clone();
-            self.acquire(train, &leg.footprint(), out);
-            self.set_switches_along(&leg, out);
-            self.emit(
-                out,
-                StateEvent::AppendLegs {
+            self.acquire(train, &footprint, out);
+            for leg in &legs {
+                self.set_switches_along(leg, out);
+                out.instructions.push(DriverInstruction::AppendLeg {
                     train,
-                    legs: vec![leg.clone()],
-                },
-            );
-            out.instructions.push(DriverInstruction::AppendLeg {
-                train,
-                leg: DriverLeg::from_route_leg(&leg),
-            });
+                    leg: DriverLeg::from_route_leg(leg),
+                });
+            }
+            self.emit(out, StateEvent::AppendLegs { train, legs });
             committed = true;
             self.settle(train, now, out);
         }

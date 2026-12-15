@@ -27,10 +27,10 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-12 | The layout holds trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-15 | The layout holds blocks with a passthrough-only flag per heading, trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-12 | The layout view, handle shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
-| Locking and planner | active | 2026-12-10 | Footprint locking and commits are built; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
+| Locking and planner | active | 2026-12-15 | Footprint locking and commits are built, and a move through passthrough-only blocks is committed whole; the planner still picks per train by descending cost, and the joint search of the planner design is next. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-13 | Schedule and random strategies run with dwells, pass over destinations a train cannot reach and fail with a notice when none is left, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-13 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host, and ends control with trains driving. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
@@ -123,14 +123,11 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-10 | Strategies publishing an upcoming destination into the plan, so the planner sees that an arrived train will leave | Plans, destinations, strategies |
 | 2026-12-10 | Count the reachable position combinations on the fixtures to size the joint search | Locking and planner |
 | 2026-12-10 | A per-train weight for trains held up repeatedly, if the soak run shows one train always yielding | Locking and planner |
-| 2026-12-10 | Build the passthrough-only and non-reversible block flags: layout fields and commands, validity, the leg graph and chained commits | Layout model and layout commands |
-| 2026-12-10 | What flagging a block passthrough-only does when it is a home or in a destination: reject the command or cascade | Layout model and layout commands |
 | 2026-12-10 | A train left standing in a passthrough-only block, by hand or by a lost connection, needs an answer, perhaps a notice | Simulation (leg queue, position, state events) |
 | 2026-12-10 | A passive plan: no destination, but the planner may move the train aside to let others arrive; meant for trains without a strategy of their own | Locking and planner |
 | 2026-12-10 | Passive plan, open: which trains are passive (a passive default strategy?), and whether a moved train stays put or drifts back to its home block | Locking and planner |
 | 2026-12-12 | Idea: picking a block in a schedule's stop list makes a destination for it and adds the stop, as one batch | Web UI |
 | 2026-12-12 | Open: whether an open end and a switch should become one track-end subject | Editor geometry queries |
-| 2026-12-12 | A block's per-direction configuration has no field in the web UI yet | Web UI |
 | 2026-12-12 | A random strategy's seed crosses to the web UI as a JSON number, so one above 2^53 would lose digits when the strategy is edited there | Web UI |
 | 2026-12-12 | Hovering a destination or strategy in a panel shows nothing on the canvas, as neither has a canvas handle; whether its blocks should show is open | Web UI |
 | 2026-12-12 | The fields and the per-kind descriptions in `web/src/subjects.ts` need no DOM and could be tested against the wasm core | Web UI |
@@ -138,3 +135,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | BLE driver |
 | 2026-12-13 | Standing conditions that resolve by themselves, derived from simulation state and shown in the notice box as a concept of their own beside notices | Web UI |
 | 2026-12-13 | A failed strategy stays failed when it or the layout is edited so that it could run again; whether such an edit should restart it is open | Plans, destinations, strategies |
+| 2026-12-15 | Build the non-reversible block flag: layout field, validity and the leg graph | Layout model and layout commands |
+| 2026-12-15 | A block's passthrough speed has no field in the web UI yet | Web UI |
+| 2026-12-15 | A commit sets a switch that an earlier committed leg of the same train may yet come to from its branching side, where a loop leads back to it; whether to keep such legs apart is open | Locking and planner |

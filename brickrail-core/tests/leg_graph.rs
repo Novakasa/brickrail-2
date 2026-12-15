@@ -186,3 +186,68 @@ fn leg_graph_is_deterministic() {
     let legs_b: Vec<_> = b.legs().map(|(_, leg)| leg.clone()).collect();
     assert_eq!(legs_a, legs_b);
 }
+
+/// The straight with a block `m` on tracks 4..=5 between `a` and `b`,
+/// passthrough-only for the given headings.
+fn straight_with_a_passthrough_block(headings: &[BlockDirection]) -> (StraightTwoBlocks, BlockID) {
+    let mut f = straight_two_blocks();
+    let east = |x| toward(ew(x, 0), Cardinal::E);
+    let m = block(&mut f.layout, "m", (4..=5).map(east).collect());
+    f.layout.blocks.get_mut(&m).unwrap().passthrough_only = headings.iter().copied().collect();
+    (f, m)
+}
+
+/// The logical blocks each move out of `from` comes to, in order.
+fn moves(graph: &LegGraph, from: LogicalBlockID) -> Vec<Vec<LogicalBlockID>> {
+    graph
+        .moves(from)
+        .iter()
+        .map(|legs| {
+            legs.iter()
+                .map(|&leg| graph.leg(leg).target_logical_block_id())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_move_runs_through_passthrough_only_blocks_to_where_a_train_may_wait() {
+    let (f, m) = straight_with_a_passthrough_block(&[BlockDirection::Aligned]);
+    let graph = LegGraph::build(&f.layout);
+
+    let ends = moves(&graph, aligned_forward(f.a));
+    // Every move ends where a train may wait, and none comes back to where
+    // it began.
+    assert!(ends.iter().all(|blocks| {
+        !graph.is_passthrough_only(*blocks.last().unwrap())
+            && !blocks.contains(&aligned_forward(f.a))
+    }));
+    assert!(ends.contains(&vec![aligned_forward(m), aligned_forward(f.b)]));
+    assert!(!ends.contains(&vec![aligned_forward(m)]));
+
+    // The flag goes by heading, not by travel direction: a train heading
+    // east that backs west through the block does not wait there either,
+    // and one heading west waits there like anywhere.
+    let m_backing = logical(m, BlockDirection::Against, Facing::Backward);
+    let backing = moves(
+        &graph,
+        logical(f.b, BlockDirection::Against, Facing::Backward),
+    );
+    assert!(!backing.contains(&vec![m_backing]));
+    let westward = moves(&graph, against_forward(f.b));
+    assert!(westward.contains(&vec![against_forward(m)]));
+}
+
+#[test]
+fn a_reversal_does_not_let_a_train_wait_in_a_passthrough_only_block() {
+    let (f, m) = straight_with_a_passthrough_block(&[BlockDirection::Aligned]);
+    let graph = LegGraph::build(&f.layout);
+
+    // In, turned round, and out again the way it came: one move. The train
+    // keeps its heading through the reversal, so no move ends in the block.
+    let ends = moves(&graph, aligned_forward(f.a));
+    let m_reversed = logical(m, BlockDirection::Against, Facing::Backward);
+    let a_reversed = logical(f.a, BlockDirection::Against, Facing::Backward);
+    assert!(ends.contains(&vec![aligned_forward(m), m_reversed, a_reversed]));
+    assert!(ends.iter().all(|blocks| blocks.last().unwrap().block != m));
+}

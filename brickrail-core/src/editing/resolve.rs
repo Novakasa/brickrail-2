@@ -115,6 +115,18 @@ impl Resolver {
                         last: data.section[data.section.len() - 1],
                     });
                 }
+                // A home is in no block that is passthrough-only for its
+                // heading.
+                if let Some(train) = self.layout.home_of(*block) {
+                    let mut train_data = self.layout.trains[&train].clone();
+                    if train_data
+                        .home
+                        .is_some_and(|home| data.passthrough_only.contains(&home.direction))
+                    {
+                        train_data.home = None;
+                        self.set(train, Some(train_data));
+                    }
+                }
                 self.set(*block, Some(data));
                 Ok(())
             }
@@ -572,6 +584,7 @@ impl From<TrainError> for Rejection {
             TrainError::UnknownStrategy(id) => Rejection::UnknownStrategy(id),
             TrainError::UnknownBlock(block) => Rejection::UnknownBlock(block),
             TrainError::HomeTaken { block, by } => Rejection::HomeTaken { block, by },
+            TrainError::HomePassthroughOnly(home) => Rejection::HomePassthroughOnly(home),
         }
     }
 }

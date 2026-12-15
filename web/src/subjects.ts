@@ -270,6 +270,7 @@ const addBlock = (section: DirectedTrackID[], session: Session): LayoutCommand =
     section,
     aligned: { passthrough_speed: null },
     against: { passthrough_speed: null },
+    passthrough_only: [],
   },
 });
 
@@ -419,6 +420,58 @@ function ways(block: BlockID, session: Session): { value: string; label: Text }[
           { value: "Aligned", label: COMPASS[headings.aligned] },
         ]
       : []),
+  ];
+}
+
+/**
+ * Which way round a train may wait in a block: either, one of the block's
+ * two headings, each named by the way a train standing there with it
+ * points, or neither. The block is passthrough-only for the other headings.
+ */
+function blockFields(block: BlockID, session: Session): Field[] {
+  const data = session.definitions().blocks[block];
+  const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
+  if (!data || !headings) return [];
+  const waits = (heading: BlockDirection) => !data.passthrough_only.includes(heading);
+  const value =
+    waits("Aligned") && waits("Against")
+      ? "Either"
+      : waits("Aligned")
+        ? "Aligned"
+        : waits("Against")
+          ? "Against"
+          : "Neither";
+  const set = (passthrough_only: BlockDirection[]): LayoutCommand => ({
+    SetBlock: { block, data: { ...data, passthrough_only } },
+  });
+  return [
+    {
+      kind: "choice",
+      label: t("field.block.waiting"),
+      value,
+      options: [
+        { value: "Either", label: t("field.block.waiting.either") },
+        {
+          value: "Against",
+          label: t("field.block.waiting.facing", COMPASS[headings.against]),
+        },
+        {
+          value: "Aligned",
+          label: t("field.block.waiting.facing", COMPASS[headings.aligned]),
+        },
+        { value: "Neither", label: t("field.block.waiting.never") },
+      ],
+      set: (way) =>
+        set(
+          way === "Either"
+            ? []
+            : way === "Aligned"
+              ? ["Against"]
+              : way === "Against"
+                ? ["Aligned"]
+                : ["Aligned", "Against"],
+        ),
+    },
   ];
 }
 
@@ -733,6 +786,8 @@ export const descriptions: Record<SubjectKind, Description> = {
       const data = session.definitions().blocks[block];
       return data ? [data, (data) => ({ SetBlock: { block, data } })] : null;
     }),
+    fields: (subject, session) =>
+      "Block" in subject ? blockFields(subject.Block, session) : [],
     create: {
       id: "block.add",
       label: t("action.block.add"),

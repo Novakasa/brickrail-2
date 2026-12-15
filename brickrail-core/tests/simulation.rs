@@ -1313,3 +1313,100 @@ fn a_switch_is_set_by_command_unless_a_train_holds_its_track() {
     set(&mut h, branches[0]).unwrap();
     h.check_invariants();
 }
+
+// ---- passthrough-only blocks ---------------------------------------------
+
+/// The straight with a block `m` on tracks 4..=5 between `a` and `b`,
+/// passthrough-only for a train heading east, and a second train.
+fn straight_with_a_passthrough_block() -> (StraightTwoBlocks, BlockID, TrainID) {
+    let mut f = straight_two_blocks();
+    let east = |x| toward(ew(x, 0), Cardinal::E);
+    let m = block(&mut f.layout, "m", (4..=5).map(east).collect());
+    f.layout
+        .blocks
+        .get_mut(&m)
+        .unwrap()
+        .passthrough_only
+        .insert(BlockDirection::Aligned);
+    let other = train(&mut f.layout, 2, "blue");
+    (f, m, other)
+}
+
+#[test]
+fn a_leg_into_a_passthrough_only_block_is_committed_with_the_leg_out_of_it() {
+    let (f, m, _) = straight_with_a_passthrough_block();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+    go_to(&mut h, f.train, Destination::block(f.b));
+
+    let targets: Vec<BlockID> = h
+        .train(f.train)
+        .legs()
+        .map(|leg| leg.target_block.block_id)
+        .collect();
+    assert_eq!(targets, vec![m, f.b]);
+    assert_eq!(h.sim().state().holdings(f.train).len(), 10);
+    h.check_invariants();
+
+    assert!(run_until_standing(&mut h, f.train));
+    assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.b)));
+    h.check_invariants();
+}
+
+#[test]
+fn a_train_does_not_enter_a_passthrough_only_block_it_cannot_leave() {
+    let (f, _, other) = straight_with_a_passthrough_block();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+    place(&mut h, other, aligned(f.b));
+
+    // The way out of `m` is held, so the train waits in `a`, not in `m`.
+    go_to(&mut h, f.train, Destination::block(f.b));
+    h.run_until(DT, 50, |_| false);
+    assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.a)));
+    assert!(h.sim().plan(f.train).is_some());
+    h.check_invariants();
+}
+
+#[test]
+fn a_passthrough_only_block_satisfies_no_destination() {
+    let (mut f, m, _) = straight_with_a_passthrough_block();
+    f.layout
+        .blocks
+        .get_mut(&m)
+        .unwrap()
+        .passthrough_only
+        .insert(BlockDirection::Against);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+
+    let result = h.command(ControlCommand::SetDestination {
+        train: f.train,
+        destination: Destination::block(m),
+    });
+    assert_eq!(result, Err(CommandError::Unreachable));
+
+    // Named beside a block a train may wait in, it is passed through.
+    go_to(&mut h, f.train, Destination::blocks([m, f.b]));
+    assert!(run_until_standing(&mut h, f.train));
+    assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.b)));
+    h.check_invariants();
+}
+
+#[test]
+fn a_train_is_not_relocated_into_a_block_that_is_passthrough_only_for_its_heading() {
+    let (f, m, _) = straight_with_a_passthrough_block();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+
+    // Heading east, whichever way the train would travel.
+    for block in [aligned_forward(m), against_backward(m)] {
+        assert_eq!(
+            relocate(&mut h, f.train, block),
+            Err(CommandError::PassthroughOnly(block))
+        );
+    }
+    relocate(&mut h, f.train, against_forward(m)).unwrap();
+    assert_eq!(h.standing_in(f.train), Some(against_forward(m)));
+    h.check_invariants();
+}

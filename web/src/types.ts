@@ -58,6 +58,8 @@ export type BlockData = {
   section: DirectedTrackID[];
   aligned: DirectedBlockConfig;
   against: DirectedBlockConfig;
+  /** The headings a train never waits in the block with. */
+  passthrough_only: BlockDirection[];
 };
 
 /** A way through a block: with its section or against it. */

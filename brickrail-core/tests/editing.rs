@@ -1398,3 +1398,77 @@ fn removing_a_block_clears_it_as_a_trains_home() {
     assert_eq!(client.layout().trains[&TrainID(1)].home, Some(home));
     assert!(client.layout().blocks.contains_key(&f.a));
 }
+
+#[test]
+fn a_home_is_in_no_block_that_is_passthrough_only_for_its_heading() {
+    let f = straight_two_blocks();
+    let mut client = straight_by_commands();
+    let mut data = client.layout().blocks[&f.a].clone();
+    data.passthrough_only.insert(BlockDirection::Aligned);
+    client.must(LayoutCommand::SetBlock {
+        block: f.a,
+        data: data.clone(),
+    });
+
+    assert_eq!(
+        client.command(set_home(1, Some(aligned(f.a)))),
+        Err(Rejection::HomePassthroughOnly(aligned(f.a)))
+    );
+    client.must(set_home(1, Some(against(f.a))));
+
+    // Flagging the home's own heading takes the home with it.
+    data.passthrough_only.insert(BlockDirection::Against);
+    let response = client.must(LayoutCommand::SetBlock { block: f.a, data });
+    assert_eq!(response.changes.len(), 2);
+    assert_eq!(client.layout().trains[&TrainID(1)].home, None);
+
+    client.undo();
+    assert_eq!(client.layout().trains[&TrainID(1)].home, Some(against(f.a)));
+    assert!(
+        !client.layout().blocks[&f.a]
+            .passthrough_only
+            .contains(&BlockDirection::Against)
+    );
+}
+
+#[test]
+fn a_layout_with_a_home_in_a_passthrough_only_block_is_invalid() {
+    let mut f = straight_two_blocks();
+    brickrail_core::testing::home(&mut f.layout, f.train, aligned(f.a));
+    assert_eq!(f.layout.validate(), Ok(()));
+    f.layout
+        .blocks
+        .get_mut(&f.a)
+        .unwrap()
+        .passthrough_only
+        .insert(BlockDirection::Aligned);
+    assert_eq!(
+        f.layout.validate(),
+        Err(brickrail_core::layout::InvalidLayout::HomePassthroughOnly(
+            f.train, f.a
+        ))
+    );
+}
+
+#[test]
+fn a_block_given_the_other_way_round_keeps_its_passthrough_only_headings() {
+    let mut client = EditClient::new(Layout::default());
+    client.must(LayoutCommand::AddTracks(
+        (0..10).map(|x| ew(x, 0)).collect(),
+    ));
+    // Given westbound and flagged for the heading along it: west.
+    let mut westbound = block_data(
+        "c",
+        (4..=5)
+            .rev()
+            .map(|x| toward(ew(x, 0), Cardinal::W))
+            .collect(),
+    );
+    westbound.passthrough_only.insert(BlockDirection::Aligned);
+    client.must(LayoutCommand::AddBlock(westbound));
+    // Stored eastbound, where west is the heading against it.
+    let stored = &client.layout().blocks[&BlockID::new(ew(4, 0), ew(5, 0))];
+    assert_eq!(stored.section, (4..=5).map(east).collect::<Vec<_>>());
+    assert!(stored.passthrough_only.contains(&BlockDirection::Against));
+    assert!(!stored.passthrough_only.contains(&BlockDirection::Aligned));
+}

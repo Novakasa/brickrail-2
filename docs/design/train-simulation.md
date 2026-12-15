@@ -59,13 +59,22 @@ that stops in the block has the driver override it (see Marker Speed). This
 models speed adjustments for track features, such as slowing for curves or
 climbing a ramp fast in one direction and descending slow in the other.
 
-Two flags are set per travel direction as well. A block that is
-**passthrough-only** in a direction is one a train travelling that way never
-waits in: it enters only with its way out already committed (see Leg Queue),
-so it occupies the block for a bounded time. A block that is
-**non-reversible** in a direction is one a train travelling that way cannot
-reverse in. The two are independent: a train may reverse in a passthrough-only
-block, since it leaves again at once. A ramp is both, in both directions.
+A block that is **non-reversible** in a direction is one a train travelling
+that way cannot reverse in.
+
+### Passthrough-Only Blocks
+
+A block is **passthrough-only** for a [heading](#trains) when a train with
+that heading never waits in it: the train enters only with its way out
+already committed (see Leg Queue), so it occupies the block for a bounded
+time. The flag is set per heading because a train standing in a block is
+told from another only by which way round it stands; which way it came in
+leaves nothing behind.
+
+Passthrough-only and non-reversible are independent. A train may reverse in
+a block that is passthrough-only for its heading: it keeps its heading
+through the reversal and leaves again at once. A ramp is passthrough-only
+for both headings and non-reversible in both directions.
 
 ### Train-Block Position States
 
@@ -119,7 +128,7 @@ direction there is its heading; one set on the track the other way round is
 relocated once control runs. A train is
 **placed** exactly while it has a home block; a train without one is defined
 and off the track. A block is the home of at most one train, and a block that
-is passthrough-only in a direction is no train's home in that direction.
+is passthrough-only for a heading is no train's home with that heading.
 
 A train's **facing** says whether its sensor sits on the leading or trailing
 side relative to its travel direction. Facing determines the canonical enter
@@ -281,7 +290,8 @@ stands is the user's to check.
 From then on the position block changes when a leg completes, becoming the
 completed leg's target, and by **relocation**, which sets it directly while
 the train's leg queue is empty, for a train the user has moved by hand. A
-train is not relocated into a block that is passthrough-only its way. A new
+train is not relocated into a block that is passthrough-only for the heading
+it would have there. A new
 home block for a placed train leaves its position where it is. A train whose
 home block is cleared leaves the track with its position, which it can only do
 standing still.
@@ -314,7 +324,8 @@ traverse. The planner commits a train's next leg once the train stands, or has
 reached Approaching on its front leg with nothing queued behind it: late enough
 that the footprint ahead is held only for the tail of the current leg, early
 enough that the driver has the next leg before it would slow for a stop. A
-leg into a block that is passthrough-only its way is committed only together
+leg into a block that is passthrough-only for the train's heading is
+committed only together
 with the legs that follow it, as far as a block the train may wait in, so a
 queue never ends where a train must not wait.
 Movement, leg completion and the driver handoff, operates on the queue alone.
@@ -341,8 +352,9 @@ heading is reached any way round: its logical blocks of either travel
 direction and either facing all satisfy the destination. A block with a
 heading is reached by the train standing there with that heading, facing
 forward: one logical block satisfies it, and a train that comes in facing
-backward reverses where it stands. A logical block that is passthrough-only
-in its direction satisfies no destination. Destinations are part of the
+backward reverses where it stands. A logical block satisfies no destination
+when its block is passthrough-only for the heading a train has in it.
+Destinations are part of the
 layout, defined once and named, so that strategies can refer to them.
 
 A train gets its destination from its strategy or is given one directly, and

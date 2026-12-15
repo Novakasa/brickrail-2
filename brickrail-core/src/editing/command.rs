@@ -6,8 +6,8 @@ use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
 use crate::layout::train::TrainData;
 use crate::primitives::{
-    BlockID, DestinationID, DirectedTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID,
-    TrainID,
+    BlockID, DestinationID, DirectedBlockID, DirectedTrackID, StrategyID, SwitchID,
+    TrackConnectionID, TrackID, TrainID,
 };
 
 /// A user's intent to change the layout, as large as one gesture. The editor
@@ -58,7 +58,9 @@ pub enum LayoutCommand {
     /// direction's configuration staying with its way of travelling.
     AddBlock(BlockData),
     /// Replace a block's data. The section must keep the block's endpoints,
-    /// and is stored as `AddBlock` stores it.
+    /// and is stored as `AddBlock` stores it. A train whose home it is loses
+    /// its home when the block becomes passthrough-only for the home's
+    /// heading.
     SetBlock {
         block: BlockID,
         data: BlockData,
@@ -67,7 +69,8 @@ pub enum LayoutCommand {
     /// home.
     RemoveBlock(BlockID),
     /// Add, change or remove a train definition. An assigned strategy must
-    /// exist, and so must a home block, which is no other train's home.
+    /// exist, and so must a home block, which is no other train's home and
+    /// not passthrough-only for the home's heading.
     SetTrain {
         train: TrainID,
         data: Option<TrainData>,
@@ -145,6 +148,8 @@ pub enum Rejection {
         block: BlockID,
         by: TrainID,
     },
+    /// The block is passthrough-only for the home's heading.
+    HomePassthroughOnly(DirectedBlockID),
     NothingToUndo,
     NothingToRedo,
     /// Undo and redo stand on their own, never inside a batch.

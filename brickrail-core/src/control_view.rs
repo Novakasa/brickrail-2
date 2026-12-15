@@ -455,7 +455,11 @@ impl Layout {
     fn goals(&self, state: &SimulationState) -> BTreeMap<TrainID, Vec<Point>> {
         let mut goals: BTreeMap<TrainID, Vec<Point>> = BTreeMap::new();
         for (&train, plan) in &state.plans {
-            let ways: Vec<LogicalBlockID> = plan.destination.logical_blocks().collect();
+            let ways: Vec<LogicalBlockID> = plan
+                .destination
+                .logical_blocks()
+                .filter(|&way| !self.is_passthrough_only(way))
+                .collect();
             for ways in ways.chunk_by(|a, b| a.block == b.block) {
                 let zones: BTreeSet<PanelZone> =
                     ways.iter().map(|&way| PanelZone::of(way)).collect();

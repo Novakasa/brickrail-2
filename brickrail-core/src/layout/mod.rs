@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::{
-    BlockDirection, BlockID, DestinationID, DirectedTrackID, Facing, LogicalBlockID,
-    LogicalTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
+    BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing,
+    LogicalBlockID, LogicalTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
 };
 pub use change::{ApplyError, Entry, LayoutChange, Set};
 
@@ -75,6 +75,8 @@ pub enum LayoutError {
         block: BlockID,
         by: TrainID,
     },
+    /// The block is passthrough-only for the home's heading.
+    HomePassthroughOnly(DirectedBlockID),
     DuplicateBlock(BlockID),
     DuplicateTrain(TrainID),
     DuplicateDestination(DestinationID),
@@ -149,6 +151,8 @@ pub enum TrainError {
         block: BlockID,
         by: TrainID,
     },
+    /// The block is passthrough-only for the home's heading.
+    HomePassthroughOnly(DirectedBlockID),
 }
 
 impl From<TrainError> for LayoutError {
@@ -157,6 +161,7 @@ impl From<TrainError> for LayoutError {
             TrainError::UnknownStrategy(id) => LayoutError::UnknownStrategy(id),
             TrainError::UnknownBlock(block) => LayoutError::UnknownBlock(block),
             TrainError::HomeTaken { block, by } => LayoutError::HomeTaken { block, by },
+            TrainError::HomePassthroughOnly(home) => LayoutError::HomePassthroughOnly(home),
         }
     }
 }
@@ -232,6 +237,9 @@ pub enum InvalidLayout {
     TrainWithoutHomeBlock(TrainID, BlockID),
     /// Two trains have their home in the same block.
     HomeShared(TrainID, TrainID, BlockID),
+    /// A train's home is in a block that is passthrough-only for its
+    /// heading.
+    HomePassthroughOnly(TrainID, BlockID),
     /// A block, train, destination or strategy without a name, or two of
     /// one kind with the same.
     Names(NameError),
@@ -412,8 +420,8 @@ impl Layout {
     /// blocks share a track, every block
     /// endpoint carries a marker, destinations, schedules, train assignments
     /// and home blocks name only what exists, and no two trains have their
-    /// home in the same block, and the names of each kind are there and
-    /// differ.
+    /// home in the same block, no home is in a block that is passthrough-only
+    /// for its heading, and the names of each kind are there and differ.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
         for conn in &self.connections {
             for directed in [conn.track_a, conn.track_b] {
@@ -492,6 +500,9 @@ impl Layout {
                 Err(TrainError::HomeTaken { block, by }) => {
                     return Err(InvalidLayout::HomeShared(*id, by, block));
                 }
+                Err(TrainError::HomePassthroughOnly(home)) => {
+                    return Err(InvalidLayout::HomePassthroughOnly(*id, home.block));
+                }
             }
         }
         self.check_names().map_err(InvalidLayout::Names)
@@ -517,7 +528,8 @@ impl Layout {
     }
 
     /// Checks that a definition for train `id` names an existing strategy and
-    /// an existing home block that is no other train's home.
+    /// an existing home block that is no other train's home and not
+    /// passthrough-only for the home's heading.
     pub fn check_train(&self, id: TrainID, data: &TrainData) -> Result<(), TrainError> {
         if let Some(strategy) = data.strategy
             && !self.strategies.contains_key(&strategy)
@@ -534,8 +546,25 @@ impl Layout {
                     by,
                 });
             }
+            if self.is_passthrough_only(home.forward()) {
+                return Err(TrainError::HomePassthroughOnly(home));
+            }
         }
         Ok(())
+    }
+
+    /// Whether `block` is one a train never waits in: its block is
+    /// passthrough-only for the heading a train has there.
+    pub fn is_passthrough_only(&self, block: LogicalBlockID) -> bool {
+        self.blocks
+            .get(&block.block)
+            .is_some_and(|data| data.passthrough_only.contains(&block.heading()))
+    }
+
+    /// Whether a train standing in `block` has reached `destination`: the
+    /// destination names it that way round, and a train may wait there.
+    pub fn satisfies(&self, destination: &Destination, block: LogicalBlockID) -> bool {
+        destination.matches(block) && !self.is_passthrough_only(block)
     }
 
     /// The strategy a train follows: the one assigned to it, or else the

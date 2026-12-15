@@ -27,7 +27,7 @@ root: a train with legs in its queue is taken to have driven them, which it
 will do whatever else happens.
 
 A **move** takes one train out of the block it stands in: across one leg, or
-through [passthrough-only](train-simulation.md#per-direction-configuration)
+through [passthrough-only](train-simulation.md#passthrough-only-blocks)
 blocks across as many legs as it takes to end in a block the train may wait
 in. A move is offered only when no block whose section a footprint of its
 legs touches holds another train. The search goes from state to state one
