@@ -632,6 +632,10 @@ function pointAlong(line: Point[], length: number): [at: Point, toward: Point] {
 /** How wide a train's capsule is in a block's panel. */
 const SYMBOL_WIDTH = 0.18;
 
+/** The radius of the sensor's dot as it shows, and the width of the rim drawn over its edge. */
+const SENSOR_RADIUS = SYMBOL_WIDTH * 0.34 - 0.015;
+const SENSOR_RIM = 0.03;
+
 /**
  * A train's capsule: its body along a line in the train's colour, from the
  * sensor toward the train's rear, and the sensor, a light dot in its front
@@ -669,10 +673,11 @@ function drawCapsule(
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
   if (!sensor) return;
-  ctx.lineWidth = 0.03;
+  // The stroke, in the train's colour, takes its inner half off the dot.
+  ctx.lineWidth = SENSOR_RIM;
   ctx.fillStyle = tone("ground");
   ctx.beginPath();
-  ctx.arc(body[0][0], body[0][1], SYMBOL_WIDTH * 0.34, 0, 2 * Math.PI);
+  ctx.arc(body[0][0], body[0][1], SENSOR_RADIUS + SENSOR_RIM / 2, 0, 2 * Math.PI);
   ctx.fill();
   ctx.stroke();
 }
@@ -749,9 +754,44 @@ function drawCapsuleMarks(
 }
 
 /**
+ * How far from the sensor of a standing train's capsule its marker is:
+ * halfway between the edge of the sensor's dot and the capsule's round end,
+ * so the marker's dot is as far from the one as from the other.
+ */
+const MARKER_FROM = (SENSOR_RADIUS + SYMBOL_WIDTH / 2) / 2;
+/** The radius of the marker's dot. */
+const MARKER_RADIUS = 0.013;
+
+/**
+ * The marker a standing train stopped past, on its capsule: a small dot
+ * beside the sensor, on the side of the sensor the marker is on and as far
+ * from it either way. A train
+ * stops with its sensor just past the marker the way it travelled, so the
+ * marker is behind the sensor of a train that faces forward and before the
+ * sensor of one that faces backward. Two trains that stand the same way
+ * round at the same end of a block differ in just this. `body` is the
+ * capsule's line.
+ */
+function drawCapsuleMarker(
+  ctx: CanvasRenderingContext2D,
+  train: TrainControl,
+  body: Point[],
+) {
+  const [, [rx, ry]] = pointAlong(body, 0);
+  const off = train.position.facing === "Forward" ? MARKER_FROM : -MARKER_FROM;
+  const [x, y] = [body[0][0] + rx * off, body[0][1] + ry * off];
+  // Smaller than the sensor's dot, and within the capsule's round end.
+  ctx.fillStyle = tone("ground");
+  ctx.beginPath();
+  ctx.arc(x, y, MARKER_RADIUS, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
+/**
  * Each train in the panel of the block it is in: its capsule in the middle
  * of the panel, its sensor toward the end of the block it stopped at, and on
- * it what the train is doing. It is the train to point at and to drag. A
+ * it what the train is doing and, while it stands, the marker it stopped
+ * past. It is the train to point at and to drag. A
  * hovered or selected train's has the ring of its look. In edit mode the
  * trains stand where control would begin with them.
  */
@@ -765,6 +805,7 @@ function drawSymbols(
     const look = looks.get(train.id) ?? "plain";
     drawCapsule(ctx, train.id, train.in_panel, look);
     drawCapsuleMarks(ctx, train, train.in_panel);
+    if (!train.driving) drawCapsuleMarker(ctx, train, train.in_panel);
   }
 }
 
