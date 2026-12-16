@@ -76,6 +76,19 @@ configuration. Which branch a switch is set to, its
 [position](train-simulation.md), is control state. A renderer shows it on the
 rail, at the switch.
 
+## Fouling
+
+Two tracks **foul** each other when their rails meet and no connection joins
+them there: they touch the same slot without a connection between them
+through it, or they are the two straights of one cell, which cross at its
+middle. Two lines drawn across each other foul where they cross, and so do
+the branch tracks of a switch, which leave one slot side by side.
+
+Fouling follows from the tracks and connections, like switches do, and holds
+no state of its own. It is what makes
+[locks](train-simulation.md#locking) reach beyond the tracks a train runs
+over.
+
 ## Blocks on the grid
 
 A block's section is an ordered list of directed tracks; the directed section

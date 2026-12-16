@@ -54,7 +54,12 @@ struct Move {
     footprints: Vec<(BTreeSet<TrackID>, u32)>,
     travel: u32,
     penalty: u32,
-    /// The blocks whose section a footprint of the move touches.
+    /// The tracks another train must not hold for the move to be driven:
+    /// those of its footprints, and those fouled by a track it acquires.
+    /// The section the move starts from is held already and acquires
+    /// nothing.
+    clear: BTreeSet<TrackID>,
+    /// The blocks whose section has a track of `clear`.
     blocks: BTreeSet<BlockID>,
 }
 
@@ -128,22 +133,39 @@ impl<'a> Search<'a> {
             .map(|legs| {
                 let mut travel = 0;
                 let mut charged = 0;
-                let mut blocks = BTreeSet::new();
                 let mut footprints = Vec::new();
                 for &index in &legs {
                     let leg = graph.leg(index);
                     travel += travel_cost(leg);
                     charged += penalty(leg);
-                    let footprint = leg.footprint();
-                    blocks.extend(footprint.iter().filter_map(|t| self.block_of.get(t)));
-                    footprints.push((footprint, travel));
+                    footprints.push((leg.footprint(), travel));
                 }
+                let held: BTreeSet<TrackID> = graph
+                    .leg(legs[0])
+                    .start_block
+                    .section
+                    .iter()
+                    .map(|d| d.track)
+                    .collect();
+                let mut clear: BTreeSet<TrackID> = footprints
+                    .iter()
+                    .flat_map(|(footprint, _)| footprint)
+                    .copied()
+                    .collect();
+                let fouled = self.simulation.fouling.of_all(clear.difference(&held));
+                clear.extend(fouled);
+                let blocks = clear
+                    .iter()
+                    .filter_map(|t| self.block_of.get(t))
+                    .copied()
+                    .collect();
                 Move {
                     end: graph.leg(legs[legs.len() - 1]).target_logical_block_id(),
                     legs,
                     footprints,
                     travel,
                     penalty: charged,
+                    clear,
                     blocks,
                 }
             })
@@ -194,9 +216,8 @@ impl<'a> Search<'a> {
                     continue;
                 }
                 let begin = mv
-                    .footprints
+                    .clear
                     .iter()
-                    .flat_map(|(footprint, _)| footprint)
                     .filter_map(|track| node.release.get(track))
                     .fold(node.running[train], |begin, &at| begin.max(at));
                 let mut positions = node.positions.clone();
@@ -425,7 +446,8 @@ impl Simulation {
         out: &mut Output,
     ) -> bool {
         let mut committed = false;
-        // The tracks of the moves gone through and left for a later pass.
+        // The tracks of the moves gone through and left for a later pass,
+        // with those they foul.
         let mut waiting: BTreeSet<TrackID> = BTreeSet::new();
         let mut moved: BTreeSet<TrainID> = BTreeSet::new();
         for (train, indices) in solution {
@@ -443,6 +465,7 @@ impl Simulation {
                 && footprint.is_disjoint(&waiting)
                 && self.footprint_is_free(train, &footprint);
             if !ready {
+                waiting.extend(self.fouling.of_all(&footprint));
                 waiting.extend(footprint);
                 continue;
             }
@@ -478,11 +501,15 @@ impl Simulation {
         }
     }
 
-    /// Whether every track of `footprint` is free or already held by `train`.
+    /// Whether `train` can hold all of `footprint`: every track of it is
+    /// held by `train` already, or is free with no other train holding a
+    /// track that fouls it.
     pub(super) fn footprint_is_free(&self, train: TrainID, footprint: &BTreeSet<TrackID>) -> bool {
-        footprint
-            .iter()
-            .all(|track| self.state.locks.get(track).is_none_or(|&h| h == train))
+        let other = |track: &TrackID| self.state.locks.get(track).is_some_and(|&h| h != train);
+        footprint.iter().all(|&track| {
+            self.state.locks.get(&track) == Some(&train)
+                || !(other(&track) || self.fouling.of(track).any(|fouled| other(&fouled)))
+        })
     }
 
     /// Acquires every track of `footprint` that `train` does not hold yet.

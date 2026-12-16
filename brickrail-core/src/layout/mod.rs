@@ -5,6 +5,7 @@ pub mod block;
 pub mod change;
 pub mod connection;
 pub mod destination;
+pub mod fouling;
 pub mod logical_graph;
 pub mod marker;
 pub mod strategy;

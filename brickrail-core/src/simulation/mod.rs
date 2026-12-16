@@ -21,6 +21,7 @@ pub use state::{
 
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
+use crate::layout::fouling::Fouling;
 use crate::layout::{Layout, LayoutChange, Set};
 use crate::leg_graph::LegGraph;
 use crate::persistent::PersistentState;
@@ -127,16 +128,18 @@ pub enum ChangeRefusal {
     /// Taking a moving train off the track, by removing it or clearing its
     /// home block.
     TrainMoving(TrainID),
-    /// Placing a train in a block another train holds.
+    /// Placing a train in a block another train holds or fouls.
     BlockHeld { block: BlockID, by: TrainID },
 }
 
 /// The simulation component. Holds a mirror of the layout, the leg graph
-/// built from it, and its own mirror of the control state.
+/// and the fouling relation built from it, and its own mirror of the control
+/// state.
 #[derive(Clone, Debug)]
 pub struct Simulation {
     layout: Layout,
     leg_graph: LegGraph,
+    fouling: Fouling,
     state: SimulationState,
 }
 
@@ -156,9 +159,11 @@ impl Simulation {
     /// search ends and no two displaced trains end in the same block.
     pub fn new(layout: Layout, recorded: &PersistentState) -> Self {
         let leg_graph = LegGraph::build(&layout);
+        let fouling = Fouling::build(&layout);
         let mut simulation = Simulation {
             layout,
             leg_graph,
+            fouling,
             state: SimulationState::default(),
         };
         simulation.seed(recorded);
@@ -207,7 +212,13 @@ impl Simulation {
                     None => break,
                 }
             }
-            if self.holder(block.block, train).is_some() {
+            // Control begins with the trains where they are: a train stands
+            // in its block even where another fouls it.
+            let section = &self.layout.blocks[&block.block].section;
+            if section
+                .iter()
+                .any(|d| self.state.locks.contains_key(&d.track))
+            {
                 // Only where two trains share a home: an invalid layout.
                 continue;
             }
@@ -402,7 +413,7 @@ impl Simulation {
     /// blocks are refused. Changes to trains, destinations and strategies are
     /// taken, except one that takes a moving train off the track, by removing
     /// it or clearing its home block, and one that places a train in a block
-    /// another train holds.
+    /// another train holds or fouls.
     pub fn can_take(&self, changes: &[LayoutChange]) -> Result<(), ChangeRefusal> {
         for change in changes {
             match change {
@@ -538,12 +549,14 @@ impl Simulation {
         Ok(self.state.train(train))
     }
 
-    /// The train other than `train` that holds a track of `block`'s section.
+    /// The train other than `train` that holds a track of `block`'s section
+    /// or a track that fouls one.
     fn holder(&self, block: BlockID, train: TrainID) -> Option<TrainID> {
         let data = self.layout.blocks.get(&block)?;
         data.section
             .iter()
-            .find_map(|d| self.state.locks.get(&d.track).filter(|&&h| h != train))
+            .flat_map(|d| std::iter::once(d.track).chain(self.fouling.of(d.track)))
+            .find_map(|track| self.state.locks.get(&track).filter(|&&h| h != train))
             .copied()
     }
 

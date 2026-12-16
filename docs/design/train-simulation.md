@@ -215,17 +215,22 @@ a train's next leg, acquires its footprint, and commits it to the leg queue.
 How it chooses is the [planner](planner.md)'s own design; what a commit
 guarantees is fixed here. It owns the **lock
 table**, the per-track record of which train holds which track. Before
-committing a leg, the planner acquires the leg's whole footprint; a leg whose
-footprint overlaps another train's holdings cannot be committed. Legs that
-share tracks, at every switch and crossing, conflict through their footprints
-and through nothing else.
+committing a leg, the planner acquires the leg's whole footprint. A train can
+acquire a track only while no other train holds it or a track that
+[fouls](layout.md#fouling) it, so a leg whose footprint overlaps or fouls
+another train's holdings cannot be committed. The lock table records the
+tracks a train runs over and nothing else: what a train's holdings foul is
+closed to the others without being held.
 
 A train holds, at any moment, the section of its position block (see Train
 Position) plus the footprints of every leg in its queue. While a train is moving
 its holdings are exactly the union of its queued footprints; while it stands
 still they are exactly its block section. A train taking its position in a
 block, on being placed or by relocation, acquires that block's section; a
-block held by another train cannot receive it.
+block another train holds or fouls cannot receive it. When control begins the
+trains stand where they are, also where two of them foul each other, and
+either can leave: the tracks a train already holds it does not acquire
+again.
 
 A leg's footprint is held in full until the leg completes: the train has passed
 the leg's Entered marker, so its whole body is inside the target block. Only

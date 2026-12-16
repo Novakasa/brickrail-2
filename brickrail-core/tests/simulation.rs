@@ -1507,3 +1507,79 @@ fn a_destination_that_takes_a_reversal_in_a_non_reversible_block_is_unreachable(
     assert_eq!(h.standing_in(f.train), Some(aligned_backward(f.b)));
     h.check_invariants();
 }
+
+/// Two lines that cross in cell (3,3) without a connection: one along y = 3
+/// with the blocks `west` and `east`, one along x = 3 with the blocks
+/// `south` and `north`, each block two tracks at an end of its line. Two
+/// trains.
+struct Crossing {
+    layout: brickrail_core::layout::Layout,
+    west: BlockID,
+    east: BlockID,
+    south: BlockID,
+    north: BlockID,
+    train_1: TrainID,
+    train_2: TrainID,
+}
+
+fn crossing() -> Crossing {
+    let mut layout = brickrail_core::layout::Layout::default();
+    add_chain(&mut layout, &(0..7).map(|x| ew(x, 3)).collect::<Vec<_>>());
+    add_chain(&mut layout, &(0..7).map(|y| ns(3, y)).collect::<Vec<_>>());
+    let east = |x| toward(ew(x, 3), Cardinal::E);
+    let north = |y| toward(ns(3, y), Cardinal::N);
+    Crossing {
+        west: block(&mut layout, "west", (0..=1).map(east).collect()),
+        east: block(&mut layout, "east", (5..=6).map(east).collect()),
+        south: block(&mut layout, "south", (0..=1).map(north).collect()),
+        north: block(&mut layout, "north", (5..=6).map(north).collect()),
+        train_1: train(&mut layout, 1, "red"),
+        train_2: train(&mut layout, 2, "blue"),
+        layout,
+    }
+}
+
+#[test]
+fn a_train_waits_for_another_to_clear_a_crossing() {
+    let f = crossing();
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned(f.west));
+    place(&mut h, f.train_2, aligned(f.south));
+
+    go_to(&mut h, f.train_1, Destination::block(f.east));
+    go_to(&mut h, f.train_2, Destination::block(f.north));
+    assert!(!h.train(f.train_1).is_standing());
+    assert!(h.train(f.train_2).is_standing());
+    h.check_invariants();
+
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert!(!h.train(f.train_2).is_standing());
+    assert!(run_until_standing(&mut h, f.train_2));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.east)));
+    assert_eq!(h.standing_in(f.train_2), Some(aligned_forward(f.north)));
+    h.check_invariants();
+}
+
+#[test]
+fn a_train_is_not_placed_in_a_block_another_train_fouls() {
+    // A block across the crossing fouls the line it crosses.
+    let mut f = crossing();
+    let across = block(
+        &mut f.layout,
+        "across",
+        vec![toward(ns(3, 3), Cardinal::N), toward(ns(3, 4), Cardinal::N)],
+    );
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train_1, aligned(f.west));
+    go_to(&mut h, f.train_1, Destination::block(f.east));
+    assert_eq!(
+        set_home(&mut h, f.train_2, Some(aligned(across))),
+        Err(ChangeRefusal::BlockHeld {
+            block: across,
+            by: f.train_1
+        })
+    );
+    assert!(run_until_standing(&mut h, f.train_1));
+    place(&mut h, f.train_2, aligned(across));
+    h.check_invariants();
+}

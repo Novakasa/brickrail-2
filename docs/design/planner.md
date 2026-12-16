@@ -29,8 +29,9 @@ will do whatever else happens.
 A **move** takes one train out of the block it stands in: across one leg, or
 through [passthrough-only](train-simulation.md#passthrough-only-and-non-reversible-blocks)
 blocks across as many legs as it takes to end in a block the train may wait
-in. A move is offered only when no block whose section a footprint of its
-legs touches holds another train. The search goes from state to state one
+in. A move is offered only when no block holds another train whose section a
+footprint of its legs touches, or a track the move acquires
+[fouls](layout.md#fouling). The search goes from state to state one
 move at a time, so a train that has moved always stands where it may wait.
 
 A train with a plan moves in the search. A train without one stands where it
@@ -56,7 +57,8 @@ Each train has a **running cost**: the travel cost of its moves so far. A
 train that stands starts at zero; a train with legs in its queue starts at the
 travel cost of what it has left to drive.
 
-Two legs **conflict** when their footprints share a track. The **release
+Two legs **conflict** when their footprints share a track, or a track of one
+fouls a track of the other. The **release
 cost** of a leg driven in the search is its train's running cost at the leg's
 end. A move begins at the larger of its train's running cost and the release
 cost of every leg driven before it that conflicts with one of its own, and
