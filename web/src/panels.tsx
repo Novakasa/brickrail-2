@@ -263,11 +263,21 @@ function ReferenceField({
           ))}
         </select>
       )}
+      {adds && !dropdown && field.unavailable && (
+        // Nothing to add right now: the control stays, and says why.
+        <button disabled title={field.unavailable}>
+          {prompt}
+        </button>
+      )}
       {field.pick && (
-        <button onClick={() => void interaction.perform({ pick: field.pick! })}>
-          {adds
-            ? t("field.reference.add", field.label)
-            : t("field.reference.pick", descriptions[field.of].name)}
+        <button
+          title={field.pickHint}
+          onClick={() => void interaction.perform({ pick: field.pick! })}
+        >
+          {field.pickLabel ??
+            (adds
+              ? t("field.reference.add", field.label)
+              : t("field.reference.pick", descriptions[field.of].name))}
         </button>
       )}
       {cleared && (

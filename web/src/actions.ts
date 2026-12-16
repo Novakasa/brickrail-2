@@ -9,6 +9,7 @@ import type { Session } from "./session";
 import {
   blocks,
   descriptions,
+  destinationOfBlock,
   endOf,
   fresh,
   headingToward,
@@ -416,10 +417,7 @@ const general: Action[] = [
       }
       const id = fresh(ctx.session.definitions().destinations);
       return {
-        command: setDestination(id, {
-          name: newName("Destination", ctx.session),
-          blocks: { [block]: null },
-        }),
+        command: setDestination(id, destinationOfBlock(block, null, ctx.session)),
         select: () => ({ Subject: { Destination: id } }),
       };
     },

@@ -670,6 +670,16 @@ export const entries = {
     where: "The name a new destination is given, with the first number no destination's name has yet",
     text: (n: number) => `Destination ${n}`,
   },
+  "destination.block_name.heading": {
+    where:
+      "The name a destination made from a block reached with a heading is given, with the block's name and the heading; one reached any way round is given the block's name alone",
+    text: (block: string, heading: string) => `${block} (${heading})`,
+  },
+  "destination.block_name.again": {
+    where:
+      "The name a destination made from a block is given while another destination has the name it would get, with that name and the first number from 2 that makes it new",
+    text: (name: string, n: number) => `${name} (${n})`,
+  },
   "action.destination.add": {
     where: "Inventory: button under the destinations",
     text: "Create destination",
@@ -699,35 +709,43 @@ export const entries = {
     text: "Any direction",
   },
   "compass.n": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "North",
   },
   "compass.ne": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "Northeast",
   },
   "compass.e": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "East",
   },
   "compass.se": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "Southeast",
   },
   "compass.s": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "South",
   },
   "compass.sw": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "Southwest",
   },
   "compass.w": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "West",
   },
   "compass.nw": {
-    where: "Inspector: the heading a destination's block is reached with, and the heading in a train's status",
+    where:
+      "Inspector: the heading a destination's block is reached with, and the heading in a train's status; and in the name given to a destination made from a block reached with a heading",
     text: "Northwest",
   },
 
@@ -789,6 +807,31 @@ export const entries = {
     where: "Inspector: in the dropdown that adds a destination to a schedule, before an ellipsis",
     text: "Add stop",
   },
+  "field.strategy.stops.add.block": {
+    where:
+      "Inspector: under a schedule's stops, the button that starts the pick of a block to add as a stop",
+    text: "Add from block…",
+  },
+  "field.strategy.destinations.add.block": {
+    where:
+      "Inspector: under a random strategy's destinations, the button that starts the pick of a block to add as a destination",
+    text: "Add from block…",
+  },
+  "field.strategy.stops.add.block.hint": {
+    where:
+      "Inspector: tooltip of the button under a schedule's stops or a random strategy's destinations that starts the pick of a block",
+    text: "Will create new destination if none exists",
+  },
+  "field.strategy.stops.add.prompt": {
+    where:
+      "Inspector: prompt while a schedule or a random strategy waits for the pick of a block to add as a destination",
+    text: "Click block...",
+  },
+  "field.strategy.stops.add.none": {
+    where:
+      "Inspector: tooltip of the disabled button that adds a destination to a schedule or a random strategy, while the layout has no destinations",
+    text: "No destinations available",
+  },
   "field.strategy.destinations": {
     where: "Inspector: label of a random strategy's destinations",
     text: "Destinations",
@@ -796,5 +839,10 @@ export const entries = {
   "field.strategy.destinations.add": {
     where: "Inspector: in the dropdown that adds a destination to a random strategy, before an ellipsis",
     text: "Add destination",
+  },
+  "field.strategy.destinations.add.all": {
+    where:
+      "Inspector: tooltip of the disabled button that adds a destination to a random strategy, while it already has every destination",
+    text: "No destinations available",
   },
 } satisfies Record<string, Entry>;

@@ -60,8 +60,20 @@ export type Field = { label: Text } & (
       none?: Text;
       /** The subjects it can be set to from the panel. */
       options: Subject[];
+      /**
+       * Why it has no options, where it may have none. Its control then
+       * shows disabled, with this as the reason.
+       */
+      unavailable?: Text;
       /** The pick request that sets it on the canvas. */
       pick?: PickRequest;
+      /**
+       * What the control that starts the pick says, where the pick is not
+       * of the kind of subject the field names.
+       */
+      pickLabel?: Text;
+      /** What the pick does, where its label cannot say all of it. */
+      pickHint?: Text;
       /** Whether it can be set to nothing. */
       optional: boolean;
       set(value: Subject | null): LayoutCommand | null;
@@ -296,6 +308,45 @@ const setStrategy = (strategy: StrategyID, data: Strategy | null): LayoutCommand
 /** An id no entry of a map has yet. */
 export const fresh = (taken: Record<string, unknown>): number =>
   Math.max(-1, ...Object.keys(taken).map(Number)) + 1;
+
+/**
+ * A new destination that names one block, reached with a heading or any way
+ * round. Its name says which block, and which heading where it has one: the
+ * user's to change from then on, and not kept in step with the block.
+ */
+export function destinationOfBlock(
+  block: BlockID,
+  heading: BlockDirection | null,
+  session: Session,
+): Destination {
+  const { blocks, destinations } = session.definitions();
+  const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
+  const of = blocks[block]?.name ?? "";
+  const toward = heading && headings?.[heading === "Aligned" ? "aligned" : "against"];
+  const base = toward
+    ? given(
+        "destination.block_name.heading",
+        of,
+        given(`compass.${toward.toLowerCase() as Lowercase<Compass>}`),
+      )
+    : of;
+  const taken = new Set(Object.values(destinations).map(({ name }) => name));
+  let name = base;
+  for (let n = 2; taken.has(name); n += 1) name = given("destination.block_name.again", base, n);
+  return { name, blocks: { [block]: heading } };
+}
+
+/** The destination that names just this block, reached this way, if any. */
+function destinationJust(
+  block: BlockID,
+  heading: BlockDirection | null,
+  session: Session,
+): DestinationID | null {
+  const found = Object.entries(session.definitions().destinations).find(
+    ([, { blocks }]) => Object.keys(blocks).length === 1 && blocks[block] === heading,
+  );
+  return found ? Number(found[0]) : null;
+}
 
 /** The block a marker is an endpoint marker of, and which end it is at. */
 export function endOf(
@@ -751,6 +802,31 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
         options: all
           .filter((one) => scheduled || !stops.includes(one))
           .map((one) => ({ Destination: one })),
+        unavailable:
+          all.length === 0
+            ? t("field.strategy.stops.add.none")
+            : t("field.strategy.destinations.add.all"),
+        // A block stands for the destination that names just it, which is
+        // made first where the layout has none.
+        pick: blockPick(t("field.strategy.stops.add.prompt"), session, (block, heading) => {
+          const known = destinationJust(block, heading, session);
+          if (known !== null) {
+            return scheduled || !stops.includes(known)
+              ? set({ destinations: [...stops, known] })
+              : null;
+          }
+          const made = fresh(destinations);
+          return {
+            Batch: [
+              setDestination(made, destinationOfBlock(block, heading, session)),
+              set({ destinations: [...stops, made] }),
+            ],
+          };
+        }),
+        pickLabel: scheduled
+          ? t("field.strategy.stops.add.block")
+          : t("field.strategy.destinations.add.block"),
+        pickHint: t("field.strategy.stops.add.block.hint"),
         optional: false,
         set: (subject) =>
           subject && "Destination" in subject
@@ -970,11 +1046,7 @@ export const descriptions: Record<SubjectKind, Description> = {
           pick: blockPick(
             t("action.destination.add.prompt"),
             session,
-            (block, heading) =>
-              setDestination(id, {
-                name: newName("Destination", session),
-                blocks: { [block]: heading },
-              }),
+            (block, heading) => setDestination(id, destinationOfBlock(block, heading, session)),
             () => ({ Subject: { Destination: id } }),
           ),
         };
