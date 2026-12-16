@@ -1,6 +1,7 @@
 //! Control state as a renderer draws it, and the switches a committed leg
 //! sets.
 
+use brickrail_core::control_view::LegEnd;
 use brickrail_core::geometry::{Point, track_centre};
 use brickrail_core::interaction::Handle;
 use brickrail_core::layout::destination::Destination;
@@ -89,6 +90,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     );
     assert!((sensor[0] - 1.18).abs() < 1e-4 && (rear[0] - 0.82).abs() < 1e-4);
     assert!(sensor[1] > 0.0 && (rear[1] - sensor[1]).abs() < 1e-4);
+    assert!(standing.leg_panels.is_empty(), "it is on no leg");
 
     // The leg's markers are on tracks 2, 7 and 9.
     go_to(&mut h, f.train, f.b);
@@ -115,6 +117,15 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // The sensor is marked past the marker it passed last, the way it drives.
     assert!(leaving.sensor.unwrap()[0] > 2.0);
     assert_eq!(leaving.awaited, Some(centre(ew(7, 0))));
+    // The symbol it will have at the end of its leg is in the middle of b's
+    // panel, its sensor toward the east end, where it will stop.
+    let [ref end] = leaving.leg_panels[..] else {
+        panic!("one leg: {:?}", leaving.leg_panels);
+    };
+    assert_eq!(end.facing, Facing::Forward);
+    assert_eq!(end.then, LegEnd::Stops, "no leg follows");
+    let (sensor, rear) = (end.line[0], end.line[end.line.len() - 1]);
+    assert!((sensor[0] - 8.18).abs() < 1e-4 && (rear[0] - 7.82).abs() < 1e-4);
     assert_eq!(leaving.held.len(), 9, "the whole straight");
     // Its route is all of the leg from that marker on, and block a behind
     // it, which it still holds: in travel order, a line for each connection.
@@ -133,6 +144,9 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
         layout.pick_in(state, glam::Vec2::new(x, y), 0, 0.0)
     };
     assert_eq!(picked(&h, 1.0, 0.27)[0], Handle::Symbol(f.train));
+    // And by the symbol it will have, in the panel of the block its leg
+    // ends in.
+    assert_eq!(picked(&h, 8.0, 0.27)[0], Handle::Symbol(f.train));
     assert!(!picked(&h, 5.0, 0.0).contains(&Handle::Symbol(f.train)));
     let home = h.sim().layout().pick(glam::Vec2::new(1.0, 0.0), 0, 1.0);
     assert!(home.contains(&Handle::HomeRing(f.train)));
@@ -154,6 +168,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert!(!arrived.driving);
     assert_eq!(arrived.destination, None);
     assert!(arrived.goals.is_empty());
+    assert!(arrived.leg_panels.is_empty());
     // It stands in block b now and is pointed at there; its home is as it was.
     assert_eq!(arrived.passed, Some(centre(ew(9, 0))));
     assert!(arrived.sensor.unwrap()[0] > 9.0);
@@ -194,6 +209,20 @@ fn the_route_through_a_block_has_the_rail_of_that_block_once() {
         .map(|x| (centre(ew(x, 0)), centre(ew(x + 1, 0))))
         .collect();
     assert_eq!(ends, straight);
+    // It has the symbol it will have in the panels of b and c, in that
+    // order: it drives on through b, which sets no speed, and stops in c.
+    let thens: Vec<_> = leaving
+        .leg_panels
+        .iter()
+        .map(|end| (end.line[0][0].floor(), end.then))
+        .collect();
+    assert_eq!(
+        thens,
+        [
+            (7.0, LegEnd::Passes(TrainSpeed::Cruise)),
+            (13.0, LegEnd::Stops)
+        ]
+    );
 }
 
 #[test]

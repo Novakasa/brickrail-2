@@ -699,6 +699,17 @@ function doing(train: TrainControl): Doing {
   return null;
 }
 
+/** How wide the lines of the marks on a train's capsule are. */
+const MARK_WIDTH = 0.028;
+
+/** Adds a chevron at a point to the path, pointing the way `(ax, ay)`. */
+function chevron(ctx: CanvasRenderingContext2D, x: number, y: number, ax: number, ay: number) {
+  const [long, wide] = [0.025, 0.04];
+  ctx.moveTo(x - ax * long - ay * wide, y - ay * long + ax * wide);
+  ctx.lineTo(x + ax * long, y + ay * long);
+  ctx.lineTo(x - ax * long + ay * wide, y - ay * long - ax * wide);
+}
+
 /**
  * What a train is doing, marked on its capsule behind the sensor: chevrons
  * for the speed of one that drives, dots for one that waits, a ring for one
@@ -715,18 +726,14 @@ function drawCapsuleMarks(
   // A capsule runs rearward: that is the way a train travels backward, and
   // against the way it travels forward.
   const way = train.travels === "Backward" ? 1 : -1;
-  const [long, wide] = [0.025, 0.04];
   ctx.strokeStyle = ctx.fillStyle = tone("ground");
-  ctx.lineWidth = 0.028;
+  ctx.lineWidth = MARK_WIDTH;
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.beginPath();
   for (let n = 0; n < count; n++) {
     const [[x, y], [rx, ry]] = pointAlong(body, MARKS_FROM + n * MARK_SPACING);
     if (train.speed) {
-      const [ax, ay] = [rx * way, ry * way];
-      ctx.moveTo(x - ax * long - ay * wide, y - ay * long + ax * wide);
-      ctx.lineTo(x + ax * long, y + ay * long);
-      ctx.lineTo(x - ax * long + ay * wide, y - ay * long - ax * wide);
+      chevron(ctx, x, y, rx * way, ry * way);
     } else {
       ctx.moveTo(x + 0.022, y);
       ctx.arc(x, y, 0.022, 0, 2 * Math.PI);
@@ -770,28 +777,121 @@ const MARKER_RADIUS = 0.013;
  * marker is behind the sensor of a train that faces forward and before the
  * sensor of one that faces backward. Two trains that stand the same way
  * round at the same end of a block differ in just this. `body` is the
- * capsule's line.
+ * capsule's line, `facing` the way the train faces where it stands, and
+ * `fill` the dot's colour.
  */
 function drawCapsuleMarker(
   ctx: CanvasRenderingContext2D,
-  train: TrainControl,
+  facing: "Forward" | "Backward",
   body: Point[],
+  fill: string = tone("ground"),
 ) {
   const [, [rx, ry]] = pointAlong(body, 0);
-  const off = train.position.facing === "Forward" ? MARKER_FROM : -MARKER_FROM;
+  const off = facing === "Forward" ? MARKER_FROM : -MARKER_FROM;
   const [x, y] = [body[0][0] + rx * off, body[0][1] + ry * off];
   // Smaller than the sensor's dot, and within the capsule's round end.
-  ctx.fillStyle = tone("ground");
+  ctx.fillStyle = fill;
   ctx.beginPath();
   ctx.arc(x, y, MARKER_RADIUS, 0, 2 * Math.PI);
   ctx.fill();
+}
+
+/** How wide the outline of the capsule a driving train will have is. */
+const ARRIVING_RIM = 0.014;
+
+/**
+ * The capsule a driving train will have at the end of a leg, its colours
+ * the other way about: an outline in the train's colour around where the
+ * capsule will be, the panel showing through, and in that colour the sensor
+ * and the marker the train will stop past, placed as on a standing train's.
+ * Behind the sensor is what the train does once it is there: chevrons for
+ * the speed it drives on through at, an arrow that turns back where it
+ * turns around, open the way it comes from and leaves to, and nothing where
+ * it stops. The train is pointed at by it
+ * too: a hovered or selected train's has the ring around it, as its capsule
+ * has.
+ */
+function drawArrivingCapsule(
+  ctx: CanvasRenderingContext2D,
+  id: number,
+  { line: body, facing, then }: TrainControl["leg_panels"][number],
+  look: TrainLook = "plain",
+) {
+  const path = () => {
+    ctx.beginPath();
+    ctx.moveTo(body[0][0], body[0][1]);
+    for (const [x, y] of body.slice(1)) ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+  ctx.lineCap = ctx.lineJoin = "round";
+  if (look !== "plain") {
+    // Around the outline, which lies outside the capsule's own width.
+    const gap = ARRIVING_RIM + CAPSULE_RING.gap;
+    ctx.strokeStyle = tone(look === "hovered" ? "hover" : "strong");
+    ctx.lineWidth = SYMBOL_WIDTH + 2 * (gap + CAPSULE_RING[look]);
+    path();
+    ctx.strokeStyle = tone("panel");
+    ctx.lineWidth = SYMBOL_WIDTH + 2 * gap;
+    path();
+  }
+  ctx.strokeStyle = trainTone(id);
+  ctx.lineWidth = SYMBOL_WIDTH + 2 * ARRIVING_RIM;
+  path();
+  ctx.strokeStyle = tone("panel");
+  ctx.lineWidth = SYMBOL_WIDTH;
+  path();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+  ctx.fillStyle = trainTone(id);
+  ctx.beginPath();
+  ctx.arc(body[0][0], body[0][1], SENSOR_RADIUS, 0, 2 * Math.PI);
+  ctx.fill();
+  drawCapsuleMarker(ctx, facing, body, trainTone(id));
+  if (then === "Stops") return;
+  ctx.strokeStyle = trainTone(id);
+  ctx.lineWidth = MARK_WIDTH;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  if (then === "Turns") {
+    // In along one edge, round, and back out along the other, with a head
+    // on that end. It opens the way the train comes from and leaves to:
+    // toward its rear where it arrives facing forward, sensor first, and
+    // toward its sensor where it arrives facing backward.
+    const open = facing === "Forward" ? 1 : -1;
+    const [[x, y], [rx, ry]] = pointAlong(body, MARKS_FROM + MARK_SPACING);
+    const [apart, long, head] = [0.028, 0.045, 0.022];
+    const at = (toOpen: number, across: number): Point => [
+      x + rx * open * toOpen - ry * across,
+      y + ry * open * toOpen + rx * across,
+    ];
+    ctx.moveTo(...at(long, -apart));
+    ctx.lineTo(...at(0, -apart));
+    // Round the closed end: the other way about where the arrow is mirrored.
+    ctx.arc(...at(0, 0), apart, Math.atan2(-rx, ry), Math.atan2(rx, -ry), open === 1);
+    ctx.lineTo(...at(long, apart));
+    ctx.moveTo(...at(long - head, apart - head));
+    ctx.lineTo(...at(long, apart));
+    ctx.lineTo(...at(long - head, apart + head));
+  } else {
+    // A capsule runs rearward: against the way a train travels forward.
+    const way = facing === "Backward" ? 1 : -1;
+    for (let n = 0; n < SPEED_MARKS[then.Passes]; n++) {
+      const [[x, y], [rx, ry]] = pointAlong(body, MARKS_FROM + n * MARK_SPACING);
+      chevron(ctx, x, y, rx * way, ry * way);
+    }
+  }
+  ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
 }
 
 /**
  * Each train in the panel of the block it is in: its capsule in the middle
  * of the panel, its sensor toward the end of the block it stopped at, and on
  * it what the train is doing and, while it stands, the marker it stopped
- * past. It is the train to point at and to drag. A
+ * past. It is the train to point at and to drag. A driving train has the
+ * outline of the capsule it will have besides, in the panel of each block
+ * a committed leg of its ends in. A
  * hovered or selected train's has the ring of its look. In edit mode the
  * trains stand where control would begin with them.
  */
@@ -805,7 +905,10 @@ function drawSymbols(
     const look = looks.get(train.id) ?? "plain";
     drawCapsule(ctx, train.id, train.in_panel, look);
     drawCapsuleMarks(ctx, train, train.in_panel);
-    if (!train.driving) drawCapsuleMarker(ctx, train, train.in_panel);
+    if (!train.driving) drawCapsuleMarker(ctx, train.position.facing, train.in_panel);
+    for (const end of train.leg_panels) {
+      if (end.line.length >= 2) drawArrivingCapsule(ctx, train.id, end, look);
+    }
   }
 }
 

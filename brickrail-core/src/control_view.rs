@@ -22,6 +22,33 @@ use crate::route::RouteLeg;
 use crate::simulation::{Notice, Simulation, SimulationState, StrategyStatus, TrainState};
 use crate::time::Time;
 
+/// The symbol a train will have at the end of one of its committed legs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LegPanel {
+    /// The symbol's line, as [`TrainControl::in_panel`], for the way round
+    /// the train comes to be in the block.
+    pub line: Vec<Point>,
+    /// The way the train faces there: its sensor will be past the marker
+    /// at that end the way the train travels.
+    pub facing: Facing,
+    /// What the train does in the block once it is there.
+    pub then: LegEnd,
+}
+
+/// What a train does in the block a committed leg ends in, by the driver's
+/// speed rule ([`target_speed`]) and the leg queued after that one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LegEnd {
+    /// It drives on through at this speed, the leg's baked-in speed from
+    /// its last marker: another leg with the same facing follows.
+    Passes(TrainSpeed),
+    /// It comes to a stand and turns around: a leg with the other facing
+    /// follows.
+    Turns,
+    /// It comes to a stand: no leg follows.
+    Stops,
+}
+
 /// A placed train in control mode. Rails are lines along the track, one or
 /// several where a portal leaves a gap.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,6 +121,13 @@ pub struct TrainControl {
     /// sensor is toward the end of the block it stopped at, or would have.
     /// Empty where the block has no panel.
     pub in_panel: Vec<Point>,
+    /// The symbols a driving train will have along its committed legs, one
+    /// in the panel of each block a leg ends in, in the order the train
+    /// comes to them. None for a standing train, for a block with no panel
+    /// or for the block the train is in, and one for a block the legs end
+    /// in more than once: the first. The train is pointed at by each as by
+    /// its own.
+    pub leg_panels: Vec<LegPanel>,
     /// Whether the train follows a strategy: its own or the layout's default.
     pub has_strategy: bool,
     /// Whether that strategy runs, is paused or has failed.
@@ -328,6 +362,32 @@ impl Layout {
         }
     }
 
+    /// Where the committed legs of a train end, in order, but for the
+    /// block the train is in, and each block once, as the train first comes
+    /// to be in it: where the train has the symbols it will have besides
+    /// its own, each with what the train does there. See
+    /// [`TrainControl::leg_panels`].
+    fn leg_ends(train: &TrainState) -> Vec<(LogicalBlockID, LegEnd)> {
+        let legs: Vec<&RouteLeg> = train.legs().collect();
+        let mut seen = BTreeSet::from([train.position().block]);
+        legs.iter()
+            .enumerate()
+            .filter(|(_, leg)| seen.insert(leg.target_logical_block_id().block))
+            .map(|(index, leg)| {
+                let then = match legs.get(index + 1) {
+                    None => LegEnd::Stops,
+                    Some(next) if next.facing() != leg.facing() => LegEnd::Turns,
+                    Some(_) => LegEnd::Passes(
+                        leg.markers
+                            .last()
+                            .map_or(TrainSpeed::Cruise, |marker| marker.speed),
+                    ),
+                };
+                (leg.target_logical_block_id(), then)
+            })
+            .collect()
+    }
+
     /// A train's symbol in the panel of the block it is in: see
     /// [`TrainControl::in_panel`].
     fn in_panel(&self, position: LogicalBlockID) -> Vec<Point> {
@@ -353,7 +413,8 @@ impl Layout {
     /// Every canvas handle with its shape, given control state: in control
     /// mode the state that runs, in edit mode the resting one. A switch's
     /// shape is about the branch it is set to. A placed train has, above its
-    /// home ring, its symbol in the panel of the block it is in.
+    /// home ring, its symbol in the panel of the block it is in, and one
+    /// that drives in the panel of each block a committed leg ends in too.
     pub fn control_handles(&self, state: &SimulationState) -> Vec<HandleShape> {
         let mut handles = self.handles();
         for one in &mut handles {
@@ -362,22 +423,28 @@ impl Layout {
             }
         }
         for (&id, train) in &state.trains {
-            let layer = self
-                .blocks
-                .get(&train.position().block)
-                .and_then(|block| block.section.first())
-                .map_or(0, |first| first.track.cell.l);
-            let line = self.in_panel(train.position());
-            if !line.is_empty() {
+            // Where the train is and, for one that drives, where its legs
+            // end: its symbol is in each of those panels.
+            let parts: Vec<Part> = std::iter::once(train.position())
+                .chain(Self::leg_ends(train).into_iter().map(|(to, _)| to))
+                .filter_map(|at| {
+                    let line = self.in_panel(at);
+                    let layer = self
+                        .blocks
+                        .get(&at.block)
+                        .and_then(|block| block.section.first())
+                        .map_or(0, |first| first.track.cell.l);
+                    (!line.is_empty()).then_some(Part::Band {
+                        layer,
+                        line,
+                        half_width: SYMBOL_HALF_WIDTH,
+                    })
+                })
+                .collect();
+            if !parts.is_empty() {
                 handles.push(HandleShape {
                     handle: Handle::Symbol(id),
-                    shape: Shape {
-                        parts: vec![Part::Band {
-                            layer,
-                            line,
-                            half_width: SYMBOL_HALF_WIDTH,
-                        }],
-                    },
+                    shape: Shape { parts },
                 });
             }
         }
@@ -521,6 +588,15 @@ impl Layout {
             route_awaited,
             goals: Vec::new(),
             in_panel: self.in_panel(train.position()),
+            leg_panels: Self::leg_ends(train)
+                .into_iter()
+                .map(|(to, then)| LegPanel {
+                    line: self.in_panel(to),
+                    facing: to.facing,
+                    then,
+                })
+                .filter(|panel| !panel.line.is_empty())
+                .collect(),
             destination: state
                 .plans
                 .get(&id)

@@ -415,6 +415,21 @@ export type TrainControl = {
    * the block has no panel.
    */
   in_panel: Point[];
+  /**
+   * The symbols a driving train will have along its committed legs, one in
+   * the panel of each block a leg ends in, in the order the train comes to
+   * them: each a line as `in_panel`, with the way the train faces there.
+   * None for a standing train, for a block with no panel or for the block
+   * the train is in, and one for a block the legs end in more than once.
+   * The train is pointed at by each as by its own. `then` is what the train
+   * does in the block once it is there: it drives on through at a speed, it
+   * comes to a stand and turns around, or it comes to a stand.
+   */
+  leg_panels: {
+    line: Point[];
+    facing: "Forward" | "Backward";
+    then: { Passes: "Slow" | "Cruise" | "Fast" } | "Turns" | "Stops";
+  }[];
   has_strategy: boolean;
   strategy_status: StrategyStatus;
   dwells_until: number | null;
