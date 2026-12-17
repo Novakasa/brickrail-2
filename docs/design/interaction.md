@@ -8,8 +8,9 @@ the UI offers what can be done.
 ## Subjects and handles
 
 A **subject** is something of the [layout](layout.md) the user can select and
-act on, named by its layout ID: a block, a train, a destination. Selection,
-hover, highlights and relations are all about subjects.
+act on, named by its layout ID: a block, a train, a destination. A cell of
+the grid is one too, whether or not track lies in it. Selection, hover,
+highlights and relations are all about subjects.
 
 A **handle** is something visible that stands for one subject: a kind
 together with that subject. The layout holds no notion of handles, and a
@@ -20,8 +21,10 @@ _Avoid_: element.
 
 A **canvas handle** has a **shape**: the area it is pointed at by, in layout
 coordinates. The core derives the canvas handles and their shapes from the
-layout and the view carries them: a handle is picked by its shape, and the UI
-draws it from that shape. Not every subject has one: a destination has none.
+layout and from the state it is given with it: control state says where a
+train's symbol lies, and the selection which **grips** show, the handles a
+drag lays track from. A handle is picked by its shape, and the UI draws it
+from that shape. Not every subject has one: a destination has none.
 
 A **panel handle** is a control in a panel that stands for a subject, such as
 a row of the [inventory](#the-inventory). Pressed it selects its subject, and
@@ -50,14 +53,14 @@ a mouse.
 ## Selection
 
 The **selection** is what the user has chosen to inspect or act on: one
-subject, or a set of tracks. The UI holds it apart from any
-[tool](#tools). It stays through a change of tool, until the user clears it or
-the layout loses what it names.
+subject, or a set of tracks. It stays until the user clears it or the layout
+loses what it names.
 
-The select tool makes it. A tap gives what the top handle of the pick stack
-gives for a tap, for most kinds the selection of its subject, and a tap on
-nothing clears the selection. A drag gives what the handle it starts on gives
-for a drag; where that is nothing, it selects a set of tracks.
+A tap gives what the top handle of the pick stack gives for a tap, for most
+kinds the selection of its subject. A tap on nothing selects the cell there
+where track can be laid, and clears the selection otherwise. A drag gives
+what the handle it starts on gives for a drag; where that is nothing, it
+selects a set of tracks.
 
 A set of tracks that forms one chain of connected tracks is a section. The
 core tells whether a set is one and gives it as a directed section, so the
@@ -92,9 +95,9 @@ Everything the UI offers for a selection is decided from its context.
 
 **Hover** is the subject a press would act on. It is a preview and nothing
 else: no behaviour depends on it, so a device without a hovering pointer loses
-nothing but the preview. Over the canvas the active tool takes it from the
-pick stack; a panel handle pointed at sets it for its subject. A gesture in
-progress shows its own preview and no hover.
+nothing but the preview. Over the canvas it is the subject of the top handle
+of the pick stack; a panel handle pointed at sets it for its subject. A
+gesture in progress shows its own preview and no hover.
 
 A **highlight** is a subject together with a role, such as selected or
 hovered. Every handle of the subject shows the roles it carries, and a
@@ -104,14 +107,15 @@ A [preview](editing.md) is drawn as the layout it gives, marked by its
 difference so that it reads as not yet done. Every preview is marked alike,
 that of a gesture in progress and that of an action pointed at.
 
-Feedback that stands for no subject belongs to the tool that gives it and is
-that tool's **overlay**, such as the box of a box selection.
+Feedback that stands for no subject belongs to the gesture that gives it and
+is that gesture's **overlay**, such as the box of a box selection.
 
-## Tools
+## Gestures
 
-A **tool** decides what a pointer gesture on the canvas does. The select tool
-is the one in force by default; the draw tool, which lays track, is another.
-The view moves under every tool.
+A **gesture** is a tap or a drag on the canvas. What it does is decided by
+the handle it starts on and by nothing chosen beforehand: laying track is a
+drag from a grip, not a mode of the pointer.
+_Avoid_: tool.
 
 ## Actions
 
@@ -120,7 +124,6 @@ the selection context that gives the action's effect, one of:
 
 - a layout command;
 - a new selection;
-- a change of tool;
 - a pick request.
 
 An action is offered where it gives an effect. One whose command the

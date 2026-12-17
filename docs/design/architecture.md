@@ -187,9 +187,9 @@ is not versioned; only the stored form of a layout is.
 ## The UI
 
 One UI codebase runs in the browser and inside the desktop app. It holds
-**interaction state** only: the active tool, the selection, hover, and the
-picks of an edit in progress, as the [interaction](interaction.md) design
-defines them. Everything else it shows comes from the core:
+**interaction state** only: the selection, hover, and the gesture or request
+in progress, as the [interaction](interaction.md) design defines them.
+Everything else it shows comes from the core:
 layout and simulation state as views, pointer positions resolved through
 geometry queries, train positions already interpolated. It writes only through
 commands; an edit in progress accumulates in the UI and flushes as one

@@ -23,7 +23,7 @@ rewrite, never append. Spec: `driftless:design`.
   the editor that holds the authoritative layout and its history, and the
   mirrors that follow it. ([editing.md](editing.md))
 - **Interaction** — subjects and the handles that stand for them, picking,
-  the selection and its context, hover and highlights, tools, and the
+  the selection and its context, hover and highlights, gestures, and the
   actions, fields, inspector and inventory that offer what can be done. ([interaction.md](interaction.md))
 - **Train simulation** — moves trains safely across a layout: markers, blocks
   and legs; the leg queue, locking and planning; the driver that executes legs
