@@ -41,7 +41,8 @@ pub trait Words {
     fn again(&self, name: &str, n: usize) -> String;
 }
 
-/// What the interaction is decided from besides its own state.
+/// The layout and control state as the client has them: what the interaction
+/// shows is derived from these and its own state.
 #[derive(Clone, Copy)]
 pub struct World<'a> {
     pub layout: &'a Layout,
@@ -49,6 +50,13 @@ pub struct World<'a> {
     pub state: &'a SimulationState,
     /// Whether control runs.
     pub control: bool,
+}
+
+/// What an input is decided from besides the interaction's own state: the
+/// world, and what only deciding needs of the host and the UI.
+#[derive(Clone, Copy)]
+pub struct Given<'a> {
+    pub world: World<'a>,
     pub history: History,
     pub words: &'a dyn Words,
 }
@@ -84,11 +92,13 @@ impl World<'_> {
     pub fn refusal(&self, command: &LayoutCommand) -> Option<Refusal> {
         self.resolve(command).err()
     }
+}
 
+impl Given<'_> {
     /// The name a new subject of a named kind is given: the numbered one
     /// with the first number none of the kind has yet.
     pub(crate) fn new_name(&self, kind: SubjectKind) -> String {
-        let layout = self.layout;
+        let layout = self.world.layout;
         let taken: BTreeSet<&str> = match kind {
             SubjectKind::Block => layout.blocks.values().map(|one| &*one.name).collect(),
             SubjectKind::Train => layout.trains.values().map(|one| &*one.name).collect(),
@@ -113,19 +123,21 @@ impl World<'_> {
         heading: Option<BlockDirection>,
     ) -> Destination {
         let of = self
+            .world
             .layout
             .blocks
             .get(&block)
             .map(|data| data.name.clone())
             .unwrap_or_default();
         let toward = heading
-            .zip(self.layout.headings(block))
+            .zip(self.world.layout.headings(block))
             .map(|(heading, headings)| match heading {
                 BlockDirection::Aligned => headings.aligned,
                 BlockDirection::Against => headings.against,
             });
         let base = toward.map_or(of.clone(), |toward| self.words.headed(&of, toward));
         let taken: BTreeSet<&str> = self
+            .world
             .layout
             .destinations
             .values()
@@ -384,7 +396,8 @@ impl Pick {
 
     /// What choosing a handle gives, or `None` for a handle that is no
     /// answer.
-    pub fn next(&self, world: &World, handle: Handle) -> Option<Step> {
+    pub fn next(&self, given: &Given, handle: Handle) -> Option<Step> {
+        let world = &given.world;
         let layout = world.layout;
         match *self {
             Pick::Relocate { train } | Pick::Put { train } => {
@@ -463,7 +476,7 @@ impl Pick {
                 Some(Step::command(
                     LayoutCommand::SetDestination {
                         destination,
-                        data: Some(world.destination_of_block(block, heading)),
+                        data: Some(given.destination_of_block(block, heading)),
                     },
                     Some(Then::Select(Selection::Subject(Subject::Destination(
                         destination,
@@ -512,7 +525,7 @@ impl Pick {
                     LayoutCommand::Batch(vec![
                         LayoutCommand::SetDestination {
                             destination: made,
-                            data: Some(world.destination_of_block(block, heading)),
+                            data: Some(given.destination_of_block(block, heading)),
                         },
                         with(made),
                     ]),

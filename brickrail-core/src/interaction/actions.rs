@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
 use crate::interaction::request::{
-    Effect, Pick, Place, Refusal, Request, Step, Store, Then, World, fresh,
+    Effect, Given, Pick, Place, Refusal, Request, Step, Store, Then, World, fresh,
 };
 use crate::interaction::{Relation, Selection, SelectionContext, Subject, SubjectKind};
 use crate::layout::Layout;
@@ -22,9 +22,24 @@ use crate::primitives::{
 use crate::simulation::{ControlCommand, StrategyStatus};
 use crate::time::Duration;
 
-/// Every action there is, in the order they are offered in.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
-pub enum Action {
+/// Defines the actions and the list of them from one enumeration, so that
+/// the list has every action.
+macro_rules! actions {
+    ($($(#[$doc:meta])* $name:ident,)*) => {
+        /// Every action there is.
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+        pub enum Action {
+            $($(#[$doc])* $name,)*
+        }
+
+        impl Action {
+            /// Every action, in the order they are offered in.
+            pub const ALL: &'static [Action] = &[$(Action::$name,)*];
+        }
+    };
+}
+
+actions! {
     ModeEdit,
     ModeControl,
     StrategiesStart,
@@ -83,43 +98,6 @@ enum Mode {
 }
 
 impl Action {
-    pub const ALL: [Action; 34] = [
-        Action::ModeEdit,
-        Action::ModeControl,
-        Action::StrategiesStart,
-        Action::StrategiesPause,
-        Action::TrainsStop,
-        Action::Undo,
-        Action::Redo,
-        Action::LayoutSave,
-        Action::LayoutRevert,
-        Action::TrackMove,
-        Action::TrainPlace,
-        Action::DestinationWrap,
-        Action::TrainRelocate,
-        Action::TrainSend,
-        Action::TrainHalt,
-        Action::TrainStrategyStart,
-        Action::TrainStrategyPause,
-        Action::TrainPut,
-        Action::SwitchThrow,
-        Action::StrategyDefaultSet,
-        Action::StrategyDefaultUnset,
-        Action::DeleteTracks,
-        Action::DeleteBlocks,
-        Action::DeleteMarkers,
-        Action::DeletePortals,
-        Action::DeleteTrain,
-        Action::DeleteDestination,
-        Action::DeleteStrategy,
-        Action::BlockAdd,
-        Action::MarkerAdd,
-        Action::PortalAdd,
-        Action::TrainAdd,
-        Action::DestinationAdd,
-        Action::StrategyAdd,
-    ];
-
     /// Whether it gives a step in every context. Such an action keeps its
     /// place in the mode it does not belong to, disabled.
     pub fn standing(self) -> bool {
@@ -157,7 +135,25 @@ impl Action {
             | Action::TrainStrategyPause
             | Action::TrainPut
             | Action::SwitchThrow => Some(Mode::Control),
-            _ => None,
+            Action::ModeEdit
+            | Action::ModeControl
+            | Action::Undo
+            | Action::Redo
+            | Action::LayoutSave
+            | Action::TrainPlace
+            | Action::DestinationWrap
+            | Action::StrategyDefaultSet
+            | Action::StrategyDefaultUnset
+            | Action::DeleteTracks
+            | Action::DeleteBlocks
+            | Action::DeleteMarkers
+            | Action::DeletePortals
+            | Action::DeleteTrain
+            | Action::DeleteDestination
+            | Action::DeleteStrategy
+            | Action::TrainAdd
+            | Action::DestinationAdd
+            | Action::StrategyAdd => None,
         }
     }
 }
@@ -202,7 +198,7 @@ pub struct Offer {
 /// means in the layout.
 #[derive(Clone, Copy)]
 pub struct Context<'a> {
-    pub world: &'a World<'a>,
+    pub given: &'a Given<'a>,
     pub selection: Option<&'a Selection>,
     pub context: Option<&'a SelectionContext>,
 }
@@ -230,7 +226,7 @@ struct Controlled {
 
 impl Context<'_> {
     fn layout(&self) -> &Layout {
-        self.world.layout
+        self.given.world.layout
     }
 
     fn covered(&self) -> &[Subject] {
@@ -296,7 +292,7 @@ impl Context<'_> {
     }
 
     fn controlled_train(&self, id: TrainID) -> Option<Controlled> {
-        let World { layout, state, .. } = *self.world;
+        let World { layout, state, .. } = self.given.world;
         let train = state.trains.get(&id)?;
         let follows = |data: &TrainData| layout.followed_strategy(data).is_some();
         let status = state.strategies.get(&id).map(|run| run.status);
@@ -312,15 +308,15 @@ impl Context<'_> {
     /// The one train the selection covers, as control state has it while
     /// control runs.
     fn controlled(&self) -> Option<Controlled> {
-        let (id, _) = self.train().filter(|_| self.world.control)?;
+        let (id, _) = self.train().filter(|_| self.given.world.control)?;
         self.controlled_train(id)
     }
 
     /// The trains on the track that follow a strategy, while control runs.
     fn following(&self) -> Vec<Controlled> {
-        let trains = self.world.state.trains.keys();
+        let trains = self.given.world.state.trains.keys();
         trains
-            .filter(|_| self.world.control)
+            .filter(|_| self.given.world.control)
             .filter_map(|&id| self.controlled_train(id))
             .filter(|train| train.has_strategy)
             .collect()
@@ -329,7 +325,7 @@ impl Context<'_> {
     /// Why the action cannot be had though it applies, where it says so for
     /// itself.
     fn own_reason(&self, action: Action) -> Option<Reason> {
-        let history = self.world.history;
+        let history = self.given.history;
         let unless = |fine: bool, reason: Reason| (!fine).then_some(reason);
         match action {
             Action::StrategiesStart => {
@@ -353,11 +349,11 @@ impl Context<'_> {
                 )
             }
             Action::TrainsStop => {
-                let trains = self.world.state.trains.keys();
+                let trains = self.given.world.state.trains.keys();
                 let busy = trains
                     .filter_map(|&id| self.controlled_train(id))
                     .any(|train| train.planned || (train.has_strategy && train.running));
-                unless(self.world.control && busy, Reason::NothingToStop)
+                unless(self.given.world.control && busy, Reason::NothingToStop)
             }
             Action::Undo => unless(history.can_undo, Reason::NothingToUndo),
             Action::Redo => unless(history.can_redo, Reason::NothingToRedo),
@@ -367,7 +363,8 @@ impl Context<'_> {
                 drives.then_some(Reason::TrainDrives)
             }
             Action::SwitchThrow => {
-                let held = |switch: SwitchID| self.world.state.locks.contains_key(&switch.0.track);
+                let held =
+                    |switch: SwitchID| self.given.world.state.locks.contains_key(&switch.0.track);
                 self.switch()
                     .is_some_and(held)
                     .then_some(Reason::SwitchHeld)
@@ -430,7 +427,8 @@ impl Context<'_> {
     /// What the action gives in this context, or `None` where it does not
     /// apply.
     pub fn step(&self, action: Action) -> Option<Step> {
-        let world = self.world;
+        let given = self.given;
+        let world = &given.world;
         let layout = self.layout();
         let control = |command: ControlCommand| Some(Step::Do(Effect::Control(command)));
         let ask = |pick: Pick| Some(Step::Ask(Request::Pick(pick)));
@@ -478,7 +476,7 @@ impl Context<'_> {
                 let (train, data) = homeless.map_or_else(
                     || {
                         let id = TrainID(fresh(layout.trains.keys().map(|id| &id.0)));
-                        let name = world.new_name(SubjectKind::Train);
+                        let name = given.new_name(SubjectKind::Train);
                         (
                             id,
                             TrainData {
@@ -510,7 +508,7 @@ impl Context<'_> {
                 Some(Step::command(
                     LayoutCommand::SetDestination {
                         destination,
-                        data: Some(world.destination_of_block(*block, None)),
+                        data: Some(given.destination_of_block(*block, None)),
                     },
                     select(Subject::Destination(destination)),
                 ))
@@ -570,7 +568,7 @@ impl Context<'_> {
             Action::BlockAdd => {
                 let section = self.context?.section.clone()?;
                 let data = BlockData {
-                    name: world.new_name(SubjectKind::Block),
+                    name: given.new_name(SubjectKind::Block),
                     section,
                     aligned: DirectedBlockConfig::default(),
                     against: DirectedBlockConfig::default(),
@@ -606,7 +604,7 @@ impl Context<'_> {
                 // A train that is not on the layout yet: its home puts it
                 // there.
                 let train = TrainID(fresh(layout.trains.keys().map(|id| &id.0)));
-                let name = world.new_name(SubjectKind::Train);
+                let name = given.new_name(SubjectKind::Train);
                 let data = Some(TrainData {
                     name,
                     ..TrainData::default()
@@ -625,7 +623,7 @@ impl Context<'_> {
             Action::StrategyAdd => {
                 let strategy = StrategyID(fresh(layout.strategies.keys().map(|id| &id.0)));
                 let data = Strategy {
-                    name: world.new_name(SubjectKind::Strategy),
+                    name: given.new_name(SubjectKind::Strategy),
                     policy: Policy::Schedule {
                         destinations: Vec::new(),
                         dwell: Duration::from_secs(5),
@@ -645,7 +643,7 @@ impl Context<'_> {
     /// The action as this context offers it, with its step, or `None` where
     /// it is not offered.
     pub fn offer(&self, action: Action) -> Option<(Offer, Step)> {
-        let control = self.world.control;
+        let control = self.given.world.control;
         let foreign = action
             .mode()
             .is_some_and(|mode| (mode == Mode::Control) != control);
@@ -667,7 +665,7 @@ impl Context<'_> {
                 .filter(|command| !matches!(command, LayoutCommand::Undo | LayoutCommand::Redo));
             self.own_reason(action).or_else(|| {
                 asked
-                    .and_then(|command| self.world.refusal(command))
+                    .and_then(|command| self.given.world.refusal(command))
                     .map(Reason::Refused)
             })
         };
@@ -694,7 +692,7 @@ impl Context<'_> {
 
     /// The actions this context offers.
     pub fn offers(&self) -> Vec<Offer> {
-        let all = Action::ALL.into_iter();
+        let all = Action::ALL.iter().copied();
         all.filter_map(|action| Some(self.offer(action)?.0))
             .collect()
     }

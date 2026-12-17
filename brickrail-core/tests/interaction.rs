@@ -6,7 +6,7 @@ use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{Compass, SlotID, track_centre};
 use brickrail_core::interaction::actions::{Action, Offer, Reason};
 use brickrail_core::interaction::request::{
-    Effect, History, Pick, Request, Step, Store, Then, Words, World,
+    Effect, Given, History, Pick, Request, Step, Store, Then, Words, World,
 };
 use brickrail_core::interaction::state::{Input, Interaction, Pointer, Role, Shown};
 use brickrail_core::interaction::{Selection, Subject, SubjectKind, created};
@@ -75,6 +75,12 @@ impl Client {
             layout: &self.layout,
             state: &self.state,
             control: self.control,
+        }
+    }
+
+    fn given(&self) -> Given<'_> {
+        Given {
+            world: self.world(),
             history: self.history,
             words: &Plain,
         }
@@ -82,14 +88,16 @@ impl Client {
 
     /// Hands the interaction an input, and answers what it gives.
     fn input(&mut self, input: Input) -> Vec<Effect> {
-        let world = World {
-            layout: &self.layout,
-            state: &self.state,
-            control: self.control,
+        let given = Given {
+            world: World {
+                layout: &self.layout,
+                state: &self.state,
+                control: self.control,
+            },
             history: self.history,
             words: &Plain,
         };
-        self.ui.handle(&world, input)
+        self.ui.handle(&given, input)
     }
 
     /// Hands the interaction an input and carries out the layout commands
@@ -132,7 +140,7 @@ impl Client {
     }
 
     fn offer(&self, action: Action) -> Option<Offer> {
-        let offers = self.ui.offers(&self.world());
+        let offers = self.ui.offers(&self.given());
         offers.into_iter().find(|offer| offer.action == action)
     }
 

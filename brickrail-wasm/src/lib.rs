@@ -7,7 +7,7 @@
 
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::Compass;
-use brickrail_core::interaction::request::{self, History, World};
+use brickrail_core::interaction::request::{self, Given, World};
 use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
@@ -261,6 +261,30 @@ impl request::Words for Words {
     }
 }
 
+/// The mirrors as the core reads them, where `control` says whether control
+/// runs.
+fn world<'a>(layout: &'a LayoutMirror, state: &'a StateMirror, control: bool) -> World<'a> {
+    World {
+        layout: &layout.layout,
+        state: &state.state,
+        control,
+    }
+}
+
+/// What an input is decided from: the world, the UI's words and `history`,
+/// what the host says of the editor's `History`.
+fn given<'a>(
+    words: &'a dyn request::Words,
+    world: World<'a>,
+    history: &str,
+) -> Result<Given<'a>, String> {
+    Ok(Given {
+        world,
+        history: parse(history)?,
+        words,
+    })
+}
+
 /// The interaction state of this client: the selection, hover, the gesture
 /// under way and the request that stands. It is handed the mirrors with
 /// every call, and changes only by the inputs it handles.
@@ -298,15 +322,9 @@ impl Interaction {
         history: &str,
         input: &str,
     ) -> Result<String, String> {
-        let world = World {
-            layout: &layout.layout,
-            state: &state.state,
-            control,
-            history: parse(history)?,
-            words: &*self.words,
-        };
+        let given = given(&*self.words, world(layout, state, control), history)?;
         let input: state::Input = parse(input)?;
-        Ok(json(&self.inner.handle(&world, input)))
+        Ok(json(&self.inner.handle(&given, input)))
     }
 
     /// The actions offered as things stand, each an `Offer`.
@@ -317,39 +335,19 @@ impl Interaction {
         control: bool,
         history: &str,
     ) -> Result<String, String> {
-        let world = World {
-            layout: &layout.layout,
-            state: &state.state,
-            control,
-            history: parse(history)?,
-            words: &*self.words,
-        };
-        Ok(json(&self.inner.offers(&world)))
+        let given = given(&*self.words, world(layout, state, control), history)?;
+        Ok(json(&self.inner.offers(&given)))
     }
 
     /// What the UI shows of the interaction: a `Shown`.
     pub fn shown(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
-        let world = World {
-            layout: &layout.layout,
-            state: &state.state,
-            control,
-            history: History::default(),
-            words: &*self.words,
-        };
-        json(&self.inner.shown(&world))
+        json(&self.inner.shown(&world(layout, state, control)))
     }
 
     /// The layout to draw, as the edit pointed at or under way would leave
     /// it: a `LayoutView`.
-    pub fn view(&self, layout: &LayoutMirror, state: &StateMirror) -> String {
-        let world = World {
-            layout: &layout.layout,
-            state: &state.state,
-            control: false,
-            history: History::default(),
-            words: &*self.words,
-        };
-        json(&self.inner.view(&world))
+    pub fn view(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
+        json(&self.inner.view(&world(layout, state, control)))
     }
 
     /// Counts the changes of the preview: the layout to draw is the same
@@ -503,7 +501,7 @@ mod tests {
         }
 
         fn view(&self) -> Value {
-            value(&self.ui.view(&self.mirror, &self.state))
+            value(&self.ui.view(&self.mirror, &self.state, self.control))
         }
     }
 

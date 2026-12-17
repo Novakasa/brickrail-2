@@ -161,8 +161,8 @@ export class Interaction {
   view(): LayoutView {
     const key = `${this.session.version}:${this.core.revision()}`;
     if (this.cachedView?.key !== key) {
-      const view: LayoutView = this.session.withMirrors((layout, state) =>
-        JSON.parse(this.core.view(layout, state)),
+      const view: LayoutView = this.session.withMirrors((layout, state, control) =>
+        JSON.parse(this.core.view(layout, state, control)),
       );
       this.cachedView = { key, view };
     }

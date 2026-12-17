@@ -14,8 +14,8 @@ use crate::geometry::{
 };
 use crate::interaction::actions::{Action, Context, Offer};
 use crate::interaction::request::{
-    Effect, End, Pick, Place, Refusal, Request, Step, Then, TrainHandle, World, end_of, go_home,
-    put_at, train_drag,
+    Effect, End, Given, Pick, Place, Refusal, Request, Step, Then, TrainHandle, World, end_of,
+    go_home, put_at, train_drag,
 };
 use crate::interaction::{
     Handle, HandleDifference, HandleKind, HandleShape, Selection, SelectionContext, StrokeStart,
@@ -434,10 +434,11 @@ fn link_of(
 
 /// The candidates of a pick: the handles of its kinds with which its step
 /// can be had.
-fn candidates(world: &World, pick: Pick) -> Vec<Handle> {
+fn candidates(given: &Given, pick: Pick) -> Vec<Handle> {
+    let world = &given.world;
     let fits = |handle: &Handle| {
         pick.kinds().contains(&handle.kind())
-            && pick.next(world, *handle).is_some_and(|step| {
+            && pick.next(given, *handle).is_some_and(|step| {
                 let command = step.layout_command();
                 command.is_none_or(|command| world.refusal(command).is_none())
             })
@@ -590,14 +591,15 @@ impl Interaction {
     }
 
     /// Starts a request: it takes the pointer until it is answered or ended.
-    fn start(&mut self, world: &World, request: Request) {
+    fn start(&mut self, given: &Given, request: Request) {
+        let world = &given.world;
         self.cancel(world);
         self.hovered = None;
         self.set_preview(world, None, None);
         self.request = Some(match request {
             Request::Pick(pick) => Standing::Pick {
                 pick,
-                candidates: candidates(world, pick),
+                candidates: candidates(given, pick),
                 at: None,
                 hovered: None,
                 pressed: None,
@@ -616,7 +618,8 @@ impl Interaction {
     }
 
     /// Does what an action or an answer gives.
-    fn perform(&mut self, world: &World, step: Step, effects: &mut Vec<Effect>) {
+    fn perform(&mut self, given: &Given, step: Step, effects: &mut Vec<Effect>) {
+        let world = &given.world;
         self.pointed_at.clear();
         match step {
             // The mode it is in already is no change to ask for.
@@ -626,18 +629,19 @@ impl Interaction {
                 effects.push(effect);
             }
             Step::Select(selection) => self.selection = selection,
-            Step::Ask(request) => self.start(world, request),
+            Step::Ask(request) => self.start(given, request),
         }
     }
 
     /// A handle is chosen for the pick that stands, or none is.
-    fn chosen(&mut self, world: &World, handle: Option<Handle>, effects: &mut Vec<Effect>) {
+    fn chosen(&mut self, given: &Given, handle: Option<Handle>, effects: &mut Vec<Effect>) {
+        let world = &given.world;
         let Some(Standing::Pick { pick, .. }) = self.request.take() else {
             return;
         };
         self.set_preview(world, None, None);
-        if let Some(step) = handle.and_then(|handle| pick.next(world, handle)) {
-            self.perform(world, step, effects);
+        if let Some(step) = handle.and_then(|handle| pick.next(given, handle)) {
+            self.perform(given, step, effects);
         }
     }
 
@@ -682,7 +686,8 @@ impl Interaction {
     /// A press on a place request is let go: what it moves is dropped where
     /// it is previewed. A press that has carried it nowhere ends the
     /// request, and one where the edit would be refused leaves it standing.
-    fn place(&mut self, world: &World, effects: &mut Vec<Effect>) {
+    fn place(&mut self, given: &Given, effects: &mut Vec<Effect>) {
+        let world = &given.world;
         let Some(Standing::Place { pressed, .. }) = &mut self.request else {
             return;
         };
@@ -697,11 +702,12 @@ impl Interaction {
             .is_some_and(|command| world.refusal(command).is_some());
         if !refused {
             self.end_request(world);
-            self.perform(world, step, effects);
+            self.perform(given, step, effects);
         }
     }
 
-    fn hover(&mut self, world: &World, pointer: Option<Pointer>) {
+    fn hover(&mut self, given: &Given, pointer: Option<Pointer>) {
+        let world = &given.world;
         match &mut self.request {
             None => {
                 self.hovered = pointer.and_then(|at| self.pick(world, at).first().copied());
@@ -720,7 +726,7 @@ impl Interaction {
                 }
                 *hovered = over;
                 // With hover goes the preview of what choosing it gives.
-                let step = over.and_then(|over| pick.next(world, over));
+                let step = over.and_then(|over| pick.next(given, over));
                 let command = step.as_ref().and_then(Step::layout_command).cloned();
                 self.set_preview(world, command, None);
             }
@@ -744,7 +750,8 @@ impl Interaction {
     /// A grip is for dragging: a tap on it is a tap on what lies under it.
     /// A tap on nothing selects the cell there in edit mode, or nothing if
     /// that cell is selected, and clears the selection while control runs.
-    fn tap(&mut self, world: &World, pointer: Pointer, effects: &mut Vec<Effect>) {
+    fn tap(&mut self, given: &Given, pointer: Pointer, effects: &mut Vec<Effect>) {
+        let world = &given.world;
         let stack = self.pick(world, pointer);
         self.hovered = stack.first().copied();
         for handle in stack {
@@ -754,7 +761,7 @@ impl Interaction {
                 // It selects nothing: the symbol is what selects a train.
                 Handle::HomeRing(train) => {
                     if let Some(effect) = go_home(world, train) {
-                        self.perform(world, Step::Do(effect), effects);
+                        self.perform(given, Step::Do(effect), effects);
                     }
                 }
                 _ => self.selection = Some(Selection::Subject(handle.subject())),
@@ -772,7 +779,8 @@ impl Interaction {
 
     /// The gesture a drag begins that went down at `pointer`: what the kind
     /// of the top handle there gives for a drag, or else selecting tracks.
-    fn begin(&mut self, world: &World, pointer: Pointer) -> Gesture {
+    fn begin(&mut self, given: &Given, pointer: Pointer) -> Gesture {
+        let world = &given.world;
         let stack = self.pick(world, pointer);
         let at = pointer.at();
         let before = self.selection(world).cloned();
@@ -783,7 +791,7 @@ impl Interaction {
                 by,
                 pick,
                 from: sets_out(world, train, by),
-                candidates: candidates(world, pick),
+                candidates: candidates(given, pick),
                 over: None,
                 start: at,
                 at,
@@ -821,7 +829,8 @@ impl Interaction {
         })
     }
 
-    fn drag(&mut self, world: &World, pointer: Pointer) {
+    fn drag(&mut self, given: &Given, pointer: Pointer) {
+        let world = &given.world;
         let point = pointer.at();
         match self.gesture.take() {
             Some(Gesture::Stroke(mut drag)) => {
@@ -855,7 +864,7 @@ impl Interaction {
                 let over = candidate_over(world, &carry.candidates, pointer);
                 if over != carry.over {
                     carry.over = over;
-                    let step = over.and_then(|over| carry.pick.next(world, over));
+                    let step = over.and_then(|over| carry.pick.next(given, over));
                     let command = step.as_ref().and_then(Step::layout_command).cloned();
                     self.set_preview(world, command, None);
                 }
@@ -887,7 +896,8 @@ impl Interaction {
         }
     }
 
-    fn release(&mut self, world: &World, effects: &mut Vec<Effect>) {
+    fn release(&mut self, given: &Given, effects: &mut Vec<Effect>) {
+        let world = &given.world;
         match self.gesture.take() {
             Some(Gesture::Stroke(mut drag)) => {
                 let command = stroke_command(&mut drag, world.layout, true);
@@ -899,13 +909,13 @@ impl Interaction {
                 };
                 let head = drag.head.map(Subject::Track).map(Selection::Subject);
                 let step = Step::command(command, head.map(Then::Select));
-                self.perform(world, step, effects);
+                self.perform(given, step, effects);
             }
             Some(Gesture::Carry(carry)) => {
                 self.set_preview(world, None, None);
-                let step = carry.over.and_then(|over| carry.pick.next(world, over));
+                let step = carry.over.and_then(|over| carry.pick.next(given, over));
                 if let Some(step) = step {
-                    self.perform(world, step, effects);
+                    self.perform(given, step, effects);
                 }
             }
             Some(Gesture::Select(_)) | None => {}
@@ -913,10 +923,11 @@ impl Interaction {
     }
 
     /// The selection and its context as the actions are decided from them.
-    fn offer(&self, world: &World, action: Action) -> Option<(Offer, Step)> {
+    fn offer(&self, given: &Given, action: Action) -> Option<(Offer, Step)> {
+        let world = &given.world;
         let context = self.context(world);
         let context = Context {
-            world,
+            given,
             selection: context.as_ref().and(self.selection.as_ref()),
             context: context.as_ref(),
         };
@@ -924,10 +935,11 @@ impl Interaction {
     }
 
     /// The actions offered as things stand.
-    pub fn offers(&self, world: &World) -> Vec<Offer> {
+    pub fn offers(&self, given: &Given) -> Vec<Offer> {
+        let world = &given.world;
         let context = self.context(world);
         let context = Context {
-            world,
+            given,
             selection: context.as_ref().and(self.selection.as_ref()),
             context: context.as_ref(),
         };
@@ -935,28 +947,29 @@ impl Interaction {
     }
 
     /// Takes an input, and answers what the UI is to carry out for it.
-    pub fn handle(&mut self, world: &World, input: Input) -> Vec<Effect> {
+    pub fn handle(&mut self, given: &Given, input: Input) -> Vec<Effect> {
+        let world = &given.world;
         let mut effects = Vec::new();
         match input {
-            Input::Hover(pointer) => self.hover(world, pointer),
+            Input::Hover(pointer) => self.hover(given, pointer),
             Input::Tap(pointer) => match &mut self.request {
-                None => self.tap(world, pointer, &mut effects),
+                None => self.tap(given, pointer, &mut effects),
                 Some(Standing::Pick { candidates, at, .. }) => {
                     *at = Some(pointer.at());
                     let over = candidate_over(world, candidates, pointer);
-                    self.chosen(world, over, &mut effects);
+                    self.chosen(given, over, &mut effects);
                 }
                 Some(Standing::Place { pressed, .. }) => {
                     *pressed = true;
                     self.carry(pointer.at());
                     self.show_placing(world);
-                    self.place(world, &mut effects);
+                    self.place(given, &mut effects);
                 }
             },
             Input::DragBegin(pointer) => match &mut self.request {
                 None => {
                     self.cancel(world);
-                    self.gesture = Some(self.begin(world, pointer));
+                    self.gesture = Some(self.begin(given, pointer));
                 }
                 Some(Standing::Pick {
                     candidates,
@@ -974,7 +987,7 @@ impl Interaction {
                 }
             },
             Input::DragMove(pointer) => match &self.request {
-                None => self.drag(world, pointer),
+                None => self.drag(given, pointer),
                 Some(Standing::Pick { .. }) => {}
                 Some(Standing::Place { .. }) => {
                     if self.carry(pointer.at()) {
@@ -983,13 +996,13 @@ impl Interaction {
                 }
             },
             Input::DragEnd => match &mut self.request {
-                None => self.release(world, &mut effects),
+                None => self.release(given, &mut effects),
                 Some(Standing::Pick { pressed, .. }) => {
                     if let Some(handle) = pressed.take() {
-                        self.chosen(world, handle, &mut effects);
+                        self.chosen(given, handle, &mut effects);
                     }
                 }
-                Some(Standing::Place { .. }) => self.place(world, &mut effects),
+                Some(Standing::Place { .. }) => self.place(given, &mut effects),
             },
             Input::Cancel => self.cancel(world),
             Input::Back => {
@@ -1002,17 +1015,17 @@ impl Interaction {
                 }
             }
             Input::Run(action) => {
-                if let Some((offer, step)) = self.offer(world, action)
+                if let Some((offer, step)) = self.offer(given, action)
                     && offer.reason.is_none()
                 {
-                    self.perform(world, step, &mut effects);
+                    self.perform(given, step, &mut effects);
                 }
             }
             Input::PointAtAction(action) => {
                 // Pointing at a control for an action shows what it would
                 // do. Undo and redo are the history's: a mirror cannot.
                 let offered = action
-                    .and_then(|action| self.offer(world, action))
+                    .and_then(|action| self.offer(given, action))
                     .filter(|(offer, _)| offer.reason.is_none());
                 let command = offered
                     .as_ref()
@@ -1029,7 +1042,7 @@ impl Interaction {
             }
             Input::Ask(pick) => {
                 self.pointed_at.clear();
-                self.start(world, Request::Pick(pick));
+                self.start(given, Request::Pick(pick));
             }
             Input::EndRequest => self.end_request(world),
             Input::Applied { created, then } => self.selection = then.selection(&created),
