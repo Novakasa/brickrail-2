@@ -617,8 +617,7 @@ impl Context<'_> {
             Action::DestinationAdd => {
                 // A destination names at least one block: it begins with one
                 // chosen.
-                let destination = DestinationID(fresh(layout.destinations.keys().map(|id| &id.0)));
-                ask(Pick::NewDestination { destination })
+                ask(Pick::NewDestination)
             }
             Action::StrategyAdd => {
                 let strategy = StrategyID(fresh(layout.strategies.keys().map(|id| &id.0)));

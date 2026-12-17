@@ -11,6 +11,7 @@ use brickrail_core::interaction::request::{
 use brickrail_core::interaction::state::{Input, Interaction, Pointer, Role, Shown};
 use brickrail_core::interaction::{Selection, Subject, SubjectKind, created};
 use brickrail_core::layout::Layout;
+use brickrail_core::layout::destination::Destination;
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
 use brickrail_core::simulation::{ControlCommand, SimulationState};
@@ -100,6 +101,16 @@ impl Client {
         self.ui.handle(&given, input)
     }
 
+    /// The layout changes by a command, as a host's update would bring it,
+    /// and the interaction is told. Answers what the command created.
+    fn apply(&mut self, command: &LayoutCommand) -> Vec<Subject> {
+        let changes = editing::resolve(&self.layout, command).expect("the command resolves");
+        self.layout.apply_all(&changes).unwrap();
+        self.state = self.layout.resting(&PersistentState::default());
+        self.input(Input::Changed);
+        created(&changes)
+    }
+
     /// Hands the interaction an input and carries out the layout commands
     /// it gives. Answers the effects.
     fn act(&mut self, input: Input) -> Vec<Effect> {
@@ -108,12 +119,8 @@ impl Client {
             let Effect::Layout { command, then } = effect else {
                 continue;
             };
-            let changes = editing::resolve(&self.layout, command).expect("the command resolves");
-            self.layout.apply_all(&changes).unwrap();
-            self.state = self.layout.resting(&PersistentState::default());
-            self.input(Input::Changed);
+            let created = self.apply(command);
             if let Some(then) = then.clone() {
-                let created = created(&changes);
                 self.input(Input::Applied { created, then });
             }
         }
@@ -480,4 +487,46 @@ fn a_selection_the_layout_has_nothing_of_is_none() {
     client.act(Input::Run(Action::DeleteTracks));
     assert_eq!(client.selection(), None);
     assert_eq!(client.shown().context, None);
+}
+
+#[test]
+fn the_candidates_of_a_request_follow_the_layout() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    client.input(Input::Run(Action::DestinationAdd));
+    client.input(Input::Hover(Some(at(track_centre(ew(8, 0))))));
+    let block = Subject::Block(fixture.b);
+    assert!(client.roles(Role::Candidate).contains(&block));
+    assert!(client.roles(Role::Hovered).contains(&block));
+
+    client.apply(&LayoutCommand::RemoveBlock(fixture.b));
+    assert!(!client.roles(Role::Candidate).contains(&block));
+    assert!(!client.roles(Role::Hovered).contains(&block));
+    assert!(
+        client
+            .roles(Role::Candidate)
+            .contains(&Subject::Block(fixture.a))
+    );
+}
+
+#[test]
+fn a_destination_made_while_one_is_asked_for_is_not_replaced() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    client.input(Input::Run(Action::DestinationAdd));
+    // Another comes to the layout before the request is answered.
+    let other = DestinationID(0);
+    client.apply(&LayoutCommand::SetDestination {
+        destination: other,
+        data: Some(Destination {
+            name: "other".into(),
+            ..Destination::block(fixture.a)
+        }),
+    });
+
+    client.tap(track_centre(ew(8, 0)));
+    assert_eq!(client.layout.destinations.len(), 2);
+    assert_eq!(client.layout.destinations[&other].name, "other");
+    let made = client.selection();
+    assert!(made.is_some() && made != selected(Subject::Destination(other)));
 }

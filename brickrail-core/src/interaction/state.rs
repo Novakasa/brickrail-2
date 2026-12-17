@@ -922,6 +922,57 @@ impl Interaction {
         }
     }
 
+    /// The layout or control state changed: the candidates of a request or
+    /// of a train carried are found again, and the preview is of the layout
+    /// as it now is.
+    fn changed(&mut self, given: &Given) {
+        let world = &given.world;
+        // The pick that stands or is carried, with the candidate pointed at
+        // before and now.
+        let pointed = match (&mut self.request, &mut self.gesture) {
+            (
+                Some(Standing::Pick {
+                    pick,
+                    candidates: held,
+                    hovered,
+                    pressed,
+                    ..
+                }),
+                _,
+            ) => {
+                let before = *hovered;
+                *held = candidates(given, *pick);
+                *hovered = before.filter(|handle| held.contains(handle));
+                if let Some(down) = pressed {
+                    *down = down.filter(|handle| held.contains(handle));
+                }
+                Some((*pick, before, *hovered))
+            }
+            (None, Some(Gesture::Carry(carry))) => {
+                let before = carry.over;
+                carry.candidates = candidates(given, carry.pick);
+                carry.over = before.filter(|handle| carry.candidates.contains(handle));
+                Some((carry.pick, before, carry.over))
+            }
+            _ => None,
+        };
+        match pointed {
+            // What choosing the candidate gives may have changed with it.
+            Some((pick, _, Some(over))) => {
+                let step = pick.next(given, over);
+                let command = step.as_ref().and_then(Step::layout_command).cloned();
+                self.set_preview(world, command, None);
+            }
+            // The candidate pointed at is none any more.
+            Some((_, Some(_), None)) => self.set_preview(world, None, None),
+            _ => {
+                if let Some(Preview { command, open, .. }) = self.preview.take() {
+                    self.set_preview(world, Some(command), open);
+                }
+            }
+        }
+    }
+
     /// The selection and its context as the actions are decided from them.
     fn offer(&self, given: &Given, action: Action) -> Option<(Offer, Step)> {
         let world = &given.world;
@@ -1046,11 +1097,7 @@ impl Interaction {
             }
             Input::EndRequest => self.end_request(world),
             Input::Applied { created, then } => self.selection = then.selection(&created),
-            Input::Changed => {
-                if let Some(Preview { command, open, .. }) = self.preview.take() {
-                    self.set_preview(world, Some(command), open);
-                }
-            }
+            Input::Changed => self.changed(given),
             Input::Reset => {
                 *self = Interaction {
                     revision: self.revision.wrapping_add(1),

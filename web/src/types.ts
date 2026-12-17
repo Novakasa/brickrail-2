@@ -529,7 +529,7 @@ export type Pick =
   | { Send: { train: TrainID } }
   | { Home: { train: TrainID } }
   | { Portal: { from: DirectedTrackID } }
-  | { NewDestination: { destination: DestinationID } }
+  | "NewDestination"
   | { DestinationBlock: { destination: DestinationID } }
   | { StrategyStop: { strategy: StrategyID } };
 

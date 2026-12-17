@@ -281,7 +281,7 @@ pub enum Pick {
     /// The open end another leads on to.
     Portal { from: DirectedTrackID },
     /// The block a new destination begins with.
-    NewDestination { destination: DestinationID },
+    NewDestination,
     /// A block a destination is to name as well.
     DestinationBlock { destination: DestinationID },
     /// A block a strategy is to send trains to: it stands for the
@@ -376,7 +376,7 @@ impl Pick {
             Pick::Relocate { .. } | Pick::Put { .. } | Pick::Home { .. } => &[HandleKind::Marker],
             Pick::Portal { .. } => &[HandleKind::OpenEnd],
             Pick::Send { .. }
-            | Pick::NewDestination { .. }
+            | Pick::NewDestination
             | Pick::DestinationBlock { .. }
             | Pick::StrategyStop { .. } => &[HandleKind::Block, HandleKind::Marker],
         }
@@ -471,8 +471,9 @@ impl Pick {
                     )
                 })
             }
-            Pick::NewDestination { destination } => {
+            Pick::NewDestination => {
                 let (block, heading) = block_of(layout, handle)?;
+                let destination = DestinationID(fresh(layout.destinations.keys().map(|id| &id.0)));
                 Some(Step::command(
                     LayoutCommand::SetDestination {
                         destination,

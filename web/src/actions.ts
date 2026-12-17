@@ -141,13 +141,13 @@ export function offered(interaction: Interaction): Offered[] {
 export function promptOf(request: Request, session: Session): Text {
   if ("Place" in request) return t("action.track.move.prompt");
   const pick = request.Pick;
+  if (pick === "NewDestination") return t("action.destination.add.prompt");
   const name = (train: number) => session.trains().get(train)?.name ?? "";
   if ("Relocate" in pick) return t("action.train.relocate.prompt", name(pick.Relocate.train));
   if ("Put" in pick) return t("action.train.relocate.prompt", name(pick.Put.train));
   if ("Send" in pick) return t("action.train.send.prompt", name(pick.Send.train));
   if ("Home" in pick) return t("action.train.home.prompt", name(pick.Home.train));
   if ("Portal" in pick) return t("action.portal.add.prompt");
-  if ("NewDestination" in pick) return t("action.destination.add.prompt");
   if ("DestinationBlock" in pick) return t("field.destination.blocks.add.prompt");
   return t("field.strategy.stops.add.prompt");
 }
