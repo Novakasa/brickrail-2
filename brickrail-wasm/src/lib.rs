@@ -5,9 +5,10 @@
 //! A malformed argument is an `Err` and reaches JavaScript as an exception. A
 //! rejected command is an answer, not an error: it comes back as data.
 
-use brickrail_core::editing::{self, LayoutCommand};
-use brickrail_core::geometry::{self, GestureEnd, SlotID};
-use brickrail_core::interaction::{Handle, Selection};
+use brickrail_core::editing::LayoutCommand;
+use brickrail_core::geometry::Compass;
+use brickrail_core::interaction::request::{self, History, World};
+use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
 use brickrail_core::persistent::PersistentState;
@@ -15,7 +16,6 @@ use brickrail_core::session::{self, Input};
 use brickrail_core::simulation::{SimulationState, StateEvent};
 use brickrail_core::stored;
 use brickrail_core::time::Time;
-use glam::Vec2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
@@ -177,28 +177,12 @@ impl LayoutMirror {
             .map_err(|error| format!("the mirror is out of step: {error:?}"))
     }
 
-    /// Resolves a `LayoutCommand` without applying it. Answers a
-    /// `Result<Vec<LayoutChange>, Rejection>`.
-    pub fn resolve(&self, command: &str) -> Result<String, String> {
+    /// Why a `LayoutCommand` is not to be had as the layout stands, where
+    /// `control` says whether control runs: an `Option<Refusal>`.
+    pub fn refusal(&self, command: &str, control: bool) -> Result<String, String> {
         let command: LayoutCommand = parse(command)?;
-        Ok(json(&editing::resolve(&self.layout, &command)))
-    }
-
-    /// The layout as it would be after a list of `LayoutChange`s.
-    pub fn preview(&self, changes: &str) -> Result<LayoutMirror, String> {
-        let changes: Vec<LayoutChange> = parse(changes)?;
-        let layout = self
-            .layout
-            .preview(&changes)
-            .map_err(|error| format!("the changes do not fit the mirror: {error:?}"))?;
-        Ok(LayoutMirror { layout })
-    }
-
-    /// The `HandleDifference` from this layout to `after`: the handles
-    /// `after` adds and those it removes, the latter with their shapes.
-    #[wasm_bindgen(js_name = handleDifference)]
-    pub fn handle_difference(&self, after: &LayoutMirror) -> String {
-        json(&self.layout.handle_difference(&after.layout))
+        let resolved = request::resolve(&self.layout, control, &command);
+        Ok(json(&resolved.err()))
     }
 
     /// The layout as a renderer draws it: a `LayoutView`, with every switch
@@ -216,47 +200,10 @@ impl LayoutMirror {
         json(&self.layout.view_in(&state.state))
     }
 
-    /// The pick stack at a point given control state: a train is picked
-    /// where it is as well as by its home.
-    #[wasm_bindgen(js_name = pickIn)]
-    pub fn pick_in(
-        &self,
-        state: &StateMirror,
-        selection: &str,
-        x: f32,
-        y: f32,
-        layer: i32,
-        tolerance: f32,
-    ) -> Result<String, String> {
-        let selection: Option<Selection> = parse(selection)?;
-        Ok(json(&self.layout.pick_in(
-            &state.state,
-            selection.as_ref(),
-            Vec2::new(x, y),
-            layer,
-            tolerance,
-        )))
-    }
-
-    /// The grips an `Option<Selection>` gives, each a `HandleShape`.
-    pub fn grips(&self, selection: &str) -> Result<String, String> {
-        let selection: Option<Selection> = parse(selection)?;
-        Ok(json(
-            &selection.map_or_else(Vec::new, |one| self.layout.grips(&one)),
-        ))
-    }
-
     /// Control state as a renderer draws it: a `ControlView`.
     #[wasm_bindgen(js_name = controlView)]
     pub fn control_view(&self, state: &StateMirror) -> String {
         json(&self.layout.control_view(&state.state))
-    }
-
-    /// Whether any of a list of `LayoutChange`s is to the track itself,
-    /// which no simulation takes while control runs.
-    pub fn structural(&self, changes: &str) -> Result<bool, String> {
-        let changes: Vec<LayoutChange> = parse(changes)?;
-        Ok(changes.iter().any(LayoutChange::is_structural))
     }
 
     /// What the layout defines beside the track, for the panels to show and
@@ -281,84 +228,142 @@ impl LayoutMirror {
             "default_strategy": default_strategy,
         }))
     }
-
-    /// The `GestureEnd` at a point: its cell and the track under it, if any.
-    #[wasm_bindgen(js_name = gestureEnd)]
-    pub fn gesture_end(&self, x: f32, y: f32, layer: i32) -> String {
-        json(&self.layout.gesture_end(Vec2::new(x, y), layer))
-    }
-
-    /// The section between two `TrackID`s: the shortest chain of connected
-    /// directed tracks from one to the other. Answers an
-    /// `Option<Vec<DirectedTrackID>>`.
-    #[wasm_bindgen(js_name = sectionBetween)]
-    pub fn section_between(&self, from: &str, to: &str) -> Result<String, String> {
-        Ok(json(&self.layout.section_between(parse(from)?, parse(to)?)))
-    }
-
-    /// The pick stack at a point: every `Handle` whose shape lies within
-    /// `tolerance` of it, those that hold the point first, each group
-    /// topmost in handle order first.
-    pub fn pick(&self, x: f32, y: f32, layer: i32, tolerance: f32) -> String {
-        json(&self.layout.pick(Vec2::new(x, y), layer, tolerance))
-    }
-
-    /// The ids of the tracks whose centre lies in the box two corners span.
-    #[wasm_bindgen(js_name = tracksInBox)]
-    pub fn tracks_in_box(&self, x0: f32, y0: f32, x1: f32, y1: f32, layer: i32) -> String {
-        json(
-            &self
-                .layout
-                .tracks_in_box(Vec2::new(x0, y0), Vec2::new(x1, y1), layer),
-        )
-    }
-
-    /// The `SelectionContext` of a `Selection`: what it covers, the section
-    /// its tracks form, and what is related to it.
-    #[wasm_bindgen(js_name = selectionContext)]
-    pub fn selection_context(&self, selection: &str) -> Result<String, String> {
-        let selection: Selection = parse(selection)?;
-        Ok(json(&self.layout.selection_context(&selection)))
-    }
 }
 
-/// How laying track starts from a `Handle`: an `Option<StrokeStart>`.
-#[wasm_bindgen(js_name = strokeStart)]
-pub fn stroke_start(handle: &str) -> Result<String, String> {
-    let handle: Handle = parse(handle)?;
-    Ok(json(&handle.stroke_start()))
-}
-
-/// The `SlotID`s a straight pointer movement crosses, in order.
-#[wasm_bindgen(js_name = slotsCrossed)]
-pub fn slots_crossed(x0: f32, y0: f32, x1: f32, y1: f32, layer: i32) -> String {
-    json(&geometry::slots_crossed(
-        Vec2::new(x0, y0),
-        Vec2::new(x1, y1),
-        layer,
-    ))
-}
-
-/// The `Stroke` a drawing gesture lays, from the `GestureEnd` where the
-/// pointer went down, over the `SlotID`s crossed since, to the `GestureEnd`
-/// where it is.
 #[wasm_bindgen]
-pub fn stroke(start: &str, crossed: &str, end: &str) -> Result<String, String> {
-    let (start, end): (GestureEnd, GestureEnd) = (parse(start)?, parse(end)?);
-    let crossed: Vec<SlotID> = parse(crossed)?;
-    Ok(json(&geometry::stroke(&start, &crossed, &end)))
+extern "C" {
+    /// The words that become the user's data, which the UI has as it has
+    /// every text: an object with `newName(kind, n)`, `headed(block,
+    /// toward)` and `again(name, n)`, each answering a string.
+    pub type Words;
+
+    #[wasm_bindgen(method, js_name = newName)]
+    fn new_name(this: &Words, kind: &str, n: u32) -> String;
+
+    #[wasm_bindgen(method)]
+    fn headed(this: &Words, block: &str, toward: &str) -> String;
+
+    #[wasm_bindgen(method)]
+    fn again(this: &Words, name: &str, n: u32) -> String;
 }
 
-/// The `StrokeGuides` for a drawing gesture whose pointer is at a point,
-/// having entered its cell by an `Option<SlotID>`.
-#[wasm_bindgen(js_name = strokeGuides)]
-pub fn stroke_guides(x: f32, y: f32, layer: i32, entered: &str) -> Result<String, String> {
-    let entered: Option<SlotID> = parse(entered)?;
-    Ok(json(&geometry::stroke_guides(
-        Vec2::new(x, y),
-        layer,
-        entered,
-    )))
+impl request::Words for Words {
+    fn new_name(&self, kind: SubjectKind, n: usize) -> String {
+        Words::new_name(self, &format!("{kind:?}"), n as u32)
+    }
+
+    fn headed(&self, block: &str, toward: Compass) -> String {
+        Words::headed(self, block, &format!("{toward:?}"))
+    }
+
+    fn again(&self, name: &str, n: usize) -> String {
+        Words::again(self, name, n as u32)
+    }
+}
+
+/// The interaction state of this client: the selection, hover, the gesture
+/// under way and the request that stands. It is handed the mirrors with
+/// every call, and changes only by the inputs it handles.
+#[wasm_bindgen]
+pub struct Interaction {
+    inner: state::Interaction,
+    words: Box<dyn request::Words>,
+}
+
+impl Interaction {
+    fn with(words: Box<dyn request::Words>) -> Interaction {
+        Interaction {
+            inner: state::Interaction::new(),
+            words,
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl Interaction {
+    #[wasm_bindgen(constructor)]
+    pub fn new(words: Words) -> Interaction {
+        Interaction::with(Box::new(words))
+    }
+
+    /// Takes an interaction `Input` and answers the `Effect`s the UI is to
+    /// carry out for it. `state` is control state as it is shown, that of
+    /// control mode or the resting one, `control` whether control runs and
+    /// `history` what the host says of the editor's `History`.
+    pub fn handle(
+        &mut self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        control: bool,
+        history: &str,
+        input: &str,
+    ) -> Result<String, String> {
+        let world = World {
+            layout: &layout.layout,
+            state: &state.state,
+            control,
+            history: parse(history)?,
+            words: &*self.words,
+        };
+        let input: state::Input = parse(input)?;
+        Ok(json(&self.inner.handle(&world, input)))
+    }
+
+    /// The actions offered as things stand, each an `Offer`.
+    pub fn offers(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        control: bool,
+        history: &str,
+    ) -> Result<String, String> {
+        let world = World {
+            layout: &layout.layout,
+            state: &state.state,
+            control,
+            history: parse(history)?,
+            words: &*self.words,
+        };
+        Ok(json(&self.inner.offers(&world)))
+    }
+
+    /// What the UI shows of the interaction: a `Shown`.
+    pub fn shown(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
+        let world = World {
+            layout: &layout.layout,
+            state: &state.state,
+            control,
+            history: History::default(),
+            words: &*self.words,
+        };
+        json(&self.inner.shown(&world))
+    }
+
+    /// The layout to draw, as the edit pointed at or under way would leave
+    /// it: a `LayoutView`.
+    pub fn view(&self, layout: &LayoutMirror, state: &StateMirror) -> String {
+        let world = World {
+            layout: &layout.layout,
+            state: &state.state,
+            control: false,
+            history: History::default(),
+            words: &*self.words,
+        };
+        json(&self.inner.view(&world))
+    }
+
+    /// Counts the changes of the preview: the layout to draw is the same
+    /// for as long as this and the mirrors are.
+    pub fn revision(&self) -> u32 {
+        self.inner.revision()
+    }
+}
+
+/// How far the rim of a candidate reaches beyond its shape, for a renderer
+/// to draw it as far as a press reaches it.
+#[wasm_bindgen(js_name = candidateRim)]
+pub fn candidate_rim() -> f32 {
+    state::CANDIDATE_RIM
 }
 
 #[cfg(test)]
@@ -398,53 +403,148 @@ mod tests {
         assert_eq!(definitions["trains"], json!({}));
     }
 
-    /// A drag across two cells becomes one command; the mirror previews it,
-    /// the session applies it, and the mirror follows by the session's
-    /// changes.
+    /// Names as a test reads them.
+    struct Plain;
+
+    impl request::Words for Plain {
+        fn new_name(&self, kind: SubjectKind, n: usize) -> String {
+            format!("{kind:?} {n}")
+        }
+        fn headed(&self, block: &str, toward: Compass) -> String {
+            format!("{block} {toward:?}")
+        }
+        fn again(&self, name: &str, n: usize) -> String {
+            format!("{name} {n}")
+        }
+    }
+
+    const NO_HISTORY: &str = r#"{"can_undo":false,"can_redo":false,"dirty":false}"#;
+
+    /// A client: the mirrors and the interaction, with the layout commands
+    /// the interaction gives sent to the session and its updates applied.
+    struct Client {
+        session: Session,
+        mirror: LayoutMirror,
+        state: StateMirror,
+        /// Persistent state as the session began with it.
+        persistent: String,
+        control: bool,
+        ui: Interaction,
+    }
+
+    impl Client {
+        fn new() -> Client {
+            let session = Session::new(&empty_layout(), None, false).unwrap();
+            let layout = value(&session.snapshot())["layout"].to_string();
+            let mirror = LayoutMirror::new(&layout).unwrap();
+            let persistent = value(&session.snapshot())["persistent"].to_string();
+            Client {
+                state: mirror.resting(&persistent).unwrap(),
+                persistent,
+                session,
+                mirror,
+                control: false,
+                ui: Interaction::with(Box::new(Plain)),
+            }
+        }
+
+        fn input(&mut self, input: Value) -> Value {
+            let Client {
+                mirror, state, ui, ..
+            } = self;
+            let input = input.to_string();
+            value(
+                &ui.handle(mirror, state, self.control, NO_HISTORY, &input)
+                    .unwrap(),
+            )
+        }
+
+        /// Sends an input to the session and applies its updates.
+        fn send(&mut self, input: Value) -> Value {
+            let outcome = handle(&mut self.session, 0.0, input);
+            for update in outcome["updates"].as_array().unwrap() {
+                if let Some(changes) = update.get("Changes") {
+                    self.mirror.apply(&changes.to_string()).unwrap();
+                } else if let Some(events) = update.get("Events") {
+                    self.state.apply(&events.to_string()).unwrap();
+                } else if let Some(began) = update.get("ControlBegan") {
+                    self.state = StateMirror::new(&began.to_string()).unwrap();
+                }
+            }
+            if !self.control {
+                self.state = self.mirror.resting(&self.persistent).unwrap();
+            }
+            self.input(json!("Changed"));
+            outcome
+        }
+
+        /// Hands the interaction an input and carries out what it gives.
+        fn act(&mut self, input: Value) -> Value {
+            let effects = self.input(input);
+            for effect in effects.as_array().unwrap() {
+                if let Some(layout) = effect.get("Layout") {
+                    let outcome = self.send(json!({ "Layout": layout["command"] }));
+                    let edit = &outcome["reply"]["Ok"]["Edit"];
+                    assert!(edit.is_object(), "{outcome}");
+                    if !layout["then"].is_null() {
+                        let applied = json!({ "created": edit["created"], "then": layout["then"] });
+                        self.input(json!({ "Applied": applied }));
+                    }
+                } else if let Some(control) = effect.get("Control") {
+                    let outcome = self.send(json!({ "Control": control }));
+                    assert_eq!(outcome["reply"]["Ok"], "Done", "{outcome}");
+                }
+            }
+            effects
+        }
+
+        fn shown(&self) -> Value {
+            value(&self.ui.shown(&self.mirror, &self.state, self.control))
+        }
+
+        fn view(&self) -> Value {
+            value(&self.ui.view(&self.mirror, &self.state))
+        }
+    }
+
+    fn pointer(x: f32, y: f32) -> Value {
+        json!({ "point": [x, y], "tolerance": 0.02 })
+    }
+
+    /// A drag from a cell's grip becomes one command: the interaction
+    /// previews it, the session applies it, and the mirror follows by the
+    /// session's changes.
     #[test]
     fn a_drawn_run_reaches_the_mirror_through_the_session() {
-        let mut session = Session::new(&empty_layout(), None, false).unwrap();
-        let layout = value(&session.snapshot())["layout"].to_string();
-        let mut mirror = LayoutMirror::new(&layout).unwrap();
-
-        let crossed = slots_crossed(-1.0, 0.3, 2.0, 0.3, 0);
-        let (start, end) = (
-            mirror.gesture_end(-1.0, 0.3, 0),
-            mirror.gesture_end(2.0, 0.3, 0),
-        );
-        let drawn = value(&stroke(&start, &crossed, &end).unwrap());
-        let runs = drawn["runs"].as_array().unwrap();
-        let tracks = runs[0].as_array().unwrap();
-        assert_eq!((runs.len(), tracks.len()), (1, 2));
-        let command = json!({ "AddTracks": tracks }).to_string();
-
-        let resolved = value(&mirror.resolve(&command).unwrap());
-        let preview = mirror.preview(&resolved["Ok"].to_string()).unwrap();
+        let mut client = Client::new();
+        client.input(json!({ "Tap": pointer(0.0, 0.0) }));
+        let shown = client.shown();
         assert_eq!(
-            value(&preview.view())["tracks"].as_array().unwrap().len(),
-            2
+            shown["selection"]["Subject"]["Cell"],
+            json!({ "x": 0, "y": 0, "l": 0 })
         );
-        assert_eq!(value(&mirror.view())["tracks"].as_array().unwrap().len(), 0);
-        let difference = value(&mirror.handle_difference(&preview));
-        assert_eq!(difference["added"].as_array().unwrap().len(), 2);
-        assert_eq!(difference["removed"], json!([]));
+        assert_eq!(shown["grips"].as_array().unwrap().len(), 4);
 
-        let outcome = handle(&mut session, 0.0, json!({ "Layout": value(&command) }));
-        assert_eq!(outcome["reply"]["Ok"]["Edit"]["can_undo"], true);
-        mirror
-            .apply(&outcome["updates"][0]["Changes"].to_string())
-            .unwrap();
-        assert_eq!(mirror.view(), preview.view());
-        assert_eq!(
-            value(&mirror.view())["connections"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
+        client.input(json!({ "DragBegin": pointer(0.5, 0.0) }));
+        client.input(json!({ "DragMove": pointer(2.6, 0.0) }));
+        assert_eq!(client.view()["tracks"].as_array().unwrap().len(), 2);
+        assert_eq!(value(&client.mirror.view())["tracks"], json!([]));
+        let shown = client.shown();
+        assert_eq!(shown["selection"], Value::Null);
+        assert!(shown["overlay"]["guides"]["exits"].is_array());
+        let added = shown["highlights"].as_array().unwrap().iter();
+        assert_eq!(added.filter(|one| one["role"] == "added").count(), 2);
 
-        let picked = value(&mirror.pick(0.1, 0.05, 0, 0.0));
-        assert_eq!(picked[0]["Track"], tracks[0]);
+        let preview = client.view();
+        let effects = client.act(json!("DragEnd"));
+        let tracks = json!(["1,0,0|EW", "2,0,0|EW"]);
+        assert_eq!(effects[0]["Layout"]["command"]["AddTracks"], tracks);
+        // The preview left out the dead end the stroke could go on from.
+        assert_eq!(client.view()["tracks"], preview["tracks"]);
+        assert_eq!(preview["dead_ends"].as_array().unwrap().len(), 1);
+        assert_eq!(client.view()["dead_ends"].as_array().unwrap().len(), 2);
+        assert_eq!(client.view()["connections"].as_array().unwrap().len(), 1);
+        assert_eq!(client.shown()["selection"]["Subject"]["Track"], tracks[1]);
     }
 
     #[test]
@@ -454,89 +554,81 @@ mod tests {
         assert_eq!(outcome["reply"]["Err"]["Layout"], "NothingToUndo");
     }
 
-    /// A train sent to a block in control mode: the state mirror follows by
-    /// the session's events and the control view shows where the sensor is.
+    /// A train sent to a block in control mode, by the interaction's
+    /// actions and requests: the state mirror follows by the session's
+    /// events and the control view shows that the train drives.
     #[test]
     fn a_train_driven_in_control_reaches_the_state_mirror() {
-        let mut session = Session::new(&empty_layout(), None, false).unwrap();
-        let layout = value(&session.snapshot())["layout"].to_string();
-        let mut mirror = LayoutMirror::new(&layout).unwrap();
-        let edit = |session: &mut Session, mirror: &mut LayoutMirror, command: Value| {
-            let outcome = handle(session, 0.0, json!({ "Layout": command }));
-            assert!(outcome["reply"]["Ok"].is_object(), "{outcome}");
-            mirror
-                .apply(&outcome["updates"][0]["Changes"].to_string())
-                .unwrap();
-        };
-        let crossed = slots_crossed(-1.0, 0.0, 10.0, 0.0, 0);
-        let (start, end) = (
-            mirror.gesture_end(-1.0, 0.0, 0),
-            mirror.gesture_end(10.0, 0.0, 0),
-        );
-        let drawn = value(&stroke(&start, &crossed, &end).unwrap());
-        let tracks = drawn["runs"][0].as_array().unwrap().clone();
-        assert_eq!(tracks.len(), 10);
-        edit(&mut session, &mut mirror, json!({ "AddTracks": tracks }));
+        let mut client = Client::new();
+        let track = |x: i32| json!(format!("{x},0,0|EW"));
+        let tracks: Vec<Value> = (0..10).map(track).collect();
+        client.send(json!({ "Layout": { "AddTracks": tracks } }));
         let mut block = |from: usize, to: usize| {
-            let section = mirror
-                .section_between(&tracks[from].to_string(), &tracks[to].to_string())
-                .unwrap();
-            let config = json!({ "passthrough_speed": null });
-            let data = json!({ "name": format!("block {from}"), "section": value(&section),
-                "aligned": config, "against": config });
-            edit(&mut session, &mut mirror, json!({ "AddBlock": data }));
+            let selection = json!({ "Tracks": tracks[from..=to] });
+            client.input(json!({ "Select": selection }));
+            let effects = client.act(json!({ "Run": "BlockAdd" }));
+            assert!(effects[0]["Layout"]["command"]["AddBlock"].is_object());
+            client.shown()["selection"]["Subject"]["Block"].clone()
         };
-        block(0, 2);
-        block(7, 9);
-        let blocks = value(&mirror.view())["blocks"].clone();
-        let (a, b) = (blocks[0]["id"].clone(), blocks[1]["id"].clone());
-        let home = json!({ "block": a, "direction": "Aligned" });
-        let data = json!({ "name": "red", "strategy": null, "home": home });
-        let train = json!({ "SetTrain": { "train": 1, "data": data } });
-        edit(&mut session, &mut mirror, train);
+        let (a, b) = (block(0, 2), block(7, 9));
+        assert!(a.is_string() && b.is_string());
+        let offers = value(
+            &client
+                .ui
+                .offers(&client.mirror, &client.state, false, NO_HISTORY)
+                .unwrap(),
+        );
+        let offered = |action: &str| {
+            let offers = offers.as_array().unwrap().iter();
+            offers
+                .clone()
+                .find(|offer| offer["action"] == action)
+                .cloned()
+        };
+        assert_eq!(offered("Undo").unwrap()["reason"], "NothingToUndo");
+        assert_eq!(offered("TrainPlace").unwrap()["reason"], Value::Null);
 
-        let began = handle(&mut session, 0.0, json!("BeginControl"));
-        let mut state = StateMirror::new(&began["updates"][0]["ControlBegan"].to_string()).unwrap();
-        let standing = value(&mirror.control_view(&state));
+        client.input(json!({ "Select": { "Subject": { "Block": a } } }));
+        client.act(json!({ "Run": "TrainPlace" }));
+        assert_eq!(client.shown()["selection"]["Subject"]["Train"], 0);
+        let definitions = value(&client.mirror.definitions());
+        assert_eq!(definitions["trains"]["0"]["name"], "Train 1");
+        assert_eq!(definitions["trains"]["0"]["home"]["block"], a);
+
+        client.send(json!("BeginControl"));
+        client.control = true;
+        let standing = value(&client.mirror.control_view(&client.state));
         assert_eq!(standing["trains"][0]["driving"], false);
-
-        let destination = json!({ "name": "", "blocks": { b.as_str().unwrap(): null } });
-        let go = json!({ "Control": { "SetDestination":
-            { "train": 1, "destination": destination } } });
-        let outcome = handle(&mut session, 0.0, go);
-        assert_eq!(outcome["reply"]["Ok"], "Done", "{outcome}");
-        state
-            .apply(&outcome["updates"][0]["Events"].to_string())
-            .unwrap();
-        let driving = value(&mirror.control_view(&state));
-        assert_eq!(driving["trains"][0]["driving"], true);
-        // Its stretch is the connections between two markers of its leg.
-        assert_eq!(driving["trains"][0]["stretch"].as_array().unwrap().len(), 5);
-        assert!(outcome["wake_at"].is_number());
 
         // A track change is refused while control runs, and the mirror can
         // tell beforehand that it would be.
         let remove = json!({ "RemoveTracks": [tracks[5]] });
-        let resolved = value(&mirror.resolve(&remove.to_string()).unwrap());
-        assert!(mirror.structural(&resolved["Ok"].to_string()).unwrap());
-        let refused = handle(&mut session, 0.0, json!({ "Layout": remove }));
+        let refusal = client.mirror.refusal(&remove.to_string(), true).unwrap();
+        assert_eq!(value(&refusal), "ControlRuns");
+        let refused = handle(&mut client.session, 0.0, json!({ "Layout": remove }));
         assert!(refused["reply"]["Err"]["Refused"].is_object(), "{refused}");
 
-        let arrived = handle(&mut session, 60_000.0, json!("Advance"));
-        state
-            .apply(&arrived["updates"][0]["Events"].to_string())
-            .unwrap();
+        assert_eq!(client.act(json!({ "Run": "TrainSend" })), json!([]));
+        assert_eq!(client.shown()["request"]["Pick"]["Send"]["train"], 0);
+        let effects = client.act(json!({ "Tap": pointer(8.0, 0.0) }));
+        let sent = &effects[0]["Control"]["SetDestination"];
+        assert_eq!(
+            sent["destination"]["blocks"][b.as_str().unwrap()],
+            Value::Null
+        );
+        let driving = value(&client.mirror.control_view(&client.state));
+        assert_eq!(driving["trains"][0]["driving"], true);
+        // Its stretch is the connections between two markers of its leg.
+        assert_eq!(driving["trains"][0]["stretch"].as_array().unwrap().len(), 5);
+
+        let arrived = handle(&mut client.session, 60_000.0, json!("Advance"));
+        let events = arrived["updates"][0]["Events"].to_string();
+        client.state.apply(&events).unwrap();
         // The train is picked where it stands now: in the panel of block b.
-        let picked = value(&mirror.pick_in(&state, "null", 8.0, 0.27, 0, 0.0).unwrap());
-        assert_eq!(picked[0], json!({ "Symbol": 1 }));
-        assert_eq!(
-            value(&mirror.definitions())["trains"]["1"]["home"]["block"],
-            a
-        );
-        assert_eq!(
-            handle(&mut session, 60_000.0, json!("EndControl"))["reply"]["Ok"],
-            "Done"
-        );
+        client.input(json!({ "Tap": pointer(8.0, 0.27) }));
+        assert_eq!(client.shown()["selection"]["Subject"]["Train"], 0);
+        let ended = handle(&mut client.session, 60_000.0, json!("EndControl"));
+        assert_eq!(ended["reply"]["Ok"], "Done");
     }
 
     /// What a session hands its host for the store opens again as it was,

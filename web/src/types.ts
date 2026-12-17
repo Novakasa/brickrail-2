@@ -17,21 +17,8 @@ export type TrackConnectionID = {
   track_a: DirectedTrackID;
   track_b: DirectedTrackID;
 };
-/** One end of a track: the track and the slot the end is at. */
-export type TrackEnd = { track: TrackID; slot: SlotID };
-export type GestureEnd = { cell: CellID; track: TrackID | null };
-/**
- * How a drawing gesture starts: where the pointer is taken to have gone
- * down, and the slots it is taken to have crossed since.
- */
-export type StrokeStart = { from: GestureEnd; crossed: SlotID[] };
 export type StrokeGuides = {
   exits: { at: Point; toward: Point; progress: number }[];
-};
-export type Stroke = {
-  runs: TrackID[][];
-  continued: TrackID | null;
-  joined: TrackID | null;
 };
 
 export type Layout = unknown;
@@ -215,17 +202,6 @@ export type Part =
 export type Shape = { parts: Part[] };
 
 export type HandleShape = { handle: Handle; shape: Shape };
-
-/**
- * What one layout shows that another does not. A train's home that lies
- * elsewhere is both removed, where it was, and added; open ends are left
- * out.
- */
-export type HandleDifference = {
-  added: Handle[];
-  /** The handles that are gone, with the shapes they had. */
-  removed: HandleShape[];
-};
 
 /** What the user has chosen to inspect or act on. */
 export type Selection = { Subject: Subject } | { Tracks: TrackID[] };
@@ -466,4 +442,184 @@ export type ControlView = {
   switches: SwitchControl[];
   blocks: BlockControl[];
   notices: Notice[];
+};
+
+/** The kinds of subject, as their references are tagged. */
+export type SubjectKind = Subject extends infer S ? (S extends S ? keyof S : never) : never;
+
+/** The kinds of canvas handle, as their references are tagged. */
+export type HandleKind = Handle extends infer H ? (H extends H ? keyof H : never) : never;
+
+/** Where the pointer is, and how far off a handle it still reaches it. */
+export type Pointer = { point: Point; tolerance: number };
+
+/** What the host says of the editor's history, which a mirror lacks. */
+export type History = { can_undo: boolean; can_redo: boolean; dirty: boolean };
+
+/** One thing the user can do, as the core names it. */
+export type Action =
+  | "ModeEdit"
+  | "ModeControl"
+  | "StrategiesStart"
+  | "StrategiesPause"
+  | "TrainsStop"
+  | "Undo"
+  | "Redo"
+  | "LayoutSave"
+  | "LayoutRevert"
+  | "TrackMove"
+  | "TrainPlace"
+  | "DestinationWrap"
+  | "TrainRelocate"
+  | "TrainSend"
+  | "TrainHalt"
+  | "TrainStrategyStart"
+  | "TrainStrategyPause"
+  | "TrainPut"
+  | "SwitchThrow"
+  | "StrategyDefaultSet"
+  | "StrategyDefaultUnset"
+  | "DeleteTracks"
+  | "DeleteBlocks"
+  | "DeleteMarkers"
+  | "DeletePortals"
+  | "DeleteTrain"
+  | "DeleteDestination"
+  | "DeleteStrategy"
+  | "BlockAdd"
+  | "MarkerAdd"
+  | "PortalAdd"
+  | "TrainAdd"
+  | "DestinationAdd"
+  | "StrategyAdd";
+
+/** Why a layout command is not to be had as things stand. */
+export type Refusal = { Rejected: Rejection } | "ControlRuns";
+
+/** Why an action that applies cannot be had just now. */
+export type Reason =
+  | "ControlRuns"
+  | "ControlOnly"
+  | "NoStrategies"
+  | "AllStrategiesRun"
+  | "NoStrategyRuns"
+  | "NothingToStop"
+  | "NothingToUndo"
+  | "NothingToRedo"
+  | "NothingToRevert"
+  | "TrainDrives"
+  | "SwitchHeld"
+  | { Refused: Refusal };
+
+/** An action as a context offers it. */
+export type Offer = {
+  action: Action;
+  /** Whether a control for it shows as pressed. */
+  pressed: boolean;
+  /** Why it is offered disabled, or `null`. */
+  reason: Reason | null;
+  /** How many subjects it takes away, where the selection is a set of tracks. */
+  count: number | null;
+};
+
+/** A request for a handle: what is asked, which says what an answer does. */
+export type Pick =
+  | { Relocate: { train: TrainID } }
+  | { Put: { train: TrainID } }
+  | { Send: { train: TrainID } }
+  | { Home: { train: TrainID } }
+  | { Portal: { from: DirectedTrackID } }
+  | { NewDestination: { destination: DestinationID } }
+  | { DestinationBlock: { destination: DestinationID } }
+  | { StrategyStop: { strategy: StrategyID } };
+
+/** A request for a place on the canvas. */
+export type Place = { MoveTracks: { tracks: TrackID[]; whole: boolean } };
+
+/** An action asking for one more choice on the canvas. */
+export type Request = { Pick: Pick } | { Place: Place };
+
+/** What is selected once a layout command is applied. */
+export type Then =
+  | { Select: Selection }
+  | { Created: SubjectKind }
+  | { Moved: { whole: boolean } };
+
+/** Something the interaction gives the UI to carry out. */
+export type Effect =
+  | { Layout: { command: LayoutCommand; then: Then | null } }
+  | { Control: ControlCommand }
+  | { Relocate: { train: TrainID; block: LogicalBlockID } }
+  | { Mode: { control: boolean } }
+  | { Store: "Save" | "Revert" };
+
+/** Something that reaches the interaction: see `Input` in the core. */
+export type InteractionInput =
+  | { Hover: Pointer | null }
+  | { Tap: Pointer }
+  | { DragBegin: Pointer }
+  | { DragMove: Pointer }
+  | "DragEnd"
+  | "Cancel"
+  | "Back"
+  | { Run: Action }
+  | { PointAtAction: Action | null }
+  | { PointAt: Subject[] }
+  | { Preview: LayoutCommand | null }
+  | { Select: Selection | null }
+  | { Ask: Pick }
+  | "EndRequest"
+  | { Applied: { created: Subject[]; then: Then } }
+  | "Changed"
+  | "Reset";
+
+/**
+ * The role a subject is drawn in: every handle of it shows the role. Engaged
+ * is what the gesture under way works with, and added what the preview of an
+ * edit adds to the layout.
+ */
+export type Role = "selected" | "hovered" | "candidate" | "engaged" | "added";
+export type Highlight = { subject: Subject; role: Role };
+
+/**
+ * Feedback of a gesture or a request that stands for no subject: the ways on
+ * from where a stroke is, the box of a box selection, the link of a train
+ * being moved.
+ */
+export type Overlay = {
+  guides?: StrokeGuides;
+  box?: [Point, Point];
+  /**
+   * From where a moved train sets out to where the pointer has it, or to
+   * where it comes to stand on the candidate under the pointer. `out` and
+   * `in` are the ways the train's front points at the two, unit vectors,
+   * where they are known. `stands` is the train's symbol as it would lie in
+   * the panel of the block it is moved to, a line from the sensor toward the
+   * train's rear, and whether the sensor shows.
+   */
+  link?: {
+    train: TrainID;
+    from: Point;
+    out: Point | null;
+    to: Point;
+    in: Point | null;
+    stands: { line: Point[]; sensor: boolean } | null;
+  };
+};
+
+/** What the UI shows of the interaction, as the core derives it. */
+export type Shown = {
+  /** The selection, or `null` once the layout has nothing of what it names. */
+  selection: Selection | null;
+  context: SelectionContext | null;
+  highlights: Highlight[];
+  /** What the preview of an edit removes, to mark where it was. */
+  removed: HandleShape[];
+  overlay: Overlay;
+  /** The grips that show: the handles a drag lays track from. */
+  grips: HandleShape[];
+  /** The request that stands. */
+  request: Request | null;
+  /** Why the edit pointed at cannot be previewed. */
+  refusal: Refusal | null;
 };

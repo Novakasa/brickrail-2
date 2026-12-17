@@ -1,3 +1,4 @@
+import { candidateRim } from "./wasm/brickrail_wasm";
 import { subjectOf, type Highlight, type Overlay, type Role } from "./interaction";
 import { signal, tone, trainTone } from "./theme";
 import type {
@@ -107,13 +108,6 @@ type Ring = { gap: number; hovered: number; selected: number; both: number };
 const RING: Ring = { gap: 0.015, hovered: 0.018, selected: 0.03, both: 0.04 };
 const BLOCK_RING: Ring = { gap: 0.012, hovered: 0.015, selected: 0.025, both: 0.035 };
 const CAPSULE_RING: Ring = { gap: 0.01, hovered: 0.015, selected: 0.025, both: 0.032 };
-/**
- * How far the rim of a candidate reaches: as wide as the line of a selection
- * ring, which is enough for a rim that is painted over everything, and the same for
- * every kind of handle. A press on the rim chooses the
- * candidate as one on its shape does, whatever the pointer's own reach.
- */
-export const CANDIDATE_RIM = RING.selected;
 
 /** How wide a train's home ring is, and how wide while the train is marked. */
 const HOME_WIDTH = 0.02;
@@ -279,8 +273,10 @@ function drawCandidates(
   for (const { shape } of shapes) {
     // Each in turn, in handle order from the bottom, so that a block cut
     // out takes nothing of the rim of a marker that lies on it.
+    // The rim reaches as far as a press on it reaches the candidate, which
+    // the core says.
     over.globalCompositeOperation = "source-over";
-    trace(over, shape, CANDIDATE_RIM);
+    trace(over, shape, candidateRim());
     over.globalCompositeOperation = "destination-out";
     trace(over, shape, 0);
   }

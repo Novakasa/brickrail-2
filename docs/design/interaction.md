@@ -2,8 +2,24 @@
 
 Interaction is how the user points at the layout, selects parts of it and acts
 on them. The [architecture](architecture.md) says the UI holds interaction
-state only; this file defines that state, the core queries behind it, and how
-the UI offers what can be done.
+state and the core defines it; this file says what that state is, what the
+core derives from it, and how the UI offers what can be done.
+
+## Interaction state
+
+Interaction state is one value of the core: the selection, hover, the gesture
+under way and the request that stands. Each client has its own. It is never
+saved and no part of the editor's history.
+
+It changes only by the inputs it is handed: the gestures the UI has
+recognised, the controls pressed and pointed at, and word of what became of
+the commands it gave. Handling an input changes the state and gives the
+commands the UI is to send; interaction changes nothing but itself. What the
+canvas shows beyond the layout and control state, the highlights, the grips,
+the overlay and the preview of an edit, the core derives from the state.
+
+The core writes no text. Words that become the user's data, such as the name
+a new train is given, the UI hands it.
 
 ## Subjects and handles
 
@@ -112,15 +128,17 @@ is that gesture's **overlay**, such as the box of a box selection.
 
 ## Gestures
 
-A **gesture** is a tap or a drag on the canvas. What it does is decided by
-the handle it starts on and by nothing chosen beforehand: laying track is a
-drag from a grip, not a mode of the pointer.
+A **gesture** is a tap or a drag on the canvas. The UI tells the two apart,
+which takes the clock and the screen the core has none of, and hands the
+core the gesture. What it does is decided there, by the handle it starts on
+and by nothing chosen beforehand: laying track is a drag from a grip, not a
+mode of the pointer.
 _Avoid_: tool.
 
 ## Actions
 
-An **action** is one thing the user can do. The UI defines it as a function of
-the selection context that gives the action's effect, one of:
+An **action** is one thing the user can do. The core defines it as a function
+of the selection context that gives the action's effect, one of:
 
 - a layout command;
 - a new selection;
@@ -131,13 +149,16 @@ An action is offered where it gives an effect. One whose command the
 its reason. Some actions, such as undo, give an effect in every context.
 
 All actions sit in one list, and every place that offers them, a button, a
-keyboard shortcut or a menu, reads that list. Hovering a control for an action
+keyboard shortcut or a menu, reads that list. What an action is called, the
+key that runs it and where its control sits are the UI's. Hovering a control
+for an action
 shows what it would do: the [preview](editing.md) of its command, or hover on
 the subjects it would select.
 
 A **pick request** is an action asking for one more choice on the canvas,
-such as the block a train moves to. It names the kinds of canvas handle it
-takes. While it stands, the **candidates** are highlighted: the subjects with
+such as the block a train moves to. It is a value that names what is asked,
+which alone says the kinds of canvas handle it takes and what an answer
+gives. While it stands, the **candidates** are highlighted: the subjects with
 which the action's command would be accepted. A press on a candidate's handle
 gives the action's next effect, a command or a further pick request; a press
 anywhere else ends the request. Hovering a candidate whose effect is a command
@@ -155,10 +176,9 @@ the [heading](train-simulation.md) toward that end.
 ## Fields
 
 A **field** is one part of a subject that the user can change. The UI defines
-it, as it defines an action, as a function of the subject: it gives the
-part's value and, for a new value, the layout command that sets it. A value
-whose command the editor would reject is not committed and shows the
-rejection as its reason.
+it as a function of the subject: it gives the part's value and, for a new
+value, the layout command that sets it. A value whose command the editor
+would reject is not committed and shows the rejection as its reason.
 
 A field has a kind, which decides the control it shows as: a text, a choice,
 a toggle, a reference to another subject, a list whose rows are fields. A reference
@@ -181,13 +201,13 @@ the same effect: a train's home is set by the pick request that dragging its
 home ring answers.
 
 The UI describes each kind of subject once: its name, its fields, its
-[status](#the-inspector), its [marks](#the-inventory) and the actions that
-create and remove it. Every panel reads that description.
+[status](#the-inspector) and its [marks](#the-inventory). Every panel reads
+that description.
 
 A subject of a [named](layout.md) kind is called by its name, and its
-description says once how that name is read, set and first given: the name
-field, what the subject is called and a new one's name all follow from it.
-A subject of any other kind is called by the name of its kind and its ID.
+description says once how that name is read and set: the name field and what
+the subject is called both follow from it. A subject of any other kind is
+called by the name of its kind and its ID.
 
 ## The inspector
 

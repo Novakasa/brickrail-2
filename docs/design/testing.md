@@ -14,7 +14,10 @@ A **boundary test** drives a core component through its public inputs only,
 layout commands, control commands, marker hits and elapsed time, and judges it
 by the changes and events it emits and the state a mirror reaches from them.
 This is the boundary a host sits on, so a boundary test sees what a client
-would see. Tests beneath it cover the small pieces whose rule is local: the
+would see. [Interaction](interaction.md) has the boundary the UI sits on: its
+tests hand it recognised gestures and pressed controls, and judge it by the
+commands it gives and by what it shows. Tests beneath a boundary cover the
+small pieces whose rule is local: the
 primitives, the inverse of each kind of layout change, the motion of the
 virtual driver.
 

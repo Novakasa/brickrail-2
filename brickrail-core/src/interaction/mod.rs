@@ -4,6 +4,10 @@
 //! holds no notion of a handle. See
 //! `docs/design/interaction.md`.
 
+pub mod actions;
+pub mod request;
+pub mod state;
+
 use std::collections::BTreeSet;
 
 use glam::Vec2;
@@ -40,6 +44,53 @@ pub enum Subject {
     Cell(CellID),
 }
 
+/// The kinds of subject.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum SubjectKind {
+    Block,
+    Track,
+    Connection,
+    Switch,
+    OpenEnd,
+    Marker,
+    Train,
+    Destination,
+    Strategy,
+    Cell,
+}
+
+impl Subject {
+    pub fn kind(&self) -> SubjectKind {
+        match self {
+            Subject::Block(_) => SubjectKind::Block,
+            Subject::Track(_) => SubjectKind::Track,
+            Subject::Connection(_) => SubjectKind::Connection,
+            Subject::Switch(_) => SubjectKind::Switch,
+            Subject::OpenEnd(_) => SubjectKind::OpenEnd,
+            Subject::Marker(_) => SubjectKind::Marker,
+            Subject::Train(_) => SubjectKind::Train,
+            Subject::Destination(_) => SubjectKind::Destination,
+            Subject::Strategy(_) => SubjectKind::Strategy,
+            Subject::Cell(_) => SubjectKind::Cell,
+        }
+    }
+}
+
+/// The kinds of canvas handle.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum HandleKind {
+    Block,
+    Track,
+    Portal,
+    Switch,
+    OpenEnd,
+    Marker,
+    Symbol,
+    HomeRing,
+    TrackGrip,
+    SlotGrip,
+}
+
 /// Something the canvas shows that stands for one subject: its kind, with
 /// what names the subject.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -63,6 +114,21 @@ pub enum Handle {
 }
 
 impl Handle {
+    pub fn kind(&self) -> HandleKind {
+        match self {
+            Handle::Block(_) => HandleKind::Block,
+            Handle::Track(_) => HandleKind::Track,
+            Handle::Portal(_) => HandleKind::Portal,
+            Handle::Switch(_) => HandleKind::Switch,
+            Handle::OpenEnd(_) => HandleKind::OpenEnd,
+            Handle::Marker(_) => HandleKind::Marker,
+            Handle::Symbol(_) => HandleKind::Symbol,
+            Handle::HomeRing(_) => HandleKind::HomeRing,
+            Handle::TrackGrip(_) => HandleKind::TrackGrip,
+            Handle::SlotGrip(..) => HandleKind::SlotGrip,
+        }
+    }
+
     /// The subject the handle stands for.
     pub fn subject(&self) -> Subject {
         match *self {

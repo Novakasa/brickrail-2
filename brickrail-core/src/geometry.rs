@@ -669,14 +669,7 @@ impl Layout {
                 symbol: self
                     .block_symbol(id)
                     .map(|line| line.into_iter().map(Point::from).collect()),
-                headings: data
-                    .section
-                    .first()
-                    .zip(data.section.last())
-                    .map(|(first, last)| Headings {
-                        aligned: Compass::of(chord(*last)),
-                        against: Compass::of(chord(first.opposite())),
-                    }),
+                headings: self.headings(id),
             })
             .collect();
         let markers = self
@@ -775,6 +768,17 @@ impl Layout {
             }
         }
         None
+    }
+
+    /// The two headings of a block as the user sees them, or `None` for a
+    /// block the layout lacks or one without a section.
+    pub fn headings(&self, block: BlockID) -> Option<Headings> {
+        let section = &self.blocks.get(&block)?.section;
+        let (first, last) = section.first().zip(section.last())?;
+        Some(Headings {
+            aligned: Compass::of(chord(*last)),
+            against: Compass::of(chord(first.opposite())),
+        })
     }
 
     /// The end of a drawing gesture at `point`: its cell, and the track of

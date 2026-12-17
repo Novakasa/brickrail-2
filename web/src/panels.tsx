@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { BAR_GROUPS, offers, type ActionContext, type Offer } from "./actions";
+import { BAR_GROUPS, offered, promptOf, refusalText, type Offered } from "./actions";
 import { same, subjectKind, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
 import {
@@ -50,21 +50,15 @@ function wording(notice: Notice, session: Session): Text {
  * A control for an offered action. Pointing at it shows what it would do:
  * the preview of its command.
  */
-function ActionButton({ offer, session, interaction }: Props & { offer: Offer }) {
-  const { effect, reason } = offer;
-  const preview = (on: boolean) => {
-    if ("command" in effect && !reason && effect.command !== "Undo" && effect.command !== "Redo") {
-      session.setPreview(on ? effect.command : null);
-    }
-  };
+function ActionButton({ offer, interaction }: { offer: Offered; interaction: Interaction }) {
   return (
     <button
-      disabled={reason !== null}
-      title={reason ?? offer.action.shortcut ?? ""}
+      disabled={offer.reason !== null}
+      title={offer.reason ?? offer.shortcut ?? ""}
       aria-pressed={offer.pressed}
-      onPointerEnter={() => preview(true)}
-      onPointerLeave={() => preview(false)}
-      onClick={() => void interaction.perform(effect)}
+      onPointerEnter={() => interaction.pointAtAction(offer.action)}
+      onPointerLeave={() => interaction.pointAtAction(null)}
+      onClick={() => interaction.run(offer.action)}
     >
       {offer.label}
     </button>
@@ -94,7 +88,7 @@ function Link({
       className="link"
       onPointerEnter={() => interaction.pointAt(subjects)}
       onPointerLeave={() => interaction.pointAt([])}
-      onClick={() => void interaction.perform({ select: selection })}
+      onClick={() => interaction.select(selection)}
     >
       {label}
     </button>
@@ -111,8 +105,8 @@ function commit(
 ): Text | null {
   if (!command) return t("field.invalid");
   const rejected = session.check(command);
-  if (rejected) return t("reason.rejected", JSON.stringify(rejected));
-  void interaction.perform({ command });
+  if (rejected) return refusalText(rejected);
+  void interaction.command(command);
   return null;
 }
 
@@ -132,11 +126,11 @@ function CommandButton({
   return (
     <button
       disabled={rejected !== null}
-      title={rejected ? t("reason.rejected", JSON.stringify(rejected)) : title}
+      title={rejected ? refusalText(rejected) : title}
       aria-label={title}
-      onPointerEnter={() => rejected === null && session.setPreview(command)}
-      onPointerLeave={() => session.setPreview(null)}
-      onClick={() => void interaction.perform({ command })}
+      onPointerEnter={() => rejected === null && interaction.preview(command)}
+      onPointerLeave={() => interaction.preview(null)}
+      onClick={() => void interaction.command(command)}
     >
       {label}
     </button>
@@ -272,7 +266,7 @@ function ReferenceField({
       {field.pick && (
         <button
           title={field.pickHint}
-          onClick={() => void interaction.perform({ pick: field.pick! })}
+          onClick={() => interaction.ask(field.pick!)}
         >
           {field.pickLabel ??
             (adds
@@ -408,7 +402,7 @@ const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy"];
  * each row a panel handle with its marks, and holds the actions that create
  * one.
  */
-function Inventory({ session, interaction, offered }: Props & { offered: Offer[] }) {
+function Inventory({ session, interaction, offers }: Props & { offers: Offered[] }) {
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
   // Blocks are few enough to start unfolded too; the rest of what the
@@ -420,7 +414,7 @@ function Inventory({ session, interaction, offered }: Props & { offered: Offer[]
         const { plural, listed, create } = descriptions[kind];
         if (!listed) return null;
         const made = MADE_HERE.includes(kind);
-        const offer = made && offered.find(({ action }) => action.id === create?.id);
+        const offer = made && offers.find(({ action }) => action === create);
         const subjects = listed(session);
         const shut = folded[kind] ?? !(made || kind === "Block");
         return (
@@ -450,7 +444,7 @@ function Inventory({ session, interaction, offered }: Props & { offered: Offer[]
                 </div>
               ))}
             {!shut && offer && (
-              <ActionButton offer={offer} session={session} interaction={interaction} />
+              <ActionButton offer={offer} interaction={interaction} />
             )}
           </section>
         );
@@ -550,10 +544,11 @@ function Relations({
  * its context offers, the fields of the selected subject, and the related
  * subjects as panel handles.
  */
-function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) {
+function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }) {
   const selection = interaction.selection();
   const context = interaction.context();
-  const prompt = interaction.prompt();
+  const request = interaction.shown().request;
+  const prompt = request && promptOf(request, session);
   if (!selection || !context) {
     // A pick request asked for with nothing selected still says what it asks.
     return prompt === null ? null : (
@@ -580,13 +575,8 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
     "Subject" in selection
       ? (descriptions[subjectKind(selection.Subject)].status?.(selection.Subject, session) ?? [])
       : [];
-  const button = (offer: Offer) => (
-    <ActionButton
-      key={offer.action.id}
-      offer={offer}
-      session={session}
-      interaction={interaction}
-    />
+  const button = (offer: Offered) => (
+    <ActionButton key={offer.action} offer={offer} interaction={interaction} />
   );
   return (
     <aside id="inspector">
@@ -633,10 +623,10 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offer[] }) 
         shown.length > 0 && (
           <>
             <div className="common">
-              {shown.filter(({ action }) => action.common).map(button)}
+              {shown.filter(({ common }) => common).map(button)}
             </div>
             <div className="actions">
-              {shown.filter(({ action }) => !action.common).map(button)}
+              {shown.filter(({ common }) => !common).map(button)}
             </div>
           </>
         )
@@ -774,61 +764,48 @@ function LayoutMenu({ session }: { session: Session }) {
 }
 
 function Panels({ session, interaction }: Props) {
-  const ctx: ActionContext = {
-    context: interaction.context(),
-    session,
-    interaction,
-  };
-  const offered = offers(ctx);
+  const offers = offered(interaction);
   // The actions that create a subject the inventory lists sit there.
-  const inInventory = new Set(MADE_HERE.map((kind) => descriptions[kind].create?.id));
+  const inInventory = new Set(MADE_HERE.map((kind) => descriptions[kind].create));
+  // Why the host rejected what was last asked of it, or else why the edit
+  // pointed at cannot be had.
+  const refusal = interaction.shown().refusal;
+  const status =
+    session.rejection !== null
+      ? t("reason.rejected", JSON.stringify(session.rejection))
+      : refusal && refusalText(refusal);
   return (
     <>
       <div id="toolbar">
         {BAR_GROUPS.map((group) => (
           <div key={group} className="group">
             {group === "layout" && <LayoutMenu session={session} />}
-            {offered
-              .filter(({ action }) => action.bar === group)
+            {offers
+              .filter(({ bar }) => bar === group)
               .map((offer) => (
-                <ActionButton
-                  key={offer.action.id}
-                  offer={offer}
-                  session={session}
-                  interaction={interaction}
-                />
+                <ActionButton key={offer.action} offer={offer} interaction={interaction} />
               ))}
           </div>
         ))}
-        {session.rejection !== null && (
-          <span id="status">
-            {t("reason.rejected", JSON.stringify(session.rejection))}
-          </span>
-        )}
+        {status !== null && <span id="status">{status}</span>}
       </div>
       {(session.controlView()?.notices.length ?? 0) > 0 && (
         <div id="notices">
           {session.controlView()!.notices.map((notice) => (
             <p key={JSON.stringify(notice)}>
               {wording(notice, session)}{" "}
-              <button
-                onClick={() =>
-                  void interaction.perform({
-                    control: { DismissNotice: { notice } },
-                  })
-                }
-              >
+              <button onClick={() => void interaction.control({ DismissNotice: { notice } })}>
                 {t("notice.dismiss")}
               </button>
             </p>
           ))}
         </div>
       )}
-      <Inventory session={session} interaction={interaction} offered={offered} />
+      <Inventory session={session} interaction={interaction} offers={offers} />
       <Inspector
         session={session}
         interaction={interaction}
-        shown={offered.filter(({ action }) => !action.bar && !inInventory.has(action.id))}
+        shown={offers.filter(({ action, bar }) => !bar && !inInventory.has(action))}
       />
     </>
   );

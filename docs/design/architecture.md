@@ -13,8 +13,9 @@ WebAssembly as readily as to native code. Its components:
 
 - the layout model, and the [editor](editing.md) that resolves layout
   commands into layout changes and keeps the history that undoes them;
-- geometry queries for [interaction](interaction.md), such as picking and
-  the selection context;
+- [interaction](interaction.md): interaction state with what every input
+  does to it, and the queries behind it, such as picking and the selection
+  context;
 - the **simulation**: the behaviour that moves trains, as described in the
   train simulation design;
 - the **state mirror**: simulation state together with the one function that
@@ -27,7 +28,7 @@ WebAssembly as readily as to native code. Its components:
 A **host** is a program that embeds some of the core's components, passes
 them time and performs all I/O: external happenings become core inputs, core
 outputs go to their consumers. A host that owns a layout embeds a session; a
-client embeds the mirrors and the geometry queries. Three hosts exist: the daemon,
+client embeds the mirrors and interaction. Three hosts exist: the daemon,
 the desktop app's native side (the same code as the daemon, in one process),
 and the browser, which loads the core as WebAssembly. Bluetooth to the hubs is
 owned by the native hosts, in-process.
@@ -187,12 +188,14 @@ is not versioned; only the stored form of a layout is.
 ## The UI
 
 One UI codebase runs in the browser and inside the desktop app. It holds
-**interaction state** only: the selection, hover, and the gesture or request
-in progress, as the [interaction](interaction.md) design defines them.
-Everything else it shows comes from the core:
-layout and simulation state as views, pointer positions resolved through
-geometry queries, train positions already interpolated. It writes only through
-commands; an edit in progress accumulates in the UI and flushes as one
-command. It makes no assumptions that would bind it to a desktop, such as a
+**interaction state**: the selection, hover, and the gesture or request in
+progress. The core defines that state and what every input does to it, as
+the [interaction](interaction.md) design says; the UI holds the value, hands
+it what the user does and sends the commands it gives. Everything the UI
+shows comes from the core: layout and simulation state as views, what
+interaction state adds to them, train positions already interpolated. It
+writes only through commands; an edit in progress accumulates in interaction
+state and flushes as one command. It makes no assumptions that would bind it
+to a desktop, such as a
 mouse with hover, so that touch devices and browser-direct hardware control
 remain open.

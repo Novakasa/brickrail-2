@@ -28,7 +28,7 @@ Full rules: the `driftless:conventions` skill.
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Layout model and layout commands | active | 2026-12-15 | The layout holds blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
-| Editor geometry queries | active | 2026-12-12 | The layout view, handle shapes, picking, the selection context and the control view exist; interpolated train positions do not. | [architecture](design/architecture.md) |
+| Editor geometry queries | active | 2026-12-17 | The layout view, handle shapes, picking, the selection context and the control view exist, and so does interaction state with its gestures, actions and requests, under boundary tests; interpolated train positions do not. | [architecture](design/architecture.md), [interaction](design/interaction.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-16 | A pass runs the joint search of the planner design, without a bound, and commits each ready train's first move from its solution; a reversal costs one track of travel and a penalty of nine. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-13 | Schedule and random strategies run with dwells, pass over destinations a train cannot reach and fail with a notice when none is left, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
@@ -44,8 +44,8 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-17 | Edit and control mode have their gestures and actions with no tools to choose between, track is laid by dragging from grips and open ends, the inspector edits a subject's fields, and the inventory lists every kind of subject in folding sections with their marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
-| wasm wrapper | active | 2026-12-08 | Exposes the session opened from stored documents, the mirrors and the geometry, interaction and control view queries, with JSON across and hand-written types. | [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-17 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
+| wasm wrapper | active | 2026-12-17 | Exposes the session opened from stored documents, the mirrors with their views, and the interaction with its inputs, the commands it gives and what it shows, with JSON across and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
 ## Inbox
@@ -86,7 +86,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-08 | A train drawn beside its block can touch a neighbouring block where two tracks run close | Web UI |
 | 2026-12-08 | A train beside its block is drawn on the outside of a bend, above straight rail, or left of it where the rail runs upright | Web UI |
 | 2026-12-08 | Switches and open ends show only as a highlight; each needs a look of its own to be a target the user can see | Web UI |
-| 2026-12-08 | The web UI has no tests; the tools, the action list and pick requests need no DOM and could be tested against the wasm core | Web UI |
 | 2026-12-08 | Picking builds every shape anew on each pointer movement; pick against the cached view if it shows in the perf overlay | Editor geometry queries |
 | 2026-12-08 | Two open ends facing each other across one slot can become a portal or be joined by a continuous connection; should joining be an action of its own? | Web UI |
 | 2026-12-08 | A portal's link line shows only while it is hovered; whether a selected portal, or one a preview adds, should show it too is for the canvas | Web UI |
@@ -139,6 +138,8 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-16 | The joint search takes at most 20 states on the fixtures; four trains sent to one block on a 16-block ring take 29,000 states and half a second | Locking and planner |
 | 2026-12-16 | A pass runs on every input while an unserved train stands ready, so a search that exhausts is repeated at every marker hit | Locking and planner |
 | 2026-12-16 | Two random strategies can draw destinations that no pass serves, together or one at a time, and both trains then stand for good | Plans, destinations, strategies |
-| 2026-12-17 | Move the definition of interaction state into the core: one value holding the selection, the mode and the gesture under way, from which the core derives handles, highlights and previews | Web UI |
 | 2026-12-17 | A track's grip lies on its marker where the track has one, and covers it while the track is selected | Web UI |
 | 2026-12-17 | A mouse with no middle button has no way to move the view but the keyboard, now that panning is no tool | Web UI |
+| 2026-12-17 | The fields, status and marks of a subject are still defined in the web UI; whether they move into the core beside the actions is open | Web UI |
+| 2026-12-17 | Every pointer move hands the core an input and reads back all the interaction shows as JSON; what that costs on a large layout is unmeasured | Web UI |
+| 2026-12-17 | The core holds how far a candidate's rim reaches and the canvas draws the rim that wide; whether a number that is also a look belongs there is open | Editor geometry queries |

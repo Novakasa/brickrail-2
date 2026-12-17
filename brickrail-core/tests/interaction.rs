@@ -1,0 +1,475 @@
+//! Interaction state through its boundary: recognised gestures and pressed
+//! controls go in, and it is judged by the effects it gives and by what it
+//! shows.
+
+use brickrail_core::editing::{self, LayoutCommand};
+use brickrail_core::geometry::{Compass, SlotID, track_centre};
+use brickrail_core::interaction::actions::{Action, Offer, Reason};
+use brickrail_core::interaction::request::{
+    Effect, History, Pick, Request, Step, Store, Then, Words, World,
+};
+use brickrail_core::interaction::state::{Input, Interaction, Pointer, Role, Shown};
+use brickrail_core::interaction::{Selection, Subject, SubjectKind, created};
+use brickrail_core::layout::Layout;
+use brickrail_core::persistent::PersistentState;
+use brickrail_core::primitives::*;
+use brickrail_core::simulation::{ControlCommand, SimulationState};
+use brickrail_core::testing::*;
+use glam::Vec2;
+
+/// Names as a test reads them.
+struct Plain;
+
+impl Words for Plain {
+    fn new_name(&self, kind: SubjectKind, n: usize) -> String {
+        format!("{kind:?} {n}")
+    }
+    fn headed(&self, block: &str, toward: Compass) -> String {
+        format!("{block} {toward:?}")
+    }
+    fn again(&self, name: &str, n: usize) -> String {
+        format!("{name} ({n})")
+    }
+}
+
+/// A client: a layout, the control state shown for it and an interaction,
+/// with the effects the interaction gives carried out as a host would.
+struct Client {
+    layout: Layout,
+    state: SimulationState,
+    control: bool,
+    history: History,
+    ui: Interaction,
+}
+
+fn at(point: Vec2) -> Pointer {
+    Pointer {
+        point: point.into(),
+        tolerance: 0.02,
+        layer: 0,
+    }
+}
+
+fn cell(x: i32, y: i32) -> CellID {
+    CellID::new(x, y, 0)
+}
+
+fn selected(subject: Subject) -> Option<Selection> {
+    Some(Selection::Subject(subject))
+}
+
+impl Client {
+    fn new(layout: Layout) -> Self {
+        let state = layout.resting(&PersistentState::default());
+        Client {
+            layout,
+            state,
+            control: false,
+            history: History::default(),
+            ui: Interaction::new(),
+        }
+    }
+
+    fn world(&self) -> World<'_> {
+        World {
+            layout: &self.layout,
+            state: &self.state,
+            control: self.control,
+            history: self.history,
+            words: &Plain,
+        }
+    }
+
+    /// Hands the interaction an input, and answers what it gives.
+    fn input(&mut self, input: Input) -> Vec<Effect> {
+        let world = World {
+            layout: &self.layout,
+            state: &self.state,
+            control: self.control,
+            history: self.history,
+            words: &Plain,
+        };
+        self.ui.handle(&world, input)
+    }
+
+    /// Hands the interaction an input and carries out the layout commands
+    /// it gives. Answers the effects.
+    fn act(&mut self, input: Input) -> Vec<Effect> {
+        let effects = self.input(input);
+        for effect in &effects {
+            let Effect::Layout { command, then } = effect else {
+                continue;
+            };
+            let changes = editing::resolve(&self.layout, command).expect("the command resolves");
+            self.layout.apply_all(&changes).unwrap();
+            self.state = self.layout.resting(&PersistentState::default());
+            self.input(Input::Changed);
+            if let Some(then) = then.clone() {
+                let created = created(&changes);
+                self.input(Input::Applied { created, then });
+            }
+        }
+        effects
+    }
+
+    fn tap(&mut self, point: Vec2) -> Vec<Effect> {
+        self.act(Input::Tap(at(point)))
+    }
+
+    /// A drag from one point to another, let go there.
+    fn drag(&mut self, from: Vec2, to: Vec2) -> Vec<Effect> {
+        self.input(Input::DragBegin(at(from)));
+        self.input(Input::DragMove(at(to)));
+        self.act(Input::DragEnd)
+    }
+
+    fn shown(&self) -> Shown {
+        self.ui.shown(&self.world())
+    }
+
+    fn selection(&self) -> Option<Selection> {
+        self.shown().selection
+    }
+
+    fn offer(&self, action: Action) -> Option<Offer> {
+        let offers = self.ui.offers(&self.world());
+        offers.into_iter().find(|offer| offer.action == action)
+    }
+
+    fn roles(&self, role: Role) -> Vec<Subject> {
+        let highlights = self.shown().highlights.into_iter();
+        highlights
+            .filter(|one| one.role == role)
+            .map(|one| one.subject)
+            .collect()
+    }
+}
+
+#[test]
+fn a_tap_on_nothing_selects_the_cell_and_a_second_tap_clears_it() {
+    let mut client = Client::new(Layout::default());
+    client.tap(Vec2::new(2.1, 0.9));
+    assert_eq!(client.selection(), selected(Subject::Cell(cell(2, 1))));
+    assert_eq!(client.shown().grips.len(), 4, "a grip on every slot");
+    client.tap(Vec2::new(1.9, 1.1));
+    assert_eq!(client.selection(), None);
+    assert!(client.shown().grips.is_empty());
+}
+
+#[test]
+fn a_tap_on_nothing_clears_the_selection_while_control_runs() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.control = true;
+    client.tap(track_centre(ew(5, 0)));
+    assert_eq!(client.selection(), selected(Subject::Track(ew(5, 0))));
+    assert!(
+        client.shown().grips.is_empty(),
+        "no track is laid in control"
+    );
+    client.tap(Vec2::new(5.0, 3.0));
+    assert_eq!(client.selection(), None);
+}
+
+#[test]
+fn a_drag_from_a_cells_grip_lays_track_and_selects_its_last_track() {
+    let mut client = Client::new(Layout::default());
+    client.tap(Vec2::ZERO);
+    let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
+    client.input(Input::DragBegin(at(grip)));
+    client.input(Input::DragMove(at(Vec2::new(2.6, 0.0))));
+    // Nothing is selected while the stroke lasts, and the layout shows as
+    // the stroke would leave it.
+    let shown = client.shown();
+    assert_eq!(shown.selection, None);
+    assert!(shown.overlay.guides.is_some());
+    assert_eq!(client.roles(Role::Added).len(), 2);
+    assert_eq!(client.ui.view(&client.world()).tracks.len(), 2);
+    assert!(client.layout.tracks.is_empty(), "nothing is laid yet");
+
+    let effects = client.act(Input::DragEnd);
+    assert_eq!(
+        effects,
+        [Effect::Layout {
+            command: LayoutCommand::AddTracks(vec![ew(1, 0), ew(2, 0)]),
+            then: Some(Then::Select(Selection::Subject(Subject::Track(ew(2, 0))))),
+        }]
+    );
+    assert_eq!(client.selection(), selected(Subject::Track(ew(2, 0))));
+    assert!(client.shown().overlay.guides.is_none());
+}
+
+#[test]
+fn a_drag_from_a_tracks_grip_goes_on_from_the_track() {
+    let mut layout = Layout::default();
+    add_chain(&mut layout, &[ew(0, 0)]);
+    let mut client = Client::new(layout);
+    client.tap(track_centre(ew(0, 0)));
+    assert_eq!(client.selection(), selected(Subject::Track(ew(0, 0))));
+    assert_eq!(client.shown().grips.len(), 1);
+
+    client.input(Input::DragBegin(at(track_centre(ew(0, 0)))));
+    client.input(Input::DragMove(at(Vec2::new(0.3, 0.0))));
+    assert_eq!(
+        client.roles(Role::Engaged),
+        [Subject::Track(ew(0, 0)), Subject::Cell(cell(0, 0))],
+        "the track it starts from, and the cell the pointer is in"
+    );
+    client.input(Input::DragMove(at(Vec2::new(1.6, 0.0))));
+    client.act(Input::DragEnd);
+    assert!(client.layout.tracks.contains(&ew(1, 0)));
+    let joined = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
+    assert!(client.layout.connections.contains(&joined));
+    assert_eq!(client.selection(), selected(Subject::Track(ew(1, 0))));
+}
+
+#[test]
+fn a_stroke_taken_back_lays_nothing_and_leaves_the_selection() {
+    let mut client = Client::new(Layout::default());
+    client.tap(Vec2::ZERO);
+    let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
+    client.input(Input::DragBegin(at(grip)));
+    client.input(Input::DragMove(at(Vec2::new(1.6, 0.0))));
+    assert_eq!(client.input(Input::Back), []);
+    assert_eq!(client.selection(), selected(Subject::Cell(cell(0, 0))));
+    assert_eq!(client.ui.view(&client.world()).tracks.len(), 0);
+    assert_eq!(client.input(Input::DragEnd), [], "the drag is over");
+}
+
+#[test]
+fn a_drag_in_control_mode_lays_no_track() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.control = true;
+    let effects = client.drag(track_centre(ew(9, 0)), Vec2::new(11.6, 0.0));
+    assert_eq!(effects, []);
+}
+
+#[test]
+fn a_drag_from_nothing_selects_the_tracks_in_its_box() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.tap(track_centre(ew(5, 0)));
+    client.input(Input::DragBegin(at(Vec2::new(2.6, 1.0))));
+    client.input(Input::DragMove(at(Vec2::new(5.4, -1.0))));
+    let tracks = [ew(3, 0), ew(4, 0), ew(5, 0)].into_iter().collect();
+    assert_eq!(client.selection(), Some(Selection::Tracks(tracks)));
+    assert!(client.shown().overlay.span.is_some());
+    client.input(Input::Cancel);
+    assert_eq!(client.selection(), selected(Subject::Track(ew(5, 0))));
+}
+
+#[test]
+fn a_drag_along_track_selects_the_section_between() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.drag(track_centre(ew(3, 0)), track_centre(ew(5, 0)));
+    let tracks = [ew(3, 0), ew(4, 0), ew(5, 0)].into_iter().collect();
+    assert_eq!(client.selection(), Some(Selection::Tracks(tracks)));
+    assert!(client.offer(Action::BlockAdd).is_some(), "a section is one");
+}
+
+#[test]
+fn an_action_gives_a_command_and_what_is_selected_after() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.drag(track_centre(ew(4, 0)), track_centre(ew(5, 0)));
+    let effects = client.act(Input::Run(Action::BlockAdd));
+    let [
+        Effect::Layout {
+            command: LayoutCommand::AddBlock(data),
+            ..
+        },
+    ] = &effects[..]
+    else {
+        panic!("a block is added: {effects:?}");
+    };
+    assert_eq!(data.name, "Block 1");
+    let block = BlockID::new(ew(4, 0), ew(5, 0));
+    assert_eq!(client.selection(), selected(Subject::Block(block)));
+}
+
+#[test]
+fn an_action_that_cannot_be_had_says_why_and_does_nothing() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    let undo = client.offer(Action::Undo).unwrap();
+    assert_eq!(undo.reason, Some(Reason::NothingToUndo));
+    assert_eq!(client.input(Input::Run(Action::Undo)), []);
+    client.history.can_undo = true;
+    assert_eq!(client.offer(Action::Undo).unwrap().reason, None);
+    let undo = Step::Do(Effect::Layout {
+        command: LayoutCommand::Undo,
+        then: None,
+    });
+    let Step::Do(effect) = undo else {
+        unreachable!()
+    };
+    assert_eq!(client.input(Input::Run(Action::Undo)), [effect]);
+}
+
+#[test]
+fn an_action_of_the_other_mode_keeps_its_place_only_if_it_stands_in_every_context() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.drag(track_centre(ew(4, 0)), track_centre(ew(5, 0)));
+    client.history.dirty = true;
+    assert_eq!(client.offer(Action::LayoutRevert).unwrap().reason, None);
+    let stop = client.offer(Action::TrainsStop).unwrap();
+    assert_eq!(stop.reason, Some(Reason::ControlOnly));
+    client.control = true;
+    let revert = client.offer(Action::LayoutRevert).unwrap();
+    assert_eq!(revert.reason, Some(Reason::ControlRuns));
+    assert_eq!(client.offer(Action::BlockAdd), None);
+    assert!(client.offer(Action::ModeControl).unwrap().pressed);
+    assert_eq!(
+        client.input(Input::Run(Action::ModeControl)),
+        [],
+        "it is in it"
+    );
+    assert_eq!(
+        client.input(Input::Run(Action::ModeEdit)),
+        [Effect::Mode { control: false }]
+    );
+    assert_eq!(
+        client.input(Input::Run(Action::LayoutSave)),
+        [Effect::Store(Store::Save)]
+    );
+}
+
+/// A client on the two blocks, with the train at home in block `a`.
+fn with_train_at_home() -> (Client, StraightTwoBlocks) {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    client.input(Input::Select(selected(Subject::Block(fixture.a))));
+    let effects = client.act(Input::Run(Action::TrainPlace));
+    assert_eq!(effects.len(), 1);
+    assert_eq!(client.selection(), selected(Subject::Train(fixture.train)));
+    let home = client.layout.trains[&fixture.train].home;
+    assert_eq!(home, Some(aligned(fixture.a)));
+    (client, fixture)
+}
+
+#[test]
+fn a_pick_request_marks_its_candidates_and_a_tap_on_one_answers_it() {
+    let (mut client, fixture) = with_train_at_home();
+    let train = fixture.train;
+    client.control = true;
+    assert_eq!(client.input(Input::Run(Action::TrainSend)), []);
+    let asked = Some(Request::Pick(Pick::Send { train }));
+    assert_eq!(client.shown().request, asked);
+    let candidates = client.roles(Role::Candidate);
+    assert!(candidates.contains(&Subject::Block(fixture.b)));
+    assert!(candidates.contains(&Subject::Marker(ew(9, 0))));
+    assert!(
+        !candidates.contains(&Subject::Marker(ew(2, 0))),
+        "where it stands already is nowhere to send it"
+    );
+
+    client.input(Input::Hover(Some(at(track_centre(ew(8, 0))))));
+    assert!(
+        client
+            .roles(Role::Hovered)
+            .contains(&Subject::Block(fixture.b))
+    );
+    assert!(client.shown().overlay.link.is_some());
+
+    let effects = client.tap(track_centre(ew(8, 0)));
+    let [
+        Effect::Control(ControlCommand::SetDestination {
+            train: sent,
+            destination,
+        }),
+    ] = &effects[..]
+    else {
+        panic!("the train is sent: {effects:?}");
+    };
+    assert_eq!(*sent, train);
+    assert!(destination.names_block(fixture.b));
+    assert_eq!(client.shown().request, None);
+    assert_eq!(client.selection(), selected(Subject::Train(train)));
+}
+
+#[test]
+fn a_tap_off_every_candidate_ends_a_pick_request() {
+    let (mut client, fixture) = with_train_at_home();
+    client.control = true;
+    client.input(Input::Run(Action::TrainSend));
+    assert_eq!(client.tap(Vec2::new(5.0, 4.0)), []);
+    assert_eq!(client.shown().request, None);
+    assert_eq!(client.selection(), selected(Subject::Train(fixture.train)));
+}
+
+#[test]
+fn dragging_a_train_answers_the_request_its_handle_stands_for() {
+    let (mut client, fixture) = with_train_at_home();
+    let train = fixture.train;
+    // In edit mode the symbol asks where the train stands: at a marker.
+    let symbol = Vec2::from(client.layout.control_view(&client.state).trains[0].in_panel[0]);
+    client.input(Input::DragBegin(at(symbol)));
+    client.input(Input::DragMove(at(track_centre(ew(9, 0)))));
+    assert!(
+        client
+            .roles(Role::Candidate)
+            .contains(&Subject::Marker(ew(9, 0)))
+    );
+    let effects = client.act(Input::DragEnd);
+    assert_eq!(
+        effects,
+        [Effect::Relocate {
+            train,
+            block: aligned_forward(fixture.b),
+        }]
+    );
+}
+
+#[test]
+fn a_place_request_carries_what_it_moves_by_whole_cells() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.drag(track_centre(ew(4, 0)), track_centre(ew(5, 0)));
+    assert_eq!(client.input(Input::Run(Action::TrackMove)), []);
+    assert!(matches!(client.shown().request, Some(Request::Place(_))));
+
+    // The pointer takes it by the nearest track.
+    client.input(Input::Hover(Some(at(Vec2::new(5.2, 0.1)))));
+    assert!(client.ui.view(&client.world()).tracks.len() == 10);
+    client.input(Input::Hover(Some(at(Vec2::new(5.2, 2.1)))));
+    let moved = client.ui.view(&client.world());
+    assert!(moved.tracks.iter().any(|track| track.id == ew(5, 2)));
+
+    let effects = client.tap(Vec2::new(5.2, 2.1));
+    assert_eq!(effects.len(), 1);
+    assert_eq!(client.shown().request, None);
+    let tracks = [ew(4, 2), ew(5, 2)].into_iter().collect();
+    assert_eq!(client.selection(), Some(Selection::Tracks(tracks)));
+    assert!(!client.layout.tracks.contains(&ew(4, 0)));
+}
+
+#[test]
+fn back_takes_back_the_nearest_thing() {
+    let (mut client, fixture) = with_train_at_home();
+    client.input(Input::Run(Action::TrainRelocate));
+    assert!(client.shown().request.is_some());
+    client.input(Input::Back);
+    assert_eq!(client.shown().request, None);
+    assert_eq!(client.selection(), selected(Subject::Train(fixture.train)));
+    client.input(Input::Back);
+    assert_eq!(client.selection(), None);
+}
+
+#[test]
+fn pointing_at_a_control_shows_what_it_would_do() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.tap(track_centre(ew(5, 0)));
+    client.input(Input::PointAtAction(Some(Action::DeleteTracks)));
+    assert_eq!(client.ui.view(&client.world()).tracks.len(), 9);
+    assert!(!client.shown().removed.is_empty());
+    client.input(Input::PointAtAction(None));
+    assert_eq!(client.ui.view(&client.world()).tracks.len(), 10);
+
+    let block = Subject::Block(BlockID::new(ew(0, 0), ew(2, 0)));
+    client.input(Input::PointAt(vec![block]));
+    assert!(client.roles(Role::Hovered).contains(&block));
+}
+
+#[test]
+fn a_selection_the_layout_has_nothing_of_is_none() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.tap(track_centre(ew(5, 0)));
+    client.act(Input::Run(Action::DeleteTracks));
+    assert_eq!(client.selection(), None);
+    assert_eq!(client.shown().context, None);
+}

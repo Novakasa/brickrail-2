@@ -1,25 +1,23 @@
-import type { Action, ActionContext } from "./actions";
-import { same, type PickRequest, type SubjectKind } from "./interaction";
+import { same, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
-import { given, NO_TEXT, t, verbatim, type Text } from "./text";
+import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
   BlockData,
   BlockDirection,
   BlockID,
+  Action,
   Compass,
   Destination,
   DestinationID,
-  DirectedBlockID,
-  DirectedTrackID,
   Duration,
   LayoutCommand,
   LogicalBlockID,
+  Pick,
   Policy,
   Strategy,
   StrategyID,
   SwitchControl,
   Subject,
-  TrackConnectionID,
   TrackID,
   TrainControl,
   TrainData,
@@ -66,7 +64,7 @@ export type Field = { label: Text } & (
        */
       unavailable?: Text;
       /** The pick request that sets it on the canvas. */
-      pick?: PickRequest;
+      pick?: Pick;
       /**
        * What the control that starts the pick says, where the pick is not
        * of the kind of subject the field names.
@@ -146,8 +144,7 @@ export type StatusSlot = { label: Text; parts: StatusPart[] };
 
 /**
  * A kind of subject as the UI describes it, once, for every panel to read:
- * what it is called, its fields, its marks, the action that creates it and
- * what removing it is.
+ * what it is called, its fields, its marks and the action that creates it.
  */
 export type Description = {
   /** What the kind is called, and several of it. */
@@ -156,8 +153,8 @@ export type Description = {
   /**
    * What makes the kind one the user names. Every subject of a named kind
    * has a name and no two of the kind share theirs; a kind without this has
-   * no names at all. The name field, what a subject is called and the name
-   * a new one is given all come from it.
+   * no names at all. The name field and what a subject is called come from
+   * it.
    */
   named?: Naming;
   /**
@@ -170,17 +167,8 @@ export type Description = {
   marks?(subject: Subject, session: Session): Text[];
   /** The subjects of the kind, where the inventory lists it. */
   listed?(session: Session): Subject[];
+  /** The action that creates one. */
   create?: Action;
-  /**
-   * The command that removes what the selection covers of the kind, or
-   * `null` where it covers none.
-   */
-  remove?(ctx: ActionContext): LayoutCommand | null;
-  /**
-   * What removing is called on a set of tracks, which may cover several
-   * kinds and takes each away on its own. A lone subject is just deleted.
-   */
-  removeLabel?(ctx: ActionContext): Text;
 };
 
 /** How a kind is named: see `Description.named`. */
@@ -189,14 +177,7 @@ export type Naming = {
   of(subject: Subject, session: Session): string | undefined;
   /** The command that gives it another name. */
   rename(subject: Subject, session: Session, name: string): LayoutCommand | null;
-  /** The entry a new one's name is made from, with a number. */
-  fresh: NewName;
 };
-type NewName =
-  | "block.new_name"
-  | "train.new_name"
-  | "destination.new_name"
-  | "strategy.new_name";
 
 /**
  * The naming of a kind whose definition holds the name: `found` gives a
@@ -204,58 +185,14 @@ type NewName =
  * of another kind or one the layout lacks.
  */
 const naming = <D extends { name: string }>(
-  fresh: NewName,
   found: (subject: Subject, session: Session) => [D, (data: D) => LayoutCommand] | null,
 ): Naming => ({
-  fresh,
   of: (subject, session) => found(subject, session)?.[0].name,
   rename: (subject, session, name) => {
     const [data, set] = found(subject, session) ?? [];
     return data && set ? set({ ...data, name }) : null;
   },
 });
-
-const covered = <T>(ctx: ActionContext, pick: (subject: Subject) => T | null) =>
-  (ctx.context?.covered ?? [])
-    .map(pick)
-    .filter((found): found is T => found !== null);
-export const tracks = (ctx: ActionContext): TrackID[] =>
-  covered(ctx, (subject) => ("Track" in subject ? subject.Track : null));
-export const blocks = (ctx: ActionContext): BlockID[] =>
-  covered(ctx, (subject) => ("Block" in subject ? subject.Block : null));
-const markers = (ctx: ActionContext): TrackID[] =>
-  covered(ctx, (subject) => ("Marker" in subject ? subject.Marker : null));
-const portals = (ctx: ActionContext): TrackConnectionID[] =>
-  covered(ctx, (subject) => ("Connection" in subject ? subject.Connection : null));
-
-/** The one subject the selection covers, if it is of a kind. */
-function only<T>(ctx: ActionContext, pick: (subject: Subject) => T | null): T | null {
-  const all = ctx.context?.covered ?? [];
-  return all.length === 1 ? pick(all[0]) : null;
-}
-
-/** The one train the selection covers, with its definition. */
-export function train(ctx: ActionContext): [TrainID, TrainData] | null {
-  const id = only(ctx, (subject) => ("Train" in subject ? subject.Train : null));
-  const data = id === null ? undefined : ctx.session.trains().get(id);
-  return id !== null && data ? [id, data] : null;
-}
-
-const batch = (commands: LayoutCommand[]): LayoutCommand =>
-  commands.length === 1 ? commands[0] : { Batch: commands };
-
-/**
- * The name a new subject of a named kind is given: the numbered one with
- * the first number none of the kind has yet.
- */
-export function newName(kind: SubjectKind, session: Session): string {
-  const { named, listed } = descriptions[kind];
-  if (!named) return "";
-  const taken = new Set(listed?.(session).map((subject) => named.of(subject, session)));
-  let n = 1;
-  while (taken.has(given(named.fresh, n))) n += 1;
-  return given(named.fresh, n);
-}
 
 /**
  * The fields of a subject: its name, where its kind is a named one, then
@@ -276,18 +213,6 @@ export function fieldsOf(subject: Subject, session: Session): Field[] {
   ];
 }
 
-/** A new block over a section. */
-const addBlock = (section: DirectedTrackID[], session: Session): LayoutCommand => ({
-  AddBlock: {
-    name: newName("Block", session),
-    section,
-    aligned: { passthrough_speed: null },
-    against: { passthrough_speed: null },
-    passthrough_only: [],
-    non_reversible: false,
-  },
-});
-
 const setMarker = (track: TrackID, color: string | null): LayoutCommand => ({
   SetMarker: { track, marker: color === null ? null : { color } },
 });
@@ -305,122 +230,12 @@ const setStrategy = (strategy: StrategyID, data: Strategy | null): LayoutCommand
   SetStrategy: { strategy, data },
 });
 
-/** An id no entry of a map has yet. */
-export const fresh = (taken: Record<string, unknown>): number =>
-  Math.max(-1, ...Object.keys(taken).map(Number)) + 1;
-
-/**
- * A new destination that names one block, reached with a heading or any way
- * round. Its name says which block, and which heading where it has one: the
- * user's to change from then on, and not kept in step with the block.
- */
-export function destinationOfBlock(
-  block: BlockID,
-  heading: BlockDirection | null,
-  session: Session,
-): Destination {
-  const { blocks, destinations } = session.definitions();
-  const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
-  const of = blocks[block]?.name ?? "";
-  const toward = heading && headings?.[heading === "Aligned" ? "aligned" : "against"];
-  const base = toward
-    ? given(
-        "destination.block_name.heading",
-        of,
-        given(`compass.${toward.toLowerCase() as Lowercase<Compass>}`),
-      )
-    : of;
-  const taken = new Set(Object.values(destinations).map(({ name }) => name));
-  let name = base;
-  for (let n = 2; taken.has(name); n += 1) name = given("destination.block_name.again", base, n);
-  return { name, blocks: { [block]: heading } };
-}
-
-/** The destination that names just this block, reached this way, if any. */
-function destinationJust(
-  block: BlockID,
-  heading: BlockDirection | null,
-  session: Session,
-): DestinationID | null {
-  const found = Object.entries(session.definitions().destinations).find(
-    ([, { blocks }]) => Object.keys(blocks).length === 1 && blocks[block] === heading,
-  );
-  return found ? Number(found[0]) : null;
-}
-
-/** The block a marker is an endpoint marker of, and which end it is at. */
-export function endOf(
-  session: Session,
-  marker: TrackID,
-): { block: BlockID; end: "A" | "B" } | null {
-  for (const { id, tracks } of session.view().blocks) {
-    if (tracks[0] === marker) return { block: id, end: "A" };
-    if (tracks[tracks.length - 1] === marker) return { block: id, end: "B" };
-  }
-  return null;
-}
-
-/**
- * The heading toward an end of a block: the way a train travels that stands
- * facing forward with its sensor past the endpoint marker there.
- */
-export const headingToward = (end: "A" | "B"): BlockDirection =>
-  end === "B" ? "Aligned" : "Against";
-
 /**
  * The heading of a train that stands in a logical block: the direction it
  * would travel there facing forward.
  */
 const headingOf = ({ direction, facing }: LogicalBlockID): BlockDirection =>
   (direction === "Aligned") === (facing === "Forward") ? "Aligned" : "Against";
-
-/**
- * Asks for a block a train is to stand in: the block's handle stands for
- * the block any way round, an endpoint marker for the block with the heading
- * toward that end.
- */
-const blockPick = (
-  prompt: Text,
-  session: Session,
-  next: (block: BlockID, heading: BlockDirection | null) => LayoutCommand | null,
-  select?: (created: Subject[]) => { Subject: Subject } | null,
-): PickRequest => ({
-  prompt,
-  kinds: ["Block", "Marker"],
-  next: (handle) => {
-    const at = "Marker" in handle ? endOf(session, handle.Marker) : null;
-    const command =
-      "Block" in handle
-        ? next(handle.Block, null)
-        : at && next(at.block, headingToward(at.end));
-    return command && { command, select };
-  },
-});
-
-/**
- * Asks where a train's home becomes: one of a block's endpoint markers, for
- * the train to stand at home with its sensor past that marker. A block alone
- * does not say which way round. The home it has is nowhere to move it.
- */
-export const homePick = (id: TrainID, data: TrainData, session: Session): PickRequest => ({
-  prompt: t("action.train.home.prompt", data.name),
-  carries: { train: id, by: "HomeRing" },
-  kinds: ["Marker"],
-  next: (handle) => {
-    const at = "Marker" in handle ? endOf(session, handle.Marker) : null;
-    if (!at) return null;
-    const home: DirectedBlockID = { block: at.block, direction: headingToward(at.end) };
-    return home.block === data.home?.block && home.direction === data.home.direction
-      ? null
-      : { command: setTrain(id, { ...data, home }) };
-  },
-});
-
-/** The first subject of a kind among those a command created, selected. */
-const selectCreated = (kind: SubjectKind) => (created: Subject[]) => {
-  const made = created.find((subject) => kind in subject);
-  return made ? { Subject: made } : null;
-};
 
 const text = (
   label: Text,
@@ -603,7 +418,7 @@ function trainFields(id: TrainID, session: Session): Field[] {
       value: data.home ? { Block: data.home.block } : null,
       none: t("field.train.home.none"),
       options: [],
-      pick: homePick(id, data, session),
+      pick: { Home: { train: id } },
       optional: true,
       set: (subject) => (subject === null ? setTrain(id, { ...data, home: null }) : null),
     },
@@ -715,12 +530,7 @@ function destinationFields(id: DestinationID, session: Session): Field[] {
         value: null,
         options: [],
         optional: false,
-        pick: blockPick(
-          t("field.destination.blocks.add.prompt"),
-          session,
-          (block, heading) =>
-            data.blocks[block] === heading ? null : set({ ...data.blocks, [block]: heading }),
-        ),
+        pick: { DestinationBlock: { destination: id } },
         set: () => null,
       },
     },
@@ -808,21 +618,7 @@ function strategyFields(id: StrategyID, session: Session): Field[] {
             : t("field.strategy.destinations.add.all"),
         // A block stands for the destination that names just it, which is
         // made first where the layout has none.
-        pick: blockPick(t("field.strategy.stops.add.prompt"), session, (block, heading) => {
-          const known = destinationJust(block, heading, session);
-          if (known !== null) {
-            return scheduled || !stops.includes(known)
-              ? set({ destinations: [...stops, known] })
-              : null;
-          }
-          const made = fresh(destinations);
-          return {
-            Batch: [
-              setDestination(made, destinationOfBlock(block, heading, session)),
-              set({ destinations: [...stops, made] }),
-            ],
-          };
-        }),
+        pick: { StrategyStop: { strategy: id } },
         pickLabel: scheduled
           ? t("field.strategy.stops.add.block")
           : t("field.strategy.destinations.add.block"),
@@ -843,11 +639,6 @@ export const descriptions: Record<SubjectKind, Description> = {
     name: t("kind.track"),
     plural: t("kind.tracks"),
     listed: (session) => session.view().tracks.map(({ id }) => ({ Track: id })),
-    removeLabel: (ctx) => t("action.track.delete", tracks(ctx).length),
-    remove: (ctx) => {
-      const removed = tracks(ctx);
-      return removed.length ? { RemoveTracks: removed } : null;
-    },
   },
   Block: {
     name: t("kind.block"),
@@ -867,7 +658,7 @@ export const descriptions: Record<SubjectKind, Description> = {
         },
       ];
     },
-    named: naming<BlockData>("block.new_name", (subject, session) => {
+    named: naming<BlockData>((subject, session) => {
       if (!("Block" in subject)) return null;
       const block = subject.Block;
       const data = session.definitions().blocks[block];
@@ -875,94 +666,24 @@ export const descriptions: Record<SubjectKind, Description> = {
     }),
     fields: (subject, session) =>
       "Block" in subject ? blockFields(subject.Block, session) : [],
-    create: {
-      id: "block.add",
-      label: t("action.block.add"),
-      mode: "edit",
-      run: ({ context, session }) =>
-        context?.section
-          ? {
-              command: addBlock(context.section, session),
-              // The tracks are a block now: it is what stays selected.
-              select: selectCreated("Block"),
-            }
-          : null,
-    },
+    create: "BlockAdd",
     listed: (session) => session.view().blocks.map(({ id }) => ({ Block: id })),
-    removeLabel: (ctx) => t("action.block.remove", blocks(ctx).length),
-    remove: (ctx) => {
-      const removed = blocks(ctx);
-      return removed.length
-        ? batch(removed.map((block) => ({ RemoveBlock: block })))
-        : null;
-    },
   },
   Marker: {
     name: t("kind.marker"),
     plural: t("kind.markers"),
     fields: (subject, session) =>
       "Marker" in subject ? markerFields(subject.Marker, session) : [],
-    create: {
-      // The one track the selection covers takes a marker, if it has none.
-      id: "marker.add",
-      mode: "edit",
-      label: t("action.marker.add"),
-      run: (ctx) => {
-        const [track, ...more] = tracks(ctx);
-        if (track === undefined || more.length) return null;
-        if (ctx.session.definitions().markers[track]) return null;
-        // A marker of no colour is the wildcard.
-        return { command: setMarker(track, "None"), select: selectCreated("Marker") };
-      },
-    },
+    create: "MarkerAdd",
     listed: (session) =>
       Object.keys(session.definitions().markers).map((track) => ({ Marker: track })),
-    removeLabel: (ctx) => t("action.marker.remove", markers(ctx).length),
-    remove: (ctx) => {
-      const removed = markers(ctx);
-      return removed.length
-        ? batch(removed.map((track) => setMarker(track, null)))
-        : null;
-    },
   },
   Connection: {
     name: t("kind.portal"),
     plural: t("kind.portals"),
-    create: {
-      // An open end leads on to another, wherever that lies.
-      id: "portal.add",
-      mode: "edit",
-      label: t("action.portal.add"),
-      run: (ctx) => {
-        const from = only(ctx, (subject) =>
-          "OpenEnd" in subject ? subject.OpenEnd : null,
-        );
-        if (!from) return null;
-        return {
-          pick: {
-            prompt: t("action.portal.add.prompt"),
-            kinds: ["OpenEnd"],
-            next: (handle) => {
-              if (!("OpenEnd" in handle) || handle.OpenEnd.track === from.track) {
-                return null;
-              }
-              return {
-                command: { AddConnection: { track_a: from, track_b: handle.OpenEnd } },
-                select: selectCreated("Connection"),
-              };
-            },
-          },
-        };
-      },
-    },
+    create: "PortalAdd",
     listed: (session) =>
       session.view().portals.map(({ id }) => ({ Connection: id })),
-    remove: (ctx) => {
-      const removed = portals(ctx);
-      return removed.length
-        ? batch(removed.map((portal) => ({ RemoveConnection: portal })))
-        : null;
-    },
   },
   Switch: {
     name: t("kind.switch"),
@@ -991,7 +712,7 @@ export const descriptions: Record<SubjectKind, Description> = {
   Train: {
     name: t("kind.train"),
     plural: t("kind.trains"),
-    named: naming<TrainData>("train.new_name", (subject, session) => {
+    named: naming<TrainData>((subject, session) => {
       if (!("Train" in subject)) return null;
       const id = subject.Train;
       const data = session.trains().get(id);
@@ -1006,29 +727,12 @@ export const descriptions: Record<SubjectKind, Description> = {
         ? [t("train.mark.not_placed")]
         : [],
     listed: (session) => [...session.trains().keys()].map((id) => ({ Train: id })),
-    create: {
-      // A train that is not on the layout yet: its home puts it there.
-      id: "train.add",
-      label: t("action.train.add"),
-      run: ({ session }) => {
-        const { trains } = session.definitions();
-        const id = fresh(trains);
-        const name = newName("Train", session);
-        return {
-          command: setTrain(id, { name, strategy: null, home: null }),
-          select: () => ({ Subject: { Train: id } }),
-        };
-      },
-    },
-    remove: (ctx) => {
-      const [id] = train(ctx) ?? [];
-      return id === undefined ? null : setTrain(id, null);
-    },
+    create: "TrainAdd",
   },
   Destination: {
     name: t("kind.destination"),
     plural: t("kind.destinations"),
-    named: naming<Destination>("destination.new_name", (subject, session) => {
+    named: naming<Destination>((subject, session) => {
       if (!("Destination" in subject)) return null;
       const id = subject.Destination;
       const data = session.definitions().destinations[id];
@@ -1040,33 +744,12 @@ export const descriptions: Record<SubjectKind, Description> = {
       Object.keys(session.definitions().destinations).map((id) => ({
         Destination: Number(id),
       })),
-    create: {
-      // A destination names at least one block: it begins with one chosen.
-      id: "destination.add",
-      label: t("action.destination.add"),
-      run: ({ session }) => {
-        const id = fresh(session.definitions().destinations);
-        return {
-          pick: blockPick(
-            t("action.destination.add.prompt"),
-            session,
-            (block, heading) => setDestination(id, destinationOfBlock(block, heading, session)),
-            () => ({ Subject: { Destination: id } }),
-          ),
-        };
-      },
-    },
-    remove: (ctx) => {
-      const id = only(ctx, (subject) =>
-        "Destination" in subject ? subject.Destination : null,
-      );
-      return id === null ? null : setDestination(id, null);
-    },
+    create: "DestinationAdd",
   },
   Strategy: {
     name: t("kind.strategy"),
     plural: t("kind.strategies"),
-    named: naming<Strategy>("strategy.new_name", (subject, session) => {
+    named: naming<Strategy>((subject, session) => {
       if (!("Strategy" in subject)) return null;
       const id = subject.Strategy;
       const data = session.definitions().strategies[id];
@@ -1083,33 +766,9 @@ export const descriptions: Record<SubjectKind, Description> = {
       Object.keys(session.definitions().strategies).map((id) => ({
         Strategy: Number(id),
       })),
-    create: {
-      id: "strategy.add",
-      label: t("action.strategy.add"),
-      run: ({ session }) => {
-        const id = fresh(session.definitions().strategies);
-        const dwell = { secs: 5, nanos: 0 };
-        return {
-          command: setStrategy(id, {
-            name: newName("Strategy", session),
-            policy: { Schedule: { destinations: [], dwell } },
-          }),
-          select: () => ({ Subject: { Strategy: id } }),
-        };
-      },
-    },
-    remove: (ctx) => {
-      const id = only(ctx, (subject) =>
-        "Strategy" in subject ? subject.Strategy : null,
-      );
-      return id === null ? null : setStrategy(id, null);
-    },
+    create: "StrategyAdd",
   },
 };
-
-/** The one strategy the selection covers. */
-export const strategy = (ctx: ActionContext): StrategyID | null =>
-  only(ctx, (subject) => ("Strategy" in subject ? subject.Strategy : null));
 
 /**
  * A subject's id as it reads: every kind's in a form of its own, so that

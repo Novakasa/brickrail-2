@@ -1,5 +1,5 @@
 import init from "./wasm/brickrail_wasm";
-import { offers, shortcutOf } from "./actions";
+import { offered, shortcutOf } from "./actions";
 import { animated, draw, Viewport } from "./canvas";
 import { BrowserHost } from "./host";
 import { Interaction, type Pointer } from "./interaction";
@@ -40,16 +40,17 @@ function render() {
   requestAnimationFrame((now) => {
     scheduled = false;
     const control = session.controlView();
+    const shown = ui.shown();
     const moves = !stillOnly.matches && animated(control);
     timed("draw", () =>
       draw(
         canvas,
         viewport,
-        session.view(),
-        ui.highlights(),
-        ui.removed(),
-        ui.overlay(),
-        ui.grips(),
+        ui.view(),
+        shown.highlights,
+        shown.removed,
+        shown.overlay,
+        shown.grips,
         control,
         session.placed(),
         moves ? now : null,
@@ -57,18 +58,19 @@ function render() {
     );
     // What moves with time is drawn again each frame, for as long as it does.
     if (moves) render();
-    const shown = JSON.stringify([
+    const panelsNow = JSON.stringify([
       session.version,
       session.name,
       session.dirty,
-      ui.selection(),
-      ui.prompt(),
+      shown.selection,
+      shown.request,
+      shown.refusal,
       session.canUndo,
       session.canRedo,
       session.rejection,
     ]);
-    if (shown !== panelsShow) {
-      panelsShow = shown;
+    if (panelsNow !== panelsShow) {
+      panelsShow = panelsNow;
       panelsChanged();
     }
   });
@@ -89,9 +91,9 @@ const pointer = (event: PointerEvent | WheelEvent, at: Point): Pointer => {
   };
 };
 
-// Keys run the actions that name them as their shortcut, where the context
-// offers them. Escape takes back the nearest thing: a gesture under way, a
-// pick request, else the selection. W, A, S and D move the view for as long as they are held, at a
+// Keys run the actions that name them as their shortcut, where they are
+// offered. Escape takes back the nearest thing: a press on the layout, else
+// what the interaction has nearest. W, A, S and D move the view for as long as they are held, at a
 // steady speed whatever the frame rate: the keys held are what counts, not
 // the key events, which repeat in steps.
 const PAN_SPEED = 700;
@@ -127,11 +129,10 @@ window.addEventListener("keydown", (event) => {
   if (target?.closest("input, textarea, select")) return;
   const shortcut = shortcutOf(event);
   if (shortcut === "Escape") {
-    ui.active().cancel();
-    // A gesture under way is the nearest thing, and all that is taken back.
-    if (gesture?.kind === "act") return render();
-    if (ui.prompt() !== null) ui.cancelRequest();
-    else ui.select(null);
+    // A press on the layout is the nearest thing, and all that is taken
+    // back; what the pointer does until it is let go is nothing.
+    if (gesture?.kind === "act") cancelPress();
+    else ui.input("Back");
     return;
   }
   if (shortcut in PAN_KEYS) {
@@ -142,19 +143,44 @@ window.addEventListener("keydown", (event) => {
     }
     return;
   }
-  const offered = offers({ context: ui.context(), session, interaction: ui });
-  const offer = offered.find(
-    ({ action, reason }) => action.shortcut === shortcut && reason === null,
+  const offer = offered(ui).find(
+    (offer) => offer.shortcut === shortcut && offer.reason === null,
   );
-  if (!offer || ui.prompt() !== null) return;
+  if (!offer || ui.shown().request !== null) return;
   event.preventDefault();
-  void ui.perform(offer.effect);
+  ui.run(offer.action);
 });
 
 const screenPoint = (event: PointerEvent | WheelEvent): Point => [
   event.offsetX,
   event.offsetY,
 ];
+
+// A press on the layout is told apart here, and the interaction is handed
+// what it is: a tap if the pointer is let go where it went down, and a drag
+// from where it went down once it has moved off there.
+let press: { down: Pointer; dragging: boolean } | null = null;
+function pressMoved(now: Pointer) {
+  if (!press) return;
+  if (!press.dragging) {
+    const [dx, dy] = [now.point[0] - press.down.point[0], now.point[1] - press.down.point[1]];
+    if (Math.hypot(dx, dy) <= now.tolerance) return;
+    press.dragging = true;
+    ui.input({ DragBegin: press.down });
+  }
+  ui.input({ DragMove: now });
+}
+function pressLifted() {
+  if (!press) return;
+  const { down, dragging } = press;
+  press = null;
+  ui.input(dragging ? "DragEnd" : { Tap: down });
+}
+function cancelPress() {
+  if (press?.dragging) ui.input("Cancel");
+  press = null;
+  render();
+}
 
 // The primary button, a finger or a pen acts on the layout. The middle
 // button pans, also in the middle of a gesture on the layout, which goes on
@@ -190,8 +216,8 @@ canvas.addEventListener("pointerdown", (event) => {
     touches.set(event.pointerId, screenPoint(event));
     if (touches.size === 2) {
       canvas.setPointerCapture(event.pointerId);
-      if (gesture?.kind === "act") ui.active().cancel();
-      ui.active().hover(null);
+      cancelPress();
+      ui.input({ Hover: null });
       gesture = { kind: "pinch", last: screenPoint(event) };
       pinch = pinchNow();
       render();
@@ -204,7 +230,7 @@ canvas.addEventListener("pointerdown", (event) => {
   canvas.setPointerCapture(event.pointerId);
   const acts = event.button === 0;
   gesture = { kind: acts ? "act" : "pan", last: screenPoint(event) };
-  if (acts) timed("input", () => ui.active().down(pointer(event, gesture!.last)));
+  if (acts) press = { down: pointer(event, gesture.last), dragging: false };
   render();
 });
 // A middle button pressed during a gesture raises no pointerdown of its own.
@@ -230,19 +256,18 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
   if (!gesture) {
-    timed("input", () => ui.active().hover(pointer(event, point)));
-    render();
+    timed("input", () => ui.input({ Hover: pointer(event, point) }));
     return;
   }
   if (gesture.kind === "act" && !(event.buttons & PRIMARY)) {
     // The primary button was let go while the middle one is still held: no
     // pointerup comes yet, so the gesture on the layout ends here and
     // panning goes on.
-    timed("input", () => ui.active().up());
+    timed("input", pressLifted);
     gesture.kind = "pan";
   }
   if (gesture.kind === "act" && !(event.buttons & MIDDLE)) {
-    timed("input", () => ui.active().move(pointer(event, point)));
+    timed("input", () => pressMoved(pointer(event, point)));
   } else {
     viewport.pan(point[0] - gesture.last[0], point[1] - gesture.last[1]);
   }
@@ -251,17 +276,14 @@ canvas.addEventListener("pointermove", (event) => {
 });
 canvas.addEventListener("pointerup", (event) => {
   if (touchLifted(event)) return;
-  if (gesture?.kind === "act") timed("input", () => ui.active().up());
+  if (gesture?.kind === "act") timed("input", pressLifted);
   gesture = null;
   render();
 });
-canvas.addEventListener("pointerleave", () => {
-  ui.active().hover(null);
-  render();
-});
+canvas.addEventListener("pointerleave", () => ui.input({ Hover: null }));
 canvas.addEventListener("pointercancel", (event) => {
   if (touchLifted(event)) return;
-  if (gesture?.kind === "act") ui.active().cancel();
+  if (gesture?.kind === "act") cancelPress();
   gesture = null;
   render();
 });
@@ -313,11 +335,10 @@ canvas.addEventListener(
       viewport.zoom(Math.exp(-(touchpad ? event.deltaY / 100 : wheelTurn(event) / 670)), point);
     }
     // The layout moved under a pointer that stayed where it was.
-    const active = ui.active();
     if (gesture?.kind === "act") {
-      timed("input", () => active.move(pointer(event, point)));
+      timed("input", () => pressMoved(pointer(event, point)));
     } else if (!gesture) {
-      timed("input", () => active.hover(pointer(event, point)));
+      timed("input", () => ui.input({ Hover: pointer(event, point) }));
     }
     render();
   },
