@@ -16,7 +16,7 @@ export type Entry = {
 };
 
 export const entries = {
-  // Modes, tools and the toolbar.
+  // Modes and the toolbar.
 
   "action.mode.edit": {
     where: "Toolbar: the button that enters edit mode",
@@ -25,18 +25,6 @@ export const entries = {
   "action.mode.control": {
     where: "Toolbar: the button that enters control mode",
     text: "Control",
-  },
-  "tool.select": {
-    where: "Toolbar: the select tool",
-    text: "Select",
-  },
-  "tool.pan": {
-    where: "Toolbar: the pan tool",
-    text: "Pan",
-  },
-  "tool.draw": {
-    where: "Toolbar: the draw tool",
-    text: "Draw",
   },
   "action.undo": {
     where: "Toolbar",
@@ -513,6 +501,16 @@ export const entries = {
   "kind.open_ends": {
     where: "Not shown yet",
     text: "dead ends",
+  },
+  "kind.cell": {
+    where: "What a selected cell of the grid is called, before its id",
+    text: "cell",
+    placeholder: true,
+  },
+  "kind.cells": {
+    where: "Not shown yet",
+    text: "cells",
+    placeholder: true,
   },
 
   // Trains.

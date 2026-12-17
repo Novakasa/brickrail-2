@@ -2,7 +2,6 @@ import type {
   Effect,
   Interaction,
   PickRequest,
-  ToolName,
   TrainHandle,
 } from "./interaction";
 import type { Session } from "./session";
@@ -77,7 +76,7 @@ export type Action = {
 };
 
 /** The groups of the toolbar, in the order they sit in. */
-export const BAR_GROUPS = ["mode", "control", "tool", "history", "layout"] as const;
+export const BAR_GROUPS = ["mode", "control", "history", "layout"] as const;
 export type BarGroup = (typeof BAR_GROUPS)[number];
 
 /** An action as a context offers it. */
@@ -234,15 +233,6 @@ export function trainDrag(
   return session.inControl ? sendPick(train, session) : relocatePick(train, session);
 }
 
-const tool = (name: ToolName, label: Text, shortcut: string): Action => ({
-  id: `tool.${name}`,
-  label,
-  shortcut,
-  bar: "tool",
-  pressed: ({ interaction }) => interaction.tool === name,
-  run: () => ({ tool: name }),
-});
-
 /** The actions that belong to no one kind of subject. */
 const general: Action[] = [
   {
@@ -303,9 +293,6 @@ const general: Action[] = [
         : t("action.trains.stop.nothing"),
     run: () => ({ control: "StopTrains" }),
   },
-  tool("Select", t("tool.select"), "v"),
-  tool("Pan", t("tool.pan"), "h"),
-  { ...tool("Draw", t("tool.draw"), "b"), mode: "edit" },
   {
     id: "undo",
     label: t("action.undo"),

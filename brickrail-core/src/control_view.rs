@@ -11,7 +11,7 @@ use glam::Vec2;
 use crate::driver::target_speed;
 use crate::geometry::{LayoutView, Point, rail_along};
 use crate::geometry::{sensor_past, track_centre};
-use crate::interaction::{Handle, HandleShape, PanelZone, Part, Shape, pick};
+use crate::interaction::{Handle, HandleShape, PanelZone, Part, Selection, Shape, pick};
 use crate::layout::Layout;
 use crate::leg_progress::LegProgress;
 use crate::persistent::PersistentState;
@@ -461,15 +461,19 @@ impl Layout {
         }
     }
 
-    /// The pick stack for `point` on `layer` while control runs.
+    /// The pick stack for `point` on `layer`, given control state and the
+    /// selection whose grips are to be had, if any are.
     pub fn pick_in(
         &self,
         state: &SimulationState,
+        selection: Option<&Selection>,
         point: Vec2,
         layer: i32,
         tolerance: f32,
     ) -> Vec<Handle> {
-        pick(&self.control_handles(state), point, layer, tolerance)
+        let mut handles = self.control_handles(state);
+        handles.extend(selection.map(|one| self.grips(one)).unwrap_or_default());
+        pick(&handles, point, layer, tolerance)
     }
 
     /// Control state as a renderer draws it.

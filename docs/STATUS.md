@@ -44,7 +44,7 @@ Full rules: the `driftless:conventions` skill.
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
-| Web UI | active | 2026-12-13 | Edit and control mode have their tools and actions, the inspector edits a subject's fields, and the inventory lists every kind of subject in folding sections with their marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
+| Web UI | active | 2026-12-17 | Edit and control mode have their gestures and actions with no tools to choose between, track is laid by dragging from grips and open ends, the inspector edits a subject's fields, and the inventory lists every kind of subject in folding sections with their marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-08 | Exposes the session opened from stored documents, the mirrors and the geometry, interaction and control view queries, with JSON across and hand-written types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
@@ -139,3 +139,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-16 | The joint search takes at most 20 states on the fixtures; four trains sent to one block on a 16-block ring take 29,000 states and half a second | Locking and planner |
 | 2026-12-16 | A pass runs on every input while an unserved train stands ready, so a search that exhausts is repeated at every marker hit | Locking and planner |
 | 2026-12-16 | Two random strategies can draw destinations that no pass serves, together or one at a time, and both trains then stand for good | Plans, destinations, strategies |
+| 2026-12-17 | Move the definition of interaction state into the core: one value holding the selection, the mode and the gesture under way, from which the core derives handles, highlights and previews | Web UI |
+| 2026-12-17 | A track's grip lies on its marker where the track has one, and covers it while the track is selected | Web UI |
+| 2026-12-17 | A mouse with no middle button has no way to move the view but the keyboard, now that panning is no tool | Web UI |

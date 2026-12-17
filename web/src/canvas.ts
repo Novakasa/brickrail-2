@@ -253,7 +253,8 @@ function drawRings(
 }
 
 /**
- * Marks the candidates, over everything else: each with a rim around its
+ * Marks the candidates and what a gesture works with, over everything
+ * else: each with a rim around its
  * shape that leaves the shape itself clear, so that what is to be chosen
  * shows through it. The rims are painted apart, each shape grown and then
  * cut out of it, and laid over the canvas as one.
@@ -266,7 +267,7 @@ function drawCandidates(
 ) {
   const candidates = new Set(
     highlights
-      .filter(({ role }) => role === "candidate")
+      .filter(({ role }) => role === "candidate" || role === "engaged")
       .map(({ subject }) => JSON.stringify(subject)),
   );
   if (candidates.size === 0) return;
@@ -940,6 +941,7 @@ export function draw(
   highlights: Highlight[],
   removed: HandleShape[],
   overlay: Overlay,
+  grips: HandleShape[],
   control: ControlView | null,
   placed: TrainControl[],
   now: number | null,
@@ -1016,10 +1018,16 @@ export function draw(
   drawRemoved(ctx, removed, false);
   drawRims(ctx, view, highlights, false);
 
-  // The cells the active tool marks, as a wash.
-  ctx.fillStyle = tone("strong", 0.12);
-  for (const cell of overlay.cells ?? []) {
-    ctx.fillRect(cell.x - 0.5, cell.y - 0.5, 1, 1);
+  // A cell shows the roles it carries as its square: washed where a gesture
+  // works with it, and washed and outlined where it is selected.
+  ctx.strokeStyle = tone("strong");
+  ctx.lineWidth = 2 * pixel;
+  for (const { subject, role } of highlights) {
+    if (!("Cell" in subject) || (role !== "selected" && role !== "engaged")) continue;
+    const { x, y } = subject.Cell;
+    ctx.fillStyle = role === "selected" ? tone("strong", 0.12) : signal("candidate", 0.16);
+    ctx.fillRect(x - 0.5, y - 0.5, 1, 1);
+    if (role === "selected") ctx.strokeRect(x - 0.5, y - 0.5, 1, 1);
   }
 
   // Connections are the rail: an outer part, and an inner part over it. All
@@ -1170,6 +1178,23 @@ export function draw(
     ctx.setLineDash([]);
   }
 
+  // The grips, each a diamond in the colour of what may be picked, as far
+  // across as its shape.
+  ctx.fillStyle = signal("candidate");
+  for (const { shape } of grips) {
+    for (const part of shape.parts) {
+      if (!("Disc" in part)) continue;
+      const { centre: [x, y], radius } = part.Disc;
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x, y + radius);
+      ctx.lineTo(x - radius, y);
+      ctx.lineTo(x, y - radius);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   // The box of a box selection.
   if (overlay.box) {
     const [[x0, y0], [x1, y1]] = overlay.box;
@@ -1243,9 +1268,9 @@ export function draw(
         ctx.closePath();
         ctx.fill();
       };
-      ctx.fillStyle = tone("strong", 0.22);
+      ctx.fillStyle = signal("candidate", 0.3);
       upTo(1);
-      ctx.fillStyle = tone("strong");
+      ctx.fillStyle = signal("candidate");
       if (progress > 0) upTo(progress);
     }
   }

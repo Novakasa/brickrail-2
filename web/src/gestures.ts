@@ -1,11 +1,14 @@
 import { putAt, goHome, trainDrag } from "./actions";
 import type {
+  Effect,
+  Gesture,
   Highlight,
   Interaction,
+  Kind,
   Overlay,
   PickRequest,
   Pointer,
-  Tool,
+  Pointing,
   TrainHandle,
 } from "./interaction";
 import { CANDIDATE_RIM } from "./canvas";
@@ -13,147 +16,17 @@ import { kindOf, marked, same, subjectOf } from "./interaction";
 import type { Session } from "./session";
 import type {
   BlockID,
-  GestureEnd,
+  CellID,
   Handle,
   LayoutCommand,
   Point,
   Selection,
   SlotID,
+  StrokeStart,
+  Subject,
   TrackID,
   TrainID,
 } from "./types";
-
-/**
- * Drag across cells. The pointer picks every slot whose cell side it crosses,
- * and every two picks in one cell lay a track, so the cells the drag starts
- * and ends in get none of their own. A drag that starts on an existing track
- * and leaves by one of its ends continues from that track, and one released
- * on an existing track it entered by one of its ends runs into it.
- */
-export class DrawTool implements Tool {
-  private hovered: GestureEnd | null = null;
-  private gesture: {
-    start: GestureEnd;
-    crossed: SlotID[];
-    end: GestureEnd;
-    at: Point;
-    /** The existing track a release here would run into, if any. */
-    joined: TrackID | null;
-    /** The last track of the stroke so far, which it goes on from. */
-    head: TrackID | null;
-    /** Whether the stroke lays a track that was not there before. */
-    laid: boolean;
-    /** The command last previewed, to preview only what is new. */
-    previewed: string;
-  } | null = null;
-
-  constructor(private session: Session) {}
-
-  hover(at: Pointer | null) {
-    this.hovered = at && this.session.gestureEnd(at.point);
-  }
-
-  down({ point }: Pointer) {
-    const start = this.session.gestureEnd(point);
-    this.gesture = {
-      start,
-      crossed: [],
-      end: start,
-      at: point,
-      joined: null,
-      head: null,
-      laid: false,
-      previewed: "null",
-    };
-  }
-
-  move({ point }: Pointer) {
-    const gesture = this.gesture;
-    if (!gesture) return;
-    gesture.crossed.push(...this.session.slotsCrossed(gesture.at, point));
-    gesture.at = point;
-    // Tracks this stroke has laid count as under the pointer too, so a
-    // stroke can run into itself.
-    gesture.end = this.session.gestureEnd(point, true);
-    // The preview leaves out running into the track under the pointer: that
-    // happens on release, and until then the track is only highlighted.
-    const command = this.command(false);
-    // The stroke goes on from its last track, at the slot it crossed last.
-    const slot = gesture.crossed[gesture.crossed.length - 1];
-    const open = gesture.head && slot ? { track: gesture.head, slot } : null;
-    const key = JSON.stringify([command, open]);
-    if (key === gesture.previewed) return;
-    gesture.previewed = key;
-    this.session.setPreview(command, open);
-  }
-
-  up() {
-    const command = this.command(true);
-    this.hovered = this.gesture?.end ?? null;
-    this.cancel();
-    if (command) void this.session.command(command);
-  }
-
-  cancel() {
-    this.gesture = null;
-    this.session.setPreview(null);
-  }
-
-  highlights(): Highlight[] {
-    const gesture = this.gesture;
-    // The track a stroke would go on from, where the pointer is on one.
-    if (!gesture) return hovered([this.open(this.hovered?.track)]);
-    // The track the stroke starts from shows until it lays its first track,
-    // and the track a release would run into while the pointer is on it.
-    const from = gesture.laid ? null : this.open(gesture.start.track);
-    return hovered([from, gesture.joined]);
-  }
-
-  overlay(): Overlay {
-    const gesture = this.gesture;
-    if (!gesture) {
-      // The cell a stroke would start in, where the pointer is on no track.
-      const end = this.hovered;
-      return end && !this.open(end.track) ? { cells: [end.cell] } : {};
-    }
-    // The ways on from the pointer's cell mark that cell; the cells
-    // themselves are not washed while a gesture lasts.
-    const { crossed, at } = gesture;
-    return {
-      guides: this.session.strokeGuides(at, crossed[crossed.length - 1] ?? null),
-    };
-  }
-
-  /**
-   * The track if a stroke can connect to it: not one between the two
-   * endpoint tracks of a block, whose ends both lie inside the section.
-   */
-  private open(track: TrackID | null | undefined): TrackID | null {
-    if (track == null) return null;
-    const enclosed = this.session
-      .view()
-      .blocks.some((block) => block.tracks.slice(1, -1).includes(track));
-    return enclosed ? null : track;
-  }
-
-  /** The stroke so far as a command, as a release now would make it. */
-  private command(released: boolean): LayoutCommand | null {
-    const gesture = this.gesture;
-    if (!gesture) return null;
-    const { start, crossed, end } = gesture;
-    const whole = this.session.stroke(start, crossed, end);
-    const bare = this.session.stroke(start, crossed, { ...end, track: null });
-    // The track under the pointer is one to run into only if a release
-    // would change something: not when there is nothing to connect it to,
-    // and not when it is connected already.
-    const joins = this.session.differ(asCommand(whole.runs), asCommand(bare.runs));
-    gesture.joined = joins ? whole.joined : null;
-    gesture.head = bare.runs[bare.runs.length - 1]?.at(-1) ?? null;
-    const { runs, continued } = released ? whole : bare;
-    gesture.laid = runs.flat().some((track) => track !== continued);
-    return asCommand(runs);
-  }
-}
 
 /** The command that lays runs of tracks. */
 function asCommand(runs: TrackID[][]): LayoutCommand | null {
@@ -162,12 +35,130 @@ function asCommand(runs: TrackID[][]): LayoutCommand | null {
   return { Batch: runs.map((run) => ({ AddTracks: run })) };
 }
 
-/** Tracks as hovered subjects, those that are `null` left out. */
-function hovered(tracks: (TrackID | null | undefined)[]): Highlight[] {
-  return tracks
-    .filter((track) => track != null)
-    .map((track) => ({ subject: { Track: track }, role: "hovered" }));
+/** Subjects as what a gesture under way works with. */
+const engaged = (subjects: Subject[]): Highlight[] =>
+  subjects.map((subject) => ({ subject, role: "engaged" }));
+
+/** What a gesture is begun with: the state it acts on, and where it began. */
+type Begun = {
+  session: Session;
+  interaction: Interaction;
+  /** Where the pointer went down. */
+  at: Pointer;
+  /** The pick stack there. */
+  stack: Handle[];
+};
+
+/**
+ * Lays track. The pointer picks every slot whose cell side it crosses, and
+ * every two picks in one cell lay a track, so the cell the drag ends in gets
+ * none of its own. A stroke that starts from a track and leaves by one of
+ * its ends continues from that track, and one released on an existing track
+ * it entered by one of its ends runs into it.
+ *
+ * Nothing is selected while the stroke lasts, and the last track it laid is
+ * selected after it. One that lays nothing leaves the selection as it was.
+ */
+class StrokeGesture implements Gesture {
+  private crossed: SlotID[];
+  private end: StrokeStart["from"];
+  private at: Point;
+  /** The existing track a release here would run into, if any. */
+  private joined: TrackID | null = null;
+  /** The last track of the stroke so far, which it goes on from. */
+  private head: TrackID | null = null;
+  /** Whether the stroke lays a track that was not there before. */
+  private laid = false;
+  /** The command last previewed, to preview only what is new. */
+  private previewed = "null";
+  /** The selection as it was. */
+  private before: Selection | null;
+
+  constructor(
+    private session: Session,
+    private interaction: Interaction,
+    private start: StrokeStart,
+    at: Point,
+  ) {
+    this.crossed = [...start.crossed];
+    this.end = start.from;
+    this.at = at;
+    this.before = interaction.selection();
+    interaction.select(null);
+  }
+
+  move({ point }: Pointer) {
+    this.crossed.push(...this.session.slotsCrossed(this.at, point));
+    this.at = point;
+    // Tracks this stroke has laid count as under the pointer too, so a
+    // stroke can run into itself.
+    this.end = this.session.gestureEnd(point, true);
+    // The preview leaves out running into the track under the pointer: that
+    // happens on release, and until then the track is only marked.
+    const command = this.command(false);
+    // The stroke goes on from its last track, at the slot it crossed last.
+    const slot = this.crossed[this.crossed.length - 1];
+    const open = this.head && slot ? { track: this.head, slot } : null;
+    const key = JSON.stringify([command, open]);
+    if (key === this.previewed) return;
+    this.previewed = key;
+    this.session.setPreview(command, open);
+  }
+
+  up() {
+    const command = this.command(true);
+    const head = this.head;
+    this.session.setPreview(null);
+    if (!command) return this.interaction.select(this.before);
+    const select = head === null ? undefined : () => track(head);
+    void this.interaction.perform({ command, select });
+  }
+
+  cancel() {
+    this.session.setPreview(null);
+    this.interaction.select(this.before);
+  }
+
+  /**
+   * The track the stroke starts from, until it lays its first; the track a
+   * release would run into, while the pointer is on it; and the cells it
+   * works in: the one it started in, where it started on no track, until
+   * it lays its first, and the one the pointer is in, where it is on no
+   * track to run into.
+   */
+  highlights(): Highlight[] {
+    const { from } = this.start;
+    const subjects: Subject[] = [];
+    if (!this.laid) subjects.push(from.track ? { Track: from.track } : { Cell: from.cell });
+    subjects.push(this.joined ? { Track: this.joined } : { Cell: this.end.cell });
+    return engaged(subjects);
+  }
+
+  /** The ways on from the pointer's cell. */
+  overlay(): Overlay {
+    const entered = this.crossed[this.crossed.length - 1] ?? null;
+    return { guides: this.session.strokeGuides(this.at, entered) };
+  }
+
+  /** The stroke so far as a command, as a release now would make it. */
+  private command(released: boolean): LayoutCommand | null {
+    const { from } = this.start;
+    const whole = this.session.stroke(from, this.crossed, this.end);
+    const bare = this.session.stroke(from, this.crossed, { ...this.end, track: null });
+    // The track under the pointer is one to run into only if a release
+    // would change something: not when there is nothing to connect it to,
+    // and not when it is connected already.
+    const joins = this.session.differ(asCommand(whole.runs), asCommand(bare.runs));
+    this.joined = joins ? whole.joined : null;
+    this.head = bare.runs[bare.runs.length - 1]?.at(-1) ?? null;
+    const { runs, continued } = released ? whole : bare;
+    this.laid = runs.flat().some((track) => track !== continued);
+    return asCommand(runs);
+  }
 }
+
+/** The selection of one track. */
+const track = (id: TrackID): Selection => ({ Subject: { Track: id } });
 
 const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
@@ -343,43 +334,192 @@ function candidateOver(
   return reached.find((handle) => kindOf(handle) === kindOf(top)) ?? null;
 }
 
-/** A train a drag carries, and the pick request the drag answers. */
-type Carried = {
-  id: TrainID;
-  /** The handle the train is dragged by. */
-  by: TrainHandle;
+/**
+ * Carries a train, and answers the pick request of dragging it as it is let
+ * go: on a candidate that candidate is chosen, anywhere else nothing is.
+ */
+class CarryGesture implements Gesture {
   /** Where the train sets out from, as it was when the drag began. */
-  from: Heading | null;
-  pick: PickRequest;
-  candidates: Handle[];
+  private from: Heading | null;
+  private candidates: Handle[];
   /** The candidate a release would choose. */
-  over: Handle | null;
+  private over: Handle | null = null;
+  private at: Point;
+
+  constructor(
+    private session: Session,
+    private interaction: Interaction,
+    private id: TrainID,
+    /** The handle the train is dragged by. */
+    private by: TrainHandle,
+    private pick: PickRequest,
+    private start: Point,
+  ) {
+    this.from = setsOut(session, id, by);
+    this.candidates = interaction.candidates(pick);
+    this.at = start;
+  }
+
+  move(at: Pointer) {
+    this.at = at.point;
+    const over = candidateOver(this.session, this.candidates, at);
+    if (over ? this.over && same(over, this.over) : !this.over) return;
+    this.over = over;
+    const effect = over && this.pick.next(over);
+    this.session.setPreview(effect && "command" in effect ? effect.command : null);
+  }
+
+  up() {
+    this.session.setPreview(null);
+    const effect = this.over && this.pick.next(this.over);
+    if (effect) void this.interaction.perform(effect);
+  }
+
+  cancel() {
+    this.session.setPreview(null);
+  }
+
+  highlights(): Highlight[] {
+    return [
+      ...this.candidates.map((handle) => marked(handle, "candidate")),
+      { subject: { Train: this.id }, role: "hovered" },
+      ...(this.over ? [marked(this.over, "hovered")] : []),
+    ];
+  }
+
+  overlay(): Overlay {
+    return linkOf(
+      this.session,
+      this.id,
+      this.by,
+      this.from?.at ?? this.start,
+      this.from?.way ?? null,
+      this.over,
+      this.at,
+    );
+  }
+}
+
+/**
+ * Selects a set of tracks, and puts the selection back as it was if it is
+ * cancelled: the section from the track the drag began on to the one under
+ * the pointer, or with no track to begin on every track inside the box the
+ * drag spans.
+ */
+class SelectGesture implements Gesture {
+  private before: Selection | null;
+  private at: Point;
+
+  constructor(
+    private session: Session,
+    private interaction: Interaction,
+    private start: Point,
+    /** The track the drag began on, if it began on one. */
+    private from: TrackID | null,
+  ) {
+    this.before = interaction.selection();
+    this.at = start;
+  }
+
+  move({ point, tolerance }: Pointer) {
+    this.at = point;
+    if (this.from === null) {
+      const tracks = this.session.tracksInBox(this.start, point);
+      this.interaction.select(tracks.length ? { Tracks: tracks } : null);
+      return;
+    }
+    // Off the track the selection stays as it was.
+    const to = trackIn(this.session.pick(point, tolerance));
+    const section = to && this.session.sectionBetween(this.from, to);
+    if (section) {
+      this.interaction.select({ Tracks: section.map(({ track }) => track) });
+    }
+  }
+
+  up() {}
+
+  cancel() {
+    this.interaction.select(this.before);
+  }
+
+  highlights(): Highlight[] {
+    return [];
+  }
+
+  overlay(): Overlay {
+    return this.from === null ? { box: [this.start, this.at] } : {};
+  }
+}
+
+/**
+ * What a kind of canvas handle gives for a tap and for a drag. A kind that
+ * says nothing of a tap selects its subject, and one that says nothing of a
+ * drag leaves the drag to select tracks.
+ */
+type HandleKind = {
+  /**
+   * What a tap gives: an effect, `null` for nothing at all, or `"through"`
+   * where the tap goes to the handle beneath.
+   */
+  tap?: (handle: Handle, session: Session) => Effect | null | "through";
+  /** The gesture a drag from the handle begins, if it begins one. */
+  drag?: (handle: Handle, begun: Begun) => Gesture | null;
+};
+
+/** A stroke from the handle, in edit mode: drawing is for there. */
+function stroke(handle: Handle, { session, interaction, at }: Begun): Gesture | null {
+  const start = session.inControl ? null : session.strokeStart(handle);
+  return start && new StrokeGesture(session, interaction, start, at.point);
+}
+
+/** A train carried by the handle, where there is somewhere to take it. */
+function carry(handle: Handle, { session, interaction, at }: Begun): Gesture | null {
+  const [id, by]: [TrainID, TrainHandle] | [null, null] =
+    "Symbol" in handle
+      ? [handle.Symbol, "Symbol"]
+      : "HomeRing" in handle
+        ? [handle.HomeRing, "HomeRing"]
+        : [null, null];
+  const pick = id !== null ? trainDrag(session, id, by) : null;
+  return id !== null && pick
+    ? new CarryGesture(session, interaction, id, by, pick, at.point)
+    : null;
+}
+
+/** A grip is for dragging: a tap on it is a tap on what lies under it. */
+const grip: HandleKind = { tap: () => "through", drag: stroke };
+
+const handleKinds: Partial<Record<Kind, HandleKind>> = {
+  OpenEnd: { drag: stroke },
+  TrackGrip: grip,
+  SlotGrip: grip,
+  Symbol: { drag: carry },
+  HomeRing: {
+    // A train's home ring is a button: it sends the train home while control
+    // runs and puts it there in edit mode. It selects nothing, also where
+    // the train is at home already: the symbol is what selects a train.
+    tap: (handle, session) =>
+      "HomeRing" in handle ? goHome(session, handle.HomeRing) : null,
+    drag: carry,
+  },
 };
 
 /**
- * Tap or drag to select. A tap gives what the top handle of the pick stack
- * gives for a tap, for most the selection of its subject, and a tap on
- * nothing clears the selection. A drag that starts on a track selects the
- * tracks from that one to the one under the pointer; one that starts where
- * there is no track selects every track inside the box it spans. The
- * selection itself belongs to the interaction state, not to this tool.
+ * Gives every press on the canvas to the handle it lands on: a tap gives
+ * what the kind of the top handle of the pick stack gives for a tap, for
+ * most the selection of its subject, and a drag begins the gesture that
+ * kind gives for a drag. A drag from a kind that gives none selects tracks.
  *
- * A drag that starts on a train carries it instead, and answers the pick
- * request of dragging that train as it is let go: on a candidate that
- * candidate is chosen, anywhere else nothing is.
+ * A tap on nothing selects the cell there in edit mode, or nothing if that
+ * cell is selected, and clears the selection while control runs.
  */
-export class SelectTool implements Tool {
+export class HandleGestures implements Pointing {
   private hovered: Handle | null = null;
-  private gesture: {
-    start: Point;
+  private press: {
+    at: Pointer;
     stack: Handle[];
-    track: TrackID | null;
-    at: Point;
-    dragged: boolean;
-    /** The selection as it was, for a cancelled drag to go back to. */
-    before: Selection | null;
-    /** The train being dragged, once the drag has begun on one. */
-    carried: Carried | null;
+    /** The gesture, once the pointer has moved off where it went down. */
+    gesture: Gesture | null;
   } | null = null;
 
   constructor(
@@ -388,137 +528,69 @@ export class SelectTool implements Tool {
   ) {}
 
   hover(at: Pointer | null) {
-    this.hovered = (at && this.session.pick(at.point, at.tolerance)[0]) ?? null;
+    this.hovered = (at && this.interaction.pick(at)[0]) ?? null;
   }
 
-  down({ point, tolerance }: Pointer) {
-    const stack = this.session.pick(point, tolerance);
-    this.gesture = {
-      start: point,
-      stack,
-      track: trackIn(stack),
-      at: point,
-      dragged: false,
-      before: this.interaction.selection(),
-      carried: null,
-    };
+  down(at: Pointer) {
+    this.press = { at, stack: this.interaction.pick(at), gesture: null };
   }
 
-  /** Follows the pointer with the train a drag carries. */
-  private carry(carried: Carried, at: Pointer) {
-    const over = candidateOver(this.session, carried.candidates, at);
-    if (over ? carried.over && same(over, carried.over) : !carried.over) return;
-    carried.over = over;
-    const effect = over && carried.pick.next(over);
-    this.session.setPreview(effect && "command" in effect ? effect.command : null);
-  }
-
-  move({ point, tolerance }: Pointer) {
-    const gesture = this.gesture;
-    if (!gesture) return;
-    gesture.at = point;
+  move(at: Pointer) {
+    const press = this.press;
+    if (!press) return;
     // A pointer that has stayed where it went down is still a tap.
-    if (!gesture.dragged && distance(gesture.start, point) <= tolerance) return;
-    if (!gesture.dragged) {
-      const top = gesture.stack[0];
-      const [id, by]: [TrainID, TrainHandle] | [null, null] = !top
-        ? [null, null]
-        : "Symbol" in top
-          ? [top.Symbol, "Symbol"]
-          : "HomeRing" in top
-            ? [top.HomeRing, "HomeRing"]
-            : [null, null];
-      const pick = id !== null ? trainDrag(this.session, id, by) : null;
-      if (id !== null && pick) {
-        const candidates = this.interaction.candidates(pick);
-        gesture.carried = {
-          id,
-          by,
-          from: setsOut(this.session, id, by),
-          pick,
-          candidates,
-          over: null,
-        };
-      }
-    }
-    gesture.dragged = true;
-    if (gesture.carried) {
-      this.carry(gesture.carried, { point, tolerance });
-      return;
-    }
-    if (gesture.track === null) {
-      const tracks = this.session.tracksInBox(gesture.start, point);
-      this.interaction.select(tracks.length ? { Tracks: tracks } : null);
-      return;
-    }
-    // Off the track the selection stays as it was.
-    const track = trackIn(this.session.pick(point, tolerance));
-    const section = track && this.session.sectionBetween(gesture.track, track);
-    if (section) {
-      this.interaction.select({ Tracks: section.map(({ track }) => track) });
-    }
+    if (!press.gesture && distance(press.at.point, at.point) <= at.tolerance) return;
+    press.gesture ??= this.begin(press.at, press.stack);
+    press.gesture.move(at);
+  }
+
+  /** The gesture a drag begins that went down at `at`, on `stack`. */
+  private begin(at: Pointer, stack: Handle[]): Gesture {
+    const { session, interaction } = this;
+    const top = stack[0];
+    const own = top && handleKinds[kindOf(top)]?.drag?.(top, { session, interaction, at, stack });
+    return own || new SelectGesture(session, interaction, at.point, trackIn(stack));
   }
 
   up() {
-    const gesture = this.gesture;
-    this.gesture = null;
-    if (gesture?.carried) {
-      const { pick, over } = gesture.carried;
-      this.session.setPreview(null);
-      const effect = over && pick.next(over);
+    const press = this.press;
+    this.press = null;
+    if (!press) return;
+    if (press.gesture) return press.gesture.up();
+    this.hovered = press.stack[0] ?? null;
+    for (const handle of press.stack) {
+      const tap = handleKinds[kindOf(handle)]?.tap;
+      if (!tap) return this.interaction.select({ Subject: subjectOf(handle) });
+      const effect = tap(handle, this.session);
+      if (effect === "through") continue;
       if (effect) void this.interaction.perform(effect);
       return;
     }
-    if (!gesture || gesture.dragged) return;
-    const top = gesture.stack[0];
-    this.hovered = top ?? null;
-    // A train's home ring is a button: it sends the train home while control
-    // runs and puts it there in edit mode. It selects nothing, also where
-    // the train is at home already: the symbol is what selects a train.
-    if (top && "HomeRing" in top) {
-      const home = goHome(this.session, top.HomeRing);
-      if (home) void this.interaction.perform(home);
-      return;
-    }
-    this.interaction.select(top ? { Subject: subjectOf(top) } : null);
+    if (this.session.inControl) return this.interaction.select(null);
+    // On nothing: the cell there, or nothing if that cell is selected.
+    const cell: CellID = this.session.gestureEnd(press.at.point).cell;
+    const selection = this.interaction.selection();
+    const selected =
+      selection && "Subject" in selection && same(selection.Subject, { Cell: cell });
+    this.interaction.select(selected ? null : { Subject: { Cell: cell } });
   }
 
   cancel() {
-    const gesture = this.gesture;
-    this.gesture = null;
-    if (gesture?.carried) this.session.setPreview(null);
-    else if (gesture?.dragged) this.interaction.select(gesture.before);
+    this.press?.gesture?.cancel();
+    this.press = null;
   }
 
   highlights(): Highlight[] {
-    const carried = this.gesture?.carried;
-    if (carried) {
-      return [
-        ...carried.candidates.map((handle) => marked(handle, "candidate")),
-        { subject: { Train: carried.id }, role: "hovered" },
-        ...(carried.over ? [marked(carried.over, "hovered")] : []),
-      ];
-    }
-    const hovered = this.gesture === null ? this.hovered : null;
-    return hovered ? [marked(hovered, "hovered")] : [];
+    if (this.press?.gesture) return this.press.gesture.highlights();
+    // A grip shows as it is: pointing at it marks nothing.
+    const hovered = this.press === null ? this.hovered : null;
+    return hovered && handleKinds[kindOf(hovered)] !== grip
+      ? [marked(hovered, "hovered")]
+      : [];
   }
 
   overlay(): Overlay {
-    const gesture = this.gesture;
-    if (gesture?.carried) {
-      const { id, by, from, over } = gesture.carried;
-      return linkOf(
-        this.session,
-        id,
-        by,
-        from?.at ?? gesture.start,
-        from?.way ?? null,
-        over,
-        gesture.at,
-      );
-    }
-    const boxing = gesture?.dragged && gesture.track === null;
-    return boxing ? { box: [gesture.start, gesture.at] } : {};
+    return this.press?.gesture?.overlay() ?? {};
   }
 }
 
@@ -531,7 +603,7 @@ export class SelectTool implements Tool {
  * the pointer or the candidate under it, and its symbol where it would
  * stand.
  */
-export class RequestTool implements Tool {
+export class PickAnswer implements Pointing {
   private hovered: Handle | null = null;
   private pressed: Handle | null | undefined = undefined;
   /** Where the pointer is, while it is over the canvas. */
@@ -616,7 +688,7 @@ export class RequestTool implements Tool {
  * by dragging and lifting. A press that has carried it nowhere ends the
  * request, and one where the edit would be rejected leaves it standing.
  */
-export class PlaceTool implements Tool {
+export class PlaceAnswer implements Pointing {
   private anchor: Point | null = null;
   private by: [number, number] = [0, 0];
   private pressed = false;

@@ -4,6 +4,7 @@ import {
   slotsCrossed,
   stroke,
   strokeGuides,
+  strokeStart,
 } from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
 import { t } from "./text";
@@ -14,6 +15,7 @@ import type {
   DirectedTrackID,
   Handle,
   HandleDifference,
+  HandleShape,
   Subject,
   GestureEnd,
   Input,
@@ -31,6 +33,7 @@ import type {
   Result,
   SlotID,
   Stroke,
+  StrokeStart,
   TrackEnd,
   StrokeGuides,
   TrackID,
@@ -413,11 +416,27 @@ export class Session {
    * that hold the point first, each group topmost first. A train is picked
    * where it is as well as by its home.
    */
-  pick(point: Point, tolerance: number, layer = 0): Handle[] {
+  pick(
+    point: Point,
+    tolerance: number,
+    /** The selection whose grips are to be had as well, if any are. */
+    selection: Selection | null = null,
+    layer = 0,
+  ): Handle[] {
     const [x, y] = point;
     return JSON.parse(
-      this.mirror.pickIn(this.shown(), x, y, layer, tolerance),
+      this.mirror.pickIn(this.shown(), JSON.stringify(selection), x, y, layer, tolerance),
     );
+  }
+
+  /** The grips a selection gives, with their shapes. */
+  grips(selection: Selection | null): HandleShape[] {
+    return JSON.parse(this.mirror.grips(JSON.stringify(selection)));
+  }
+
+  /** How laying track starts from a handle, for a kind it starts from. */
+  strokeStart(handle: Handle): StrokeStart | null {
+    return JSON.parse(strokeStart(JSON.stringify(handle)));
   }
 
   /** The tracks whose centre lies in the box two corners span. */

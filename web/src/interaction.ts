@@ -1,8 +1,7 @@
 import type { Session } from "./session";
 import { t, type Text } from "./text";
-import { DrawTool, PlaceTool, RequestTool, SelectTool } from "./tools";
+import { HandleGestures, PickAnswer, PlaceAnswer } from "./gestures";
 import type {
-  CellID,
   ControlCommand,
   Handle,
   HandleShape,
@@ -25,7 +24,9 @@ export type Kind =
   | "OpenEnd"
   | "Marker"
   | "Symbol"
-  | "HomeRing";
+  | "HomeRing"
+  | "TrackGrip"
+  | "SlotGrip";
 
 /** The two handles of a train. */
 export type TrainHandle = "Symbol" | "HomeRing";
@@ -46,6 +47,8 @@ export function subjectOf(handle: Handle): Subject {
   if ("Portal" in handle) return { Connection: handle.Portal };
   if ("Symbol" in handle) return { Train: handle.Symbol };
   if ("HomeRing" in handle) return { Train: handle.HomeRing };
+  if ("TrackGrip" in handle) return { Track: handle.TrackGrip };
+  if ("SlotGrip" in handle) return { Cell: handle.SlotGrip[0] };
   return handle;
 }
 
@@ -56,9 +59,10 @@ export function same<T extends Handle | Subject>(a: T, b: T): boolean {
 
 /**
  * A subject together with the role it is drawn in: every handle of it shows
- * the role. Added is what the preview of an edit adds to the layout.
+ * the role. Engaged is what the gesture under way works with, and added
+ * what the preview of an edit adds to the layout.
  */
-export type Role = "selected" | "hovered" | "candidate" | "added";
+export type Role = "selected" | "hovered" | "candidate" | "engaged" | "added";
 export type Highlight = { subject: Subject; role: Role };
 
 /** A handle's subject in a role. */
@@ -68,12 +72,11 @@ export const marked = (handle: Handle, role: Role): Highlight => ({
 });
 
 /**
- * Feedback of a tool that stands for no subject: the cell a stroke would start
- * in, the ways on from where it is, the box of a box selection, the link of
- * a train being dragged.
+ * Feedback of a gesture that stands for no subject: the ways on from where
+ * a stroke is, the box of a box selection, the link of a train being
+ * dragged.
  */
 export type Overlay = {
-  cells?: CellID[];
   guides?: StrokeGuides;
   box?: [Point, Point];
   /**
@@ -103,11 +106,11 @@ export type Overlay = {
 export type Pointer = { point: Point; tolerance: number };
 
 /**
- * A tool decides what a pointer gesture on the canvas does. Points are in
- * layout coordinates.
+ * What the pointer on the canvas goes to: the handles it lands on, or the
+ * request that stands. Points are in layout coordinates.
  */
-export interface Tool {
-  /** The pointer moves with no gesture going on, or has left for `null`. */
+export interface Pointing {
+  /** The pointer moves with no press going on, or has left for `null`. */
   hover(at: Pointer | null): void;
   down(at: Pointer): void;
   move(at: Pointer): void;
@@ -117,8 +120,17 @@ export interface Tool {
   overlay(): Overlay;
 }
 
-/** Pan moves the view, not the layout, and is no tool with gestures of its own. */
-export type ToolName = "Select" | "Draw" | "Pan";
+/**
+ * A drag under way, from where the pointer has moved off the place it went
+ * down: laying track, carrying a train, selecting tracks.
+ */
+export interface Gesture {
+  move(at: Pointer): void;
+  up(): void;
+  cancel(): void;
+  highlights(): Highlight[];
+  overlay(): Overlay;
+}
 
 /** What an action does. */
 export type Effect =
@@ -133,7 +145,6 @@ export type Effect =
   | { relocate: { train: TrainID; block: LogicalBlockID } }
   /** Begin control mode, or end it. */
   | { mode: "control" | "edit" }
-  | { tool: ToolName }
   /** Save the open layout, or go back to its saved copy. */
   | { store: "save" | "revert" }
   | { pick: PickRequest }
@@ -170,12 +181,10 @@ export type PlaceRequest = {
 };
 
 /**
- * The interaction state: the active tool, the selection, hover and the pick
- * request that stands, held apart from any tool. See
- * `docs/design/interaction.md`.
+ * The interaction state: the selection, hover, the gesture under way and
+ * the request that stands. See `docs/design/interaction.md`.
  */
 export class Interaction {
-  tool: ToolName = "Select";
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
   /** Asks the user before something that cannot be taken back. */
@@ -189,29 +198,41 @@ export class Interaction {
   private request: {
     prompt: Text;
     candidates: Handle[];
-    tool: Tool;
+    answer: Pointing;
   } | null = null;
-  private tools: Record<ToolName, Tool | null>;
+  private handles: Pointing;
+  private cachedGrips: { key: string; grips: HandleShape[] } | null = null;
 
   constructor(private session: Session) {
-    this.tools = {
-      Select: new SelectTool(session, this),
-      Draw: new DrawTool(session),
-      Pan: null,
-    };
+    this.handles = new HandleGestures(session, this);
   }
 
-  /** The tool pointer gestures go to: a pick request takes them all. */
-  active(): Tool | null {
-    return this.request?.tool ?? this.tools[this.tool];
+  /** What the pointer on the canvas goes to: a request takes it all. */
+  active(): Pointing {
+    return this.request?.answer ?? this.handles;
   }
 
-  setTool(tool: ToolName) {
-    this.active()?.cancel();
-    this.active()?.hover(null);
-    this.request = null;
-    this.tool = tool;
-    this.onChange();
+  /**
+   * The selection whose grips show: the selection in edit mode, while no
+   * request stands.
+   */
+  private gripped(): Selection | null {
+    return this.request || this.session.inControl ? null : this.selection();
+  }
+
+  /** The grips that show, with their shapes. */
+  grips(): HandleShape[] {
+    const selection = this.gripped();
+    const key = `${this.session.version}:${JSON.stringify(selection)}`;
+    if (this.cachedGrips?.key !== key) {
+      this.cachedGrips = { key, grips: this.session.grips(selection) };
+    }
+    return this.cachedGrips.grips;
+  }
+
+  /** The pick stack at the pointer, the grips that show among it. */
+  pick({ point, tolerance }: Pointer): Handle[] {
+    return this.session.pick(point, tolerance, this.gripped());
   }
 
   /** The selection, or `null` once the layout has nothing of what it names. */
@@ -248,18 +269,18 @@ export class Interaction {
 
   /** Ends the pick request that stands; the selection is as it was. */
   cancelRequest() {
-    this.request?.tool.hover(null);
+    this.request?.answer.hover(null);
     this.request = null;
     this.onChange();
   }
 
   /**
    * Forgets everything that names a part of the layout: the selection, the
-   * gesture under way and the pick request. The tool stays.
+   * gesture under way and the pick request.
    */
   reset() {
-    this.active()?.cancel();
-    this.active()?.hover(null);
+    this.active().cancel();
+    this.active().hover(null);
     this.request = null;
     this.selected = null;
     this.pointedAt = [];
@@ -286,16 +307,12 @@ export class Interaction {
     } else if ("mode" in effect) {
       // The mode it is in already is no change to ask of the host.
       if ((effect.mode === "control") === this.session.inControl) return;
-      // Drawing is for edit mode: control begins with the tool that selects.
-      if (effect.mode === "control" && this.tool === "Draw") this.setTool("Select");
       await this.session.setControl(effect.mode === "control");
     } else if ("store" in effect) {
       if (effect.store === "save") await this.session.save();
       else if (await this.confirm(t("action.layout.revert.confirm"))) {
         await this.session.revert();
       }
-    } else if ("tool" in effect) {
-      this.setTool(effect.tool);
     } else if ("pick" in effect) {
       this.start(effect.pick);
     } else {
@@ -321,8 +338,8 @@ export class Interaction {
 
   /** Starts a pick request. */
   private start(pick: PickRequest) {
-    this.active()?.cancel();
-    this.active()?.hover(null);
+    this.active().cancel();
+    this.active().hover(null);
     const candidates = this.candidates(pick);
     const chosen = (handle: Handle | null) => {
       this.request = null;
@@ -333,7 +350,7 @@ export class Interaction {
     this.request = {
       prompt: pick.prompt,
       candidates,
-      tool: new RequestTool(
+      answer: new PickAnswer(
         this.session,
         candidates,
         chosen,
@@ -348,8 +365,8 @@ export class Interaction {
 
   /** Starts a place request: the pointer carries the edit until a press. */
   private startPlace(place: PlaceRequest) {
-    this.active()?.cancel();
-    this.active()?.hover(null);
+    this.active().cancel();
+    this.active().hover(null);
     const commandOf = (dx: number, dy: number) => {
       const effect = place.next(dx, dy);
       return effect && "command" in effect ? effect.command : null;
@@ -363,7 +380,7 @@ export class Interaction {
     this.request = {
       prompt: place.prompt,
       candidates: [],
-      tool: new PlaceTool(this.session, place.holds, commandOf, placed),
+      answer: new PlaceAnswer(this.session, place.holds, commandOf, placed),
     };
   }
 
@@ -381,7 +398,7 @@ export class Interaction {
       ...(this.request?.candidates ?? []).map((handle) => marked(handle, "candidate")),
       ...selected.map(as("selected")),
       ...this.pointedAt.map(as("hovered")),
-      ...(this.active()?.highlights() ?? []),
+      ...this.active().highlights(),
     ];
   }
 
@@ -391,6 +408,6 @@ export class Interaction {
   }
 
   overlay(): Overlay {
-    return this.active()?.overlay() ?? {};
+    return this.active().overlay();
   }
 }

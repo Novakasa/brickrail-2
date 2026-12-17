@@ -20,6 +20,11 @@ export type TrackConnectionID = {
 /** One end of a track: the track and the slot the end is at. */
 export type TrackEnd = { track: TrackID; slot: SlotID };
 export type GestureEnd = { cell: CellID; track: TrackID | null };
+/**
+ * How a drawing gesture starts: where the pointer is taken to have gone
+ * down, and the slots it is taken to have crossed since.
+ */
+export type StrokeStart = { from: GestureEnd; crossed: SlotID[] };
 export type StrokeGuides = {
   exits: { at: Point; toward: Point; progress: number }[];
 };
@@ -179,12 +184,15 @@ export type Subject =
   | { Marker: TrackID }
   | { Train: TrainID }
   | { Destination: DestinationID }
-  | { Strategy: StrategyID };
+  | { Strategy: StrategyID }
+  /** A cell of the grid, with or without track: where track is laid from. */
+  | { Cell: CellID };
 
 /**
  * Something the canvas shows that stands for one subject: its kind, with
  * what names the subject. A train has two: its symbol, where it is, and its
- * home ring.
+ * home ring. A grip shows for what is selected: one for a track, and for a
+ * cell one on the slot at each of its sides.
  */
 export type Handle =
   | { Block: BlockID }
@@ -194,7 +202,9 @@ export type Handle =
   | { OpenEnd: DirectedTrackID }
   | { Marker: TrackID }
   | { Symbol: TrainID }
-  | { HomeRing: TrainID };
+  | { HomeRing: TrainID }
+  | { TrackGrip: TrackID }
+  | { SlotGrip: [CellID, string] };
 
 /** One piece of a shape, on one layer. */
 export type Part =

@@ -7,7 +7,7 @@
 
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{self, GestureEnd, SlotID};
-use brickrail_core::interaction::Selection;
+use brickrail_core::interaction::{Handle, Selection};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
 use brickrail_core::persistent::PersistentState;
@@ -222,16 +222,28 @@ impl LayoutMirror {
     pub fn pick_in(
         &self,
         state: &StateMirror,
+        selection: &str,
         x: f32,
         y: f32,
         layer: i32,
         tolerance: f32,
-    ) -> String {
-        json(
-            &self
-                .layout
-                .pick_in(&state.state, Vec2::new(x, y), layer, tolerance),
-        )
+    ) -> Result<String, String> {
+        let selection: Option<Selection> = parse(selection)?;
+        Ok(json(&self.layout.pick_in(
+            &state.state,
+            selection.as_ref(),
+            Vec2::new(x, y),
+            layer,
+            tolerance,
+        )))
+    }
+
+    /// The grips an `Option<Selection>` gives, each a `HandleShape`.
+    pub fn grips(&self, selection: &str) -> Result<String, String> {
+        let selection: Option<Selection> = parse(selection)?;
+        Ok(json(
+            &selection.map_or_else(Vec::new, |one| self.layout.grips(&one)),
+        ))
     }
 
     /// Control state as a renderer draws it: a `ControlView`.
@@ -308,6 +320,13 @@ impl LayoutMirror {
         let selection: Selection = parse(selection)?;
         Ok(json(&self.layout.selection_context(&selection)))
     }
+}
+
+/// How laying track starts from a `Handle`: an `Option<StrokeStart>`.
+#[wasm_bindgen(js_name = strokeStart)]
+pub fn stroke_start(handle: &str) -> Result<String, String> {
+    let handle: Handle = parse(handle)?;
+    Ok(json(&handle.stroke_start()))
 }
 
 /// The `SlotID`s a straight pointer movement crosses, in order.
@@ -508,7 +527,7 @@ mod tests {
             .apply(&arrived["updates"][0]["Events"].to_string())
             .unwrap();
         // The train is picked where it stands now: in the panel of block b.
-        let picked = value(&mirror.pick_in(&state, 8.0, 0.27, 0, 0.0));
+        let picked = value(&mirror.pick_in(&state, "null", 8.0, 0.27, 0, 0.0).unwrap());
         assert_eq!(picked[0], json!({ "Symbol": 1 }));
         assert_eq!(
             value(&mirror.definitions())["trains"]["1"]["home"]["block"],

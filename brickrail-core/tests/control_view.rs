@@ -141,7 +141,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // in, not by the rail, and still by its home.
     let picked = |h: &Harness, x: f32, y: f32| {
         let (layout, state) = (h.sim().layout(), h.sim().state());
-        layout.pick_in(state, glam::Vec2::new(x, y), 0, 0.0)
+        layout.pick_in(state, None, glam::Vec2::new(x, y), 0, 0.0)
     };
     assert_eq!(picked(&h, 1.0, 0.27)[0], Handle::Symbol(f.train));
     // And by the symbol it will have, in the panel of the block its leg
@@ -407,8 +407,10 @@ fn a_committed_leg_sets_the_switches_it_comes_to_from_their_branching_side() {
 fn edit_mode_shows_the_resting_state_by_the_same_queries() {
     let mut f = straight_two_blocks();
     home(&mut f.layout, f.train, aligned(f.a));
-    let picked =
-        |state: &SimulationState, x: f32| f.layout.pick_in(state, glam::Vec2::new(x, 0.27), 0, 0.0);
+    let picked = |state: &SimulationState, x: f32| {
+        f.layout
+            .pick_in(state, None, glam::Vec2::new(x, 0.27), 0, 0.0)
+    };
 
     // With nothing recorded the train stands at home: its symbol is in the
     // panel of block a.

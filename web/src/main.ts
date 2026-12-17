@@ -49,6 +49,7 @@ function render() {
         ui.highlights(),
         ui.removed(),
         ui.overlay(),
+        ui.grips(),
         control,
         session.placed(),
         moves ? now : null,
@@ -61,7 +62,6 @@ function render() {
       session.name,
       session.dirty,
       ui.selection(),
-      ui.tool,
       ui.prompt(),
       session.canUndo,
       session.canRedo,
@@ -127,9 +127,9 @@ window.addEventListener("keydown", (event) => {
   if (target?.closest("input, textarea, select")) return;
   const shortcut = shortcutOf(event);
   if (shortcut === "Escape") {
-    ui.active()?.cancel();
+    ui.active().cancel();
     // A gesture under way is the nearest thing, and all that is taken back.
-    if (gesture?.kind === "tool") return render();
+    if (gesture?.kind === "act") return render();
     if (ui.prompt() !== null) ui.cancelRequest();
     else ui.select(null);
     return;
@@ -156,18 +156,17 @@ const screenPoint = (event: PointerEvent | WheelEvent): Point => [
   event.offsetY,
 ];
 
-// The primary button, a finger or a pen works the active tool, and pans
-// under the Pan tool, which is how a device without a middle button moves
-// the view. The middle button pans whatever tool is active, also in the
-// middle of a tool's gesture, which goes on where it was once the button is
-// let go: the layout stays put under the pointer while it pans.
+// The primary button, a finger or a pen acts on the layout. The middle
+// button pans, also in the middle of a gesture on the layout, which goes on
+// where it was once the button is let go: the layout stays put under the
+// pointer while it pans.
 const PRIMARY = 1;
 const MIDDLE = 4;
-let gesture: { kind: "tool" | "pan" | "pinch"; last: Point } | null = null;
-// Two fingers move the view whatever tool is active: the layout stays under
-// both, so spreading them zooms and moving them together pans. The second
-// finger takes back what the first had begun with the tool, and once two
-// have been down the tool gets nothing until all are lifted.
+let gesture: { kind: "act" | "pan" | "pinch"; last: Point } | null = null;
+// Two fingers move the view: the layout stays under both, so spreading them
+// zooms and moving them together pans. The second finger takes back what
+// the first had begun on the layout, and once two have been down the layout
+// gets nothing until all are lifted.
 const touches = new Map<number, Point>();
 let pinch: { centre: Point; spread: number } | null = null;
 function pinchNow(): { centre: Point; spread: number } | null {
@@ -191,8 +190,8 @@ canvas.addEventListener("pointerdown", (event) => {
     touches.set(event.pointerId, screenPoint(event));
     if (touches.size === 2) {
       canvas.setPointerCapture(event.pointerId);
-      if (gesture?.kind === "tool") ui.active()?.cancel();
-      ui.active()?.hover(null);
+      if (gesture?.kind === "act") ui.active().cancel();
+      ui.active().hover(null);
       gesture = { kind: "pinch", last: screenPoint(event) };
       pinch = pinchNow();
       render();
@@ -203,9 +202,9 @@ canvas.addEventListener("pointerdown", (event) => {
   // The middle button would otherwise start the browser's autoscroll.
   event.preventDefault();
   canvas.setPointerCapture(event.pointerId);
-  const tool = event.button === 0 ? ui.active() : null;
-  gesture = { kind: tool ? "tool" : "pan", last: screenPoint(event) };
-  if (tool) timed("input", () => tool.down(pointer(event, gesture!.last)));
+  const acts = event.button === 0;
+  gesture = { kind: acts ? "act" : "pan", last: screenPoint(event) };
+  if (acts) timed("input", () => ui.active().down(pointer(event, gesture!.last)));
   render();
 });
 // A middle button pressed during a gesture raises no pointerdown of its own.
@@ -231,19 +230,19 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
   if (!gesture) {
-    timed("input", () => ui.active()?.hover(pointer(event, point)));
+    timed("input", () => ui.active().hover(pointer(event, point)));
     render();
     return;
   }
-  if (gesture.kind === "tool" && !(event.buttons & PRIMARY)) {
+  if (gesture.kind === "act" && !(event.buttons & PRIMARY)) {
     // The primary button was let go while the middle one is still held: no
-    // pointerup comes yet, so the tool's gesture ends here and panning goes
-    // on.
-    timed("input", () => ui.active()?.up());
+    // pointerup comes yet, so the gesture on the layout ends here and
+    // panning goes on.
+    timed("input", () => ui.active().up());
     gesture.kind = "pan";
   }
-  if (gesture.kind === "tool" && !(event.buttons & MIDDLE)) {
-    timed("input", () => ui.active()?.move(pointer(event, point)));
+  if (gesture.kind === "act" && !(event.buttons & MIDDLE)) {
+    timed("input", () => ui.active().move(pointer(event, point)));
   } else {
     viewport.pan(point[0] - gesture.last[0], point[1] - gesture.last[1]);
   }
@@ -252,17 +251,17 @@ canvas.addEventListener("pointermove", (event) => {
 });
 canvas.addEventListener("pointerup", (event) => {
   if (touchLifted(event)) return;
-  if (gesture?.kind === "tool") timed("input", () => ui.active()?.up());
+  if (gesture?.kind === "act") timed("input", () => ui.active().up());
   gesture = null;
   render();
 });
 canvas.addEventListener("pointerleave", () => {
-  ui.active()?.hover(null);
+  ui.active().hover(null);
   render();
 });
 canvas.addEventListener("pointercancel", (event) => {
   if (touchLifted(event)) return;
-  if (gesture?.kind === "tool") ui.active()?.cancel();
+  if (gesture?.kind === "act") ui.active().cancel();
   gesture = null;
   render();
 });
@@ -314,11 +313,11 @@ canvas.addEventListener(
       viewport.zoom(Math.exp(-(touchpad ? event.deltaY / 100 : wheelTurn(event) / 670)), point);
     }
     // The layout moved under a pointer that stayed where it was.
-    const tool = ui.active();
-    if (gesture?.kind === "tool") {
-      timed("input", () => tool?.move(pointer(event, point)));
+    const active = ui.active();
+    if (gesture?.kind === "act") {
+      timed("input", () => active.move(pointer(event, point)));
     } else if (!gesture) {
-      timed("input", () => tool?.hover(pointer(event, point)));
+      timed("input", () => active.hover(pointer(event, point)));
     }
     render();
   },
