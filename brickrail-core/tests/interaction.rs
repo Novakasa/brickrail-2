@@ -5,11 +5,13 @@
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{Compass, SlotID, track_centre};
 use brickrail_core::interaction::actions::{Action, Offer, Reason};
-use brickrail_core::interaction::request::{
-    Effect, Given, History, Pick, Request, Step, Store, Then, Words, World,
+use brickrail_core::interaction::request::{Pick, Request};
+use brickrail_core::interaction::state::{Pointer, Role};
+use brickrail_core::interaction::step::{Step, Store, Then};
+use brickrail_core::interaction::world::{History, Words};
+use brickrail_core::interaction::{
+    Effect, Given, Input, Interaction, Selection, Shown, Subject, SubjectKind, World, created,
 };
-use brickrail_core::interaction::state::{Input, Interaction, Pointer, Role, Shown};
-use brickrail_core::interaction::{Selection, Subject, SubjectKind, created};
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::persistent::PersistentState;

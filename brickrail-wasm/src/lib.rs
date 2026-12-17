@@ -7,7 +7,7 @@
 
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::Compass;
-use brickrail_core::interaction::request::{self, Given, World};
+use brickrail_core::interaction::world::{self, Given, World};
 use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
@@ -181,7 +181,7 @@ impl LayoutMirror {
     /// `control` says whether control runs: an `Option<Refusal>`.
     pub fn refusal(&self, command: &str, control: bool) -> Result<String, String> {
         let command: LayoutCommand = parse(command)?;
-        let resolved = request::resolve(&self.layout, control, &command);
+        let resolved = world::resolve(&self.layout, control, &command);
         Ok(json(&resolved.err()))
     }
 
@@ -247,7 +247,7 @@ extern "C" {
     fn again(this: &Words, name: &str, n: u32) -> String;
 }
 
-impl request::Words for Words {
+impl world::Words for Words {
     fn new_name(&self, kind: SubjectKind, n: usize) -> String {
         Words::new_name(self, &format!("{kind:?}"), n as u32)
     }
@@ -263,7 +263,7 @@ impl request::Words for Words {
 
 /// The mirrors as the core reads them, where `control` says whether control
 /// runs.
-fn world<'a>(layout: &'a LayoutMirror, state: &'a StateMirror, control: bool) -> World<'a> {
+fn world_of<'a>(layout: &'a LayoutMirror, state: &'a StateMirror, control: bool) -> World<'a> {
     World {
         layout: &layout.layout,
         state: &state.state,
@@ -274,7 +274,7 @@ fn world<'a>(layout: &'a LayoutMirror, state: &'a StateMirror, control: bool) ->
 /// What an input is decided from: the world, the UI's words and `history`,
 /// what the host says of the editor's `History`.
 fn given<'a>(
-    words: &'a dyn request::Words,
+    words: &'a dyn world::Words,
     world: World<'a>,
     history: &str,
 ) -> Result<Given<'a>, String> {
@@ -291,11 +291,11 @@ fn given<'a>(
 #[wasm_bindgen]
 pub struct Interaction {
     inner: state::Interaction,
-    words: Box<dyn request::Words>,
+    words: Box<dyn world::Words>,
 }
 
 impl Interaction {
-    fn with(words: Box<dyn request::Words>) -> Interaction {
+    fn with(words: Box<dyn world::Words>) -> Interaction {
         Interaction {
             inner: state::Interaction::new(),
             words,
@@ -322,7 +322,7 @@ impl Interaction {
         history: &str,
         input: &str,
     ) -> Result<String, String> {
-        let given = given(&*self.words, world(layout, state, control), history)?;
+        let given = given(&*self.words, world_of(layout, state, control), history)?;
         let input: state::Input = parse(input)?;
         Ok(json(&self.inner.handle(&given, input)))
     }
@@ -335,19 +335,19 @@ impl Interaction {
         control: bool,
         history: &str,
     ) -> Result<String, String> {
-        let given = given(&*self.words, world(layout, state, control), history)?;
+        let given = given(&*self.words, world_of(layout, state, control), history)?;
         Ok(json(&self.inner.offers(&given)))
     }
 
     /// What the UI shows of the interaction: a `Shown`.
     pub fn shown(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
-        json(&self.inner.shown(&world(layout, state, control)))
+        json(&self.inner.shown(&world_of(layout, state, control)))
     }
 
     /// The layout to draw, as the edit pointed at or under way would leave
     /// it: a `LayoutView`.
     pub fn view(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
-        json(&self.inner.view(&world(layout, state, control)))
+        json(&self.inner.view(&world_of(layout, state, control)))
     }
 
     /// Counts the changes of the preview: the layout to draw is the same
@@ -404,7 +404,7 @@ mod tests {
     /// Names as a test reads them.
     struct Plain;
 
-    impl request::Words for Plain {
+    impl world::Words for Plain {
         fn new_name(&self, kind: SubjectKind, n: usize) -> String {
             format!("{kind:?} {n}")
         }

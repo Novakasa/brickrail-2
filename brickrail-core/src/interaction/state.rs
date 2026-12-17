@@ -10,19 +10,18 @@ use serde::{Deserialize, Serialize};
 use crate::editing::{self, LayoutCommand};
 use crate::geometry::{
     self, GestureEnd, LayoutView, Point, SlotID, StrokeGuides, slots_crossed, stroke_guides,
-    track_centre,
 };
 use crate::interaction::actions::{Action, Context, Offer};
-use crate::interaction::request::{
-    Effect, End, Given, Pick, Place, Refusal, Request, Step, Then, TrainHandle, World, end_of,
-    go_home, put_at, train_drag,
-};
+use crate::interaction::link::{Heading, Link, link_of, sets_out};
+use crate::interaction::request::{Pick, Place, Request, TrainHandle, go_home, train_drag};
+use crate::interaction::step::{Effect, Step, Then};
+use crate::interaction::world::{Given, Refusal, World};
 use crate::interaction::{
     Handle, HandleDifference, HandleKind, HandleShape, Selection, SelectionContext, StrokeStart,
     Subject,
 };
 use crate::layout::Layout;
-use crate::primitives::{BlockDirection, BlockID, CellID, Facing, TrackID, TrainID};
+use crate::primitives::{CellID, TrackID, TrainID};
 
 /// How far the rim of a candidate reaches beyond its shape: a press on the
 /// rim chooses the candidate as one on its shape does, whatever the
@@ -113,31 +112,6 @@ fn marked(subject: Subject, role: Role) -> Highlight {
     Highlight { subject, role }
 }
 
-/// A train's symbol as it would lie in the panel of the block it is dragged
-/// to: a line from the sensor toward the train's rear. The sensor shows over
-/// a marker, which says the way round the train arrives, and not over a
-/// block, which leaves that open.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Stands {
-    pub line: Vec<Point>,
-    pub sensor: bool,
-}
-
-/// From where a moved train sets out to where the pointer has it, or to
-/// where it comes to stand on the candidate under the pointer. `out` and
-/// `in` are the ways the train's front points at the two, unit vectors,
-/// where they are known.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Link {
-    pub train: TrainID,
-    pub from: Point,
-    pub out: Option<Point>,
-    pub to: Point,
-    #[serde(rename = "in")]
-    pub into: Option<Point>,
-    pub stands: Option<Stands>,
-}
-
 /// Feedback of a gesture or a request that stands for no subject.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Overlay {
@@ -169,14 +143,6 @@ pub struct Shown {
     pub request: Option<Request>,
     /// Why the edit pointed at cannot be previewed.
     pub refusal: Option<Refusal>,
-}
-
-/// A place on the rail and the way a train's front points there, a unit
-/// vector: from the train toward its sensor.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Heading {
-    at: Vec2,
-    way: Vec2,
 }
 
 /// The layout as an edit pointed at or under way would leave it.
@@ -311,127 +277,6 @@ fn track_in(stack: &[Handle]) -> Option<TrackID> {
     })
 }
 
-/// An end of a block as a train stands with its sensor there: the endpoint
-/// marker the sensor stops on and the way the train's front points, out of
-/// the block.
-fn block_end(layout: &Layout, block: BlockID, end: End) -> Option<Heading> {
-    let section = &layout.blocks.get(&block)?.section;
-    let (last, before) = match (end, &section[..]) {
-        (End::A, [first, second, ..]) => (first.track, second.track),
-        (End::B, [.., second, last]) => (last.track, second.track),
-        _ => return None,
-    };
-    // Along the track's chord, away from the track before it.
-    let (a, b) = last.slot_positions();
-    let centre = track_centre(last);
-    let out = (b - a).dot(centre - track_centre(before)).signum();
-    Some(Heading {
-        at: centre,
-        way: out * (b - a).normalize(),
-    })
-}
-
-/// The middle of a block, along its tracks.
-fn block_middle(layout: &Layout, block: BlockID) -> Option<Vec2> {
-    let section = &layout.blocks.get(&block)?.section;
-    let last = section.len().checked_sub(1)?;
-    let centre = |at: usize| track_centre(section[at].track);
-    Some((centre(last / 2) + centre(last.div_ceil(2))) / 2.0)
-}
-
-/// Where a train moved onto a candidate comes to stand. A marker is the
-/// endpoint marker its sensor stops past, facing out of the block. A block,
-/// which a train is sent to either way round, is its middle, with no way
-/// for the front to point.
-fn arrives(layout: &Layout, over: Handle) -> Option<(Vec2, Option<Vec2>)> {
-    match over {
-        Handle::Marker(marker) => {
-            let (block, end) = end_of(layout, marker)?;
-            let heading = block_end(layout, block, end)?;
-            Some((heading.at, Some(heading.way)))
-        }
-        Handle::Block(block) => Some((block_middle(layout, block)?, None)),
-        _ => None,
-    }
-}
-
-/// A train's symbol as it would lie in the panel of the block it is moved
-/// to, where the train is moved and not its home.
-fn stands_in(layout: &Layout, over: Handle, by: TrainHandle) -> Option<Stands> {
-    if by == TrainHandle::HomeRing {
-        return None;
-    }
-    let line = |block: BlockID| -> Option<Vec<Point>> {
-        let symbol = layout.block_symbol(block)?;
-        Some(symbol.into_iter().map(Point::from).collect())
-    };
-    if let Handle::Block(block) = over {
-        return Some(Stands {
-            line: line(block)?,
-            sensor: false,
-        });
-    }
-    let at = put_at(layout, over)?;
-    let mut line = line(at.block)?;
-    // The sensor is toward the last track of the section travelling with it
-    // facing forward, and toward the first travelling against it: the line
-    // runs from the first.
-    if (at.direction == BlockDirection::Aligned) == (at.facing == Facing::Forward) {
-        line.reverse();
-    }
-    Some(Stands { line, sensor: true })
-}
-
-/// Where a moved train sets out from: the end of its home block it stands
-/// at where its home is moved, and otherwise the marker its sensor passed
-/// last; and the way its front points there.
-fn sets_out(world: &World, train: TrainID, by: TrainHandle) -> Option<Heading> {
-    let layout = world.layout;
-    if by == TrainHandle::HomeRing {
-        let home = layout.trains.get(&train)?.home?;
-        let end = match home.direction {
-            BlockDirection::Aligned => End::B,
-            BlockDirection::Against => End::A,
-        };
-        return block_end(layout, home.block, end);
-    }
-    let trains = layout.control_view(world.state).trains;
-    let placed = trains.into_iter().find(|one| one.id == train)?;
-    let (passed, sensor) = (Vec2::from(placed.passed?), Vec2::from(placed.sensor?));
-    // The sensor is marked past the marker the way the train travels, which
-    // is the way its front points if it faces forward.
-    let front = match placed.position.facing {
-        Facing::Forward => 1.0,
-        Facing::Backward => -1.0,
-    };
-    Some(Heading {
-        at: passed,
-        way: front * (sensor - passed).normalize(),
-    })
-}
-
-/// What shows of a train being moved to somewhere on the canvas: the link
-/// from where it sets out to the candidate it is over, or else to the
-/// pointer, and its symbol where it would stand.
-fn link_of(
-    layout: &Layout,
-    (train, by): (TrainID, TrainHandle),
-    from: Vec2,
-    out: Option<Vec2>,
-    over: Option<Handle>,
-    pointer: Vec2,
-) -> Link {
-    let to = over.and_then(|over| arrives(layout, over));
-    Link {
-        train,
-        from: from.into(),
-        out: out.map(Point::from),
-        to: to.map_or(pointer, |(at, _)| at).into(),
-        into: to.and_then(|(_, way)| way).map(Point::from),
-        stands: over.and_then(|over| stands_in(layout, over, by)),
-    }
-}
-
 /// The candidates of a pick: the handles of its kinds with which its step
 /// can be had.
 fn candidates(given: &Given, pick: Pick) -> Vec<Handle> {
@@ -467,27 +312,32 @@ fn candidate_over(world: &World, candidates: &[Handle], pointer: Pointer) -> Opt
     reached.into_iter().find(|handle| handle.kind() == top)
 }
 
-/// The stroke so far as a command, as a release now would make it.
-fn stroke_command(drag: &mut StrokeDrag, layout: &Layout, released: bool) -> Option<LayoutCommand> {
-    let from = &drag.start.from;
-    let whole = geometry::stroke(from, &drag.crossed, &drag.end);
-    let nowhere = GestureEnd {
-        track: None,
-        ..drag.end
-    };
-    let bare = geometry::stroke(from, &drag.crossed, &nowhere);
-    // The track under the pointer is one to run into only if a release
-    // would change something: not when there is nothing to connect it to,
-    // and not when it is connected already.
-    let resolved =
-        |runs: &[Vec<TrackID>]| as_command(runs).map(|command| editing::resolve(layout, &command));
-    let joins = resolved(&whole.runs) != resolved(&bare.runs);
-    drag.joined = whole.joined.filter(|_| joins);
-    drag.head = bare.runs.last().and_then(|run| run.last()).copied();
-    let stroke = if released { whole } else { bare };
-    let new = |track: &TrackID| Some(*track) != stroke.continued;
-    drag.laid = stroke.runs.iter().flatten().any(new);
-    as_command(&stroke.runs)
+impl StrokeDrag {
+    /// Works out the stroke so far: notes the track a release would run
+    /// into, the track it goes on from and whether it lays any, and answers
+    /// its command, as a release now would make it for `released`.
+    fn work_out(&mut self, layout: &Layout, released: bool) -> Option<LayoutCommand> {
+        let from = &self.start.from;
+        let whole = geometry::stroke(from, &self.crossed, &self.end);
+        let nowhere = GestureEnd {
+            track: None,
+            ..self.end
+        };
+        let bare = geometry::stroke(from, &self.crossed, &nowhere);
+        // The track under the pointer is one to run into only if a release
+        // would change something: not when there is nothing to connect it
+        // to, and not when it is connected already.
+        let resolved = |runs: &[Vec<TrackID>]| {
+            as_command(runs).map(|command| editing::resolve(layout, &command))
+        };
+        let joins = resolved(&whole.runs) != resolved(&bare.runs);
+        self.joined = whole.joined.filter(|_| joins);
+        self.head = bare.runs.last().and_then(|run| run.last()).copied();
+        let stroke = if released { whole } else { bare };
+        let new = |track: &TrackID| Some(*track) != stroke.continued;
+        self.laid = stroke.runs.iter().flatten().any(new);
+        as_command(&stroke.runs)
+    }
 }
 
 impl Interaction {
@@ -844,7 +694,7 @@ impl Interaction {
                 // The preview leaves out running into the track under the
                 // pointer: that happens on release, and until then the
                 // track is only marked.
-                let command = stroke_command(&mut drag, world.layout, false);
+                let command = drag.work_out(world.layout, false);
                 // The stroke goes on from its last track, at the slot it
                 // crossed last.
                 let open = drag.head.zip(drag.crossed.last().copied());
@@ -900,7 +750,7 @@ impl Interaction {
         let world = &given.world;
         match self.gesture.take() {
             Some(Gesture::Stroke(mut drag)) => {
-                let command = stroke_command(&mut drag, world.layout, true);
+                let command = drag.work_out(world.layout, true);
                 self.set_preview(world, None, None);
                 // One that lays nothing leaves the selection as it was.
                 let Some(command) = command else {
@@ -973,28 +823,25 @@ impl Interaction {
         }
     }
 
-    /// The selection and its context as the actions are decided from them.
-    fn offer(&self, given: &Given, action: Action) -> Option<(Offer, Step)> {
-        let world = &given.world;
-        let context = self.context(world);
-        let context = Context {
+    /// Hands `decide` the selection and its context as the actions are
+    /// decided from them.
+    fn deciding<T>(&self, given: &Given, decide: impl FnOnce(Context) -> T) -> T {
+        let context = self.context(&given.world);
+        decide(Context {
             given,
             selection: context.as_ref().and(self.selection.as_ref()),
             context: context.as_ref(),
-        };
-        context.offer(action)
+        })
+    }
+
+    /// The action as things stand offer it, with its step.
+    fn offer(&self, given: &Given, action: Action) -> Option<(Offer, Step)> {
+        self.deciding(given, |context| context.offer(action))
     }
 
     /// The actions offered as things stand.
     pub fn offers(&self, given: &Given) -> Vec<Offer> {
-        let world = &given.world;
-        let context = self.context(world);
-        let context = Context {
-            given,
-            selection: context.as_ref().and(self.selection.as_ref()),
-            context: context.as_ref(),
-        };
-        context.offers()
+        self.deciding(given, |context| context.offers())
     }
 
     /// Takes an input, and answers what the UI is to carry out for it.

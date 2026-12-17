@@ -6,9 +6,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
-use crate::interaction::request::{
-    Effect, Given, Pick, Place, Refusal, Request, Step, Store, Then, World, fresh,
-};
+use crate::interaction::request::{Pick, Place, Request};
+use crate::interaction::step::{Effect, Step, Store, Then};
+use crate::interaction::world::{Given, Refusal, World, fresh};
 use crate::interaction::{Relation, Selection, SelectionContext, Subject, SubjectKind};
 use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};

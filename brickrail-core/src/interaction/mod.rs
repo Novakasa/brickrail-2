@@ -5,8 +5,15 @@
 //! `docs/design/interaction.md`.
 
 pub mod actions;
+pub mod link;
 pub mod request;
 pub mod state;
+pub mod step;
+pub mod world;
+
+pub use state::{Input, Interaction, Shown};
+pub use step::Effect;
+pub use world::{Given, World};
 
 use std::collections::BTreeSet;
 
