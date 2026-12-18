@@ -130,6 +130,21 @@ export const entries = {
     placeholder: true,
     text: (train: string) => `Home of ${train}`,
   },
+  "hint.carry.send": {
+    where: "Status bar, in control mode, while a train is dragged by its symbol",
+    placeholder: true,
+    text: "Release to send to block",
+  },
+  "hint.carry.relocate": {
+    where: "Status bar, in edit mode, while a train is dragged by its symbol",
+    placeholder: true,
+    text: "Release to relocate",
+  },
+  "hint.carry.home": {
+    where: "Status bar, while a train's home ring is dragged",
+    placeholder: true,
+    text: "Release to set home",
+  },
   "key.mod": {
     where: "Tooltip and status bar: the key that goes with a letter in a shortcut, off a Mac",
     placeholder: true,
@@ -390,7 +405,7 @@ export const entries = {
     text: (n: number) => (n === 1 ? "Delete track" : `Delete ${n} tracks`),
   },
   "action.track.move.prompt": {
-    where: "Inspector: prompt while Move waits for a place on the canvas",
+    where: "Inspector and status bar: prompt while Move waits for a place on the canvas",
     text: "Click to place",
   },
 
@@ -507,7 +522,7 @@ export const entries = {
     text: "Create portal",
   },
   "action.portal.add.prompt": {
-    where: "Inspector: prompt while Add portal waits for a pick",
+    where: "Inspector and status bar: prompt while Add portal waits for a pick",
     text: "Click to connect",
   },
   "kind.switch": {
@@ -588,11 +603,11 @@ export const entries = {
     text: "Place train",
   },
   "action.train.home.prompt": {
-    where: "Inspector: prompt while a train's home waits for a pick, from its field or its home ring",
+    where: "Inspector and status bar: prompt while a train's home waits for a pick, from its field or its home ring",
     text: (_train: string) => `Click to set home`,
   },
   "action.train.relocate.prompt": {
-    where: "Inspector: prompt while Move waits for a pick of where a train stands",
+    where: "Inspector and status bar: prompt while Move waits for a pick of where a train stands",
     text: (_train: string) => `Click to relocate`,
   },
   "action.train.relocate.driving": {
@@ -604,7 +619,7 @@ export const entries = {
     text: "Send to block",
   },
   "action.train.send.prompt": {
-    where: "Inspector: prompt while Send to block or marker waits for a pick",
+    where: "Inspector and status bar: prompt while Send to block or marker waits for a pick",
     text: (_train: string) =>
       `Click to send to block`,
   },
@@ -735,7 +750,7 @@ export const entries = {
     text: "Create destination",
   },
   "action.destination.add.prompt": {
-    where: "Inspector: prompt while New destination waits for a pick",
+    where: "Inspector and status bar: prompt while New destination waits for a pick",
     text: "Click to add block",
   },
   "field.destination.blocks": {
@@ -747,7 +762,7 @@ export const entries = {
     text: "Add block",
   },
   "field.destination.blocks.add.prompt": {
-    where: "Inspector: prompt while a destination waits for a pick of another block",
+    where: "Inspector and status bar: prompt while a destination waits for a pick of another block",
     text: "Click to add block",
   },
   "way.any": {
@@ -870,7 +885,7 @@ export const entries = {
   },
   "field.strategy.stops.add.prompt": {
     where:
-      "Inspector: prompt while a schedule or a random strategy waits for the pick of a block to add as a destination",
+      "Inspector and status bar: prompt while a schedule or a random strategy waits for the pick of a block to add as a destination",
     text: "Click block...",
   },
   "field.strategy.stops.add.none": {

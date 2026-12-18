@@ -507,8 +507,17 @@ fn the_hint_is_the_nearest_thing_the_pointer_does_or_is_at() {
     assert_eq!(client.shown().hint, Some(Hint::Select));
     client.input(Input::Cancel);
 
-    // A request that stands, whatever else is pointed at.
+    // A drag of a train answers a request as it is let go.
     let train = fixture.train;
+    let symbol = Vec2::from(client.layout.control_view(&client.state).trains[0].in_panel[0]);
+    client.input(Input::DragBegin(at(symbol)));
+    assert_eq!(
+        client.shown().hint,
+        Some(Hint::Carry(Pick::Relocate { train }))
+    );
+    client.input(Input::Cancel);
+
+    // A request that stands, whatever else is pointed at.
     client.control = true;
     client.input(Input::Select(selected(Subject::Train(train))));
     client.input(Input::Run(Action::TrainSend));

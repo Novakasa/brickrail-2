@@ -224,7 +224,7 @@ export type Highlight = { subject: Subject, role: Role, };
  * What the pointer is doing or is at, for the UI to say in words: the one
  * thing nearest to hand, as `Back` takes it.
  */
-export type Hint = { "Request": Request } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
+export type Hint = { "Request": Request } | { "Carry": Pick } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
 
 /**
  * What the host says of the editor's history, which a mirror lacks.

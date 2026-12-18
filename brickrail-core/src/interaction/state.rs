@@ -135,9 +135,10 @@ pub struct Overlay {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Hint {
-    /// A request is to be answered: one that stands, or the one a drag of
-    /// a train answers as it is let go.
+    /// A request stands, to be answered by a press.
     Request(Request),
+    /// A drag carries a train, and answers the request as it is let go.
+    Carry(Pick),
     /// A drag lays track.
     Stroke,
     /// A drag selects tracks.
@@ -1138,7 +1139,7 @@ impl Interaction {
             (Some(Standing::Place { place, .. }), _) => {
                 Some(Hint::Request(Request::Place(place.clone())))
             }
-            (None, Some(Gesture::Carry(carry))) => Some(Hint::Request(Request::Pick(carry.pick))),
+            (None, Some(Gesture::Carry(carry))) => Some(Hint::Carry(carry.pick)),
             (None, Some(Gesture::Stroke(_))) => Some(Hint::Stroke),
             (None, Some(Gesture::Select(_))) => Some(Hint::Select),
             (None, None) => {

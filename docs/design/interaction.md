@@ -173,6 +173,20 @@ Where a request asks for a block a train is to stand in, the block's handle
 stands for the block any way round and an endpoint marker for the block with
 the [heading](train-simulation.md) toward that end.
 
+## Hints
+
+A **hint** is the one thing the pointer is doing or is at, named for the UI to
+say in words: the request that stands, else the gesture under way, else the
+control pointed at, else the canvas handle a press would act on. The core
+derives it from interaction state, in the order in which the nearest thing is
+taken back, and the wording is the UI's.
+
+The **status bar** shows the hint at all times, and beside it why an edit
+pointed at is refused. A control also says its own beside itself while it is
+pointed at, as a **tooltip**: what it is, the key that runs it and why it
+cannot be had. A device without a hovering pointer has no tooltips and loses
+nothing else: the bar still says what a gesture does and what a request asks.
+
 ## Fields
 
 A **field** is one part of a subject that the user can change. The UI defines

@@ -945,6 +945,15 @@ function HintWords({ hint, session, offers }: { hint: Hint; session: Session; of
   if (hint === "Stroke") return <span>{t("hint.stroke")}</span>;
   if (hint === "Select") return <span>{t("hint.select")}</span>;
   if ("Request" in hint) return <span>{promptOf(hint.Request, session)}</span>;
+  if ("Carry" in hint) {
+    // The requests a drag of a train answers.
+    const pick = hint.Carry;
+    if (typeof pick === "string") return null;
+    if ("Send" in pick) return <span>{t("hint.carry.send")}</span>;
+    if ("Home" in pick) return <span>{t("hint.carry.home")}</span>;
+    if ("Relocate" in pick) return <span>{t("hint.carry.relocate")}</span>;
+    return null;
+  }
   if ("Action" in hint) {
     const offer = offers.find(({ action }) => action === hint.Action);
     return offer ? (
