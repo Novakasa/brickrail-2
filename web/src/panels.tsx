@@ -11,6 +11,7 @@ import {
 } from "./interaction";
 import type { Session } from "./session";
 import {
+  asks,
   descriptions,
   fieldsOf,
   referencesTo,
@@ -26,6 +27,7 @@ import type {
   Notice,
   Related,
   Relation,
+  Request,
   Result,
   Subject,
 } from "./types";
@@ -171,6 +173,16 @@ function ActionButton({ offer, interaction }: { offer: Offered; interaction: Int
   );
 }
 
+/** What the request that stands asks, with the control that ends it. */
+function Prompt({ request, session, interaction }: Props & { request: Request }) {
+  return (
+    <div className="prompt">
+      <p>{promptOf(request, session)}</p>
+      <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
+    </div>
+  );
+}
+
 /**
  * A panel handle: a control that selects the subjects it stands for when
  * pressed and hovers them when pointed at.
@@ -311,6 +323,9 @@ function ToggleField({ field, ...props }: Props & { field: Field & { kind: "togg
  * or for the one that stands in while it names nothing, with the ways to
  * set it: a dropdown that shows what it names, and a pick on the canvas. One
  * that adds a row has no value to show, and its control says what it adds.
+ * While the request of its pick stands, the prompt shows in place of the
+ * control that starts it. What it names comes first in its row, and the ways
+ * to set it are the rest of the row.
  */
 function ReferenceField({
   field,
@@ -325,6 +340,24 @@ function ReferenceField({
   const cleared = field.optional && field.value && !dropdown ? field.set(null) : null;
   const at = field.options.findIndex((one) => field.value !== null && same(one, field.value));
   const prompt = adds ? t("field.reference.add", field.label) : t("field.reference.choose");
+  const request = interaction.shown().request;
+  const asked = asks(field, request) ? request : null;
+  const pick = field.pick && !asked && (
+    <button {...says(field.pickHint)} onClick={() => interaction.ask(field.pick!)}>
+      {field.pickLabel ??
+        (adds
+          ? t("field.reference.add", field.label)
+          : t("field.reference.pick", descriptions[field.of].name))}
+    </button>
+  );
+  const clear = cleared && (
+    <CommandButton
+      {...props}
+      command={cleared}
+      label={t("field.reference.clear")}
+      title={t("field.reference.clear")}
+    />
+  );
   return (
     <div className="row">
       {shown === null ? null : field.value === null && field.none ? (
@@ -337,92 +370,86 @@ function ReferenceField({
         <Link subjects={[shown]} label={titleOf(shown, session)} interaction={interaction} />
       )}
       {shown === null && !dropdown && field.none && <span className="none">{field.none}</span>}
-      {dropdown && (
-        <select
-          value={at < 0 ? "" : at}
-          aria-label={field.label}
-          onChange={(event) => {
-            const chosen = event.target.value;
-            const to = chosen === "" ? null : field.options[Number(chosen)];
-            setProblem(commit(props, field.set(to)));
-          }}
-        >
-          {field.optional ? (
-            <option value="">{field.none}</option>
-          ) : (
-            field.value === null && (
-              <option value="" disabled>
-                {prompt}
+      <span className="rest">
+        {dropdown && (
+          <select
+            value={at < 0 ? "" : at}
+            aria-label={field.label}
+            onChange={(event) => {
+              const chosen = event.target.value;
+              const to = chosen === "" ? null : field.options[Number(chosen)];
+              setProblem(commit(props, field.set(to)));
+            }}
+          >
+            {field.optional ? (
+              <option value="">{field.none}</option>
+            ) : (
+              field.value === null && (
+                <option value="" disabled>
+                  {prompt}
+                </option>
+              )
+            )}
+            {field.options.map((subject, at) => (
+              <option key={at} value={at}>
+                {titleOf(subject, session)}
               </option>
-            )
-          )}
-          {field.options.map((subject, at) => (
-            <option key={at} value={at}>
-              {titleOf(subject, session)}
-            </option>
-          ))}
-        </select>
-      )}
-      {adds && !dropdown && field.unavailable && (
-        // Nothing to add right now: the control stays, and says why.
-        <button disabled {...says(undefined, undefined, field.unavailable)}>
-          {prompt}
-        </button>
-      )}
-      {field.pick && (
-        <button
-          {...says(field.pickHint)}
-          onClick={() => interaction.ask(field.pick!)}
-        >
-          {field.pickLabel ??
-            (adds
-              ? t("field.reference.add", field.label)
-              : t("field.reference.pick", descriptions[field.of].name))}
-        </button>
-      )}
-      {cleared && (
-        <CommandButton
-          {...props}
-          command={cleared}
-          label={t("field.reference.clear")}
-          title={t("field.reference.clear")}
-        />
-      )}
+            ))}
+          </select>
+        )}
+        {adds && !dropdown && field.unavailable && (
+          // Nothing to add right now: the control stays, and says why.
+          <button disabled {...says(undefined, undefined, field.unavailable)}>
+            {prompt}
+          </button>
+        )}
+        {asked && <Prompt request={asked} {...props} />}
+        {pick}
+        {clear}
+      </span>
       {problem !== null && <span className="problem">{problem}</span>}
     </div>
   );
 }
 
+/**
+ * A row of a list: its first field says what the row is, and its other
+ * fields and the commands on the row are the rest of it.
+ */
 function ListRow({ row, ...props }: Props & { row: Row }) {
+  const [first, ...others] = row.fields;
   return (
     <div className="row">
-      {row.fields.map((field, at) => (
-        <FieldControl key={at} field={field} {...props} />
-      ))}
-      {row.up && (
-        <CommandButton
-          {...props}
-          command={row.up}
-          label={t("row.up.symbol")}
-          title={t("row.up")}
-        />
-      )}
-      {row.down && (
-        <CommandButton
-          {...props}
-          command={row.down}
-          label={t("row.down.symbol")}
-          title={t("row.down")}
-        />
-      )}
-      {row.remove && (
-        <CommandButton
-          {...props}
-          command={row.remove}
-          label={t("row.remove.symbol")}
-          title={t("row.remove")}
-        />
-      )}
+      {first && <FieldControl field={first} {...props} />}
+      <span className="rest">
+        {others.map((field, at) => (
+          <FieldControl key={at} field={field} {...props} />
+        ))}
+        {row.up && (
+          <CommandButton
+            {...props}
+            command={row.up}
+            label={t("row.up.symbol")}
+            title={t("row.up")}
+          />
+        )}
+        {row.down && (
+          <CommandButton
+            {...props}
+            command={row.down}
+            label={t("row.down.symbol")}
+            title={t("row.down")}
+          />
+        )}
+        {row.remove && (
+          <CommandButton
+            {...props}
+            command={row.remove}
+            label={t("row.remove.symbol")}
+            title={t("row.remove")}
+          />
+        )}
+      </span>
     </div>
   );
 }
@@ -557,7 +584,9 @@ function Inventory({ session, interaction, offers }: Props & { offers: Offered[]
                     label={titleOf(subject, session)}
                     interaction={interaction}
                   />
-                  <Marks subject={subject} session={session} />
+                  <span className="rest">
+                    <Marks subject={subject} session={session} />
+                  </span>
                 </div>
               ))}
           </section>
@@ -616,14 +645,16 @@ function Relations({
       <div key={JSON.stringify(subject)} className="row">
         <Link subjects={[subject]} label={title} interaction={interaction} />
         {remove && (
-          <CommandButton
-            {...props}
-            command={remove}
-            label={n > 1 ? t("relation.remove.symbol.several", n) : t("row.remove.symbol")}
-            title={
-              n > 1 ? t("relation.remove.several", n, title) : t("relation.remove", title)
-            }
-          />
+          <span className="rest">
+            <CommandButton
+              {...props}
+              command={remove}
+              label={n > 1 ? t("relation.remove.symbol.several", n) : t("row.remove.symbol")}
+              title={
+                n > 1 ? t("relation.remove.several", n, title) : t("relation.remove", title)
+              }
+            />
+          </span>
         )}
       </div>
     );
@@ -656,29 +687,29 @@ function Relations({
 /**
  * The panel that shows the selection: what it is, its status, the actions
  * its context offers, the fields of the selected subject, and the related
- * subjects as panel handles.
+ * subjects as panel handles. The prompt of a request shows where the request
+ * was started: at the field whose pick it is, else in place of the actions.
  */
 function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }) {
   const selection = interaction.selection();
   const context = interaction.context();
   const request = interaction.shown().request;
-  const prompt = request && promptOf(request, session);
   if (!selection || !context) {
     // The panel keeps its place with nothing selected, so that the canvas
     // keeps its size. A pick request asked for then still says what it asks.
     return (
       <aside id="inspector">
-        {prompt === null ? (
+        {request === null ? (
           <p>{t("inspector.empty")}</p>
         ) : (
-          <div className="prompt">
-            <p>{prompt}</p>
-            <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
-          </div>
+          <Prompt request={request} session={session} interaction={interaction} />
         )}
       </aside>
     );
   }
+  const fields = "Subject" in selection ? fieldsOf(selection.Subject, session) : [];
+  // A request that a field shown here asks for says so at that field.
+  const prompted = fields.some((field) => asks(field, request)) ? null : request;
   const title =
     "Subject" in selection
       ? titleOf(selection.Subject, session)
@@ -732,12 +763,9 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }
       {"Tracks" in selection && also.length > 0 && (
         <p className="covers">{t("inspector.covers", also)}</p>
       )}
-      {(prompt !== null || shown.length > 0) && <h3>{t("inspector.actions")}</h3>}
-      {prompt ? (
-        <div className="prompt">
-          <p>{prompt}</p>
-          <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
-        </div>
+      {(prompted !== null || shown.length > 0) && <h3>{t("inspector.actions")}</h3>}
+      {prompted ? (
+        <Prompt request={prompted} session={session} interaction={interaction} />
       ) : (
         shown.length > 0 && (
           <>
@@ -750,9 +778,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }
           </>
         )
       )}
-      {"Subject" in selection && fieldsOf(selection.Subject, session).length > 0 && (
-        <h3>{t("inspector.fields")}</h3>
-      )}
+      {fields.length > 0 && <h3>{t("inspector.fields")}</h3>}
       {"Subject" in selection && (
         <Fields subject={selection.Subject} session={session} interaction={interaction} />
       )}

@@ -240,7 +240,8 @@ export const entries = {
   // The inspector and what every panel shares.
 
   "request.cancel": {
-    where: "Inspector: button under the prompt of a pick or place request",
+    where:
+      "Inspector: button that ends a pick or place request, beside its prompt at the field that started it, else under the prompt",
     text: "Cancel",
   },
   "inspector.empty": {
@@ -253,7 +254,8 @@ export const entries = {
     text: "Status",
   },
   "inspector.actions": {
-    where: "Inspector: heading over the actions the selection offers, and over the prompt of a pick request",
+    where:
+      "Inspector: heading over the actions the selection offers, and over the prompt of a request that no field shown started",
     text: "Actions",
   },
   "inspector.fields": {

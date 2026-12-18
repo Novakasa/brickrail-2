@@ -15,6 +15,7 @@ import type {
   MarkerColor,
   Pick,
   Policy,
+  Request,
   Strategy,
   StrategyID,
   SwitchControl,
@@ -126,6 +127,23 @@ export function referencesTo(
     shown: shown || count > 0,
     remove: removes.length === 1 ? removes[0] : null,
   };
+}
+
+/**
+ * Whether `request` is the pick request a control of the field starts: the
+ * field's own, or that of a row of it or of the field that adds one.
+ */
+export function asks(field: Field, request: Request | null): boolean {
+  if (request === null || !("Pick" in request)) return false;
+  if (field.kind === "reference") {
+    return (
+      field.pick !== undefined && JSON.stringify(field.pick) === JSON.stringify(request.Pick)
+    );
+  }
+  if (field.kind !== "list") return false;
+  return [...field.rows.flatMap((row) => row.fields), field.add].some(
+    (one) => one !== null && asks(one, request),
+  );
 }
 
 /** A row of a list: its fields, and the commands that take it out or move it. */
