@@ -541,7 +541,10 @@ fn a_selection_the_layout_has_nothing_of_is_none() {
 fn the_candidates_of_a_request_follow_the_layout() {
     let fixture = straight_two_blocks();
     let mut client = Client::new(fixture.layout.clone());
-    client.input(Input::Run(Action::DestinationAdd));
+    // A new destination asks for a block to name.
+    client.act(Input::Run(Action::DestinationAdd));
+    let destination = *client.layout.destinations.keys().next().unwrap();
+    client.input(Input::Ask(Pick::DestinationBlock { destination }));
     client.input(Input::Hover(Some(at(track_centre(ew(8, 0))))));
     let block = Subject::Block(fixture.b);
     assert!(client.roles(Role::Candidate).contains(&block));
@@ -558,23 +561,18 @@ fn the_candidates_of_a_request_follow_the_layout() {
 }
 
 #[test]
-fn a_destination_made_while_one_is_asked_for_is_not_replaced() {
+fn a_new_destination_names_no_block_and_is_selected() {
     let fixture = straight_two_blocks();
     let mut client = Client::new(fixture.layout.clone());
-    client.input(Input::Run(Action::DestinationAdd));
-    // Another comes to the layout before the request is answered.
-    let other = DestinationID(0);
-    client.apply(&LayoutCommand::SetDestination {
-        destination: other,
-        data: Some(Destination {
-            name: "other".into(),
-            ..Destination::block(fixture.a)
-        }),
-    });
-
-    client.tap(track_centre(ew(8, 0)));
-    assert_eq!(client.layout.destinations.len(), 2);
-    assert_eq!(client.layout.destinations[&other].name, "other");
-    let made = client.selection();
-    assert!(made.is_some() && made != selected(Subject::Destination(other)));
+    client.act(Input::Run(Action::DestinationAdd));
+    assert_eq!(client.shown().request, None);
+    let (&made, data) = client.layout.destinations.iter().next().unwrap();
+    assert_eq!(
+        *data,
+        Destination {
+            name: "Destination 1".into(),
+            ..Destination::default()
+        }
+    );
+    assert_eq!(client.selection(), selected(Subject::Destination(made)));
 }

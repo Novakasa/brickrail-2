@@ -12,6 +12,7 @@ use crate::interaction::world::{Given, Refusal, World, fresh};
 use crate::interaction::{Relation, Selection, SelectionContext, Subject, SubjectKind};
 use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};
+use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::{Policy, Strategy};
 use crate::layout::train::TrainData;
@@ -618,9 +619,19 @@ impl Context<'_> {
                 ))
             }
             Action::DestinationAdd => {
-                // A destination names at least one block: it begins with one
-                // chosen.
-                ask(Pick::NewDestination)
+                // It names no block yet: its blocks are added to it.
+                let destination = DestinationID(fresh(layout.destinations.keys().map(|id| &id.0)));
+                let data = Destination {
+                    name: given.new_name(SubjectKind::Destination),
+                    ..Destination::default()
+                };
+                Some(Step::command(
+                    LayoutCommand::SetDestination {
+                        destination,
+                        data: Some(data),
+                    },
+                    select(Subject::Destination(destination)),
+                ))
             }
             Action::StrategyAdd => {
                 let strategy = StrategyID(fresh(layout.strategies.keys().map(|id| &id.0)));

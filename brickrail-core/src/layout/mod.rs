@@ -70,8 +70,6 @@ pub enum LayoutError {
     SwitchInSection(SwitchID),
     /// The section shares a track with the block.
     BlockOverlap(BlockID),
-    /// A destination must name at least one logical block.
-    EmptyDestination,
     /// The block is another train's home.
     HomeTaken {
         block: BlockID,
@@ -115,15 +113,12 @@ impl From<SectionError> for LayoutError {
 /// Why a destination does not fit a layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DestinationError {
-    /// A destination must name at least one logical block.
-    Empty,
     UnknownBlock(BlockID),
 }
 
 impl From<DestinationError> for LayoutError {
     fn from(error: DestinationError) -> Self {
         match error {
-            DestinationError::Empty => LayoutError::EmptyDestination,
             DestinationError::UnknownBlock(block) => LayoutError::UnknownBlock(block),
         }
     }
@@ -230,7 +225,6 @@ pub enum InvalidLayout {
     /// Two blocks share a track.
     BlocksOverlap(BlockID, BlockID),
     BlockEndpointWithoutMarker(BlockID, TrackID),
-    EmptyDestination(DestinationID),
     DestinationWithoutBlock(DestinationID, BlockID),
     StrategyWithoutDestination(StrategyID, DestinationID),
     TrainWithoutStrategy(TrainID, StrategyID),
@@ -469,9 +463,6 @@ impl Layout {
             }
         }
         for (id, destination) in &self.destinations {
-            if destination.blocks.is_empty() {
-                return Err(InvalidLayout::EmptyDestination(*id));
-            }
             for block in destination.blocks.keys() {
                 if !self.blocks.contains_key(block) {
                     return Err(InvalidLayout::DestinationWithoutBlock(*id, *block));
@@ -607,12 +598,9 @@ impl Layout {
         Ok(())
     }
 
-    /// Checks that a destination names at least one block and only existing
-    /// ones.
+    /// Checks that a destination names only existing blocks. It may name
+    /// none: nothing satisfies it then.
     pub fn check_destination(&self, destination: &Destination) -> Result<(), DestinationError> {
-        if destination.blocks.is_empty() {
-            return Err(DestinationError::Empty);
-        }
         for block in destination.blocks.keys() {
             if !self.blocks.contains_key(block) {
                 return Err(DestinationError::UnknownBlock(*block));

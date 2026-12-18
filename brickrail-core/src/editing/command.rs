@@ -113,8 +113,6 @@ pub enum Rejection {
     UnknownBlock(BlockID),
     UnknownDestination(DestinationID),
     UnknownStrategy(StrategyID),
-    /// A destination must name at least one logical block.
-    EmptyDestination,
     /// Two consecutive tracks of a run do not connect.
     NotAdjacent {
         from: TrackID,

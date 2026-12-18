@@ -433,7 +433,7 @@ export type PersistentState = unknown;
  * A request for a handle: what is asked, which says what a chosen handle
  * gives.
  */
-export type Pick = { "Relocate": { train: TrainID, } } | { "Put": { train: TrainID, } } | { "Send": { train: TrainID, } } | { "Home": { train: TrainID, } } | { "Portal": { from: DirectedTrackID, } } | "NewDestination" | { "DestinationBlock": { destination: DestinationID, } } | { "StrategyStop": { strategy: StrategyID, } };
+export type Pick = { "Relocate": { train: TrainID, } } | { "Put": { train: TrainID, } } | { "Send": { train: TrainID, } } | { "Home": { train: TrainID, } } | { "Portal": { from: DirectedTrackID, } } | { "DestinationBlock": { destination: DestinationID, } } | { "StrategyStop": { strategy: StrategyID, } };
 
 /**
  * A request for a place: how many cells east and north of where it is the

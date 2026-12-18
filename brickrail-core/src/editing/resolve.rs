@@ -457,9 +457,9 @@ impl Resolver {
         Ok(())
     }
 
-    /// Removes a block and takes it out of every destination that names it;
-    /// a destination left with no block goes, and with it its schedule
-    /// entries. A train whose home it is loses its home.
+    /// Removes a block and takes it out of every destination that names it:
+    /// one left with no block stays, naming none. A train whose home it is
+    /// loses its home.
     fn remove_block(&mut self, block: BlockID) {
         if let Some(train) = self.layout.home_of(block) {
             let mut data = self.layout.trains[&train].clone();
@@ -474,11 +474,7 @@ impl Resolver {
             .map(|(id, d)| (*id, d.without_block(block)))
             .collect();
         for (id, remaining) in naming {
-            if remaining.blocks.is_empty() {
-                self.remove_destination(id);
-            } else {
-                self.set(id, Some(remaining));
-            }
+            self.set(id, Some(remaining));
         }
         self.set::<BlockData>(block, None);
     }
@@ -572,7 +568,6 @@ impl From<SectionError> for Rejection {
 impl From<DestinationError> for Rejection {
     fn from(error: DestinationError) -> Self {
         match error {
-            DestinationError::Empty => Rejection::EmptyDestination,
             DestinationError::UnknownBlock(block) => Rejection::UnknownBlock(block),
         }
     }

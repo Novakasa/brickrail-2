@@ -8,7 +8,7 @@ use crate::editing::LayoutCommand;
 use crate::geometry::track_centre;
 use crate::interaction::step::{Effect, Step, Then};
 use crate::interaction::world::{Given, World, fresh};
-use crate::interaction::{Handle, HandleKind, Selection, Subject, SubjectKind};
+use crate::interaction::{Handle, HandleKind, SubjectKind};
 use crate::layout::Layout;
 use crate::layout::destination::Destination;
 use crate::layout::strategy::{Policy, Strategy};
@@ -52,8 +52,6 @@ pub enum Pick {
     Home { train: TrainID },
     /// The open end another leads on to.
     Portal { from: DirectedTrackID },
-    /// The block a new destination begins with.
-    NewDestination,
     /// A block a destination is to name as well.
     DestinationBlock { destination: DestinationID },
     /// A block a strategy is to send trains to: it stands for the
@@ -147,10 +145,9 @@ impl Pick {
         match self {
             Pick::Relocate { .. } | Pick::Put { .. } | Pick::Home { .. } => &[HandleKind::Marker],
             Pick::Portal { .. } => &[HandleKind::OpenEnd],
-            Pick::Send { .. }
-            | Pick::NewDestination
-            | Pick::DestinationBlock { .. }
-            | Pick::StrategyStop { .. } => &[HandleKind::Block, HandleKind::Marker],
+            Pick::Send { .. } | Pick::DestinationBlock { .. } | Pick::StrategyStop { .. } => {
+                &[HandleKind::Block, HandleKind::Marker]
+            }
         }
     }
 
@@ -242,19 +239,6 @@ impl Pick {
                         Some(Then::Created(SubjectKind::Connection)),
                     )
                 })
-            }
-            Pick::NewDestination => {
-                let (block, heading) = block_of(layout, handle)?;
-                let destination = DestinationID(fresh(layout.destinations.keys().map(|id| &id.0)));
-                Some(Step::command(
-                    LayoutCommand::SetDestination {
-                        destination,
-                        data: Some(given.destination_of_block(block, heading)),
-                    },
-                    Some(Then::Select(Selection::Subject(Subject::Destination(
-                        destination,
-                    )))),
-                ))
             }
             Pick::DestinationBlock { destination } => {
                 let (block, heading) = block_of(layout, handle)?;

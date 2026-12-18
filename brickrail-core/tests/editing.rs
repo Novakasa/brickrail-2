@@ -945,7 +945,7 @@ fn set_train(id: u32, name: &str, strategy: Option<StrategyID>) -> LayoutCommand
 }
 
 #[test]
-fn a_destination_names_at_least_one_existing_block() {
+fn a_destination_names_only_existing_blocks_and_may_name_none() {
     let f = straight_two_blocks();
     let mut client = straight_by_commands();
     let ghost = BlockID::new(ew(3, 0), ew(5, 0));
@@ -958,13 +958,11 @@ fn a_destination_names_at_least_one_existing_block() {
         blocks: BTreeMap::new(),
     };
     assert_eq!(
-        client.command(set_destination(1, Some(empty))),
-        Err(Rejection::EmptyDestination)
-    );
-    assert_eq!(
         client.command(set_destination(1, None)),
         Err(Rejection::UnknownDestination(DestinationID(1)))
     );
+    client.must(set_destination(2, Some(empty.clone())));
+    assert_eq!(client.layout().destinations[&DestinationID(2)], empty);
     client.must(set_destination(1, Some(Destination::block(f.b))));
     assert_eq!(
         client.layout().destinations[&DestinationID(1)],
@@ -998,7 +996,7 @@ fn schedules_and_assignments_name_only_what_exists() {
 }
 
 #[test]
-fn removing_a_block_cascades_through_destinations_into_schedules() {
+fn removing_a_block_takes_it_out_of_destinations_and_leaves_them() {
     let f = straight_two_blocks();
     let mut client = straight_by_commands();
     // Destination 1 names both blocks, destination 2 only b; the schedule
@@ -1017,22 +1015,22 @@ fn removing_a_block_cascades_through_destinations_into_schedules() {
     let before = client.layout().clone();
 
     let response = client.must(LayoutCommand::RemoveBlock(f.b));
-    // Destination 1 keeps a. Destination 2 is gone, and with it its schedule
-    // entry. The train keeps its strategy.
+    // Destination 1 keeps a. Destination 2 stays and names no block, and
+    // the schedule names it as before. The train keeps its strategy.
     assert_eq!(
         client.layout().destinations[&DestinationID(1)],
         d(1, Destination::block(f.a))
     );
-    assert!(!client.layout().destinations.contains_key(&DestinationID(2)));
     assert_eq!(
-        client.layout().strategies[&StrategyID(1)],
-        s(1, schedule(vec![DestinationID(1), DestinationID(1)]))
+        client.layout().destinations[&DestinationID(2)],
+        d(2, Destination::default())
     );
+    assert_eq!(client.layout().strategies, before.strategies);
     assert_eq!(
         client.layout().trains[&TrainID(1)].strategy,
         Some(StrategyID(1))
     );
-    assert_eq!(response.changes.len(), 4, "{:?}", response.changes);
+    assert_eq!(response.changes.len(), 3, "{:?}", response.changes);
 
     client.undo();
     assert_eq!(*client.layout(), before);

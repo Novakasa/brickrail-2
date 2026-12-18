@@ -671,6 +671,39 @@ fn a_schedule_passes_over_an_unreachable_destination_and_says_so() {
 }
 
 #[test]
+fn a_destination_that_names_no_block_is_passed_over_as_unreachable() {
+    let mut f = straight_two_blocks();
+    let nowhere = destination(&mut f.layout, 1, Destination::default());
+    let b = destination(&mut f.layout, 2, Destination::block(f.b));
+    let s = strategy(
+        &mut f.layout,
+        1,
+        schedule(vec![nowhere, b], Duration::from_secs(1)),
+    );
+    assign(&mut f.layout, f.train, s);
+    let mut h = Harness::new(f.layout.clone());
+    place(&mut h, f.train, aligned(f.a));
+
+    // Sent there directly, it is refused.
+    let sent = h.command(ControlCommand::SetDestination {
+        train: f.train,
+        destination: Destination::default(),
+    });
+    assert_eq!(sent, Err(CommandError::Unreachable));
+
+    start(&mut h, f.train);
+    assert_eq!(h.sim().plan(f.train).unwrap().source, Some(b));
+    let notice = Notice::Unreachable {
+        train: f.train,
+        destination: nowhere,
+    };
+    assert_eq!(h.sim().state().notices, BTreeSet::from([notice]));
+    assert!(run_until_standing(&mut h, f.train));
+    assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.b)));
+    h.check_invariants();
+}
+
+#[test]
 fn a_strategy_with_nowhere_to_send_its_train_fails() {
     let (mut f, dead, _) = straight_with_a_dead_end();
     let s = strategy(

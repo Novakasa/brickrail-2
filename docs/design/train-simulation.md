@@ -357,9 +357,10 @@ direction and either facing all satisfy the destination. A block with a
 heading is reached by the train standing there with that heading, facing
 forward: one logical block satisfies it, and a train that comes in facing
 backward reverses where it stands. A logical block satisfies no destination
-when its block is passthrough-only for the heading a train has in it.
-Destinations are part of the
-layout, defined once and named, so that strategies can refer to them.
+when its block is passthrough-only for the heading a train has in it. A
+destination may name no block, as a new one does: nothing satisfies it, and
+it is unreachable until it names one. Destinations are part of the layout,
+defined once and named, so that strategies can refer to them.
 
 A train gets its destination from its strategy or is given one directly, and
 with it a plan that serves that destination. If the destination a plan serves

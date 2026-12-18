@@ -595,7 +595,7 @@ export const entries = {
     text: "inactive",
   },
   "action.train.add": {
-    where: "Inventory: button under the trains",
+    where: "Inventory: tooltip and name of the plus button in the heading of the trains",
     text: "Create train",
   },
   "action.train.place": {
@@ -742,16 +742,12 @@ export const entries = {
     text: (name: string, n: number) => `${name} (${n})`,
   },
   "action.destination.add": {
-    where: "Inventory: button under the destinations",
+    where: "Inventory: tooltip and name of the plus button in the heading of the destinations",
     text: "Create destination",
   },
   "action.destination.wrap": {
     where: "Inspector action on a block",
     text: "Create destination",
-  },
-  "action.destination.add.prompt": {
-    where: "Inspector and status bar: prompt while New destination waits for a pick",
-    text: "Click to add block",
   },
   "field.destination.blocks": {
     where: "Inspector: label of a destination's blocks",
@@ -829,7 +825,7 @@ export const entries = {
     text: (n: number) => `Strategy ${n}`,
   },
   "action.strategy.add": {
-    where: "Inventory: button under the strategies",
+    where: "Inventory: tooltip and name of the plus button in the heading of the strategies",
     text: "Create strategy",
   },
   "action.strategy.default.set": {

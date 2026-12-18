@@ -1,4 +1,4 @@
-import { Pause, Play, Redo2, Save, Square, Undo2, type LucideIcon } from "lucide-react";
+import { Pause, Play, Plus, Redo2, Save, Square, Undo2, type LucideIcon } from "lucide-react";
 import type { Interaction } from "./interaction";
 import type { Session } from "./session";
 import { t, type Text } from "./text";
@@ -80,9 +80,9 @@ const showings: Record<Action, Showing> = {
   BlockAdd: { label: t("action.block.add") },
   MarkerAdd: { label: t("action.marker.add") },
   PortalAdd: { label: t("action.portal.add") },
-  TrainAdd: { label: t("action.train.add") },
-  DestinationAdd: { label: t("action.destination.add") },
-  StrategyAdd: { label: t("action.strategy.add") },
+  TrainAdd: { label: t("action.train.add"), icon: Plus },
+  DestinationAdd: { label: t("action.destination.add"), icon: Plus },
+  StrategyAdd: { label: t("action.strategy.add"), icon: Plus },
 };
 
 /** Why a layout command is refused, in words. */
@@ -162,7 +162,6 @@ export function offered(interaction: Interaction): Offered[] {
 export function promptOf(request: Request, session: Session): Text {
   if ("Place" in request) return t("action.track.move.prompt");
   const pick = request.Pick;
-  if (pick === "NewDestination") return t("action.destination.add.prompt");
   const name = (train: number) => session.trains().get(train)?.name ?? "";
   if ("Relocate" in pick) return t("action.train.relocate.prompt", name(pick.Relocate.train));
   if ("Put" in pick) return t("action.train.relocate.prompt", name(pick.Put.train));

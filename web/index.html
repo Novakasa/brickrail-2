@@ -63,7 +63,9 @@
       aside .problem { color: var(--bad); font-size: 12px; }
       aside button.link { padding: 3px 6px; text-align: left; background: none; border: none; color: var(--strong); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
       aside button.link:hover { background: var(--wash); }
-      #inventory section > button { margin-top: 4px; padding: 3px 8px; }
+      #inventory h3 { display: flex; gap: 4px; align-items: center; min-height: 22px; }
+      #inventory h3 > span { display: flex; }
+      #inventory h3 button.icon { padding: 2px; }
       #inspector .fields { display: flex; flex-direction: column; gap: 8px; }
       #inspector .field { display: flex; flex-direction: column; gap: 3px; }
       #inspector .field .label { font-size: 12px; color: var(--muted); }
@@ -83,8 +85,8 @@
       #inspector .common:empty, #inspector .actions:empty { display: none; }
       #inspector .common button { flex: 1; }
       #inspector .field > .row > button.link { flex: 1; }
-      aside h3 button.fold { width: 100%; padding: 0; display: flex; gap: 4px; align-items: center; font: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: none; cursor: pointer; }
-      aside h3 button.fold .count { margin-left: auto; font-weight: 400; }
+      aside h3 button.fold { flex: 1; width: 100%; padding: 0; display: flex; gap: 4px; align-items: center; font: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: none; cursor: pointer; }
+      aside h3 button.fold .count { margin-left: 4px; font-weight: 400; color: var(--faint); }
       canvas { grid-area: canvas; display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; touch-action: none; }
     </style>
   </head>

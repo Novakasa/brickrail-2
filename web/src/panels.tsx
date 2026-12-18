@@ -538,6 +538,12 @@ function Inventory({ session, interaction, offers }: Props & { offers: Offered[]
                 )}
                 {plural} <span className="count">{subjects.length}</span>
               </button>
+              {offer && (
+                // What is created shows: its section unfolds.
+                <span onClick={() => setFolded({ ...folded, [kind]: false })}>
+                  <ActionButton offer={offer} interaction={interaction} />
+                </span>
+              )}
             </h3>
             {!shut &&
               subjects.map((subject) => (
@@ -554,9 +560,6 @@ function Inventory({ session, interaction, offers }: Props & { offers: Offered[]
                   <Marks subject={subject} session={session} />
                 </div>
               ))}
-            {!shut && offer && (
-              <ActionButton offer={offer} interaction={interaction} />
-            )}
           </section>
         );
       })}
@@ -948,7 +951,6 @@ function HintWords({ hint, session, offers }: { hint: Hint; session: Session; of
   if ("Carry" in hint) {
     // The requests a drag of a train answers.
     const pick = hint.Carry;
-    if (typeof pick === "string") return null;
     if ("Send" in pick) return <span>{t("hint.carry.send")}</span>;
     if ("Home" in pick) return <span>{t("hint.carry.home")}</span>;
     if ("Relocate" in pick) return <span>{t("hint.carry.relocate")}</span>;
