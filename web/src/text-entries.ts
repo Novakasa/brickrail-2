@@ -75,7 +75,7 @@ export const entries = {
     text: "Save",
   },
   "action.layout.revert": {
-    where: "Toolbar",
+    where: "Layout menu: button under the list of layouts",
     text: "Revert",
   },
   "action.layout.revert.nothing": {
@@ -91,21 +91,64 @@ export const entries = {
 
   "reason.control_runs": {
     where:
-      "Tooltip of an edit-mode control in control mode, the error of a store call, and inside a rejection",
+      "Tooltip of an edit-mode control and of the layout menu's button in control mode, the error of a store call, and inside a rejection",
     text: "Disabled in control mode",
   },
   "reason.control_only": {
-    where: "Tooltip of a control-mode toolbar button in edit mode",
+    where: "Tooltip of a control-mode action in the inspector, in edit mode",
     text: "Disabled in control mode",
   },
   "reason.rejected": {
     where:
-      "Tooltip of a disabled action or field button, under a field, and beside the toolbar: a rejection, shown as its JSON",
+      "Tooltip of a disabled action or field button, under a field, in the events panel, and in the status bar: a rejection, shown as its JSON",
     text: (rejection: string) => `Rejected action: ${rejection}`,
   },
   "field.invalid": {
     where: "Under a field whose typed value is not one it takes",
     text: "Invalid value",
+  },
+
+  // The status bar and tooltips.
+
+  "hint.stroke": {
+    where: "Status bar, while a drag lays track",
+    placeholder: true,
+    text: "Laying track",
+  },
+  "hint.select": {
+    where: "Status bar, while a drag selects tracks",
+    placeholder: true,
+    text: "Selecting tracks",
+  },
+  "hint.grip": {
+    where: "Status bar, while the pointer is on a grip of a selected track or cell",
+    placeholder: true,
+    text: "Drag to lay track",
+  },
+  "hint.home": {
+    where: "Status bar, while the pointer is on a train's home ring",
+    placeholder: true,
+    text: (train: string) => `Home of ${train}`,
+  },
+  "key.mod": {
+    where: "Tooltip and status bar: the key that goes with a letter in a shortcut, off a Mac",
+    placeholder: true,
+    text: "Ctrl",
+  },
+  "key.mod.mac": {
+    where: "Tooltip and status bar: the key that goes with a letter in a shortcut, on a Mac",
+    placeholder: true,
+    text: "⌘",
+  },
+  "key.shift": {
+    where: "Tooltip and status bar: a key of a shortcut",
+    placeholder: true,
+    text: "Shift",
+  },
+  "key.delete": {
+    where: "Tooltip and status bar: a key of a shortcut",
+    placeholder: true,
+    text: "Del",
   },
 
   // The layout menu and the layouts of the store.
@@ -185,6 +228,11 @@ export const entries = {
     where: "Inspector: button under the prompt of a pick or place request",
     text: "Cancel",
   },
+  "inspector.empty": {
+    where: "Inspector: all it shows while nothing is selected",
+    placeholder: true,
+    text: "Nothing selected",
+  },
   "inspector.status": {
     where: "Inspector: heading over the selected subject's status, in control mode",
     text: "Status",
@@ -249,22 +297,22 @@ export const entries = {
     text: (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`),
   },
   "notice.displaced": {
-    where: "Notice box in control mode",
+    where: "Events panel, in control mode",
     text: (train: string, block: string) =>
       `${train} was displaced to ${block}: Original block occupied.`,
   },
   "notice.unreachable": {
-    where: "Notice box in control mode: a train's strategy passed over a destination the train could not reach",
+    where: "Events panel, in control mode: a train's strategy passed over a destination the train could not reach",
     text: (train: string, destination: string) =>
       `${train}: ${destination} unreachable. Destination skipped.`,
   },
   "notice.strategyFailed": {
-    where: "Notice box in control mode: a train's strategy found no destination the train could go to, and stopped",
+    where: "Events panel, in control mode: a train's strategy found no destination the train could go to, and stopped",
     text: (train: string) =>
       `${train}: No destination in strategy reachable.`,
   },
   "notice.dismiss": {
-    where: "Notice box: button on each notice",
+    where: "Events panel: tooltip and name of the button with a cross on each notice and on a rejection",
     text: "Dismiss",
   },
 

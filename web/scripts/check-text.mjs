@@ -7,7 +7,14 @@ import ts from "typescript";
 
 const SRC = new URL("../src/", import.meta.url);
 const LETTER = /\p{L}/u;
-const ATTRIBUTES = new Set(["title", "aria-label", "placeholder", "alt"]);
+const ATTRIBUTES = new Set([
+  "title",
+  "aria-label",
+  "placeholder",
+  "alt",
+  "data-tip",
+  "data-reason",
+]);
 const DIALOGS = new Set(["alert", "confirm", "prompt"]);
 
 /** The literals an expression can come out as, where they hold text. */

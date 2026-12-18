@@ -6,11 +6,12 @@ use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{Compass, SlotID, track_centre};
 use brickrail_core::interaction::actions::{Action, Offer, Reason};
 use brickrail_core::interaction::request::{Pick, Request};
-use brickrail_core::interaction::state::{Pointer, Role};
+use brickrail_core::interaction::state::{Hint, Pointer, Role};
 use brickrail_core::interaction::step::{Step, Store, Then};
 use brickrail_core::interaction::world::{History, Words};
 use brickrail_core::interaction::{
-    Effect, Given, Input, Interaction, Selection, Shown, Subject, SubjectKind, World, created,
+    Effect, Given, Handle, Input, Interaction, Selection, Shown, Subject, SubjectKind, World,
+    created,
 };
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
@@ -480,6 +481,42 @@ fn pointing_at_a_control_shows_what_it_would_do() {
     let block = Subject::Block(BlockID::new(ew(0, 0), ew(2, 0)));
     client.input(Input::PointAt(vec![block]));
     assert!(client.roles(Role::Hovered).contains(&block));
+}
+
+#[test]
+fn the_hint_is_the_nearest_thing_the_pointer_does_or_is_at() {
+    let (mut client, fixture) = with_train_at_home();
+    assert_eq!(client.shown().hint, None);
+
+    // What lies under the pointer, then the control pointed at.
+    client.input(Input::Hover(Some(at(track_centre(ew(5, 0))))));
+    assert_eq!(
+        client.shown().hint,
+        Some(Hint::Handle(Handle::Track(ew(5, 0))))
+    );
+    client.input(Input::Hover(None));
+    client.input(Input::PointAtAction(Some(Action::Undo)));
+    assert_eq!(client.shown().hint, Some(Hint::Action(Action::Undo)));
+    // A control that went away never said it is pointed at no more.
+    client.input(Input::Hover(Some(at(Vec2::new(5.0, 3.0)))));
+    assert_eq!(client.shown().hint, None);
+
+    // A gesture under way.
+    client.input(Input::DragBegin(at(Vec2::new(4.0, 3.0))));
+    client.input(Input::DragMove(at(Vec2::new(6.0, 2.0))));
+    assert_eq!(client.shown().hint, Some(Hint::Select));
+    client.input(Input::Cancel);
+
+    // A request that stands, whatever else is pointed at.
+    let train = fixture.train;
+    client.control = true;
+    client.input(Input::Select(selected(Subject::Train(train))));
+    client.input(Input::Run(Action::TrainSend));
+    client.input(Input::PointAtAction(Some(Action::Undo)));
+    assert_eq!(
+        client.shown().hint,
+        Some(Hint::Request(Request::Pick(Pick::Send { train })))
+    );
 }
 
 #[test]

@@ -1,7 +1,14 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offered, promptOf, refusalText, type Offered } from "./actions";
-import { same, subjectKind, type Interaction, type SubjectKind } from "./interaction";
+import {
+  same,
+  subjectKind,
+  subjectOf,
+  type Interaction,
+  type SubjectKind,
+} from "./interaction";
 import type { Session } from "./session";
 import {
   descriptions,
@@ -11,8 +18,9 @@ import {
   type Field,
   type Row,
 } from "./subjects";
-import { t, type Text } from "./text";
+import { t, verbatim, type Text } from "./text";
 import type {
+  Hint,
   LayoutCommand,
   Listing,
   Notice,
@@ -46,21 +54,119 @@ function wording(notice: Notice, session: Session): Text {
   return t("notice.strategyFailed", titleOf({ Train: notice.StrategyFailed.train }, session));
 }
 
+/** The size of a symbol on a control, in pixels. */
+const ICON = 16;
+
+const MAC = /mac/i.test(navigator.platform);
+
+/** The keys of a shortcut, as an action names its own, each as a key. */
+function Keys({ shortcut }: { shortcut: string }) {
+  const named = (key: string): Text =>
+    key === "Mod"
+      ? t(MAC ? "key.mod.mac" : "key.mod")
+      : key === "Shift"
+        ? t("key.shift")
+        : key === "Delete"
+          ? t("key.delete")
+          : verbatim(key.toUpperCase());
+  return (
+    <span className="keys">
+      {shortcut.split("+").map((key) => (
+        <kbd key={key}>{named(key)}</kbd>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * What a control says of itself while pointed at: what it is, the keys
+ * that run it and why it cannot be had. The tooltip shows it beside the
+ * control and the status bar at the foot of the page.
+ */
+function Said({ what, keys, reason }: { what?: string; keys?: string; reason?: string }) {
+  return (
+    <>
+      {what && <span>{what}</span>}
+      {keys && <Keys shortcut={keys} />}
+      {reason && <span className="reason">{reason}</span>}
+    </>
+  );
+}
+
+/** The attributes a control says those things by: the tooltip reads them. */
+const says = (what?: Text, keys?: string, reason?: Text | null) => ({
+  "data-tip": what || undefined,
+  "data-keys": keys || undefined,
+  "data-reason": reason || undefined,
+});
+
+const SAYING = "[data-tip], [data-keys], [data-reason]";
+
+/**
+ * The tooltip: what the control under the pointer says of itself, beside
+ * that control. A press puts it away until the pointer is on another.
+ */
+function Tooltip() {
+  const [at, setAt] = useState<{ control: HTMLElement; shut: boolean } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const over = (event: PointerEvent) => {
+      const on = event.target instanceof Element ? event.target.closest(SAYING) : null;
+      const control = event.pointerType !== "touch" && on instanceof HTMLElement ? on : null;
+      setAt((was) => (was?.control === control ? was : control && { control, shut: false }));
+    };
+    const press = () => setAt((was) => was && { ...was, shut: true });
+    const leave = () => setAt(null);
+    document.addEventListener("pointerover", over);
+    document.addEventListener("pointerdown", press, true);
+    document.documentElement.addEventListener("pointerleave", leave);
+    return () => {
+      document.removeEventListener("pointerover", over);
+      document.removeEventListener("pointerdown", press, true);
+      document.documentElement.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+  const control = at && !at.shut && at.control.isConnected ? at.control : null;
+  // Under the control, or over it where the page ends, and inside the page.
+  useLayoutEffect(() => {
+    if (!control || !box.current) return;
+    const anchor = control.getBoundingClientRect();
+    const { width, height } = box.current.getBoundingClientRect();
+    const GAP = 6;
+    const left = anchor.left + anchor.width / 2 - width / 2;
+    const below = anchor.bottom + GAP;
+    const top = below + height > window.innerHeight ? anchor.top - GAP - height : below;
+    box.current.style.left = `${Math.max(4, Math.min(left, window.innerWidth - width - 4))}px`;
+    box.current.style.top = `${top}px`;
+  });
+  if (!control) return null;
+  const { tip, keys, reason } = control.dataset;
+  return (
+    <div id="tip" ref={box} role="tooltip">
+      <Said what={tip} keys={keys} reason={reason} />
+    </div>
+  );
+}
+
 /**
  * A control for an offered action. Pointing at it shows what it would do:
- * the preview of its command.
+ * the preview of its command. One that shows a symbol is named by its
+ * label, which it then says first.
  */
 function ActionButton({ offer, interaction }: { offer: Offered; interaction: Interaction }) {
+  const Icon = offer.icon;
   return (
     <button
+      className={Icon && "icon"}
       disabled={offer.reason !== null}
-      title={offer.reason ?? offer.shortcut ?? ""}
+      {...says(Icon && offer.label, offer.shortcut, offer.reason)}
+      aria-label={Icon && offer.label}
       aria-pressed={offer.pressed}
       onPointerEnter={() => interaction.pointAtAction(offer.action)}
       onPointerLeave={() => interaction.pointAtAction(null)}
       onClick={() => interaction.run(offer.action)}
     >
-      {offer.label}
+      {Icon ? <Icon size={ICON} aria-hidden /> : offer.label}
     </button>
   );
 }
@@ -126,7 +232,7 @@ function CommandButton({
   return (
     <button
       disabled={rejected !== null}
-      title={rejected ? refusalText(rejected) : title}
+      {...says(title, undefined, rejected && refusalText(rejected))}
       aria-label={title}
       onPointerEnter={() => rejected === null && interaction.preview(command)}
       onPointerLeave={() => interaction.preview(null)}
@@ -259,13 +365,13 @@ function ReferenceField({
       )}
       {adds && !dropdown && field.unavailable && (
         // Nothing to add right now: the control stays, and says why.
-        <button disabled title={field.unavailable}>
+        <button disabled {...says(undefined, undefined, field.unavailable)}>
           {prompt}
         </button>
       )}
       {field.pick && (
         <button
-          title={field.pickHint}
+          {...says(field.pickHint)}
           onClick={() => interaction.ask(field.pick!)}
         >
           {field.pickLabel ??
@@ -425,7 +531,12 @@ function Inventory({ session, interaction, offers }: Props & { offers: Offered[]
                 aria-expanded={!shut}
                 onClick={() => setFolded({ ...folded, [kind]: !shut })}
               >
-                {shut ? "▸" : "▾"} {plural} <span className="count">{subjects.length}</span>
+                {shut ? (
+                  <ChevronRight size={12} aria-hidden />
+                ) : (
+                  <ChevronDown size={12} aria-hidden />
+                )}
+                {plural} <span className="count">{subjects.length}</span>
               </button>
             </h3>
             {!shut &&
@@ -550,13 +661,18 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }
   const request = interaction.shown().request;
   const prompt = request && promptOf(request, session);
   if (!selection || !context) {
-    // A pick request asked for with nothing selected still says what it asks.
-    return prompt === null ? null : (
+    // The panel keeps its place with nothing selected, so that the canvas
+    // keeps its size. A pick request asked for then still says what it asks.
+    return (
       <aside id="inspector">
-        <div className="prompt">
-          <p>{prompt}</p>
-          <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
-        </div>
+        {prompt === null ? (
+          <p>{t("inspector.empty")}</p>
+        ) : (
+          <div className="prompt">
+            <p>{prompt}</p>
+            <button onClick={() => interaction.cancelRequest()}>{t("request.cancel")}</button>
+          </div>
+        )}
       </aside>
     );
   }
@@ -660,13 +776,31 @@ function download(name: string, document: string) {
 /**
  * The layouts of the host's store: the open one by name, and behind it the
  * list to open another from, add to, rename in and remove from, with export
- * and import of a layout as a file.
+ * and import of a layout as a file, and the actions that sit in the menu.
+ * While control runs the open layout stays the one it runs on, so the menu
+ * is shut and shows the name alone.
  */
-function LayoutMenu({ session }: { session: Session }) {
+function LayoutMenu({ session, interaction, offers }: Props & { offers: Offered[] }) {
   const [listing, setListing] = useState<Listing | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
-  const { store } = session;
+  const { store, inControl } = session;
+  useEffect(() => {
+    if (inControl) setListing(null);
+  }, [inControl]);
+  // A press anywhere else shuts the menu.
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const shown = listing !== null;
+  useEffect(() => {
+    if (!shown) return;
+    const shut = (event: PointerEvent) => {
+      const at = event.target as Node;
+      if (!button.current?.contains(at) && !menu.current?.contains(at)) setListing(null);
+    };
+    document.addEventListener("pointerdown", shut, true);
+    return () => document.removeEventListener("pointerdown", shut, true);
+  }, [shown]);
   const refresh = async () => setListing(await session.layouts());
   /** Runs a store call, shows why it failed if it did, and lists anew. */
   const run = async <T,>(call: Promise<Result<T, string>>): Promise<T | null> => {
@@ -680,11 +814,17 @@ function LayoutMenu({ session }: { session: Session }) {
     if (listing) setListing(null);
     else void refresh();
   };
+  /** Opens a layout, which is what the menu was opened for: it shuts. */
+  const open = async (name: string) => {
+    const result = await store.open(name);
+    if ("Ok" in result) setListing(null);
+    else await run(Promise.resolve(result));
+  };
   const add = async () => {
     const name = prompt(t("layouts.new.ask"));
     if (name === null) return;
     const created = await run(store.create(name));
-    if (created !== null && !session.inControl) await run(store.open(created));
+    if (created !== null && !session.inControl) await open(created);
   };
   const rename = async (name: string) => {
     const to = prompt(t("layouts.rename.ask"), name);
@@ -700,43 +840,35 @@ function LayoutMenu({ session }: { session: Session }) {
   const imported = async (chosen: File) => {
     const name = chosen.name.replace(/\.json$/i, "");
     const added = await run(store.importLayout(name, await chosen.text()));
-    if (added !== null && !session.inControl) await run(store.open(added));
+    if (added !== null && !session.inControl) await open(added);
   };
   return (
     <>
       <button
+        ref={button}
         onClick={toggle}
+        disabled={inControl}
         aria-expanded={listing !== null}
-        title={t("layouts.title")}
+        {...says(t("layouts.title"), undefined, inControl ? t("reason.control_runs") : null)}
       >
         {session.name}
-        <span style={{ visibility: session.dirty ? "visible" : "hidden" }}> •</span> ▾
+        <span style={{ visibility: session.dirty ? "visible" : "hidden" }}> •</span>{" "}
+        <ChevronDown size={ICON} aria-hidden />
       </button>
-      {listing && (
-        <div id="layouts">
+      {listing && !inControl && (
+        <div id="layouts" ref={menu}>
           {listing.names.map((name) => (
             <div key={name} className="layout">
               <button
                 className="link"
                 aria-current={name === listing.open}
-                disabled={session.inControl && name !== listing.open}
-                title={
-                  session.inControl && name !== listing.open
-                    ? t("reason.control_runs")
-                    : ""
-                }
-                onClick={() => void run(store.open(name))}
+                onClick={() => void open(name)}
               >
                 {name}
               </button>
               <button onClick={() => void rename(name)}>{t("layouts.rename")}</button>
               <button onClick={() => void exported(name)}>{t("layouts.export")}</button>
-              <button
-                disabled={session.inControl && name === listing.open}
-                onClick={() => void remove(name)}
-              >
-                {t("layouts.delete")}
-              </button>
+              <button onClick={() => void remove(name)}>{t("layouts.delete")}</button>
             </div>
           ))}
           <div className="layout">
@@ -756,6 +888,14 @@ function LayoutMenu({ session }: { session: Session }) {
               }}
             />
           </div>
+          {offers.length > 0 && (
+            // An action run from the menu shuts it too.
+            <div className="layout" onClick={() => setListing(null)}>
+              {offers.map((offer) => (
+                <ActionButton key={offer.action} offer={offer} interaction={interaction} />
+              ))}
+            </div>
+          )}
           {problem !== null && <p className="problem">{problem}</p>}
         </div>
       )}
@@ -763,50 +903,116 @@ function LayoutMenu({ session }: { session: Session }) {
   );
 }
 
+/**
+ * The panel of what happened that the user should know about, over the top
+ * of the canvas: the host's rejection of what this client last asked, which
+ * is this client's alone and goes with the next thing asked, and the
+ * notices of the simulation, which stand for everyone until dismissed.
+ */
+function Events({ session, interaction }: Props) {
+  const notices = session.controlView()?.notices ?? [];
+  if (session.rejection === null && notices.length === 0) return null;
+  const dismiss = (onClick: () => void) => (
+    <button
+      className="icon"
+      {...says(t("notice.dismiss"))}
+      aria-label={t("notice.dismiss")}
+      onClick={onClick}
+    >
+      <X size={ICON} aria-hidden />
+    </button>
+  );
+  return (
+    <div id="events">
+      {session.rejection !== null && (
+        <p className="rejection">
+          <span>{t("reason.rejected", JSON.stringify(session.rejection))}</span>
+          {dismiss(() => session.dismissRejection())}
+        </p>
+      )}
+      {notices.map((notice) => (
+        <p key={JSON.stringify(notice)}>
+          <span>{wording(notice, session)}</span>
+          {dismiss(() => void interaction.control({ DismissNotice: { notice } }))}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** A hint in words, or `null` for one there is nothing to say of. */
+function HintWords({ hint, session, offers }: { hint: Hint; session: Session; offers: Offered[] }) {
+  if (hint === "Stroke") return <span>{t("hint.stroke")}</span>;
+  if (hint === "Select") return <span>{t("hint.select")}</span>;
+  if ("Request" in hint) return <span>{promptOf(hint.Request, session)}</span>;
+  if ("Action" in hint) {
+    const offer = offers.find(({ action }) => action === hint.Action);
+    return offer ? (
+      <Said what={offer.label} keys={offer.shortcut} reason={offer.reason ?? undefined} />
+    ) : null;
+  }
+  if ("Subjects" in hint) {
+    const [first, ...rest] = hint.Subjects;
+    return rest.length === 0 ? <span>{titleOf(first, session)}</span> : null;
+  }
+  const handle = hint.Handle;
+  if ("TrackGrip" in handle || "SlotGrip" in handle) return <span>{t("hint.grip")}</span>;
+  if ("HomeRing" in handle) {
+    return <span>{t("hint.home", titleOf({ Train: handle.HomeRing }, session))}</span>;
+  }
+  return <span>{titleOf(subjectOf(handle), session)}</span>;
+}
+
+/**
+ * The bar at the foot of the page that always shows: the hint in words,
+ * and why the edit pointed at cannot be had.
+ */
+function StatusBar({ session, interaction, offers }: Props & { offers: Offered[] }) {
+  const { hint, refusal } = interaction.shown();
+  return (
+    <footer id="status">
+      {hint && <HintWords hint={hint} session={session} offers={offers} />}
+      {refusal && <span className="problem">{refusalText(refusal)}</span>}
+    </footer>
+  );
+}
+
 function Panels({ session, interaction }: Props) {
   const offers = offered(interaction);
   // The actions that create a subject the inventory lists sit there.
   const inInventory = new Set(MADE_HERE.map((kind) => descriptions[kind].create));
-  // Why the host rejected what was last asked of it, or else why the edit
-  // pointed at cannot be had.
-  const refusal = interaction.shown().refusal;
-  const status =
-    session.rejection !== null
-      ? t("reason.rejected", JSON.stringify(session.rejection))
-      : refusal && refusalText(refusal);
   return (
     <>
       <div id="toolbar">
-        {BAR_GROUPS.map((group) => (
-          <div key={group} className="group">
-            {group === "layout" && <LayoutMenu session={session} />}
-            {offers
-              .filter(({ bar }) => bar === group)
-              .map((offer) => (
+        {BAR_GROUPS.map((group) => {
+          const shown = offers.filter(({ bar, otherMode }) => bar === group && !otherMode);
+          // A group of the other mode's actions alone leaves no gap behind.
+          if (shown.length === 0 && group !== "layout") return null;
+          return (
+            <div key={group} className={group === "mode" ? "group segmented" : "group"}>
+              {group === "layout" && (
+                <LayoutMenu
+                  session={session}
+                  interaction={interaction}
+                  offers={offers.filter(({ menu }) => menu)}
+                />
+              )}
+              {shown.map((offer) => (
                 <ActionButton key={offer.action} offer={offer} interaction={interaction} />
               ))}
-          </div>
-        ))}
-        {status !== null && <span id="status">{status}</span>}
+            </div>
+          );
+        })}
       </div>
-      {(session.controlView()?.notices.length ?? 0) > 0 && (
-        <div id="notices">
-          {session.controlView()!.notices.map((notice) => (
-            <p key={JSON.stringify(notice)}>
-              {wording(notice, session)}{" "}
-              <button onClick={() => void interaction.control({ DismissNotice: { notice } })}>
-                {t("notice.dismiss")}
-              </button>
-            </p>
-          ))}
-        </div>
-      )}
+      <Events session={session} interaction={interaction} />
       <Inventory session={session} interaction={interaction} offers={offers} />
       <Inspector
         session={session}
         interaction={interaction}
-        shown={offers.filter(({ action, bar }) => !bar && !inInventory.has(action))}
+        shown={offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action))}
       />
+      <StatusBar session={session} interaction={interaction} offers={offers} />
+      <Tooltip />
     </>
   );
 }

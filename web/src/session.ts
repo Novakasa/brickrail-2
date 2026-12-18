@@ -218,6 +218,12 @@ export class Session {
     return (await this.send({ Relocate: { train, block } })) !== null;
   }
 
+  /** Puts the host's last rejection away, once the user has seen it. */
+  dismissRejection() {
+    this.rejection = null;
+    this.onChange();
+  }
+
   /** Begins or ends control mode. Answers whether it did. */
   async setControl(on: boolean): Promise<boolean> {
     return (await this.send(on ? "BeginControl" : "EndControl")) !== null;

@@ -6,25 +6,49 @@
     <title>brickrail</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; background: var(--ground); color: var(--strong); }
-      #toolbar { position: fixed; top: 8px; left: 8px; display: flex; gap: 16px; align-items: center; }
+      /* The frame: the toolbar across the top, and under it the inventory, the canvas and the inspector side by side. What floats lies over the canvas, in its cell. */
+      body { display: grid; grid-template: "bar bar bar" auto "inventory canvas inspector" minmax(0, 1fr) "status status status" auto / 220px minmax(0, 1fr) 260px; }
+      #panels { display: contents; }
+      #toolbar { grid-area: bar; position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--edge); }
       #toolbar .group { position: relative; display: flex; gap: 4px; align-items: center; }
-      button { padding: 6px 12px; font: inherit; }
-      button[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
-      #status { margin-left: 8px; color: var(--bad); }
-      #layouts { position: absolute; top: 40px; left: 0; min-width: 280px; max-height: calc(100vh - 72px); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; z-index: 1; }
+      button { padding: 5px 10px; font: inherit; color: var(--strong); background: var(--surface); border: 1px solid var(--edge); border-radius: 5px; cursor: pointer; }
+      button:hover:not(:disabled) { background: var(--wash); }
+      /* A disabled control loses its box: what can be pressed is what has one. */
+      button:disabled { color: var(--faint); background: none; border-color: transparent; cursor: default; }
+      button:focus-visible { outline: 2px solid var(--hover); outline-offset: 1px; }
+      button[aria-pressed="true"] { background: var(--wash); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+      button svg { vertical-align: -3px; }
+      button.icon { padding: 5px 7px; }
+      #toolbar .segmented { gap: 0; }
+      .segmented button { position: relative; border-radius: 0; }
+      .segmented button + button { margin-left: -1px; }
+      .segmented button:first-child { border-radius: 5px 0 0 5px; }
+      .segmented button:last-child { border-radius: 0 5px 5px 0; }
+      .segmented button[aria-pressed="true"] { z-index: 1; }
+      .segmented button:disabled { border-color: var(--edge); }
+      #status { grid-area: status; display: flex; gap: 10px; align-items: center; height: 24px; padding: 0 10px; font-size: 12px; color: var(--muted); background: var(--surface); border-top: 1px solid var(--edge); white-space: nowrap; overflow: hidden; }
+      #status .problem { color: var(--bad); }
+      .keys { display: inline-flex; gap: 2px; }
+      kbd { padding: 0 4px; font: inherit; font-size: 11px; border: 1px solid color-mix(in oklch, currentColor 35%, transparent); border-radius: 3px; }
+      #tip { position: fixed; z-index: 10; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; max-width: 280px; padding: 4px 8px; font-size: 12px; color: var(--ground); background: var(--strong); border-radius: 4px; pointer-events: none; animation: tip 0.1s 0.3s both; }
+      #tip .reason { opacity: 0.75; }
+      @keyframes tip { from { opacity: 0; } }
+      #layouts { position: absolute; top: calc(100% + 6px); left: 0; min-width: 280px; max-height: calc(100vh - 72px); overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; z-index: 1; }
       #layouts .layout { display: flex; gap: 4px; align-items: center; }
       #layouts .layout button { padding: 3px 8px; }
       #layouts button.link { flex: 1; text-align: left; background: none; border: none; color: var(--strong); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
       #layouts button.link[aria-current="true"] { font-weight: 600; }
       #layouts button.link:disabled { color: var(--faint); cursor: default; }
       #layouts .problem { margin: 4px 0 0; color: var(--bad); }
-      #notices { position: fixed; top: 48px; left: 236px; max-width: 420px; padding: 8px 12px; background: var(--notice); border: 1px solid var(--notice-edge); border-radius: 6px; }
-      #notices p { margin: 0 0 6px; }
-      #notices p:last-child { margin: 0; }
-      #notices button { padding: 2px 8px; }
-      aside { position: fixed; max-height: calc(100% - 72px); overflow: auto; padding: 12px; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; box-sizing: border-box; }
-      #inspector { top: 8px; right: 8px; width: 260px; }
-      #inventory { top: 48px; left: 8px; width: 220px; }
+      #events { grid-area: canvas; align-self: start; justify-self: center; z-index: 1; box-sizing: border-box; max-width: min(460px, 100% - 16px); max-height: calc(100% - 16px); overflow: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+      #events p { margin: 0; padding: 6px 6px 6px 12px; display: flex; gap: 8px; align-items: flex-start; background: var(--notice); border: 1px solid var(--notice-edge); border-radius: 6px; }
+      #events p.rejection { background: var(--surface); border-color: var(--bad); color: var(--bad); }
+      #events p span { flex: 1; padding: 3px 0; overflow-wrap: anywhere; }
+      #events button { padding: 3px; color: inherit; background: none; border-color: transparent; }
+      #events button:hover { background: var(--wash); }
+      aside { overflow: auto; padding: 12px; background: var(--surface); box-sizing: border-box; }
+      #inventory { grid-area: inventory; border-right: 1px solid var(--edge); }
+      #inspector { grid-area: inspector; border-left: 1px solid var(--edge); }
       aside h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
       aside h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
       aside section:first-child h3 { margin-top: 0; }
@@ -59,9 +83,9 @@
       #inspector .common:empty, #inspector .actions:empty { display: none; }
       #inspector .common button { flex: 1; }
       #inspector .field > .row > button.link { flex: 1; }
-      aside h3 button.fold { width: 100%; padding: 0; display: flex; gap: 4px; align-items: baseline; font: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: none; cursor: pointer; }
+      aside h3 button.fold { width: 100%; padding: 0; display: flex; gap: 4px; align-items: center; font: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: none; cursor: pointer; }
       aside h3 button.fold .count { margin-left: auto; font-weight: 400; }
-      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+      canvas { grid-area: canvas; display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; touch-action: none; }
     </style>
   </head>
   <body>

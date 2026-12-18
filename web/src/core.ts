@@ -221,6 +221,12 @@ export type Headings = { aligned: Compass, against: Compass, };
 export type Highlight = { subject: Subject, role: Role, };
 
 /**
+ * What the pointer is doing or is at, for the UI to say in words: the one
+ * thing nearest to hand, as `Back` takes it.
+ */
+export type Hint = { "Request": Request } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
+
+/**
  * What the host says of the editor's history, which a mirror lacks.
  */
 export type History = { can_undo: boolean, can_redo: boolean, 
@@ -558,7 +564,7 @@ request: Request | null,
 /**
  * Why the edit pointed at cannot be previewed.
  */
-refusal: Refusal | null, };
+refusal: Refusal | null, hint: Hint | null, };
 
 /**
  * Control state: the positions and leg queues of the placed trains, the

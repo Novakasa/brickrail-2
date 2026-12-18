@@ -1,10 +1,14 @@
+import { Pause, Play, Redo2, Save, Square, Undo2, type LucideIcon } from "lucide-react";
 import type { Interaction } from "./interaction";
 import type { Session } from "./session";
 import { t, type Text } from "./text";
 import type { Action, Offer, Reason, Refusal, Request } from "./types";
 
-/** The groups of the toolbar, in the order they sit in. */
-export const BAR_GROUPS = ["mode", "control", "history", "layout"] as const;
+/**
+ * The groups of the toolbar, in the order they sit in: what the layout is,
+ * then what holds in either mode, then the mode and after it the mode's own.
+ */
+export const BAR_GROUPS = ["layout", "history", "mode", "control"] as const;
 export type BarGroup = (typeof BAR_GROUPS)[number];
 
 /**
@@ -13,10 +17,17 @@ export type BarGroup = (typeof BAR_GROUPS)[number];
  */
 type Showing = {
   label: Text | ((offer: Offer) => Text);
+  /**
+   * The symbol its control shows in place of the label, for the few actions
+   * a symbol says to everyone. The label then names the control.
+   */
+  icon?: LucideIcon;
   /** A key that runs it, as `KeyboardEvent.key`, with `Mod+` and `Shift+`. */
   shortcut?: string;
   /** The group of the toolbar it sits in, where it sits there. */
   bar?: BarGroup;
+  /** Whether it sits in the layout menu, with what else is done to a layout. */
+  menu?: boolean;
   /**
    * Whether it is one of the few every kind of subject has in its own way,
    * such as moving and deleting: they sit together, apart from the rest.
@@ -38,15 +49,15 @@ const removes = (several?: (count: number) => Text): Showing => ({
 const showings: Record<Action, Showing> = {
   ModeEdit: { label: t("action.mode.edit"), bar: "mode" },
   ModeControl: { label: t("action.mode.control"), bar: "mode" },
-  StrategiesStart: { label: t("action.strategies.start"), bar: "control" },
-  StrategiesPause: { label: t("action.strategies.pause"), bar: "control" },
-  TrainsStop: { label: t("action.trains.stop"), bar: "control" },
-  Undo: { label: t("action.undo"), shortcut: "Mod+z", bar: "history" },
-  Redo: { label: t("action.redo"), shortcut: "Mod+Shift+z", bar: "history" },
+  StrategiesStart: { label: t("action.strategies.start"), icon: Play, bar: "control" },
+  StrategiesPause: { label: t("action.strategies.pause"), icon: Pause, bar: "control" },
+  TrainsStop: { label: t("action.trains.stop"), icon: Square, bar: "control" },
+  Undo: { label: t("action.undo"), icon: Undo2, shortcut: "Mod+z", bar: "history" },
+  Redo: { label: t("action.redo"), icon: Redo2, shortcut: "Mod+Shift+z", bar: "history" },
   // Saving a layout without unsaved changes does nothing, and the key must
   // not fall through to the browser's own save.
-  LayoutSave: { label: t("action.layout.save"), shortcut: "Mod+s", bar: "layout" },
-  LayoutRevert: { label: t("action.layout.revert"), bar: "layout" },
+  LayoutSave: { label: t("action.layout.save"), icon: Save, shortcut: "Mod+s", bar: "layout" },
+  LayoutRevert: { label: t("action.layout.revert"), menu: true },
   TrackMove: { label: t("action.move"), shortcut: "m", common: true },
   TrainPlace: { label: t("action.train.place") },
   DestinationWrap: { label: t("action.destination.wrap") },
@@ -113,10 +124,17 @@ function reasonText(reason: Reason): Text {
 export type Offered = {
   action: Action;
   label: Text;
+  icon?: LucideIcon;
   shortcut?: string;
   bar?: BarGroup;
+  menu: boolean;
   common: boolean;
   pressed: boolean;
+  /**
+   * Whether it is disabled for belonging to the other mode alone. The
+   * toolbar leaves such an action out, so that it shows a mode's own.
+   */
+  otherMode: boolean;
   /** Why it is offered disabled, or `null`. */
   reason: Text | null;
 };
@@ -124,14 +142,17 @@ export type Offered = {
 /** The actions offered as things stand, each with what a control for it shows. */
 export function offered(interaction: Interaction): Offered[] {
   return interaction.offers().map((offer) => {
-    const { label, shortcut, bar, common } = showings[offer.action];
+    const { label, icon, shortcut, bar, menu, common } = showings[offer.action];
     return {
       action: offer.action,
       label: typeof label === "string" ? label : label(offer),
+      icon,
       shortcut,
       bar,
+      menu: menu ?? false,
       common: common ?? false,
       pressed: offer.pressed,
+      otherMode: offer.reason === "ControlRuns" || offer.reason === "ControlOnly",
       reason: offer.reason && reasonText(offer.reason),
     };
   });

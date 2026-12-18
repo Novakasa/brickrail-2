@@ -65,6 +65,7 @@ function render() {
       shown.selection,
       shown.request,
       shown.refusal,
+      shown.hint,
       session.canUndo,
       session.canRedo,
       session.rejection,

@@ -130,6 +130,26 @@ pub struct Overlay {
     pub link: Option<Link>,
 }
 
+/// What the pointer is doing or is at, for the UI to say in words: the one
+/// thing nearest to hand, as `Back` takes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Hint {
+    /// A request is to be answered: one that stands, or the one a drag of
+    /// a train answers as it is let go.
+    Request(Request),
+    /// A drag lays track.
+    Stroke,
+    /// A drag selects tracks.
+    Select,
+    /// A control for the action is pointed at.
+    Action(Action),
+    /// A panel handle is pointed at: the subjects it stands for.
+    Subjects(Vec<Subject>),
+    /// The canvas handle a press would act on.
+    Handle(Handle),
+}
+
 /// What the UI shows of the interaction, derived from its state.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -149,6 +169,7 @@ pub struct Shown {
     pub request: Option<Request>,
     /// Why the edit pointed at cannot be previewed.
     pub refusal: Option<Refusal>,
+    pub hint: Option<Hint>,
 }
 
 /// The layout as an edit pointed at or under way would leave it.
@@ -254,6 +275,8 @@ pub struct Interaction {
     selection: Option<Selection>,
     /// The subjects a panel's control stands for, while it is pointed at.
     pointed_at: Vec<Subject>,
+    /// The action a control stands for, while it is pointed at.
+    pointed_action: Option<Action>,
     /// The top handle under the pointer, while nothing else goes on.
     hovered: Option<Handle>,
     gesture: Option<Gesture>,
@@ -854,6 +877,14 @@ impl Interaction {
     pub fn handle(&mut self, given: &Given, input: Input) -> Vec<Effect> {
         let world = &given.world;
         let mut effects = Vec::new();
+        // A pointer on the canvas is on no control: one that went away
+        // while pointed at never said so.
+        if matches!(
+            input,
+            Input::Hover(Some(_)) | Input::Tap(_) | Input::DragBegin(_)
+        ) {
+            self.pointed_action = None;
+        }
         match input {
             Input::Hover(pointer) => self.hover(given, pointer),
             Input::Tap(pointer) => match &mut self.request {
@@ -926,6 +957,7 @@ impl Interaction {
                 }
             }
             Input::PointAtAction(action) => {
+                self.pointed_action = action;
                 // Pointing at a control for an action shows what it would
                 // do. Undo and redo are the history's: a mirror cannot.
                 let offered = action
@@ -1100,6 +1132,25 @@ impl Interaction {
         }
     }
 
+    fn hint(&self) -> Option<Hint> {
+        match (&self.request, &self.gesture) {
+            (Some(Standing::Pick { pick, .. }), _) => Some(Hint::Request(Request::Pick(*pick))),
+            (Some(Standing::Place { place, .. }), _) => {
+                Some(Hint::Request(Request::Place(place.clone())))
+            }
+            (None, Some(Gesture::Carry(carry))) => Some(Hint::Request(Request::Pick(carry.pick))),
+            (None, Some(Gesture::Stroke(_))) => Some(Hint::Stroke),
+            (None, Some(Gesture::Select(_))) => Some(Hint::Select),
+            (None, None) => {
+                let subjects = || {
+                    (!self.pointed_at.is_empty()).then(|| Hint::Subjects(self.pointed_at.clone()))
+                };
+                let action = self.pointed_action.map(Hint::Action);
+                action.or_else(subjects).or(self.hovered.map(Hint::Handle))
+            }
+        }
+    }
+
     /// What the UI shows of the interaction.
     pub fn shown(&self, world: &World) -> Shown {
         let context = self.context(world);
@@ -1119,6 +1170,7 @@ impl Interaction {
                 Standing::Place { place, .. } => Request::Place(place.clone()),
             }),
             refusal: preview.and_then(|preview| preview.refusal.clone()),
+            hint: self.hint(),
         }
     }
 }
