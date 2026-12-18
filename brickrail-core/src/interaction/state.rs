@@ -31,6 +31,7 @@ pub const CANDIDATE_RIM: f32 = 0.03;
 /// Where the pointer is, in layout coordinates, and how far off a handle it
 /// still reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Pointer {
     pub point: Point,
     pub tolerance: f32,
@@ -47,6 +48,7 @@ impl Pointer {
 /// Something that reaches the interaction from outside. The pointer comes
 /// as gestures the UI has recognised: it tells a tap from a drag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "InteractionInput"))]
 pub enum Input {
     /// The pointer moves with no press going on, or has left the canvas for
     /// `None`.
@@ -94,6 +96,7 @@ pub enum Input {
 /// preview of an edit adds to the layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Role {
     Selected,
     Hovered,
@@ -103,6 +106,7 @@ pub enum Role {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Highlight {
     pub subject: Subject,
     pub role: Role,
@@ -114,19 +118,21 @@ fn marked(subject: Subject, role: Role) -> Highlight {
 
 /// Feedback of a gesture or a request that stands for no subject.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Overlay {
     /// The ways on from where a stroke is.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guides: Option<StrokeGuides>,
     /// The box of a box selection.
-    #[serde(rename = "box", skip_serializing_if = "Option::is_none")]
+    #[serde(default, rename = "box", skip_serializing_if = "Option::is_none")]
     pub span: Option<[Point; 2]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Link>,
 }
 
 /// What the UI shows of the interaction, derived from its state.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Shown {
     /// The selection, or `None` once the layout has nothing of what it
     /// names.

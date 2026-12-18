@@ -45,7 +45,7 @@ Full rules: the `driftless:conventions` skill.
 | BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
 | Web UI | active | 2026-12-17 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
-| wasm wrapper | active | 2026-12-17 | Exposes the session opened from stored documents, the mirrors with their views, and the interaction with its inputs, the commands it gives and what it shows, with JSON across and hand-written types. | [architecture](design/architecture.md) |
+| wasm wrapper | active | 2026-12-18 | Exposes the session, the mirrors with their views and the interaction, with JSON across and TypeScript declarations derived from the core's types. | [architecture](design/architecture.md) |
 | Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
 
 ## Inbox
@@ -68,7 +68,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-05 | Schedule entries may each gain a departure time, a timetable, which random order cannot carry; schedule and random stay separate policies | Plans, destinations, strategies |
 | 2026-12-06 | Progress check in the soak run, every train keeps arriving, once deadlock detection is settled | Soak runs and generated inputs |
 | 2026-12-06 | Start soak runs from layouts an edit walk has made, beside the fixtures | Soak runs and generated inputs |
-| 2026-12-07 | Generate the TypeScript types from the core in place of the hand-written `web/src/types.ts` | wasm wrapper |
 | 2026-12-07 | The wasm module is 640 kB unoptimized; run wasm-opt in the build once size matters | wasm wrapper |
 | 2026-12-07 | A drag that leaves a cell by the side it entered lays two unconnected tracks there; whether doubling back should take the earlier track away is open | Web UI |
 | 2026-12-07 | The canvas is capped at 3 megapixels because Vivaldi stalled for up to 800 ms per frame presenting a 6.8 megapixel one while the page's own code took 2 ms | Web UI |
@@ -143,3 +142,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-17 | The fields, status and marks of a subject are still defined in the web UI; whether they move into the core beside the actions is open | Web UI |
 | 2026-12-17 | Every pointer move hands the core an input and reads back all the interaction shows as JSON; what that costs on a large layout is unmeasured | Web UI |
 | 2026-12-17 | The core holds how far a candidate's rim reaches and the canvas draws the rim that wide; whether a number that is also a look belongs there is open | Editor geometry queries |
+| 2026-12-18 | Rejections, layout changes, state events and the stored states reach the UI declared as unknown; whether to derive their full types is open | wasm wrapper |

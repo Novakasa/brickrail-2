@@ -12,6 +12,7 @@ import type {
   Duration,
   LayoutCommand,
   LogicalBlockID,
+  MarkerColor,
   Pick,
   Policy,
   Strategy,
@@ -213,7 +214,7 @@ export function fieldsOf(subject: Subject, session: Session): Field[] {
   ];
 }
 
-const setMarker = (track: TrackID, color: string | null): LayoutCommand => ({
+const setMarker = (track: TrackID, color: MarkerColor | null): LayoutCommand => ({
   SetMarker: { track, marker: color === null ? null : { color } },
 });
 
@@ -244,7 +245,7 @@ const text = (
 ): Field => ({ kind: "text", label, value, set });
 
 /** The colours a marker can have, as a choice has them. */
-const MARKER_COLOURS: { value: string; label: Text }[] = [
+const MARKER_COLOURS: { value: MarkerColor; label: Text }[] = [
   { value: "None", label: t("colour.any") },
   { value: "Red", label: t("colour.red") },
   { value: "Yellow", label: t("colour.yellow") },
@@ -385,7 +386,8 @@ function markerFields(track: TrackID, session: Session): Field[] {
       label: t("field.colour"),
       value: data.color,
       options: MARKER_COLOURS,
-      set: (color) => setMarker(track, color),
+      // A choice gives back one of its options.
+      set: (color) => setMarker(track, color as MarkerColor),
     },
   ];
 }

@@ -74,6 +74,7 @@ pub enum DriverInstruction {
 /// Driver → simulation: the train passed the next marker of its front leg.
 /// The sole driver-to-simulation signal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub struct MarkerHit {
     pub train: TrainID,
 }

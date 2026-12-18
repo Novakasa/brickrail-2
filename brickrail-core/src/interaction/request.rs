@@ -21,6 +21,7 @@ use crate::simulation::ControlCommand;
 
 /// An action asking for one more choice on the canvas.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Request {
     Pick(Pick),
     Place(Place),
@@ -36,6 +37,7 @@ pub enum TrainHandle {
 /// A request for a handle: what is asked, which says what a chosen handle
 /// gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Pick {
     /// Where a train stands, in edit mode: a change to what is recorded of
     /// the table, not to the layout.
@@ -310,6 +312,7 @@ impl Pick {
 /// A request for a place: how many cells east and north of where it is the
 /// pointer carries what is moved.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Place {
     /// Tracks carried to another place. `whole` says that they are those of
     /// whole blocks the selection covered, and no track of it.

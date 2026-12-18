@@ -91,6 +91,7 @@ entry!(
 /// the previous and the next value, so each has an inverse that is itself a
 /// change. Layout changes are the only way the layout changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub enum LayoutChange {
     AddTrack(TrackID),
     RemoveTrack(TrackID),

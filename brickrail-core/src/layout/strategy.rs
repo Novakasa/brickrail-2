@@ -9,6 +9,7 @@ use crate::time::Duration;
 
 /// A strategy as the user defines it. How it runs is simulation state.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Strategy {
     pub name: String,
     pub policy: Policy,
@@ -17,11 +18,13 @@ pub struct Strategy {
 /// What a strategy does. Either policy names the layout destinations it
 /// assigns and dwells between them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Policy {
     /// A fixed, repeating sequence of destinations, each assigned after
     /// dwelling at the previous one.
     Schedule {
         destinations: Vec<DestinationID>,
+        #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
         dwell: Duration,
     },
     /// One of a set of destinations at random, never one the train stands
@@ -29,6 +32,7 @@ pub enum Policy {
     /// for a given seed.
     Random {
         destinations: Vec<DestinationID>,
+        #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
         dwell: Duration,
         seed: u64,
     },

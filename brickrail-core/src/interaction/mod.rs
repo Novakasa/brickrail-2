@@ -34,6 +34,7 @@ use crate::primitives::{DestinationID, StrategyID, SwitchID, TrackConnectionID, 
 /// Something of the layout the user can select and act on, named by its
 /// layout ID.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Subject {
     Block(BlockID),
     Track(TrackID),
@@ -53,6 +54,7 @@ pub enum Subject {
 
 /// The kinds of subject.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SubjectKind {
     Block,
     Track,
@@ -85,6 +87,7 @@ impl Subject {
 
 /// The kinds of canvas handle.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HandleKind {
     Block,
     Track,
@@ -101,6 +104,7 @@ pub enum HandleKind {
 /// Something the canvas shows that stands for one subject: its kind, with
 /// what names the subject.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Handle {
     Block(BlockID),
     Track(TrackID),
@@ -233,6 +237,7 @@ const HOME_RADIUS: f32 = 0.105;
 
 /// One piece of a shape, on one layer.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Part {
     /// Everything within `half_width` of a line.
     Band {
@@ -288,6 +293,7 @@ fn distance_to_line(line: &[Point], point: Vec2) -> f32 {
 /// The area a handle takes on the canvas, in layout coordinates: what is
 /// drawn of it and what a pointer picks it by.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Shape {
     pub parts: Vec<Part>,
 }
@@ -307,6 +313,7 @@ impl Shape {
 
 /// A handle with its shape.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HandleShape {
     pub handle: Handle,
     pub shape: Shape,
@@ -336,6 +343,7 @@ pub fn pick(handles: &[HandleShape], point: Vec2, layer: i32, tolerance: f32) ->
 
 /// What the user has chosen to inspect or act on.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Selection {
     Subject(Subject),
     Tracks(BTreeSet<TrackID>),
@@ -350,6 +358,7 @@ impl SelectionContext {
 
 /// What a selection means in the layout.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SelectionContext {
     /// The subjects the selection covers: a selected subject itself, or for
     /// a set of tracks those tracks, the markers and switches on them, and
@@ -367,6 +376,7 @@ pub struct SelectionContext {
 /// What a related subject is to the subject it is related to. Every relation
 /// has an inverse, which the first subject is to the related one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Relation {
     /// Part of how the track is put together: a block's tracks, the marker
     /// on a track, the switch at its end. Its own inverse.
@@ -407,6 +417,7 @@ impl Relation {
 
 /// A subject one relation away from another, with what it is to that one.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Related {
     pub relation: Relation,
     pub subject: Subject,

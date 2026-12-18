@@ -7,6 +7,7 @@ use crate::primitives::{DirectedBlockID, StrategyID};
 /// it has a home block. Where it stands and what it drives are simulation
 /// state.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrainData {
     pub name: String,
     pub strategy: Option<StrategyID>,

@@ -16,6 +16,7 @@ use crate::simulation::SimulationState;
 
 /// What the host says of the editor's history, which a mirror lacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct History {
     pub can_undo: bool,
     pub can_redo: bool,
@@ -57,6 +58,7 @@ pub struct Given<'a> {
 
 /// Why a layout command is not to be had as things stand.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Refusal {
     Rejected(editing::Rejection),
     /// It changes the track itself, which no simulation takes while control

@@ -28,6 +28,7 @@ macro_rules! actions {
     ($($(#[$doc:meta])* $name:ident,)*) => {
         /// Every action there is.
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+        #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
         pub enum Action {
             $($(#[$doc])* $name,)*
         }
@@ -160,6 +161,7 @@ impl Action {
 
 /// Why an action that applies cannot be had just now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Reason {
     /// It belongs to edit mode, and control runs.
     ControlRuns,
@@ -183,6 +185,7 @@ pub enum Reason {
 
 /// An action as a context offers it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Offer {
     pub action: Action,
     /// Whether a control for it shows as pressed.

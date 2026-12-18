@@ -38,6 +38,7 @@ use train::TrainData;
 /// All collections are ordered so that every derived structure and every
 /// iteration over the layout is deterministic.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub struct Layout {
     pub tracks: BTreeSet<TrackID>,
     pub connections: BTreeSet<TrackConnectionID>,

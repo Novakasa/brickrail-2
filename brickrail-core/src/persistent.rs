@@ -12,6 +12,7 @@ use crate::primitives::{LogicalBlockID, TrainID};
 /// Where each train stands and how each switch is set. A cache: a record
 /// that no longer fits the layout is ignored when control begins.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub struct PersistentState {
     /// The position block of each train on the track.
     pub trains: BTreeMap<TrainID, LogicalBlockID>,

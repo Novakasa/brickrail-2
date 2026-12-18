@@ -23,6 +23,7 @@ use crate::virtual_driver::{SpeedProfile, VirtualDriver};
 /// Something that reaches the session from outside. Every input carries the
 /// current time beside it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Input {
     /// Edit the layout. In control mode only within what the simulation can
     /// take.
@@ -50,6 +51,7 @@ pub enum Input {
 
 /// One step of what every holder of the mirrors has to follow, in order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Update {
     /// Layout changes, for layout mirrors.
     Changes(Vec<LayoutChange>),
@@ -68,6 +70,7 @@ pub enum Update {
 
 /// What the sender of an accepted input is answered with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Reply {
     Done,
     /// A layout command was applied.
@@ -76,6 +79,7 @@ pub enum Reply {
 
 /// Why an input was not carried out. Nothing it asked for has happened.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub enum Rejection {
     /// The layout command does not resolve.
     Layout(editing::Rejection),
@@ -92,6 +96,7 @@ pub enum Rejection {
 
 /// What one input produced.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Outcome {
     /// For every client, in order. Time that passed before the input was
     /// handled may have produced updates even where the input is rejected.
@@ -113,6 +118,7 @@ pub struct Outcome {
 /// The layout, whether it has unsaved changes and, in control mode, the
 /// control state: what a client that connects starts from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Snapshot {
     pub layout: Layout,
     /// Whether the layout differs from what was last saved.

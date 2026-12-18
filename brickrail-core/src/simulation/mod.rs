@@ -41,6 +41,7 @@ pub struct Output {
 /// A request to the simulation, valid in control mode and answered with a
 /// response.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ControlCommand {
     /// Set the position block of a placed, standing train: the user has
     /// moved it by hand.
@@ -112,6 +113,7 @@ pub enum CommandError {
 
 /// A marker hit the simulation cannot account for: a safety fault.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub enum MarkerHitError {
     UnknownTrain(TrainID),
     /// A train with an empty queue must not move.

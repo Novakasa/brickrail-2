@@ -5,6 +5,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Hash, PartialEq, PartialOrd, Ord, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct CellID {
     pub x: i32,
     pub y: i32,
@@ -34,6 +35,7 @@ impl CellID {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Cardinal {
     N,
     S,
@@ -172,6 +174,7 @@ impl Orientation {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TrackDirection {
     First,
     Last,
@@ -188,6 +191,7 @@ impl TrackDirection {
 
 /// Identifies a track segment by its grid cell and orientation.
 #[derive(Clone, Copy, Hash, PartialEq, PartialOrd, Ord, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct TrackID {
     pub cell: CellID,
     pub orientation: Orientation,
@@ -296,6 +300,7 @@ impl<'de> Deserialize<'de> for TrackID {
 /// A track with a travel direction. The direction indicates which cardinal end
 /// the travel is heading toward (First = first cardinal of orientation, Last = second).
 #[derive(Clone, Copy, Hash, PartialEq, PartialOrd, Ord, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DirectedTrackID {
     pub track: TrackID,
     pub direction: TrackDirection,
@@ -331,6 +336,7 @@ impl DirectedTrackID {
 /// Where a branch of a switch leads from the shared slot: what the branch is
 /// named by. See "Switches" in `docs/design/layout.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Turn {
     Straight,
     Left,
@@ -341,6 +347,7 @@ pub enum Turn {
 /// Both directed tracks point toward each other across the shared edge.
 /// Normalized: track_a < track_b to avoid duplicate connections.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrackConnectionID {
     pub track_a: DirectedTrackID,
     pub track_b: DirectedTrackID,
@@ -414,6 +421,7 @@ impl TrackConnectionID {
 #[derive(
     Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum MarkerColor {
     #[default]
     None,
@@ -429,6 +437,7 @@ pub enum MarkerColor {
 /// Identifies a block by the endpoint tracks of its section. Normalized: track_a <= track_b.
 /// Serializes as a string, `<track_a>..<track_b>`, so it can key a map.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct BlockID {
     pub track_a: TrackID,
     pub track_b: TrackID,
@@ -485,6 +494,7 @@ impl<'de> Deserialize<'de> for BlockID {
 /// directed toward that end. Serializes as a string, `<track>><cardinal>`,
 /// so it can key a map.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "string"))]
 pub struct SwitchID(pub DirectedTrackID);
 
 impl fmt::Display for SwitchID {
@@ -529,6 +539,7 @@ impl<'de> Deserialize<'de> for SwitchID {
 
 /// Travel direction through a block relative to its stored section direction.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum BlockDirection {
     /// Traveling in the same direction as the block's `Vec<DirectedTrackID>`.
     Aligned,
@@ -547,6 +558,7 @@ impl BlockDirection {
 
 /// A block with a travel direction: a train's home.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DirectedBlockID {
     pub block: BlockID,
     pub direction: BlockDirection,
@@ -565,6 +577,7 @@ impl DirectedBlockID {
 
 /// A block with travel direction and facing resolved. Used as input to pathfinding.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LogicalBlockID {
     pub block: BlockID,
     pub direction: BlockDirection,
@@ -584,6 +597,7 @@ impl LogicalBlockID {
 
 /// Discrete speed level for trains.
 #[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TrainSpeed {
     Slow,
     Cruise,
@@ -594,6 +608,7 @@ pub enum TrainSpeed {
 #[derive(
     Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Facing {
     #[default]
     Forward,
@@ -640,18 +655,21 @@ impl LogicalTrackID {
 #[derive(
     Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrainID(pub u32);
 
 /// Numeric identifier of a destination defined in the layout.
 #[derive(
     Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DestinationID(pub u32);
 
 /// Numeric identifier of a strategy defined in the layout.
 #[derive(
     Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrategyID(pub u32);
 
 #[cfg(test)]

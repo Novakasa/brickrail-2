@@ -26,6 +26,7 @@ const ARC_TANGENT: f32 = core::f32::consts::SQRT_2 / 4.0;
 /// A slot: the middle of the side a cell shares with a neighbour. Normalized
 /// to the north or east side of its cell, so one slot has one identity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SlotID {
     pub cell: CellID,
     pub side: Cardinal,
@@ -189,6 +190,7 @@ pub fn stroke(start: &GestureEnd, crossed: &[SlotID], end: &GestureEnd) -> Strok
 
 /// A slot whose crossing takes a drawing gesture on.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrokeExit {
     pub at: Point,
     /// The direction the pointer crosses the slot's side in, out of its cell.
@@ -204,6 +206,7 @@ pub struct StrokeExit {
 /// What a drawing gesture can do next from the cell the pointer is in, for a
 /// renderer to hint at.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrokeGuides {
     /// The ways on: all of the cell's slots but the one entered by.
     pub exits: Vec<StrokeExit>,
@@ -258,6 +261,7 @@ pub fn track_centre(track: TrackID) -> Vec2 {
 /// tangent to both lines, and a line on to `to`. A radius of zero is a
 /// straight line through the corner.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ConnectionShape {
     pub from: Point,
     pub corner: Point,
@@ -289,6 +293,7 @@ pub fn connection_shape(conn: TrackConnectionID) -> Option<ConnectionShape> {
 
 /// A track as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrackView {
     pub id: TrackID,
     pub centre: Point,
@@ -298,6 +303,7 @@ pub struct TrackView {
 
 /// A connection as a renderer draws it; a portal has no shape.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ConnectionView {
     pub id: TrackConnectionID,
     pub shape: Option<ConnectionShape>,
@@ -313,6 +319,7 @@ pub(crate) const DEAD_END_LENGTH: f32 = 0.25;
 /// the track's centre at `from` along the chord toward `slot`, to a buffer
 /// stop at `to`.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DeadEnd {
     pub track: TrackID,
     pub slot: SlotID,
@@ -324,6 +331,7 @@ pub struct DeadEnd {
 /// rail from the track's centre along the chord to where the portal's part
 /// lies.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PortalView {
     pub id: TrackConnectionID,
     pub rails: [[Point; 2]; 2],
@@ -331,6 +339,7 @@ pub struct PortalView {
 
 /// One of the eight ways a chord of a track can point, north as +y.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Compass {
     N,
     NE,
@@ -363,6 +372,7 @@ impl Compass {
 /// The two headings of a block as the user sees them: the way a train
 /// points that stands there with each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Headings {
     pub aligned: Compass,
     pub against: Compass,
@@ -370,6 +380,7 @@ pub struct Headings {
 
 /// A block as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct BlockView {
     pub id: BlockID,
     pub name: String,
@@ -397,6 +408,7 @@ pub struct BlockView {
 
 /// A marker as a renderer draws it, at its track's centre.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MarkerView {
     pub track: TrackID,
     pub at: Point,
@@ -427,6 +439,7 @@ const ARC_STEPS: usize = 8;
 
 /// A placed train as a renderer draws it, standing in its home block.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrainView {
     pub id: TrainID,
     pub name: String,
@@ -509,6 +522,7 @@ pub(crate) fn cut(line: &[Vec2], length: f32) -> Vec<Vec2> {
 
 /// The layout as a renderer draws it.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LayoutView {
     pub tracks: Vec<TrackView>,
     pub connections: Vec<ConnectionView>,

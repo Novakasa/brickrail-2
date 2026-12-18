@@ -17,6 +17,7 @@ use crate::primitives::{BlockDirection, BlockID, Facing, TrainID};
 /// a marker, which says the way round the train arrives, and not over a
 /// block, which leaves that open.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Stands {
     pub line: Vec<Point>,
     pub sensor: bool,
@@ -27,6 +28,7 @@ pub struct Stands {
 /// `in` are the ways the train's front points at the two, unit vectors,
 /// where they are known.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Link {
     pub train: TrainID,
     pub from: Point,

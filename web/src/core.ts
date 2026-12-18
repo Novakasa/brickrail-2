@@ -1,0 +1,886 @@
+// Derived from the core by `npm run types`. Not to be edited.
+
+/**
+ * Every action there is.
+ */
+export type Action = "ModeEdit" | "ModeControl" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd";
+
+/**
+ * A block in control mode.
+ */
+export type BlockControl = { id: BlockID, 
+/**
+ * The train holding the block's tracks: one that stands in it, is on
+ * its way to it or has yet to leave it wholly.
+ */
+held_by: TrainID | null, };
+
+/**
+ * Layout data for a block.
+ */
+export type BlockData = { 
+/**
+ * Read leniently: a block once could go without a name, stored as
+ * `null`. See [`crate::stored`].
+ */
+name: string, section: Array<DirectedTrackID>, 
+/**
+ * Config for travel aligned with the section direction.
+ */
+aligned: DirectedBlockConfig, 
+/**
+ * Config for travel against the section direction.
+ */
+against: DirectedBlockConfig, 
+/**
+ * The headings the block is passthrough-only for: a train with one of
+ * them never waits in the block, and enters it only with its way out
+ * already committed. A heading is named by the direction a train with
+ * it would travel facing forward.
+ */
+passthrough_only: Array<BlockDirection>, 
+/**
+ * No train reverses in the block.
+ */
+non_reversible: boolean, };
+
+/**
+ * Travel direction through a block relative to its stored section direction.
+ */
+export type BlockDirection = "Aligned" | "Against";
+
+/**
+ * Identifies a block by the endpoint tracks of its section. Normalized: track_a <= track_b.
+ * Serializes as a string, `<track_a>..<track_b>`, so it can key a map.
+ */
+export type BlockID = string;
+
+/**
+ * A block as a renderer draws it.
+ */
+export type BlockView = { id: BlockID, name: string, 
+/**
+ * The tracks of the section, in its stored order.
+ */
+tracks: Array<TrackID>, 
+/**
+ * The rail of the section, from its first track's centre to its last's:
+ * the shapes of the connections between consecutive tracks. A portal
+ * leaves a gap.
+ */
+rail: Array<ConnectionShape>, 
+/**
+ * The centreline of the block's panel, beside the middle of its rail
+ * the way its section runs: where the trains that have to do with the
+ * block show. A train whose sensor stops at one end of the block has
+ * its home and its goal at that end of the panel.
+ */
+panel: Array<[number, number]> | null, 
+/**
+ * Where the symbol of a train in the block lies: the middle of the
+ * panel's centreline, the way the panel runs. A train whose sensor
+ * stops at the first track of the section has its sensor at the start
+ * of the line, one whose sensor stops at the last at its end.
+ */
+symbol: Array<[number, number]> | null, 
+/**
+ * The way a train points that stands in the block with each heading:
+ * along the chord of the track its sensor stops on, out of the block.
+ * `None` for a block without a section, which no valid layout has.
+ */
+headings: Headings | null, };
+
+export type Cardinal = "N" | "S" | "E" | "W";
+
+export type CellID = { x: number, y: number, l: number, };
+
+/**
+ * One of the eight ways a chord of a track can point, north as +y.
+ */
+export type Compass = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+
+/**
+ * The rail of a continuous connection, from one track's centre to the
+ * other's: a line from `from` toward `corner`, a circular arc of `radius`
+ * tangent to both lines, and a line on to `to`. A radius of zero is a
+ * straight line through the corner.
+ */
+export type ConnectionShape = { from: [number, number], corner: [number, number], to: [number, number], radius: number, };
+
+/**
+ * A connection as a renderer draws it; a portal has no shape.
+ */
+export type ConnectionView = { id: TrackConnectionID, shape: ConnectionShape | null, 
+/**
+ * Whether a train can pass: every switch the connection is a branch of
+ * is set to it. Always so for a connection that is no switch's branch.
+ */
+set: boolean, };
+
+/**
+ * A request to the simulation, valid in control mode and answered with a
+ * response.
+ */
+export type ControlCommand = { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "DismissNotice": { notice: Notice, } } | { "SetDestination": { train: TrainID, destination: Destination, } } | { "ClearDestination": { train: TrainID, } } | { "SetSwitch": { switch: SwitchID, position: TrackConnectionID, } } | { "StartStrategy": { train: TrainID, } } | { "PauseStrategy": { train: TrainID, } } | "StartStrategies" | "PauseStrategies" | "StopTrains";
+
+/**
+ * Control state as a renderer draws it.
+ */
+export type ControlView = { trains: Array<TrainControl>, switches: Array<SwitchControl>, blocks: Array<BlockControl>, notices: Array<Notice>, };
+
+/**
+ * An end of a track with no connection, as a renderer draws it: rail from
+ * the track's centre at `from` along the chord toward `slot`, to a buffer
+ * stop at `to`.
+ */
+export type DeadEnd = { track: TrackID, slot: SlotID, from: [number, number], to: [number, number], };
+
+/**
+ * A target a train wants to reach: any one of a set of blocks, each with a
+ * heading or without. A block without a heading is reached any way round;
+ * one with a heading by the train standing there with that heading, facing
+ * forward.
+ */
+export type Destination = { name: string, 
+/**
+ * Each block with its heading, the direction a train standing there
+ * would travel facing forward, or with `None` for any way round.
+ */
+blocks: { [key in BlockID]: BlockDirection | null }, };
+
+/**
+ * Numeric identifier of a destination defined in the layout.
+ */
+export type DestinationID = number;
+
+/**
+ * Per-travel-direction configuration for a block.
+ */
+export type DirectedBlockConfig = { passthrough_speed: TrainSpeed | null, };
+
+/**
+ * A block with a travel direction: a train's home.
+ */
+export type DirectedBlockID = { block: BlockID, direction: BlockDirection, };
+
+/**
+ * A track with a travel direction. The direction indicates which cardinal end
+ * the travel is heading toward (First = first cardinal of orientation, Last = second).
+ */
+export type DirectedTrackID = { track: TrackID, direction: TrackDirection, };
+
+/**
+ * Why a command was rejected. A command is rejected only when its own intent
+ * cannot be met, never because of what depends on it.
+ */
+export type EditRejection = unknown;
+
+/**
+ * What the editor answers a command with: the changes it applied, for every
+ * mirror to apply in order, and the state of the history.
+ */
+export type EditResponse = { changes: Array<LayoutChange>, 
+/**
+ * The subjects the changes created, for a selection to move to.
+ */
+created: Array<Subject>, can_undo: boolean, can_redo: boolean, dirty: boolean, };
+
+/**
+ * Something for the UI to carry out: the interaction changes nothing but
+ * itself.
+ */
+export type Effect = { "Layout": { command: LayoutCommand, then: Then | null, } } | { "Control": ControlCommand } | { "Relocate": { train: TrainID, block: LogicalBlockID, } } | { "Mode": { control: boolean, } } | { "Store": Store };
+
+/**
+ * Whether a train's sensor is on the leading or trailing side relative to travel direction.
+ */
+export type Facing = "Forward" | "Backward";
+
+/**
+ * Something the canvas shows that stands for one subject: its kind, with
+ * what names the subject.
+ */
+export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "SlotGrip": [CellID, Cardinal] };
+
+/**
+ * The kinds of canvas handle.
+ */
+export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "Marker" | "Symbol" | "HomeRing" | "TrackGrip" | "SlotGrip";
+
+/**
+ * A handle with its shape.
+ */
+export type HandleShape = { handle: Handle, shape: Shape, };
+
+/**
+ * The two headings of a block as the user sees them: the way a train
+ * points that stands there with each.
+ */
+export type Headings = { aligned: Compass, against: Compass, };
+
+export type Highlight = { subject: Subject, role: Role, };
+
+/**
+ * What the host says of the editor's history, which a mirror lacks.
+ */
+export type History = { can_undo: boolean, can_redo: boolean, 
+/**
+ * Whether the layout differs from its saved copy.
+ */
+dirty: boolean, };
+
+/**
+ * Something that reaches the session from outside. Every input carries the
+ * current time beside it.
+ */
+export type Input = { "Layout": LayoutCommand } | { "Control": ControlCommand } | "BeginControl" | "EndControl" | { "Relocate": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "Advance";
+
+/**
+ * Something that reaches the interaction from outside. The pointer comes
+ * as gestures the UI has recognised: it tells a tap from a drag.
+ */
+export type InteractionInput = { "Hover": Pointer | null } | { "Tap": Pointer } | { "DragBegin": Pointer } | { "DragMove": Pointer } | "DragEnd" | "Cancel" | "Back" | { "Run": Action } | { "PointAtAction": Action | null } | { "PointAt": Array<Subject> } | { "Preview": LayoutCommand | null } | { "Select": Selection | null } | { "Ask": Pick } | "EndRequest" | { "Applied": { created: Array<Subject>, then: Then, } } | "Changed" | "Reset";
+
+/**
+ * Everything the user authors: the model of the physical track, tracks,
+ * connections, switches, markers and blocks, and the trains, destinations
+ * and strategies that run on it.
+ *
+ * All collections are ordered so that every derived structure and every
+ * iteration over the layout is deterministic.
+ */
+export type Layout = unknown;
+
+/**
+ * A primitive change to one entry of one collection. A change carries both
+ * the previous and the next value, so each has an inverse that is itself a
+ * change. Layout changes are the only way the layout changes.
+ */
+export type LayoutChange = unknown;
+
+/**
+ * A user's intent to change the layout, as large as one gesture. The editor
+ * resolves it into layout changes or rejects it. While control runs, the
+ * host accepts it only when the simulation can take its changes.
+ */
+export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
+
+/**
+ * The layout as a renderer draws it.
+ */
+export type LayoutView = { tracks: Array<TrackView>, connections: Array<ConnectionView>, dead_ends: Array<DeadEnd>, portals: Array<PortalView>, blocks: Array<BlockView>, markers: Array<MarkerView>, 
+/**
+ * The placed trains.
+ */
+trains: Array<TrainView>, 
+/**
+ * Every canvas handle with its shape, in handle order from the bottom:
+ * what is drawn of each and what a pointer picks it by.
+ */
+handles: Array<HandleShape>, };
+
+/**
+ * What a train does in the block a committed leg ends in, by the driver's
+ * speed rule ([`target_speed`]) and the leg queued after that one.
+ */
+export type LegEnd = { "Passes": TrainSpeed } | "Turns" | "Stops";
+
+/**
+ * The symbol a train will have at the end of one of its committed legs.
+ */
+export type LegPanel = { 
+/**
+ * The symbol's line, as [`TrainControl::in_panel`], for the way round
+ * the train comes to be in the block.
+ */
+line: Array<[number, number]>, 
+/**
+ * The way the train faces there: its sensor will be past the marker
+ * at that end the way the train travels.
+ */
+facing: Facing, 
+/**
+ * What the train does in the block once it is there.
+ */
+then: LegEnd, };
+
+/**
+ * From where a moved train sets out to where the pointer has it, or to
+ * where it comes to stand on the candidate under the pointer. `out` and
+ * `in` are the ways the train's front points at the two, unit vectors,
+ * where they are known.
+ */
+export type Link = { train: TrainID, from: [number, number], out: [number, number] | null, to: [number, number], in: [number, number] | null, stands: Stands | null, };
+
+/**
+ * A block with travel direction and facing resolved. Used as input to pathfinding.
+ */
+export type LogicalBlockID = { block: BlockID, direction: BlockDirection, facing: Facing, };
+
+/**
+ * Color of a physical marker tile. Used by the train's color sensor for
+ * detection and validation. `None` acts as a wildcard (any color matches).
+ */
+export type MarkerColor = "None" | "Red" | "Yellow" | "Green" | "Blue" | "Cyan" | "White" | "Black";
+
+/**
+ * Layout data for a marker. A marker is identified by the track it sits on.
+ */
+export type MarkerData = { color: MarkerColor, };
+
+/**
+ * Driver → simulation: the train passed the next marker of its front leg.
+ * The sole driver-to-simulation signal.
+ */
+export type MarkerHit = unknown;
+
+/**
+ * A marker hit the simulation cannot account for: a safety fault.
+ */
+export type MarkerHitError = unknown;
+
+/**
+ * A marker as a renderer draws it, at its track's centre.
+ */
+export type MarkerView = { track: TrackID, at: [number, number], color: MarkerColor, };
+
+/**
+ * Something that happened which the user should know about. It says what it
+ * is about and leaves the wording to the UI, and it stands until the user
+ * dismisses it or what it is about is gone.
+ */
+export type Notice = { "Displaced": { train: TrainID, block: LogicalBlockID, } } | { "Unreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
+
+/**
+ * An action as a context offers it.
+ */
+export type Offer = { action: Action, 
+/**
+ * Whether a control for it shows as pressed.
+ */
+pressed: boolean, 
+/**
+ * Why it is offered disabled, or `None`.
+ */
+reason: Reason | null, 
+/**
+ * How many subjects it takes away, where the selection is a set of
+ * tracks: it may cover several kinds, each taken away on its own.
+ */
+count: number | null, };
+
+/**
+ * What one input produced.
+ */
+export type Outcome = { 
+/**
+ * For every client, in order. Time that passed before the input was
+ * handled may have produced updates even where the input is rejected.
+ */
+updates: Array<Update>, 
+/**
+ * For the sender of the input.
+ */
+reply: { Ok : Reply } | { Err : Rejection }, 
+/**
+ * The next time at which something happens without an input: a virtual
+ * train passes a marker or a deadline of the simulation falls. The host
+ * calls back with `Advance` then, or sooner.
+ */
+wake_at: Time | null, 
+/**
+ * Whether persistent state differs from what it was before the input:
+ * the host's cue to write it.
+ */
+persistent_changed: boolean, 
+/**
+ * Marker hits from virtual drivers that the simulation could not
+ * account for. Always a defect in the core.
+ */
+faults: Array<MarkerHitError>, };
+
+/**
+ * Feedback of a gesture or a request that stands for no subject.
+ */
+export type Overlay = { 
+/**
+ * The ways on from where a stroke is.
+ */
+guides?: StrokeGuides | null, 
+/**
+ * The box of a box selection.
+ */
+box?: [[number, number], [number, number]] | null, link?: Link | null, };
+
+/**
+ * One piece of a shape, on one layer.
+ */
+export type Part = { "Band": { layer: number, line: Array<[number, number]>, half_width: number, } } | { "Disc": { layer: number, centre: [number, number], radius: number, } };
+
+/**
+ * Where each train stands and how each switch is set. A cache: a record
+ * that no longer fits the layout is ignored when control begins.
+ */
+export type PersistentState = unknown;
+
+/**
+ * A request for a handle: what is asked, which says what a chosen handle
+ * gives.
+ */
+export type Pick = { "Relocate": { train: TrainID, } } | { "Put": { train: TrainID, } } | { "Send": { train: TrainID, } } | { "Home": { train: TrainID, } } | { "Portal": { from: DirectedTrackID, } } | "NewDestination" | { "DestinationBlock": { destination: DestinationID, } } | { "StrategyStop": { strategy: StrategyID, } };
+
+/**
+ * A request for a place: how many cells east and north of where it is the
+ * pointer carries what is moved.
+ */
+export type Place = { "MoveTracks": { tracks: Array<TrackID>, whole: boolean, } };
+
+/**
+ * Where the pointer is, in layout coordinates, and how far off a handle it
+ * still reaches it.
+ */
+export type Pointer = { point: [number, number], tolerance: number, layer: number, };
+
+/**
+ * What a strategy does. Either policy names the layout destinations it
+ * assigns and dwells between them.
+ */
+export type Policy = { "Schedule": { destinations: Array<DestinationID>, dwell: { secs: number, nanos: number }, } } | { "Random": { destinations: Array<DestinationID>, dwell: { secs: number, nanos: number }, seed: number, } };
+
+/**
+ * A portal as a renderer draws it: at each of the two track ends it joins,
+ * rail from the track's centre along the chord to where the portal's part
+ * lies.
+ */
+export type PortalView = { id: TrackConnectionID, rails: [[[number, number], [number, number]], [[number, number], [number, number]]], };
+
+/**
+ * Why an action that applies cannot be had just now.
+ */
+export type Reason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": Refusal };
+
+/**
+ * Why a layout command is not to be had as things stand.
+ */
+export type Refusal = { "Rejected": EditRejection } | "ControlRuns";
+
+/**
+ * Why an input was not carried out. Nothing it asked for has happened.
+ */
+export type Rejection = unknown;
+
+/**
+ * A subject one relation away from another, with what it is to that one.
+ */
+export type Related = { relation: Relation, subject: Subject, };
+
+/**
+ * What a related subject is to the subject it is related to. Every relation
+ * has an inverse, which the first subject is to the related one.
+ */
+export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy" | "Names" | "NamedBy" | "Stop" | "StopOf";
+
+/**
+ * What the sender of an accepted input is answered with.
+ */
+export type Reply = "Done" | { "Edit": EditResponse };
+
+/**
+ * An action asking for one more choice on the canvas.
+ */
+export type Request = { "Pick": Pick } | { "Place": Place };
+
+/**
+ * The role a subject is drawn in: every handle of it shows the role.
+ * Engaged is what the gesture under way works with, and added what the
+ * preview of an edit adds to the layout.
+ */
+export type Role = "selected" | "hovered" | "candidate" | "engaged" | "added";
+
+/**
+ * What the user has chosen to inspect or act on.
+ */
+export type Selection = { "Subject": Subject } | { "Tracks": Array<TrackID> };
+
+/**
+ * What a selection means in the layout.
+ */
+export type SelectionContext = { 
+/**
+ * The subjects the selection covers: a selected subject itself, or for
+ * a set of tracks those tracks, the markers and switches on them, and
+ * every block whose whole section lies in the set. Nothing the layout
+ * does not have.
+ */
+covered: Array<Subject>, 
+/**
+ * The section a selected set of tracks forms, if it is one chain of
+ * connected tracks.
+ */
+section: Array<DirectedTrackID> | null, 
+/**
+ * The subjects one relation away from a covered one, each with what it
+ * is to the covered subject, grouped by that.
+ */
+related: Array<Related>, };
+
+/**
+ * The area a handle takes on the canvas, in layout coordinates: what is
+ * drawn of it and what a pointer picks it by.
+ */
+export type Shape = { parts: Array<Part>, };
+
+/**
+ * What the UI shows of the interaction, derived from its state.
+ */
+export type Shown = { 
+/**
+ * The selection, or `None` once the layout has nothing of what it
+ * names.
+ */
+selection: Selection | null, context: SelectionContext | null, 
+/**
+ * Every subject to mark on the canvas, with the role to mark it in.
+ */
+highlights: Array<Highlight>, 
+/**
+ * What the preview of an edit removes, to mark where it was.
+ */
+removed: Array<HandleShape>, overlay: Overlay, 
+/**
+ * The grips that show: the handles a drag lays track from.
+ */
+grips: Array<HandleShape>, 
+/**
+ * The request that stands.
+ */
+request: Request | null, 
+/**
+ * Why the edit pointed at cannot be previewed.
+ */
+refusal: Refusal | null, };
+
+/**
+ * Control state: the positions and leg queues of the placed trains, the
+ * lock table, the switch positions, where each train is going, how its
+ * strategy runs and the notices that stand. Which
+ * trains exist, and which strategy each is assigned, is the layout's
+ * business.
+ */
+export type SimulationState = unknown;
+
+/**
+ * A slot: the middle of the side a cell shares with a neighbour. Normalized
+ * to the north or east side of its cell, so one slot has one identity.
+ */
+export type SlotID = { cell: CellID, side: Cardinal, };
+
+/**
+ * The layout, whether it has unsaved changes and, in control mode, the
+ * control state: what a client that connects starts from.
+ */
+export type Snapshot = { layout: Layout, 
+/**
+ * Whether the layout differs from what was last saved.
+ */
+dirty: boolean, state: SimulationState | null, 
+/**
+ * Persistent state: in edit mode, where the trains stand and how the
+ * switches are set.
+ */
+persistent: PersistentState, };
+
+/**
+ * A train's symbol as it would lie in the panel of the block it is dragged
+ * to: a line from the sensor toward the train's rear. The sensor shows over
+ * a marker, which says the way round the train arrives, and not over a
+ * block, which leaves that open.
+ */
+export type Stands = { line: Array<[number, number]>, sensor: boolean, };
+
+export type StateEvent = unknown;
+
+/**
+ * What the host's layout store is asked for.
+ */
+export type Store = "Save" | "Revert";
+
+/**
+ * A strategy as the user defines it. How it runs is simulation state.
+ */
+export type Strategy = { name: string, policy: Policy, };
+
+/**
+ * Numeric identifier of a strategy defined in the layout.
+ */
+export type StrategyID = number;
+
+/**
+ * Whether the strategy a train follows assigns destinations.
+ */
+export type StrategyStatus = "Paused" | "Running" | "Failed";
+
+/**
+ * A slot whose crossing takes a drawing gesture on.
+ */
+export type StrokeExit = { at: [number, number], 
+/**
+ * The direction the pointer crosses the slot's side in, out of its cell.
+ */
+toward: [number, number], 
+/**
+ * How near the pointer is to crossing, and so to laying the track from
+ * the slot it entered by to this one: how far across the cell toward
+ * this side it is, from nothing on the side opposite to one on the side
+ * itself. Always nothing in the cell a gesture starts in, which gets no
+ * track.
+ */
+progress: number, };
+
+/**
+ * What a drawing gesture can do next from the cell the pointer is in, for a
+ * renderer to hint at.
+ */
+export type StrokeGuides = { 
+/**
+ * The ways on: all of the cell's slots but the one entered by.
+ */
+exits: Array<StrokeExit>, };
+
+/**
+ * Something of the layout the user can select and act on, named by its
+ * layout ID.
+ */
+export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Cell": CellID };
+
+/**
+ * The kinds of subject.
+ */
+export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd" | "Marker" | "Train" | "Destination" | "Strategy" | "Cell";
+
+/**
+ * A switch in control mode: its branches and the one it is set to.
+ */
+export type SwitchControl = { id: SwitchID, branches: Array<TrackConnectionID>, position: TrackConnectionID, 
+/**
+ * Where the branch it is set to leads.
+ */
+turn: Turn, 
+/**
+ * The train holding the switch's track, which keeps it as it is set.
+ */
+held_by: TrainID | null, };
+
+/**
+ * Identifies a switch by the track end its branches leave from: the track
+ * directed toward that end. Serializes as a string, `<track>><cardinal>`,
+ * so it can key a map.
+ */
+export type SwitchID = string;
+
+/**
+ * What is selected once a layout command is applied.
+ */
+export type Then = { "Select": Selection } | { "Created": SubjectKind } | { "Moved": { whole: boolean, } };
+
+/**
+ * An instant in milliseconds since an epoch the host chooses. The core only
+ * ever compares instants and adds durations to them.
+ */
+export type Time = number;
+
+/**
+ * Identifies a physical connection between two tracks at a shared cell edge.
+ * Both directed tracks point toward each other across the shared edge.
+ * Normalized: track_a < track_b to avoid duplicate connections.
+ */
+export type TrackConnectionID = { track_a: DirectedTrackID, track_b: DirectedTrackID, };
+
+export type TrackDirection = "First" | "Last";
+
+/**
+ * Identifies a track segment by its grid cell and orientation.
+ */
+export type TrackID = string;
+
+/**
+ * A track as a renderer draws it.
+ */
+export type TrackView = { id: TrackID, centre: [number, number], 
+/**
+ * The two ends of the chord.
+ */
+ends: [[number, number], [number, number]], };
+
+/**
+ * A placed train in control mode. Rails are lines along the track, one or
+ * several where a portal leaves a gap.
+ */
+export type TrainControl = { id: TrainID, name: string, 
+/**
+ * The block the train last fully entered.
+ */
+position: LogicalBlockID, 
+/**
+ * Whether the train is executing a leg.
+ */
+driving: boolean, 
+/**
+ * The block the leg a driving train is on ends in, the way round the
+ * train comes to be there.
+ */
+leg_to: LogicalBlockID | null, 
+/**
+ * The speed a driving train's driver aims for, along
+ * [`TrainControl::heading`]: its [`target_speed`] as the train's legs
+ * and progress give it, not a measurement.
+ */
+speed: TrainSpeed | null, 
+/**
+ * Every connection between two tracks the train holds, however the
+ * switches are set.
+ */
+held: Array<TrackConnectionID>, 
+/**
+ * The stretch of rail the train is in, as its connections in the order
+ * the train passes them: the whole section of its block
+ * while it stands, and while it drives the rail up to the marker whose
+ * hit comes next, from the marker before that one on the rail of its
+ * leg: the marker its sensor passed last. A train that turns around
+ * awaits that marker again: its stretch reaches from it to the next
+ * marker of the block on the side the train's body is on, or to the
+ * block's end. It is what the train's legs and its progress say,
+ * however the switches are set.
+ */
+stretch: Array<TrackConnectionID>, 
+/**
+ * The marker the train's sensor passed last: the one it stopped past
+ * while it stands.
+ */
+passed: [number, number] | null, 
+/**
+ * The train's sensor as it is marked: a little past that marker the
+ * way the train travels. A standing train's is there; a driving
+ * train's is somewhere between that marker and the one it awaits.
+ */
+sensor: [number, number] | null, 
+/**
+ * The marker whose hit a driving train awaits next.
+ */
+awaited: [number, number] | null, 
+/**
+ * Which way round a driving train travels: forward with its sensor
+ * leading, backward with it trailing. One that turns around travels
+ * the way it will face once it has.
+ */
+travels: Facing | null, 
+/**
+ * The way a driving train goes: the rail of its committed legs from
+ * the last marker it passed, and before that the leg it is on as far
+ * back as the train still holds every track. One line for each connection,
+ * from track centre to track centre, in travel order. Rail the legs
+ * pass twice, as out and back round a reversal loop, is in it twice,
+ * once each way. A portal has no line.
+ */
+route: Array<Array<[number, number]>>, 
+/**
+ * How many of the route's lines lie behind the stretch the train is
+ * in.
+ */
+route_behind: number, 
+/**
+ * How many of the route's lines lie before the end of that stretch:
+ * those behind it and its own. A train that turns around has the
+ * stretch in its route the way it leaves by.
+ */
+route_awaited: number, 
+/**
+ * The blocks the train's plan leads to, if it has one, each with the
+ * heading it is to be reached with or `None` for any way round.
+ */
+destination: { [key in BlockID]: BlockDirection | null } | null, 
+/**
+ * The destination of the layout that plan serves, where it serves one:
+ * a train sent somewhere directly has none.
+ */
+destination_source: DestinationID | null, 
+/**
+ * The train's places in the panels of those blocks: in each the end
+ * its sensor is to stop at, or both ends where either will do. Trains
+ * heading for the same place of a block have the same point.
+ */
+goals: Array<[number, number]>, 
+/**
+ * The train's symbol in the panel of the block it is in: a line along
+ * the middle of the panel, from the train's sensor toward its rear. The
+ * sensor is toward the end of the block it stopped at, or would have.
+ * Empty where the block has no panel.
+ */
+in_panel: Array<[number, number]>, 
+/**
+ * The symbols a driving train will have along its committed legs, one
+ * in the panel of each block a leg ends in, in the order the train
+ * comes to them. None for a standing train, for a block with no panel
+ * or for the block the train is in, and one for a block the legs end
+ * in more than once: the first. The train is pointed at by each as by
+ * its own.
+ */
+leg_panels: Array<LegPanel>, 
+/**
+ * Whether the train follows a strategy: its own or the layout's default.
+ */
+has_strategy: boolean, 
+/**
+ * Whether that strategy runs, is paused or has failed.
+ */
+strategy_status: StrategyStatus, 
+/**
+ * Until when the train dwells before its strategy sends it on.
+ */
+dwells_until: Time | null, };
+
+/**
+ * A train's definition in the layout: its name, the strategy assigned to
+ * it, if any, and its home block, if any. A train is placed exactly while
+ * it has a home block. Where it stands and what it drives are simulation
+ * state.
+ */
+export type TrainData = { name: string, strategy: StrategyID | null, 
+/**
+ * The block the train stands in, and the travel direction it has
+ * there, when nothing else is known about where it is; it stands there
+ * facing forward. No two trains have their home in the same block.
+ */
+home: DirectedBlockID | null, };
+
+/**
+ * Numeric train identifier. Human-readable name is stored in `TrainData`.
+ */
+export type TrainID = number;
+
+/**
+ * Discrete speed level for trains.
+ */
+export type TrainSpeed = "Slow" | "Cruise" | "Fast";
+
+/**
+ * A placed train as a renderer draws it, standing in its home block.
+ */
+export type TrainView = { id: TrainID, name: string, home: DirectedBlockID, 
+/**
+ * The centreline of the body along the rail, from its leading end to
+ * its trailing end. The sensor is at the leading end, just past the
+ * home block's canonical enter marker.
+ */
+body: Array<[number, number]>, };
+
+/**
+ * Where a branch of a switch leads from the shared slot: what the branch is
+ * named by. See "Switches" in `docs/design/layout.md`.
+ */
+export type Turn = "Straight" | "Left" | "Right";
+
+/**
+ * One step of what every holder of the mirrors has to follow, in order.
+ */
+export type Update = { "Changes": Array<LayoutChange> } | { "Events": Array<StateEvent> } | { "ControlBegan": SimulationState } | "ControlEnded" | { "Recorded": PersistentState };

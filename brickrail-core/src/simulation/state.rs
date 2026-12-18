@@ -92,6 +92,7 @@ pub struct Plan {
 
 /// Whether the strategy a train follows assigns destinations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum StrategyStatus {
     /// The user paused it, or never started it.
     #[default]
@@ -121,6 +122,7 @@ pub struct StrategyState {
 /// is about and leaves the wording to the UI, and it stands until the user
 /// dismisses it or what it is about is gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Notice {
     /// When control began the train had no recorded position and a recorded
     /// train stood in its home block, so it was put in `block`, the home of
@@ -157,6 +159,7 @@ impl Notice {
 /// trains exist, and which strategy each is assigned, is the layout's
 /// business.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub struct SimulationState {
     pub trains: BTreeMap<TrainID, TrainState>,
     /// The lock table: which train holds which track.

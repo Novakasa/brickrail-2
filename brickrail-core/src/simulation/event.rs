@@ -9,6 +9,7 @@ use crate::primitives::{LogicalBlockID, SwitchID, TrackConnectionID, TrackID, Tr
 use crate::route::RouteLeg;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub enum StateEvent {
     /// Set a train's position block; requires an empty leg queue.
     PlaceTrain {

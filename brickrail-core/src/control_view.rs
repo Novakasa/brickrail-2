@@ -24,6 +24,7 @@ use crate::time::Time;
 
 /// The symbol a train will have at the end of one of its committed legs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LegPanel {
     /// The symbol's line, as [`TrainControl::in_panel`], for the way round
     /// the train comes to be in the block.
@@ -38,6 +39,7 @@ pub struct LegPanel {
 /// What a train does in the block a committed leg ends in, by the driver's
 /// speed rule ([`target_speed`]) and the leg queued after that one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum LegEnd {
     /// It drives on through at this speed, the leg's baked-in speed from
     /// its last marker: another leg with the same facing follows.
@@ -52,6 +54,7 @@ pub enum LegEnd {
 /// A placed train in control mode. Rails are lines along the track, one or
 /// several where a portal leaves a gap.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct TrainControl {
     pub id: TrainID,
     pub name: String,
@@ -138,6 +141,7 @@ pub struct TrainControl {
 
 /// A switch in control mode: its branches and the one it is set to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SwitchControl {
     pub id: SwitchID,
     pub branches: Vec<TrackConnectionID>,
@@ -150,6 +154,7 @@ pub struct SwitchControl {
 
 /// A block in control mode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct BlockControl {
     pub id: BlockID,
     /// The train holding the block's tracks: one that stands in it, is on
@@ -159,6 +164,7 @@ pub struct BlockControl {
 
 /// Control state as a renderer draws it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ControlView {
     pub trains: Vec<TrainControl>,
     pub switches: Vec<SwitchControl>,

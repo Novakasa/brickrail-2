@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "wasm": "cargo build -p brickrail-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/wasm ../target/wasm32-unknown-unknown/release/brickrail_wasm.wasm",
+    "types": "cargo test -q -p brickrail-core --features ts --test typescript",
+    "wasm": "npm run types && cargo build -p brickrail-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/wasm ../target/wasm32-unknown-unknown/release/brickrail_wasm.wasm",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && npm run check && vite build",
     "check": "tsc && node scripts/check-text.mjs"

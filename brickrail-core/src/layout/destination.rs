@@ -13,6 +13,7 @@ use crate::primitives::{BlockDirection, BlockID, DirectedBlockID, Facing, Logica
 /// one with a heading by the train standing there with that heading, facing
 /// forward.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Destination {
     pub name: String,
     /// Each block with its heading, the direction a train standing there

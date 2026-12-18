@@ -6,12 +6,14 @@ use crate::primitives::{BlockDirection, DirectedTrackID, Facing, LogicalTrackID,
 
 /// Per-travel-direction configuration for a block.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DirectedBlockConfig {
     pub passthrough_speed: Option<TrainSpeed>,
 }
 
 /// Layout data for a block.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct BlockData {
     /// Read leniently: a block once could go without a name, stored as
     /// `null`. See [`crate::stored`].

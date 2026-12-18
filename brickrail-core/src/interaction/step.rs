@@ -12,6 +12,7 @@ use crate::simulation::ControlCommand;
 
 /// What the host's layout store is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Store {
     Save,
     Revert,
@@ -20,6 +21,7 @@ pub enum Store {
 /// Something for the UI to carry out: the interaction changes nothing but
 /// itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Effect {
     /// Send a layout command. Once it is applied the UI hands back what it
     /// created together with `then`, if there is one.
@@ -42,6 +44,7 @@ pub enum Effect {
 
 /// What is selected once a layout command is applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Then {
     Select(Selection),
     /// The first subject of a kind the command created.

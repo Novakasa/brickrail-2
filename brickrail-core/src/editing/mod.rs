@@ -16,6 +16,7 @@ use crate::layout::{Layout, LayoutChange};
 /// What the editor answers a command with: the changes it applied, for every
 /// mirror to apply in order, and the state of the history.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct EditResponse {
     pub changes: Vec<LayoutChange>,
     /// The subjects the changes created, for a selection to move to.

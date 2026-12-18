@@ -14,6 +14,7 @@ use crate::primitives::{
 /// resolves it into layout changes or rejects it. While control runs, the
 /// host accepts it only when the simulation can take its changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum LayoutCommand {
     /// Add a run of tracks, each connected to the one before it. Tracks the
     /// layout already has are kept; only the missing tracks and connections
@@ -101,6 +102,11 @@ pub enum LayoutCommand {
 /// Why a command was rejected. A command is rejected only when its own intent
 /// cannot be met, never because of what depends on it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(type = "unknown", rename = "EditRejection")
+)]
 pub enum Rejection {
     UnknownTrack(TrackID),
     UnknownConnection(TrackConnectionID),

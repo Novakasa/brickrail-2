@@ -88,6 +88,8 @@ const pointer = (event: PointerEvent | WheelEvent, at: Point): Pointer => {
   return {
     point: viewport.toLayout(at),
     tolerance: (touch ? REACH.touch : REACH.mouse) / viewport.scale,
+    // The canvas shows the one layer.
+    layer: 0,
   };
 };
 
