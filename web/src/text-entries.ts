@@ -239,6 +239,17 @@ export const entries = {
 
   // The inspector and what every panel shares.
 
+  "panel.inventory": {
+    where: "Toolbar, at its start: tooltip of the button that shows and shuts the inventory",
+    placeholder: true,
+    text: "Inventory",
+  },
+  "panel.inspector": {
+    where: "Toolbar, at its end: tooltip of the button that shows and shuts the inspector",
+    placeholder: true,
+    text: "Inspector",
+  },
+
   "request.cancel": {
     where:
       "Inspector: button that ends a pick or place request, beside its prompt at the field that started it, else under the prompt",

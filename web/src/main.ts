@@ -79,7 +79,8 @@ function render() {
 session.onChange = ui.onChange = render;
 onThemeChange(render);
 if (new URLSearchParams(location.search).has("theme")) showThemeKnobs();
-window.addEventListener("resize", render);
+// The canvas also changes size where a side panel opens or shuts.
+new ResizeObserver(render).observe(canvas);
 
 // How far off a handle a press still reaches it, on the screen: a finger
 // covers more than a mouse pointer points at.

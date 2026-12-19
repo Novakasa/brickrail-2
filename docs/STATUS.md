@@ -143,4 +143,3 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-17 | Every pointer move hands the core an input and reads back all the interaction shows as JSON; what that costs on a large layout is unmeasured | Web UI |
 | 2026-12-17 | The core holds how far a candidate's rim reaches and the canvas draws the rim that wide; whether a number that is also a look belongs there is open | Editor geometry queries |
 | 2026-12-18 | Rejections, layout changes, state events and the stored states reach the UI declared as unknown; whether to derive their full types is open | wasm wrapper |
-| 2026-12-18 | The inventory and the inspector are columns of fixed width beside the canvas; neither can be collapsed, and in a narrow window they leave the canvas little room | Web UI |

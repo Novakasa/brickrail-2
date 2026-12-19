@@ -6,10 +6,11 @@
     <title>brickrail</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; background: var(--ground); color: var(--strong); }
-      /* The frame: the toolbar across the top, and under it the inventory, the canvas and the inspector side by side. What floats lies over the canvas, in its cell. */
-      body { display: grid; grid-template: "bar bar bar" auto "inventory canvas inspector" minmax(0, 1fr) "status status status" auto / 220px minmax(0, 1fr) 260px; }
+      /* The frame: the toolbar across the top, and under it the inventory, the canvas and the inspector side by side. A panel that is shut leaves its column to the canvas. What floats lies over the canvas, in its cell. */
+      body { display: grid; grid-template: "bar bar bar" auto "inventory canvas inspector" minmax(0, 1fr) "status status status" auto / auto minmax(0, 1fr) auto; }
       #panels { display: contents; }
       #toolbar { grid-area: bar; position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--edge); }
+      #toolbar > .end { margin-left: auto; }
       #toolbar .group { position: relative; display: flex; gap: 4px; align-items: center; }
       button { padding: 5px 10px; font: inherit; color: var(--strong); background: var(--surface); border: 1px solid var(--edge); border-radius: 5px; cursor: pointer; }
       button:hover:not(:disabled) { background: var(--wash); }
@@ -47,8 +48,14 @@
       #events button { padding: 3px; color: inherit; background: none; border-color: transparent; }
       #events button:hover { background: var(--wash); }
       aside { overflow: auto; padding: 12px; background: var(--surface); box-sizing: border-box; }
-      #inventory { grid-area: inventory; border-right: 1px solid var(--edge); }
-      #inspector { grid-area: inspector; border-left: 1px solid var(--edge); }
+      #inventory { grid-area: inventory; width: 220px; border-right: 1px solid var(--edge); }
+      #inspector { grid-area: inspector; width: 260px; border-left: 1px solid var(--edge); }
+      /* On a narrow screen a panel lies over the canvas, at its own side, and takes no room from it. The width is the one NARROW of panels.tsx asks for. */
+      @media (max-width: 720px) {
+        aside { grid-area: canvas !important; z-index: 1; max-width: calc(100% - 32px); }
+        #inventory { justify-self: start; }
+        #inspector { justify-self: end; }
+      }
       aside h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
       aside h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
       aside section:first-child h3 { margin-top: 0; }

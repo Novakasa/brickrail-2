@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { ChevronDown, ChevronRight, PanelLeft, PanelRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offered, promptOf, refusalText, type Offered } from "./actions";
@@ -535,14 +535,19 @@ const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy"];
  * each row a panel handle with its marks, and holds the actions that create
  * one.
  */
-function Inventory({ session, interaction, offers }: Props & { offers: Offered[] }) {
+function Inventory({
+  session,
+  interaction,
+  offers,
+  hidden,
+}: Props & { offers: Offered[]; hidden: boolean }) {
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
   // Blocks are few enough to start unfolded too; the rest of what the
   // track is made of is many, and starts folded.
   const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
   return (
-    <aside id="inventory">
+    <aside id="inventory" hidden={hidden}>
       {INVENTORY.map((kind) => {
         const { plural, listed, create } = descriptions[kind];
         if (!listed) return null;
@@ -690,7 +695,12 @@ function Relations({
  * subjects as panel handles. The prompt of a request shows where the request
  * was started: at the field whose pick it is, else in place of the actions.
  */
-function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }) {
+function Inspector({
+  session,
+  interaction,
+  shown,
+  hidden,
+}: Props & { shown: Offered[]; hidden: boolean }) {
   const selection = interaction.selection();
   const context = interaction.context();
   const request = interaction.shown().request;
@@ -698,7 +708,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }
     // The panel keeps its place with nothing selected, so that the canvas
     // keeps its size. A pick request asked for then still says what it asks.
     return (
-      <aside id="inspector">
+      <aside id="inspector" hidden={hidden}>
         {request === null ? (
           <p>{t("inspector.empty")}</p>
         ) : (
@@ -729,7 +739,7 @@ function Inspector({ session, interaction, shown }: Props & { shown: Offered[] }
     <ActionButton key={offer.action} offer={offer} interaction={interaction} />
   );
   return (
-    <aside id="inspector">
+    <aside id="inspector" hidden={hidden}>
       <h2>
         {title}
         {"Subject" in selection && <Marks subject={selection.Subject} session={session} />}
@@ -1014,13 +1024,59 @@ function StatusBar({ session, interaction, offers }: Props & { offers: Offered[]
   );
 }
 
+/**
+ * A screen too narrow for a panel beside the canvas: a panel then lies over
+ * the canvas. The width is the one the style sheet of index.html asks for.
+ */
+const NARROW = matchMedia("(max-width: 720px)");
+
+type Side = "inventory" | "inspector";
+
+/** The toolbar button that shows and shuts a side panel. */
+function PanelToggle({
+  side,
+  open,
+  toggle,
+}: {
+  side: Side;
+  open: boolean;
+  toggle: (side: Side) => void;
+}) {
+  const label = t(`panel.${side}`);
+  const Icon = side === "inventory" ? PanelLeft : PanelRight;
+  return (
+    <button
+      className={side === "inventory" ? "icon" : "icon end"}
+      {...says(label)}
+      aria-label={label}
+      aria-pressed={open}
+      onClick={() => toggle(side)}
+    >
+      <Icon size={ICON} aria-hidden />
+    </button>
+  );
+}
+
 function Panels({ session, interaction }: Props) {
   const offers = offered(interaction);
+  // The side panels start shut where they would cover the canvas. There,
+  // one that opens shuts the other: the screen has no room for both.
+  const [open, setOpen] = useState<Record<Side, boolean>>(() => ({
+    inventory: !NARROW.matches,
+    inspector: !NARROW.matches,
+  }));
+  const toggle = (side: Side) =>
+    setOpen((was) =>
+      NARROW.matches
+        ? { inventory: false, inspector: false, [side]: !was[side] }
+        : { ...was, [side]: !was[side] },
+    );
   // The actions that create a subject the inventory lists sit there.
   const inInventory = new Set(MADE_HERE.map((kind) => descriptions[kind].create));
   return (
     <>
       <div id="toolbar">
+        <PanelToggle side="inventory" open={open.inventory} toggle={toggle} />
         {BAR_GROUPS.map((group) => {
           const shown = offers.filter(({ bar, otherMode }) => bar === group && !otherMode);
           // A group of the other mode's actions alone leaves no gap behind.
@@ -1040,12 +1096,19 @@ function Panels({ session, interaction }: Props) {
             </div>
           );
         })}
+        <PanelToggle side="inspector" open={open.inspector} toggle={toggle} />
       </div>
       <Events session={session} interaction={interaction} />
-      <Inventory session={session} interaction={interaction} offers={offers} />
+      <Inventory
+        session={session}
+        interaction={interaction}
+        offers={offers}
+        hidden={!open.inventory}
+      />
       <Inspector
         session={session}
         interaction={interaction}
+        hidden={!open.inspector}
         shown={offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action))}
       />
       <StatusBar session={session} interaction={interaction} offers={offers} />
