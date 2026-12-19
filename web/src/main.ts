@@ -39,48 +39,54 @@ function render() {
   scheduled = true;
   requestAnimationFrame((now) => {
     scheduled = false;
-    const control = session.controlView();
-    const shown = ui.shown();
-    const moves = !stillOnly.matches && animated(control);
-    timed("draw", () =>
-      draw(
-        canvas,
-        viewport,
-        ui.view(),
-        shown.highlights,
-        shown.removed,
-        shown.overlay,
-        shown.grips,
-        control,
-        session.placed(),
-        moves ? now : null,
-      ),
-    );
-    // What moves with time is drawn again each frame, for as long as it does.
-    if (moves) render();
-    const panelsNow = JSON.stringify([
-      session.version,
-      session.name,
-      session.dirty,
-      shown.selection,
-      shown.request,
-      shown.refusal,
-      shown.hint,
-      session.canUndo,
-      session.canRedo,
-      session.rejection,
-    ]);
-    if (panelsNow !== panelsShow) {
-      panelsShow = panelsNow;
-      panelsChanged();
-    }
+    frame(now);
   });
+}
+/** Draws the frame of a time and tells the panels what changed. */
+function frame(now: number) {
+  const control = session.controlView();
+  const shown = ui.shown();
+  const moves = !stillOnly.matches && animated(control);
+  timed("draw", () =>
+    draw(
+      canvas,
+      viewport,
+      ui.view(),
+      shown.highlights,
+      shown.removed,
+      shown.overlay,
+      shown.grips,
+      control,
+      session.placed(),
+      moves ? now : null,
+    ),
+  );
+  // What moves with time is drawn again each frame, for as long as it does.
+  if (moves) render();
+  const panelsNow = JSON.stringify([
+    session.version,
+    session.name,
+    session.dirty,
+    shown.selection,
+    shown.request,
+    shown.refusal,
+    shown.hint,
+    session.canUndo,
+    session.canRedo,
+    session.rejection,
+  ]);
+  if (panelsNow !== panelsShow) {
+    panelsShow = panelsNow;
+    panelsChanged();
+  }
 }
 session.onChange = ui.onChange = render;
 onThemeChange(render);
 if (new URLSearchParams(location.search).has("theme")) showThemeKnobs();
-// The canvas also changes size where a side panel opens or shuts.
-new ResizeObserver(render).observe(canvas);
+// The canvas also changes size where a side panel opens or shuts. It is
+// drawn again at once, before the browser paints: a frame later, the old
+// picture would show for one frame stretched to the new size.
+new ResizeObserver(() => frame(performance.now())).observe(canvas);
 
 // How far off a handle a press still reaches it, on the screen: a finger
 // covers more than a mouse pointer points at.
