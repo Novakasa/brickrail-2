@@ -1,0 +1,8 @@
+[project]
+name = "appdata-spike"
+version = "0.0.0"
+description = "Throwaway: does Pybricks AppData carry the train hub protocol?"
+requires-python = ">=3.12"
+dependencies = [
+    "pybricksdev>=2.3.0",
+]

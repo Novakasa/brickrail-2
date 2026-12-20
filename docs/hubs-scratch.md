@@ -20,9 +20,13 @@ Roughly agreed in conversation:
 - A switch settle time is left out for now. Legs are committed early, at
   Approaching, and a settle time can be added later.
 
+The AppData spike is done (below): AppData carries the protocol on a City
+hub.
+
 Open, in the order it blocks other work:
 
-1. The AppData spike (below).
+1. What the spike turned up: no reconnect to a running program, and 120 ms
+   per host write.
 2. The device boundary between session and devices.
 3. Everything in the hubs system that the spike shapes.
 4. Broadcast to layout hubs, which waits for a latency measurement.
@@ -63,9 +67,9 @@ NAKs add nothing. What BLE leaves open:
 - A firmware comment says the City and Technic hub chip (cc2640) can drop
   the response to a host command while it is busy sending events, so a write
   can be applied without the host knowing.
-- Reconnects: the hub program appears to keep running through a disconnect
-  (not confirmed from source), and the old message IDs give no way to
-  resync.
+- Reconnects: the hub program keeps running through a disconnect, and the
+  old message IDs give no way to resync. The spike found that the host
+  cannot reconnect while it runs.
 
 The old protocol covers the first two by stop-and-wait and not the third.
 
@@ -87,10 +91,14 @@ What the host does with a status:
 - `boot`: a change means the program restarted and its queue is gone. That
   raises a notice; legs are never silently resent.
 
-A lost leg is resent, a duplicate is ignored by its `seq`, a lost status is
-made up by the next one, and after a reconnect the first status catches the
-simulation up. An unexpected marker is a sticky field of the status, not a
-one-off event. Counters are small and compared modulo wrap.
+A lost leg is resent, a duplicate is ignored by its `seq`, and a lost status
+is made up by the next one. An unexpected marker is a sticky field of the
+status, not a one-off event. Counters are small and compared modulo wrap.
+
+The sketch also had the first status after a reconnect catch the simulation
+up. The spike rules that out on firmware 4.1.3: a hub does not advertise
+while its program runs, so the host gets back in only after the program has
+ended. What a train does when its connection drops is open.
 
 ## AppData
 
@@ -100,9 +108,10 @@ Checked against the firmware source at the wire level:
   buffer the program declared, at that offset. Nothing queues; later writes
   overwrite. The program reads the buffer when it chooses.
 - Hub to host: the program's write arrives as one notification
-  `[2][bytes]`, an AppData event. The firmware holds one outgoing message,
-  and a newer one replaces one not yet sent. That is why a status must be
-  absolute counters.
+  `[2][bytes]`, an AppData event. The firmware holds one outgoing message.
+  In a plain loop `write_bytes` blocks until it is sent; in async code a
+  newer write replaces one not yet sent. A status of absolute counters is
+  right in both.
 
 Mapped onto the protocol:
 
@@ -125,34 +134,60 @@ is harmless, no byte stream to lose sync on, and `print` output and
 tracebacks stay on stdout. It also drops framing, reassembly, timeouts and
 stdin polling on both sides.
 
-Costs and unknowns:
+Costs:
 
-- One leg per round trip, tens of milliseconds. More slots would fix it.
+- One leg per round trip, and a round trip is 120 ms (below). More slots
+  would fix it.
 - Needs firmware with profile 1.4.0 or later.
-- The Python class has moved, `pybricks.tools` to `pybricks.messaging` on
-  master, and its signature on the hubs' firmware is unchecked.
-- Sizes: the buffer is as large as the program declares; one write is
-  limited by the hub's reported max write size minus 3 bytes; one event by
-  the hub's event size minus 1 byte. The numbers per hub type are unknown.
-- Whether a single write is atomic against a program read is believed, not
-  confirmed. The `seq`-last rule can guard every message if it is not.
-- Whether the program can only poll, with no callback or new-data flag, is
-  likely, not confirmed.
 
 ## The AppData spike
 
-A throwaway program outside the workspace, run against one train hub. It
-answers:
+Run on 2026-12-20 against one City hub, firmware 4.1.3, profile 1.7.0, from
+Linux (BlueZ, bleak). The programs are in `spikes/appdata/`.
 
-1. Does AppData work on the firmware the hubs run?
-2. What is its Python API there?
-3. What capabilities does each hub type report (max write size, event
-   size)?
-4. Is a single write atomic? Hammer the buffer with a self-checking pattern
-   and have the hub count mismatches.
+What it set out to answer:
 
-If it holds, a second step drives one train end to end: transport, codec,
-the new hub program.
+- AppData works; it is enabled in the City hub build.
+- The Python API is `pybricks.messaging.AppData(modes)` with `modes` a list
+  of `(mode, size)`. The buffer is the sizes added up, each mode at the
+  offset of those before it. `get_bytes(mode)` copies a mode's bytes,
+  `get_bytes(mode, index)` returns one byte as an int, `write_bytes(data)`
+  sends an event. `pybricks.tools.AppData` is still there as an alias.
+  Creating the object sends `[0][mode numbers]` to the host.
+- The City hub reports a max write size of 155, so 152 bytes per AppData
+  write. An event carries 19 bytes at most; a larger `write_bytes` raises
+  `ValueError`. The program limit is 16232 bytes, bytecode format v6. Other
+  hub types are not measured.
+- A single write is atomic against a program read: 0 torn in 17580 reads
+  over 124 writes of a 152-byte pattern. As a control, the same pattern in
+  two writes tore 8971 of 17908 reads.
+- The program can only poll. The type has no callback and no new-data flag.
+
+What else it showed:
+
+- A host write takes 120 ms until it is acknowledged, and a write to its
+  echoed status takes the same 120 ms (median; 119 to 121 over 100). The
+  characteristic takes acknowledged writes only. Where the 120 ms comes from
+  and whether the host can lower it is not looked into.
+- Hub to host is fast: 200 blocking `write_bytes` took 12.6 ms each, and all
+  arrived in order.
+- In async code two tasks wrote 200 statuses in 68 ms and the host got 8,
+  each task's in order. A third task kept running at 0.5 ms per pass.
+- A write at an offset past the first 152 bytes works. A write reaching
+  outside the buffer is refused with an ATT error (0x13).
+- `write_bytes` raises while no host is connected, and creating `AppData`
+  fails then too. A program that is to outlive its connection catches both.
+- A program outlives its connection, and the hub does not advertise while
+  it runs: a program that ended itself 20 s in was seen again at 20.0 s,
+  one that ended at 8 s at 8.0 s. The firmware source agrees; advertising
+  belongs to the idle state between programs.
+- A program can restore reachability itself: one that sent a status every
+  100 ms and ended on the first failed write was advertising again 0.1 s
+  after a clean disconnect, in two runs. An unclean loss is not tested.
+- With no program running, the hub sends event 3 (telemetry) several times
+  a second.
+
+Not done: the second step, one train end to end.
 
 ## Layout hubs and broadcast
 
