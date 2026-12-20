@@ -340,11 +340,11 @@ impl Interaction {
         Ok(json(&self.inner.offers(&given)))
     }
 
-    /// Where the slot grips lie in the box two corners span, for a
+    /// Where the slots that have a handle lie in the box two corners span, for a
     /// renderer to show each: for one after the other its `x` and `y`,
     /// and `x` and `y` of the direction it lies along, across its cell side.
-    #[wasm_bindgen(js_name = slotGrips)]
-    pub fn slot_grips(
+    #[wasm_bindgen(js_name = slotHandles)]
+    pub fn slot_handles(
         &self,
         layout: &LayoutMirror,
         state: &StateMirror,
@@ -357,7 +357,7 @@ impl Interaction {
         let world = world_of(layout, state, control);
         let grips = self
             .inner
-            .slot_grips(&world, corner(low), corner(high), layer);
+            .slot_handles(&world, corner(low), corner(high), layer);
         grips.into_iter().flatten().collect()
     }
 
@@ -377,6 +377,13 @@ impl Interaction {
     pub fn revision(&self) -> u32 {
         self.inner.revision()
     }
+}
+
+/// The radius of a slot's shape, for a renderer to draw by it what shows as
+/// large as a slot's handle and has no shape of its own.
+#[wasm_bindgen(js_name = slotRadius)]
+pub fn slot_radius() -> f32 {
+    brickrail_core::interaction::SLOT_RADIUS
 }
 
 /// How far the rim of a candidate reaches beyond its shape, for a renderer
@@ -526,10 +533,10 @@ mod tests {
             value(&self.ui.view(&self.mirror, &self.state, self.control))
         }
 
-        fn slot_grips(&self, low: [f32; 2], high: [f32; 2]) -> Vec<f32> {
+        fn slot_handles(&self, low: [f32; 2], high: [f32; 2]) -> Vec<f32> {
             let (layout, state) = (&self.mirror, &self.state);
             self.ui
-                .slot_grips(layout, state, self.control, &low, &high, 0)
+                .slot_handles(layout, state, self.control, &low, &high, 0)
         }
     }
 
@@ -537,17 +544,17 @@ mod tests {
         json!({ "point": [x, y], "tolerance": 0.02 })
     }
 
-    /// A drag from a slot's grip becomes one command: the interaction
+    /// A drag from a slot becomes one command: the interaction
     /// previews it, the session applies it, and the mirror follows by the
     /// session's changes.
     #[test]
     fn a_drawn_run_reaches_the_mirror_through_the_session() {
         let mut client = Client::new();
-        assert_eq!(client.slot_grips([-0.6, -0.6], [0.6, 0.6]).len(), 16);
+        assert_eq!(client.slot_handles([-0.6, -0.6], [0.6, 0.6]).len(), 16);
         client.input(json!({ "Hover": pointer(0.5, 0.0) }));
-        let grips = client.shown()["grips"].clone();
+        let grips = client.shown()["handles"].clone();
         let slot = json!({ "cell": { "x": 0, "y": 0, "l": 0 }, "side": "E" });
-        assert_eq!(grips[0]["handle"]["SlotGrip"], slot);
+        assert_eq!(grips[0]["handle"]["Slot"], slot);
 
         client.input(json!({ "DragBegin": pointer(0.5, 0.0) }));
         client.input(json!({ "DragMove": pointer(2.6, 0.0) }));

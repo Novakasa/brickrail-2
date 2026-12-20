@@ -121,7 +121,7 @@ export const entries = {
     text: "Selecting tracks",
   },
   "hint.grip": {
-    where: "Status bar, while the pointer is on the grip of a selected track or of a slot no track touches",
+    where: "Status bar, while the pointer is on what a drag lays track from: the grip of a selected track, or a slot no track touches",
     placeholder: true,
     text: "Drag to lay track",
   },
@@ -578,14 +578,14 @@ export const entries = {
     where: "Not shown yet",
     text: "dead ends",
   },
-  "kind.cell": {
-    where: "Not shown yet",
-    text: "cell",
+  "kind.slot": {
+    where: "What a selected slot of the grid is called, before its id",
+    text: "slot",
     placeholder: true,
   },
-  "kind.cells": {
+  "kind.slots": {
     where: "Not shown yet",
-    text: "cells",
+    text: "slots",
     placeholder: true,
   },
 

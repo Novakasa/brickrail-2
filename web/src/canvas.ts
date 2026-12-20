@@ -1,10 +1,10 @@
-import { candidateRim } from "./wasm/brickrail_wasm";
+import { candidateRim, slotRadius } from "./wasm/brickrail_wasm";
 import { subjectOf, type Highlight, type Overlay, type Role } from "./interaction";
 import { signal, tone, trainTone } from "./theme";
 import type {
   ConnectionShape,
   ControlView,
-  Grip,
+  OrientedHandle,
   HandleShape,
   LayoutView,
   Point,
@@ -931,28 +931,22 @@ function drawRemoved(
   ctx.lineJoin = "miter";
 }
 
-/** The radius of the dot a slot grip shows as while not pointed at, in cells. */
+/** The radius of the dot a slot shows as while it carries no role, in cells. */
 const SLOT_DOT_RADIUS = 0.028;
 /**
  * The radius a slot's diamond is drawn by while a stroke is under way, in
  * cells: that of a slot the stroke can cross while the pointer is far from
  * crossing it, and of every slot it has nothing to do with.
  */
-const SLOT_GRIP_RADIUS = 0.0325;
+const SLOT_REST_RADIUS = 0.0325;
 /**
- * How far a grip's diamond reaches along the line the grip lies on and
+ * How far the diamond of a handle track is laid from reaches along the line the handle lies on and
  * across it, as shares of the radius of its shape.
  */
-const GRIP_LONG = 1.4;
-const GRIP_SHORT = 0.65;
-/**
- * The radius the diamond of a slot a stroke is about to cross is drawn by,
- * in cells: that of a grip's shape, so that it shows as large as a slot
- * grip pointed at.
- */
-const EXIT_RADIUS = 0.1;
-/** The least scale, in pixels a cell, at which slot grips show. */
-const SLOT_GRIP_SCALE = 24;
+const DIAMOND_LONG = 1.4;
+const DIAMOND_SHORT = 0.65;
+/** The least scale, in pixels a cell, at which slots show. */
+const SLOT_SCALE = 24;
 
 export function draw(
   canvas: HTMLCanvasElement,
@@ -961,8 +955,8 @@ export function draw(
   highlights: Highlight[],
   removed: HandleShape[],
   overlay: Overlay,
-  grips: Grip[],
-  slotGrips: (low: Point, high: Point) => Float32Array,
+  raised: OrientedHandle[],
+  slotHandles: (low: Point, high: Point) => Float32Array,
   control: ControlView | null,
   placed: TrainControl[],
   now: number | null,
@@ -1170,11 +1164,11 @@ export function draw(
     ctx.setLineDash([]);
   }
 
-  // A grip is a diamond drawn out along the line the grip lies on: a
-  // track's along the track, which tells the grips of two tracks that cross
+  // A handle track is laid from is a diamond drawn out along the line it lies on: a
+  // track's grip along the track, which tells the grips of two tracks that cross
   // apart, and a slot's across its cell side.
   const diamond = (path: CanvasPath, x: number, y: number, dx: number, dy: number, r: number) => {
-    const [long, short] = [r * GRIP_LONG, r * GRIP_SHORT];
+    const [long, short] = [r * DIAMOND_LONG, r * DIAMOND_SHORT];
     path.moveTo(x + dx * long, y + dy * long);
     path.lineTo(x - dy * short, y + dx * short);
     path.lineTo(x - dx * long, y - dy * long);
@@ -1182,20 +1176,20 @@ export function draw(
     path.closePath();
   };
 
-  // The slot grips, each a small dot in a neutral: only the one pointed at
-  // shows as a grip. While a stroke is under way each is a small diamond
+  // The slots that have a handle, each a small dot in a neutral: only one
+  // that carries a role shows as large as it is. While a stroke is under way each is a small diamond
   // instead, the shape the stroke's guides show the slots it has to do with
   // in. Zoomed far out they are too many and too small to show.
-  if (viewport.scale >= SLOT_GRIP_SCALE) {
-    const grips = slotGrips([left, bottom], [right, top]);
+  if (viewport.scale >= SLOT_SCALE) {
+    const slots = slotHandles([left, bottom], [right, top]);
     const dot = Math.max(SLOT_DOT_RADIUS, 1.25 * pixel);
-    const small = Math.max(SLOT_GRIP_RADIUS, 1.5 * pixel);
+    const small = Math.max(SLOT_REST_RADIUS, 1.5 * pixel);
     ctx.fillStyle = tone("faint");
     ctx.beginPath();
-    for (let i = 0; i < grips.length; i += 4) {
-      const [x, y] = [grips[i], grips[i + 1]];
+    for (let i = 0; i < slots.length; i += 4) {
+      const [x, y] = [slots[i], slots[i + 1]];
       if (overlay.guides) {
-        diamond(ctx, x, y, grips[i + 2], grips[i + 3], small);
+        diamond(ctx, x, y, slots[i + 2], slots[i + 3], small);
       } else {
         ctx.moveTo(x + dot, y);
         ctx.arc(x, y, dot, 0, 2 * Math.PI);
@@ -1204,12 +1198,12 @@ export function draw(
     ctx.fill();
   }
 
-  // The grips that show as grips, the selection's and the slot grip pointed
-  // at: each in the colour of what may be picked, and as large as its
-  // shape.
+  // The handles that carry a role and are not among the view's, the grip
+  // of the selected track and the slots selected and pointed at: each in
+  // the colour of what may be picked, and as large as its shape.
   ctx.fillStyle = signal("candidate");
   ctx.beginPath();
-  for (const { shape, along: [dx, dy] } of grips) {
+  for (const { shape, along: [dx, dy] } of raised) {
     for (const part of shape.parts) {
       if (!("Disc" in part)) continue;
       const { centre: [x, y], radius } = part.Disc;
@@ -1265,19 +1259,20 @@ export function draw(
   }
 
   // Where the gesture in progress is and what it can do next, each slot the
-  // half of a grip's diamond that points the way the gesture goes across it,
+  // half of a slot's diamond that points the way the gesture goes across it,
   // in the colour of what may be picked. The slot it crossed last points
-  // into the cell the pointer is in, as large as a slot grip pointed at.
+  // into the cell the pointer is in, as large as a slot pointed at.
   // Each slot whose crossing takes it on points out of that cell, as small
   // as the slots the gesture has nothing to do with, and grows to that same
   // size as the pointer comes toward crossing there: over the half of the
   // cell nearer to it, slowly at first and fastest as it crosses.
   if (overlay.guides) {
     const { entered, exits } = overlay.guides;
-    const rest = Math.max(SLOT_GRIP_RADIUS, 1.5 * pixel);
-    const full = Math.max(EXIT_RADIUS, rest);
+    const rest = Math.max(SLOT_REST_RADIUS, 1.5 * pixel);
+    // As large as a slot pointed at: the radius of a slot's shape.
+    const full = Math.max(slotRadius(), rest);
     const half = ([x, y]: Point, [dx, dy]: Point, r: number) => {
-      const [long, short] = [r * GRIP_LONG, r * GRIP_SHORT];
+      const [long, short] = [r * DIAMOND_LONG, r * DIAMOND_SHORT];
       ctx.moveTo(x - dy * short, y + dx * short);
       ctx.lineTo(x + dx * long, y + dy * long);
       ctx.lineTo(x + dy * short, y - dx * short);

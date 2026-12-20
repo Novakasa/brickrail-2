@@ -21,12 +21,11 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{
-    DEAD_END_LENGTH, GestureEnd, Point, SlotID, connection_shape, cut, rail_along, rail_line,
-    track_centre,
+    DEAD_END_LENGTH, Point, SlotID, connection_shape, cut, rail_along, rail_line, track_centre,
 };
 use crate::layout::switch::SwitchPositions;
 use crate::layout::{Layout, LayoutChange};
-use crate::primitives::{BlockDirection, BlockID, CellID, DirectedTrackID, Facing, LogicalBlockID};
+use crate::primitives::{BlockDirection, BlockID, DirectedTrackID, Facing, LogicalBlockID};
 use crate::primitives::{DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID};
 
 /// Something of the layout the user can select and act on, named by its
@@ -45,10 +44,9 @@ pub enum Subject {
     Train(TrainID),
     Destination(DestinationID),
     Strategy(StrategyID),
-    /// A cell of the grid, whether or not track lies in it: what a slot's
-    /// grip stands for. The grid has every cell, so the layout always has
-    /// it. Nothing selects or marks one.
-    Cell(CellID),
+    /// A slot no track touches: where track is laid from. The grid has no
+    /// end, so there is no end of these.
+    Slot(SlotID),
 }
 
 /// The kinds of subject.
@@ -64,7 +62,7 @@ pub enum SubjectKind {
     Train,
     Destination,
     Strategy,
-    Cell,
+    Slot,
 }
 
 impl Subject {
@@ -79,7 +77,7 @@ impl Subject {
             Subject::Train(_) => SubjectKind::Train,
             Subject::Destination(_) => SubjectKind::Destination,
             Subject::Strategy(_) => SubjectKind::Strategy,
-            Subject::Cell(_) => SubjectKind::Cell,
+            Subject::Slot(_) => SubjectKind::Slot,
         }
     }
 }
@@ -97,7 +95,7 @@ pub enum HandleKind {
     Symbol,
     HomeRing,
     TrackGrip,
-    SlotGrip,
+    Slot,
 }
 
 /// Something the canvas shows that stands for one subject: its kind, with
@@ -118,9 +116,8 @@ pub enum Handle {
     HomeRing(TrainID),
     /// The grip of a selected track: where track is laid on from it.
     TrackGrip(TrackID),
-    /// The grip of a slot no track touches: where track is laid from that
-    /// slot. It stands for the slot's cell.
-    SlotGrip(SlotID),
+    /// A slot no track touches.
+    Slot(SlotID),
 }
 
 impl Handle {
@@ -135,7 +132,7 @@ impl Handle {
             Handle::Symbol(_) => HandleKind::Symbol,
             Handle::HomeRing(_) => HandleKind::HomeRing,
             Handle::TrackGrip(_) => HandleKind::TrackGrip,
-            Handle::SlotGrip(..) => HandleKind::SlotGrip,
+            Handle::Slot(..) => HandleKind::Slot,
         }
     }
 
@@ -150,46 +147,34 @@ impl Handle {
             Handle::Marker(track) => Subject::Marker(track),
             Handle::Symbol(train) | Handle::HomeRing(train) => Subject::Train(train),
             Handle::TrackGrip(track) => Subject::Track(track),
-            Handle::SlotGrip(slot) => Subject::Cell(slot.cell),
+            Handle::Slot(slot) => Subject::Slot(slot),
         }
     }
 
     /// How laying track starts from the handle, for a kind it starts from:
-    /// an open end and a track's grip go on from their track, and a slot's
-    /// grip from its slot, which the gesture has crossed already.
+    /// an open end and a track's grip go on from their track, and a slot
+    /// from itself.
     pub fn stroke_start(&self) -> Option<StrokeStart> {
-        let on = |track: TrackID| StrokeStart {
-            from: GestureEnd {
-                cell: track.cell,
-                track: Some(track),
-            },
-            crossed: Vec::new(),
-        };
         match *self {
-            Handle::OpenEnd(end) => Some(on(end.track)),
-            Handle::TrackGrip(track) => Some(on(track)),
-            Handle::SlotGrip(slot) => Some(StrokeStart {
-                from: GestureEnd {
-                    cell: slot.cell,
-                    track: None,
-                },
-                crossed: vec![slot],
-            }),
+            Handle::OpenEnd(end) => Some(StrokeStart::Track(end.track)),
+            Handle::TrackGrip(track) => Some(StrokeStart::Track(track)),
+            Handle::Slot(slot) => Some(StrokeStart::Slot(slot)),
             _ => None,
         }
     }
 
-    /// The line a grip lies along, as a direction: a track's grip along the
-    /// track's chord, and a slot's across the cell side the slot is on, the
-    /// way track runs through it. It tells grips apart that share a place,
-    /// as those of two tracks that cross do.
-    pub fn grip_along(&self) -> Option<Vec2> {
+    /// The line the handle lies along, as a direction, for a kind track is
+    /// laid from by it: a track's grip along the track's chord, and a slot
+    /// across the cell side it is on, the way track runs through it. It
+    /// tells handles apart that share a place, as the grips of two tracks
+    /// that cross do.
+    pub fn lies_along(&self) -> Option<Vec2> {
         match *self {
             Handle::TrackGrip(track) => {
                 let (a, b) = track.slot_positions();
                 Some((b - a).normalize())
             }
-            Handle::SlotGrip(slot) => Some(slot.across()),
+            Handle::Slot(slot) => Some(slot.across()),
             _ => None,
         }
     }
@@ -205,17 +190,37 @@ impl Handle {
             Handle::Switch(_) | Handle::OpenEnd(_) => 3,
             Handle::Marker(_) => 4,
             Handle::Symbol(_) | Handle::HomeRing(_) => 5,
-            Handle::TrackGrip(_) | Handle::SlotGrip(..) => 6,
+            Handle::TrackGrip(_) | Handle::Slot(..) => 6,
         }
     }
 }
 
-/// How a drawing gesture starts: where the pointer is taken to have gone
-/// down, and the slots it is taken to have crossed since.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct StrokeStart {
-    pub from: GestureEnd,
-    pub crossed: Vec<SlotID>,
+/// What a drawing gesture starts from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum StrokeStart {
+    /// An existing track, which the gesture goes on from.
+    Track(TrackID),
+    /// A slot, which the gesture has crossed already: its first track lies
+    /// in whichever of the slot's two cells the pointer leaves next.
+    Slot(SlotID),
+}
+
+impl StrokeStart {
+    /// The existing track the gesture starts on, if it starts on one.
+    pub fn track(&self) -> Option<TrackID> {
+        match *self {
+            StrokeStart::Track(track) => Some(track),
+            StrokeStart::Slot(_) => None,
+        }
+    }
+
+    /// The slots the gesture is taken to have crossed as it starts.
+    pub fn crossed(&self) -> Vec<SlotID> {
+        match *self {
+            StrokeStart::Track(_) => Vec::new(),
+            StrokeStart::Slot(slot) => vec![slot],
+        }
+    }
 }
 
 /// Half the width of a track's band: the rail as it is drawn.
@@ -235,6 +240,7 @@ const SWITCH_INSET: f32 = 0.08;
 const SWITCH_REACH: f32 = 0.11;
 const OPEN_END_RADIUS: f32 = 0.12;
 const GRIP_RADIUS: f32 = 0.1;
+pub const SLOT_RADIUS: f32 = 0.1;
 const PORTAL_RADIUS: f32 = 0.14;
 /// Half the width of a block's panel.
 pub const PANEL_HALF_WIDTH: f32 = 0.13;
@@ -347,21 +353,21 @@ pub struct HandleShape {
     pub shape: Shape,
 }
 
-/// A grip as it shows: its handle and shape, and the direction of the line
-/// it lies along, for a renderer to draw it by.
+/// A handle with its shape and the direction of the line it lies along, for
+/// a renderer to draw it by.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Grip {
+pub struct OrientedHandle {
     pub handle: Handle,
     pub shape: Shape,
     pub along: Point,
 }
 
-impl Grip {
-    /// The grip a handle of a grip's kind shows as.
-    pub fn of(HandleShape { handle, shape }: HandleShape) -> Option<Grip> {
-        let along = handle.grip_along()?.into();
-        Some(Grip {
+impl OrientedHandle {
+    /// A handle of a kind that lies along a line, with that line.
+    pub fn of(HandleShape { handle, shape }: HandleShape) -> Option<OrientedHandle> {
+        let along = handle.lies_along()?.into();
+        Some(OrientedHandle {
             handle,
             shape,
             along,
@@ -597,7 +603,8 @@ impl Layout {
     }
 
     /// Whether the layout has what `subject` names. A connection is a
-    /// subject only while it is a portal: no other has a handle.
+    /// subject only while it is a portal, and a slot only while no track
+    /// touches it: no other has a handle.
     pub fn has_subject(&self, subject: Subject) -> bool {
         match subject {
             Subject::Block(block) => self.blocks.contains_key(&block),
@@ -609,7 +616,7 @@ impl Layout {
             Subject::Train(train) => self.trains.contains_key(&train),
             Subject::Destination(id) => self.destinations.contains_key(&id),
             Subject::Strategy(id) => self.strategies.contains_key(&id),
-            Subject::Cell(_) => true,
+            Subject::Slot(slot) => self.slot_is_free(slot),
         }
     }
 
@@ -814,13 +821,13 @@ impl Layout {
         handles
     }
 
-    /// The grip of `slot`, with its shape, if no track touches the slot.
-    /// Every such slot of the grid has one, so they are had one at a time
-    /// and are not among [`Layout::handles`].
-    pub fn slot_grip(&self, slot: SlotID) -> Option<HandleShape> {
+    /// The handle of `slot`, with its shape, if no track touches the slot.
+    /// The grid has no end, so these are had one at a time and are not
+    /// among [`Layout::handles`].
+    pub fn slot_handle(&self, slot: SlotID) -> Option<HandleShape> {
         self.slot_is_free(slot).then(|| HandleShape {
-            handle: Handle::SlotGrip(slot),
-            shape: disc(slot.cell.l, slot.position(), GRIP_RADIUS),
+            handle: Handle::Slot(slot),
+            shape: disc(slot.cell.l, slot.position(), SLOT_RADIUS),
         })
     }
 
@@ -1109,7 +1116,7 @@ impl Layout {
                     }
                 }
             }
-            Subject::Cell(_) => {}
+            Subject::Slot(_) => {}
         }
         let structure = related.into_iter().map(|subject| Related {
             relation: Relation::Structure,
@@ -1179,7 +1186,8 @@ mod tests {
     }
 
     use super::*;
-    use crate::primitives::{Cardinal, Orientation};
+    use crate::geometry::GestureEnd;
+    use crate::primitives::{Cardinal, CellID, Orientation};
     use crate::testing::{
         add_chain, against, aligned, ew, home, ns, oval_with_siding, straight_two_blocks, toward,
         track,
@@ -1351,16 +1359,17 @@ mod tests {
         add_chain(&mut layout, &[ew(0, 0)]);
         let cell = CellID::new(0, 0, 0);
         let north = SlotID::new(cell, Cardinal::N);
-        let HandleShape { handle, shape } = layout.slot_grip(north).unwrap();
-        assert_eq!(handle, Handle::SlotGrip(north));
+        let HandleShape { handle, shape } = layout.slot_handle(north).unwrap();
+        assert_eq!(handle, Handle::Slot(north));
+        assert_eq!(handle.subject(), Subject::Slot(north));
+        assert!(layout.has_subject(Subject::Slot(north)));
         assert_eq!(shape.distances(north.position(), 0), Some((0.0, 0.0)));
         // The track's two slots have none, from whichever cell they are named.
-        assert_eq!(layout.slot_grip(SlotID::new(cell, Cardinal::E)), None);
+        let east = SlotID::new(cell, Cardinal::E);
+        assert_eq!(layout.slot_handle(east), None);
+        assert!(!layout.has_subject(Subject::Slot(east)));
         let west = SlotID::new(CellID::new(-1, 0, 0), Cardinal::E);
-        assert_eq!(layout.slot_grip(west), None);
-        // A cell selects nothing, so it gives no grips.
-        let selected = Selection::Subject(Subject::Cell(cell));
-        assert!(layout.grips(&selected).is_empty());
+        assert_eq!(layout.slot_handle(west), None);
         // Of the slots in a box, the free ones.
         let free = layout.free_slots_in_box(Vec2::splat(-0.6), Vec2::splat(0.6), 0);
         let south = SlotID::new(cell, Cardinal::S);
@@ -1381,43 +1390,30 @@ mod tests {
     #[test]
     fn a_stroke_starts_from_a_track_or_from_a_crossed_slot() {
         let track = ew(2, 0);
-        let on = Some(StrokeStart {
-            from: GestureEnd {
-                cell: track.cell,
-                track: Some(track),
-            },
-            crossed: vec![],
-        });
+        let on = Some(StrokeStart::Track(track));
         assert_eq!(Handle::TrackGrip(track).stroke_start(), on);
         let end = Handle::OpenEnd(toward(track, Cardinal::E));
         assert_eq!(end.stroke_start(), on);
         let cell = CellID::new(0, 0, 0);
         let slot = SlotID::new(cell, Cardinal::W);
-        assert_eq!(
-            Handle::SlotGrip(slot).stroke_start(),
-            Some(StrokeStart {
-                from: GestureEnd {
-                    cell: slot.cell,
-                    track: None,
-                },
-                crossed: vec![slot],
-            })
-        );
+        let start = Handle::Slot(slot).stroke_start().unwrap();
+        assert_eq!(start, StrokeStart::Slot(slot));
+        assert_eq!((start.track(), start.crossed()), (None, vec![slot]));
+        assert_eq!(StrokeStart::Track(track).crossed(), []);
         assert_eq!(Handle::Track(track).stroke_start(), None);
         // From the west slot the first track lies in whichever of the
         // slot's two cells the pointer leaves next.
         // A grip lies along its track's chord, or across its slot's cell
         // side: a line, whichever way it is given.
-        let along = |handle: Handle| handle.grip_along().map(Vec2::abs);
+        let along = |handle: Handle| handle.lies_along().map(Vec2::abs);
         assert_eq!(along(Handle::TrackGrip(track)), Some(Vec2::X));
         assert_eq!(along(Handle::TrackGrip(ns(0, 0))), Some(Vec2::Y));
-        assert_eq!(along(Handle::SlotGrip(slot)), Some(Vec2::X));
+        assert_eq!(along(Handle::Slot(slot)), Some(Vec2::X));
         assert_eq!(along(Handle::Track(track)), None);
-        let start = Handle::SlotGrip(slot).stroke_start().unwrap();
         let through = |next: SlotID, cell: CellID| {
-            let crossed = [start.crossed.clone(), vec![next]].concat();
+            let crossed = [start.crossed(), vec![next]].concat();
             let end = GestureEnd { cell, track: None };
-            crate::geometry::stroke(&start.from, &crossed, &end).runs
+            crate::geometry::stroke(start.track(), &crossed, &end).runs
         };
         let east = CellID::new(1, 0, 0);
         assert_eq!(through(SlotID::new(cell, Cardinal::E), east), [[ew(0, 0)]]);

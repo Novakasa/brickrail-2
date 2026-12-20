@@ -38,7 +38,6 @@ export function subjectOf(handle: Handle): Subject {
   if ("Symbol" in handle) return { Train: handle.Symbol };
   if ("HomeRing" in handle) return { Train: handle.HomeRing };
   if ("TrackGrip" in handle) return { Track: handle.TrackGrip };
-  if ("SlotGrip" in handle) return { Cell: handle.SlotGrip.cell };
   return handle;
 }
 
@@ -88,7 +87,7 @@ export class Interaction {
   private cachedShown: { key: string; shown: Shown } | null = null;
   private cachedOffers: { key: string; offers: Offer[] } | null = null;
   private cachedView: { key: string; view: LayoutView } | null = null;
-  private cachedSlotGrips: { key: string; grips: Float32Array } | null = null;
+  private cachedSlots: { key: string; slots: Float32Array } | null = null;
 
   constructor(private session: Session) {
     session.onUpdated = () => this.handle("Changed");
@@ -146,11 +145,11 @@ export class Interaction {
   }
 
   /**
-   * Where the slot grips lie on `layer` in the box two corners span: for one
+   * Where the slots that have a handle lie on `layer` in the box two corners span: for one
    * after the other its `x` and `y`, and `x` and `y` of the direction it lies
    * along, across its cell side.
    */
-  slotGrips(low: Point, high: Point, layer: number, timed: Timed): Float32Array {
+  slotHandles(low: Point, high: Point, layer: number, timed: Timed): Float32Array {
     // They change with the layout that is drawn and with whether a request
     // stands. A stroke besides leaves out the slots its guides show, which
     // change as it goes: only then does every input count.
@@ -164,11 +163,11 @@ export class Interaction {
       high,
       layer,
     ].join(":");
-    if (this.cachedSlotGrips?.key !== key) {
+    if (this.cachedSlots?.key !== key) {
       // Timed where the core is asked: a cached answer costs nothing.
-      const grips = timed("slots", () =>
+      const slots = timed("slots", () =>
         this.session.withMirrors((layout, state, control) =>
-          this.core.slotGrips(
+          this.core.slotHandles(
             layout,
             state,
             control,
@@ -178,9 +177,9 @@ export class Interaction {
           ),
         ),
       );
-      this.cachedSlotGrips = { key, grips };
+      this.cachedSlots = { key, slots };
     }
-    return this.cachedSlotGrips.grips;
+    return this.cachedSlots.slots;
   }
 
   /** The actions offered as things stand. */

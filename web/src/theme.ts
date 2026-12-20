@@ -21,8 +21,6 @@ const TONES = {
   surface: [0.995, 0.25],
   /** The inside of a block's panel. */
   panel: [0.93, 0.265],
-  /** The grid of cells. */
-  grid: [0.82, 0.31],
   /** The border of a panel of the page. */
   edge: [0.88, 0.34],
   /** A block's band, and the border of its panel. */

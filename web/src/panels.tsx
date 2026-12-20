@@ -1003,10 +1003,11 @@ function HintWords({ hint, session, offers }: { hint: Hint; session: Session; of
     return rest.length === 0 ? <span>{titleOf(first, session)}</span> : null;
   }
   const handle = hint.Handle;
-  if ("TrackGrip" in handle || "SlotGrip" in handle) return <span>{t("hint.grip")}</span>;
   if ("HomeRing" in handle) {
     return <span>{t("hint.home", titleOf({ Train: handle.HomeRing }, session))}</span>;
   }
+  // What a drag lays track from says so: it is no more than that.
+  if ("TrackGrip" in handle || "Slot" in handle) return <span>{t("hint.grip")}</span>;
   return <span>{titleOf(subjectOf(handle), session)}</span>;
 }
 

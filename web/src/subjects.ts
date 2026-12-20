@@ -725,9 +725,9 @@ export const descriptions: Record<SubjectKind, Description> = {
     name: t("kind.open_end"),
     plural: t("kind.open_ends"),
   },
-  Cell: {
-    name: t("kind.cell"),
-    plural: t("kind.cells"),
+  Slot: {
+    name: t("kind.slot"),
+    plural: t("kind.slots"),
   },
   Train: {
     name: t("kind.train"),
@@ -800,7 +800,10 @@ function idOf(subject: Subject): string {
     return `${track_a.track}..${track_b.track}`;
   }
   if ("OpenEnd" in subject) return `${subject.OpenEnd.track}>${subject.OpenEnd.direction}`;
-  if ("Cell" in subject) return `${subject.Cell.x},${subject.Cell.y}`;
+  if ("Slot" in subject) {
+    const { cell, side } = subject.Slot;
+    return `${cell.x},${cell.y},${cell.l}|${side}`;
+  }
   return String(Object.values(subject)[0]);
 }
 

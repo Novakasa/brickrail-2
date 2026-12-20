@@ -1,7 +1,7 @@
 //! Interaction state: the selection, hover, the gesture under way and the
 //! request that stands, as one value. It changes only by the inputs it is
 //! handed, and gives back what the UI is to carry out. What the canvas
-//! shows of it, the highlights, the grips, the overlay and the preview of an
+//! shows of it, the highlights, the handles, the overlay and the preview of an
 //! edit, is derived from it. See `docs/design/interaction.md`.
 
 use glam::Vec2;
@@ -17,7 +17,7 @@ use crate::interaction::request::{Pick, Place, Request, TrainHandle, go_home, tr
 use crate::interaction::step::{Effect, Step, Then};
 use crate::interaction::world::{Given, Refusal, World};
 use crate::interaction::{
-    Grip, Handle, HandleDifference, HandleKind, HandleShape, Selection, SelectionContext,
+    Handle, HandleDifference, HandleKind, HandleShape, OrientedHandle, Selection, SelectionContext,
     StrokeStart, Subject,
 };
 use crate::layout::Layout;
@@ -164,10 +164,10 @@ pub struct Shown {
     /// What the preview of an edit removes, to mark where it was.
     pub removed: Vec<HandleShape>,
     pub overlay: Overlay,
-    /// The grips that show as grips: the handles a drag lays track from,
-    /// those of the selection and the slot grip the pointer is on. Every
-    /// other slot grip shows as [`Interaction::slot_grips`] has it.
-    pub grips: Vec<Grip>,
+    /// The canvas handles that are not among the view's and carry a role:
+    /// the grip of the selected track, and the slots selected and pointed
+    /// at. Every other slot is among [`Interaction::slot_handles`].
+    pub handles: Vec<OrientedHandle>,
     /// The request that stands.
     pub request: Option<Request>,
     /// Why the edit pointed at cannot be previewed.
@@ -354,7 +354,7 @@ impl StrokeDrag {
     /// into, the track it goes on from and whether it lays any, and answers
     /// its command, as a release now would make it for `released`.
     fn work_out(&mut self, layout: &Layout, released: bool) -> Option<LayoutCommand> {
-        let from = &self.start.from;
+        let from = self.start.track();
         let whole = geometry::stroke(from, &self.crossed, &self.end);
         let nowhere = GestureEnd {
             track: None,
@@ -399,59 +399,60 @@ impl Interaction {
         (!context.covered.is_empty()).then_some(context)
     }
 
-    /// Whether grips are to be had: in edit mode, while no request stands.
-    fn grips_show(&self, world: &World) -> bool {
+    /// Whether track can be laid, and so the handles it is laid from are to
+    /// be had: in edit mode, while no request stands.
+    fn lays_track(&self, world: &World) -> bool {
         self.request.is_none() && !world.control
     }
 
     /// The grips of the selection.
     fn selection_grips(&self, world: &World) -> Vec<HandleShape> {
-        let selection = self.selection(world).filter(|_| self.grips_show(world));
+        let selection = self.selection(world).filter(|_| self.lays_track(world));
         selection.map_or_else(Vec::new, |selection| world.layout.grips(selection))
     }
 
-    /// The grip of `slot`, while grips are to be had.
-    fn slot_grip(&self, world: &World, slot: SlotID) -> Option<HandleShape> {
+    /// The handle of `slot`, while track can be laid.
+    fn slot_handle(&self, world: &World, slot: SlotID) -> Option<HandleShape> {
         world
             .layout
-            .slot_grip(slot)
-            .filter(|_| self.grips_show(world))
+            .slot_handle(slot)
+            .filter(|_| self.lays_track(world))
     }
 
-    /// The pick stack at the pointer, among it the grips to be had there:
-    /// those of the selection, and that of the slot nearest the pointer.
+    /// The pick stack at the pointer, among it the handles track is laid
+    /// from: the grip of the selection, and the slot nearest the pointer.
     fn pick(&self, world: &World, pointer: Pointer) -> Vec<Handle> {
         let Pointer {
             tolerance, layer, ..
         } = pointer;
         let mut grips = self.selection_grips(world);
-        grips.extend(self.slot_grip(world, SlotID::nearest(pointer.at(), layer)));
+        grips.extend(self.slot_handle(world, SlotID::nearest(pointer.at(), layer)));
         world
             .layout
             .pick_in(world.state, &grips, pointer.at(), layer, tolerance)
     }
 
-    /// Where the slot grips lie on `layer` in the box two corners span, for
+    /// Where the slots that have a handle lie on `layer` in the box two corners span, for
     /// a renderer to show each: on every slot no track touches, of the
     /// layout as it is drawn, but for the slots a stroke's guides show in
     /// their stead. Each is its place, and the direction it lies along,
     /// across its cell side.
-    pub fn slot_grips(&self, world: &World, a: Vec2, b: Vec2, layer: i32) -> Vec<[f32; 4]> {
-        if !self.grips_show(world) {
+    pub fn slot_handles(&self, world: &World, a: Vec2, b: Vec2, layer: i32) -> Vec<[f32; 4]> {
+        if !self.lays_track(world) {
             return Vec::new();
         }
         let layout = self.previewed().unwrap_or(world.layout);
-        let guided: Vec<Point> = match &self.gesture {
+        let guided: Vec<SlotID> = match &self.gesture {
             Some(Gesture::Stroke(drag)) => {
                 let guides = drag.guides();
-                let exits = guides.exits.iter().map(|exit| exit.at);
-                exits.chain(guides.entered.map(|by| by.at)).collect()
+                let exits = guides.exits.iter().map(|exit| exit.slot);
+                exits.chain(guides.entered.map(|by| by.slot)).collect()
             }
             _ => Vec::new(),
         };
         let free = layout.free_slots_in_box(a, b, layer);
         free.into_iter()
-            .filter(|slot| !guided.contains(&slot.position().into()))
+            .filter(|slot| !guided.contains(slot))
             .map(|slot| {
                 let (at, along) = (slot.position(), slot.across());
                 [at.x, at.y, along.x, along.y]
@@ -674,15 +675,15 @@ impl Interaction {
 
     /// A tap on the canvas with no request standing: it goes to the top
     /// handle of the pick stack, which for most kinds selects its subject.
-    /// A grip is for dragging: a tap on it is a tap on what lies under it.
-    /// A tap on nothing clears the selection.
+    /// A track's grip is for dragging: a tap on it is a tap on what lies
+    /// under it. A tap on nothing clears the selection.
     fn tap(&mut self, given: &Given, pointer: Pointer, effects: &mut Vec<Effect>) {
         let world = &given.world;
         let stack = self.pick(world, pointer);
         self.hovered = stack.first().copied();
         for handle in stack {
             match handle {
-                Handle::TrackGrip(_) | Handle::SlotGrip(_) => continue,
+                Handle::TrackGrip(_) => continue,
                 // A train's home ring is a button: it sends the train home.
                 // It selects nothing: the symbol is what selects a train.
                 Handle::HomeRing(train) => {
@@ -724,12 +725,15 @@ impl Interaction {
             Some(handle) if !world.control => handle.stroke_start().map(|start| {
                 // From a slot the stroke is in the cell the pointer went
                 // down in, whichever of the slot's two that is.
-                let end = match start.from.track {
-                    Some(_) => start.from,
-                    None => world.layout.gesture_end(at, pointer.layer),
+                let end = match start {
+                    StrokeStart::Track(track) => GestureEnd {
+                        cell: track.cell,
+                        track: Some(track),
+                    },
+                    StrokeStart::Slot(_) => world.layout.gesture_end(at, pointer.layer),
                 };
                 Gesture::Stroke(StrokeDrag {
-                    crossed: start.crossed.clone(),
+                    crossed: start.crossed(),
                     end,
                     start,
                     at,
@@ -1060,18 +1064,26 @@ impl Interaction {
     fn highlights(&self, world: &World) -> Vec<Highlight> {
         let mut out: Vec<Highlight> = Vec::new();
         let mut mark = |subject: Subject, role: Role| out.push(marked(subject, role));
+        // What a handle stands for is marked, but for a track's grip: its
+        // track is selected, and pointing at the grip says nothing more.
+        let of =
+            |handle: &Handle| (handle.kind() != HandleKind::TrackGrip).then(|| handle.subject());
         if let Some(Preview {
             after: Some((_, difference)),
             ..
         }) = &self.preview
         {
             for handle in &difference.added {
-                mark(handle.subject(), Role::Added);
+                if let Some(subject) = of(handle) {
+                    mark(subject, Role::Added);
+                }
             }
         }
         if let Some(Standing::Pick { candidates, .. }) = &self.request {
             for handle in candidates {
-                mark(handle.subject(), Role::Candidate);
+                if let Some(subject) = of(handle) {
+                    mark(subject, Role::Candidate);
+                }
             }
         }
         match self.selection(world) {
@@ -1092,8 +1104,8 @@ impl Interaction {
                 if let Some((train, _)) = pick.carries() {
                     mark(Subject::Train(train), Role::Hovered);
                 }
-                if let Some(hovered) = hovered {
-                    mark(hovered.subject(), Role::Hovered);
+                if let Some(subject) = hovered.as_ref().and_then(of) {
+                    mark(subject, Role::Hovered);
                 }
             }
             (Some(Standing::Place { .. }), _) | (None, Some(Gesture::Select(_))) => {}
@@ -1101,7 +1113,7 @@ impl Interaction {
             // the track a release would run into, while the pointer is on
             // it. The slot it last crossed is among its guides.
             (None, Some(Gesture::Stroke(drag))) => {
-                if let Some(track) = drag.start.from.track.filter(|_| !drag.laid) {
+                if let Some(track) = drag.start.track().filter(|_| !drag.laid) {
                     mark(Subject::Track(track), Role::Engaged);
                 }
                 if let Some(joined) = drag.joined {
@@ -1110,18 +1122,18 @@ impl Interaction {
             }
             (None, Some(Gesture::Carry(carry))) => {
                 for handle in &carry.candidates {
-                    mark(handle.subject(), Role::Candidate);
+                    if let Some(subject) = of(handle) {
+                        mark(subject, Role::Candidate);
+                    }
                 }
                 mark(Subject::Train(carry.train), Role::Hovered);
-                if let Some(over) = carry.over {
-                    mark(over.subject(), Role::Hovered);
+                if let Some(subject) = carry.over.as_ref().and_then(of) {
+                    mark(subject, Role::Hovered);
                 }
             }
-            // A grip shows as it is: pointing at it marks nothing.
             (None, None) => {
-                let grip = |kind| matches!(kind, HandleKind::TrackGrip | HandleKind::SlotGrip);
-                if let Some(hovered) = self.hovered.filter(|handle| !grip(handle.kind())) {
-                    mark(hovered.subject(), Role::Hovered);
+                if let Some(subject) = self.hovered.as_ref().and_then(of) {
+                    mark(subject, Role::Hovered);
                 }
             }
         }
@@ -1171,14 +1183,24 @@ impl Interaction {
         }
     }
 
-    /// The grips that show as grips: those of the selection, and the slot
-    /// grip the pointer is on while no gesture is under way.
-    fn shown_grips(&self, world: &World) -> Vec<Grip> {
-        let mut grips = self.selection_grips(world);
-        if let (None, Some(Handle::SlotGrip(slot))) = (&self.gesture, self.hovered) {
-            grips.extend(self.slot_grip(world, slot));
-        }
-        grips.into_iter().filter_map(Grip::of).collect()
+    /// The canvas handles that are not among the view's and carry a role:
+    /// the grip of the selection, the slot selected, and the slot the
+    /// pointer is on while no gesture is under way.
+    fn shown_handles(&self, world: &World) -> Vec<OrientedHandle> {
+        let selected = match self.selection(world) {
+            Some(Selection::Subject(Subject::Slot(slot))) => Some(*slot),
+            _ => None,
+        };
+        let hovered = match (&self.gesture, self.hovered) {
+            (None, Some(Handle::Slot(slot))) => Some(slot),
+            _ => None,
+        };
+        let slots = selected
+            .into_iter()
+            .chain(hovered.filter(|_| hovered != selected));
+        let mut handles = self.selection_grips(world);
+        handles.extend(slots.filter_map(|slot| self.slot_handle(world, slot)));
+        handles.into_iter().filter_map(OrientedHandle::of).collect()
     }
 
     fn hint(&self) -> Option<Hint> {
@@ -1211,7 +1233,7 @@ impl Interaction {
             highlights: self.highlights(world),
             removed: difference.map_or_else(Vec::new, |difference| difference.removed.clone()),
             overlay: self.overlay(world),
-            grips: self.shown_grips(world),
+            handles: self.shown_handles(world),
             request: self.request.as_ref().map(|standing| match standing {
                 Standing::Pick { pick, .. } => Request::Pick(*pick),
                 Standing::Place { place, .. } => Request::Place(place.clone()),

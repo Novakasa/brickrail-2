@@ -197,21 +197,15 @@ export type Effect = { "Layout": { command: LayoutCommand, then: Then | null, } 
 export type Facing = "Forward" | "Backward";
 
 /**
- * A grip as it shows: its handle and shape, and the direction of the line
- * it lies along, for a renderer to draw it by.
- */
-export type Grip = { handle: Handle, shape: Shape, along: [number, number], };
-
-/**
  * Something the canvas shows that stands for one subject: its kind, with
  * what names the subject.
  */
-export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "SlotGrip": SlotID };
+export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "Slot": SlotID };
 
 /**
  * The kinds of canvas handle.
  */
-export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "Marker" | "Symbol" | "HomeRing" | "TrackGrip" | "SlotGrip";
+export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "Marker" | "Symbol" | "HomeRing" | "TrackGrip" | "Slot";
 
 /**
  * A handle with its shape.
@@ -380,6 +374,12 @@ reason: Reason | null,
  * tracks: it may cover several kinds, each taken away on its own.
  */
 count: number | null, };
+
+/**
+ * A handle with its shape and the direction of the line it lies along, for
+ * a renderer to draw it by.
+ */
+export type OrientedHandle = { handle: Handle, shape: Shape, along: [number, number], };
 
 /**
  * What one input produced.
@@ -560,11 +560,11 @@ highlights: Array<Highlight>,
  */
 removed: Array<HandleShape>, overlay: Overlay, 
 /**
- * The grips that show as grips: the handles a drag lays track from,
- * those of the selection and the slot grip the pointer is on. Every
- * other slot grip shows as [`Interaction::slot_grips`] has it.
+ * The canvas handles that are not among the view's and carry a role:
+ * the grip of the selected track, and the slots selected and pointed
+ * at. Every other slot is among [`Interaction::slot_handles`].
  */
-grips: Array<Grip>, 
+handles: Array<OrientedHandle>, 
 /**
  * The request that stands.
  */
@@ -637,7 +637,7 @@ export type StrategyStatus = "Paused" | "Running" | "Failed";
 /**
  * The slot a drawing gesture crossed into the cell its pointer is in.
  */
-export type StrokeEntry = { at: [number, number], 
+export type StrokeEntry = { slot: SlotID, at: [number, number], 
 /**
  * The direction the gesture goes on in from the slot: across its side,
  * into the cell the pointer is in.
@@ -647,7 +647,7 @@ toward: [number, number], };
 /**
  * A slot whose crossing takes a drawing gesture on.
  */
-export type StrokeExit = { at: [number, number], 
+export type StrokeExit = { slot: SlotID, at: [number, number], 
 /**
  * The direction the pointer crosses the slot's side in, out of its cell.
  */
@@ -679,12 +679,12 @@ exits: Array<StrokeExit>, };
  * Something of the layout the user can select and act on, named by its
  * layout ID.
  */
-export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Cell": CellID };
+export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Slot": SlotID };
 
 /**
  * The kinds of subject.
  */
-export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd" | "Marker" | "Train" | "Destination" | "Strategy" | "Cell";
+export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd" | "Marker" | "Train" | "Destination" | "Strategy" | "Slot";
 
 /**
  * A switch in control mode: its branches and the one it is set to.

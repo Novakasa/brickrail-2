@@ -3,8 +3,8 @@
  * watches the gap between animation frames and, for every gap over 100 ms,
  * lists how much of it this page's own code took: drawing, input handling,
  * and the rest, which is the browser's (rasterizing, compositing, garbage
- * collection, other tabs). Of drawing it tells apart the query for the slot
- * grips, which is too short to make a gap: of that it shows the last and
+ * collection, other tabs). Of drawing it tells apart the query for the
+ * slots, which is too short to make a gap: of that it shows the last and
  * the longest besides.
  */
 export type Timed = <T>(kind: "draw" | "input" | "slots", work: () => T) => T;
@@ -24,7 +24,7 @@ export function startPerf(canvas: HTMLCanvasElement): Timed {
   document.body.append(overlay);
   let copied = false;
 
-  // The slot grips are had while drawing: their time is part of drawing's.
+  // The slots are had while drawing: their time is part of drawing's.
   const spent = { draw: 0, input: 0, slots: 0 };
   const slots = { last: 0, worst: 0, asked: 0 };
   const spikes: string[] = [];
@@ -35,7 +35,7 @@ export function startPerf(canvas: HTMLCanvasElement): Timed {
   const show = () => {
     overlay.textContent = [
       `canvas ${canvas.width}x${canvas.height}, pixel ratio ${window.devicePixelRatio}`,
-      `slot grips: asked ${slots.asked} times, last ${slots.last.toFixed(2)} ms,` +
+      `slots: asked ${slots.asked} times, last ${slots.last.toFixed(2)} ms,` +
         ` longest ${slots.worst.toFixed(2)} ms`,
       `${frames} frames, ${spikes.length} gaps over 100 ms (newest first):`,
       ...spikes.slice(0, 10),
@@ -52,7 +52,7 @@ export function startPerf(canvas: HTMLCanvasElement): Timed {
       const other = gap - spent.draw - spent.input;
       spikes.unshift(
         `at ${((now - started) / 1000).toFixed(1)}s: ${gap.toFixed(0)} ms` +
-          ` = draw ${spent.draw.toFixed(1)} (slot grips ${spent.slots.toFixed(1)})` +
+          ` = draw ${spent.draw.toFixed(1)} (slots ${spent.slots.toFixed(1)})` +
           ` + input ${spent.input.toFixed(1)}` +
           ` + browser ${other.toFixed(0)}`,
       );

@@ -172,21 +172,40 @@ fn a_tap_on_nothing_clears_the_selection() {
     assert_eq!(client.selection(), selected(Subject::Track(ew(0, 0))));
     client.tap(Vec2::new(2.1, 0.9));
     assert_eq!(client.selection(), None, "no cell is selected");
-    assert!(client.shown().grips.is_empty());
-    // Nor does a tap on a slot's grip select anything.
-    client.tap(SlotID::new(cell(2, 1), Cardinal::N).position());
-    assert_eq!(client.selection(), None);
+    assert!(client.shown().handles.is_empty());
 }
 
 #[test]
-fn a_free_slot_has_a_grip_that_shows_as_one_while_pointed_at() {
+fn a_tap_on_a_free_slot_selects_it_until_track_touches_it() {
+    let mut client = Client::new(Layout::default());
+    let slot = SlotID::new(cell(2, 1), Cardinal::E);
+    client.tap(slot.position());
+    assert_eq!(client.selection(), selected(Subject::Slot(slot)));
+    assert_eq!(client.roles(Role::Selected), [Subject::Slot(slot)]);
+    // Its handle shows wherever the pointer is, and once though the
+    // pointer is on it.
+    let shown = |client: &Client| -> Vec<Handle> {
+        let handles = client.shown().handles;
+        handles.iter().map(|one| one.handle).collect()
+    };
+    assert_eq!(shown(&client), [Handle::Slot(slot)]);
+    client.input(Input::Hover(Some(at(Vec2::new(0.0, 0.0)))));
+    assert_eq!(shown(&client), [Handle::Slot(slot)]);
+    // Track laid from it touches it: it is no subject any more.
+    client.drag(slot.position(), Vec2::new(4.6, 1.0));
+    assert_eq!(client.selection(), selected(Subject::Track(ew(4, 1))));
+    assert!(!client.layout.has_subject(Subject::Slot(slot)));
+}
+
+#[test]
+fn a_free_slot_has_a_handle_that_shows_while_pointed_at() {
     let mut layout = Layout::default();
     add_chain(&mut layout, &[ew(0, 0)]);
     let mut client = Client::new(layout);
     let low = Vec2::splat(-0.6);
-    let slot_grips = |client: &Client| {
+    let slot_handles = |client: &Client| {
         let world = client.world();
-        client.ui.slot_grips(&world, low, -low, 0)
+        client.ui.slot_handles(&world, low, -low, 0)
     };
     let north = SlotID::new(cell(0, 0), Cardinal::N);
     let south = SlotID::new(cell(0, 0), Cardinal::S);
@@ -196,27 +215,24 @@ fn a_free_slot_has_a_grip_that_shows_as_one_while_pointed_at() {
         let at = slot.position();
         [at.x, at.y, 0.0, 1.0]
     });
-    assert_eq!(slot_grips(&client), free);
-    assert!(client.shown().grips.is_empty());
+    assert_eq!(slot_handles(&client), free);
+    assert!(client.shown().handles.is_empty());
 
     client.input(Input::Hover(Some(at(north.position()))));
     let shown = client.shown();
-    assert_eq!(shown.grips.len(), 1);
-    assert_eq!(shown.grips[0].handle, Handle::SlotGrip(north));
-    assert_eq!(shown.grips[0].along, [0.0, 1.0]);
-    assert!(
-        client.roles(Role::Hovered).is_empty(),
-        "a grip marks nothing"
-    );
+    assert_eq!(shown.handles.len(), 1);
+    assert_eq!(shown.handles[0].handle, Handle::Slot(north));
+    assert_eq!(shown.handles[0].along, [0.0, 1.0]);
+    assert_eq!(client.roles(Role::Hovered), [Subject::Slot(north)]);
     // On a slot a track touches there is none to point at.
     client.input(Input::Hover(Some(at(Vec2::new(0.5, 0.0)))));
-    assert!(client.shown().grips.is_empty());
+    assert!(client.shown().handles.is_empty());
 
-    // No track is laid in control: no slot has a grip there.
+    // No track is laid in control: no slot has a handle there.
     client.control = true;
-    assert!(slot_grips(&client).is_empty());
+    assert!(slot_handles(&client).is_empty());
     client.input(Input::Hover(Some(at(north.position()))));
-    assert!(client.shown().grips.is_empty());
+    assert!(client.shown().handles.is_empty());
 }
 
 #[test]
@@ -226,7 +242,7 @@ fn a_tap_on_nothing_clears_the_selection_while_control_runs() {
     client.tap(track_centre(ew(5, 0)));
     assert_eq!(client.selection(), selected(Subject::Track(ew(5, 0))));
     assert!(
-        client.shown().grips.is_empty(),
+        client.shown().handles.is_empty(),
         "no track is laid in control"
     );
     client.tap(Vec2::new(5.0, 3.0));
@@ -234,7 +250,7 @@ fn a_tap_on_nothing_clears_the_selection_while_control_runs() {
 }
 
 #[test]
-fn a_drag_from_a_slots_grip_lays_track_and_selects_its_last_track() {
+fn a_drag_from_a_slot_lays_track_and_selects_its_last_track() {
     let mut client = Client::new(Layout::default());
     let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
     // Before it lays track the stroke marks nothing, and its guides show
@@ -251,7 +267,7 @@ fn a_drag_from_a_slots_grip_lays_track_and_selects_its_last_track() {
         // No slot the guides show has its grip shown besides.
         let world = client.world();
         let (low, high) = (Vec2::splat(-3.0), Vec2::splat(3.0));
-        let grips = client.ui.slot_grips(&world, low, high, 0);
+        let grips = client.ui.slot_handles(&world, low, high, 0);
         let shown = |at: [f32; 2]| grips.iter().any(|grip| grip[..2] == at);
         assert!(!shown(entered.at) && !guides.exits.iter().any(|exit| shown(exit.at)));
         assert!(shown([2.5, 1.0]), "every other free slot has");
@@ -259,7 +275,7 @@ fn a_drag_from_a_slots_grip_lays_track_and_selects_its_last_track() {
     }
     client.input(Input::DragBegin(at(grip)));
     client.input(Input::DragMove(at(Vec2::new(2.6, 0.0))));
-    assert!(client.shown().grips.is_empty());
+    assert!(client.shown().handles.is_empty());
     assert_eq!(client.roles(Role::Engaged), [], "no cell is marked");
     // The slot it crossed last shows for as long as the stroke lasts.
     let entered = client.shown().overlay.guides.unwrap().entered.unwrap();
@@ -292,7 +308,7 @@ fn a_drag_from_a_tracks_grip_goes_on_from_the_track() {
     let mut client = Client::new(layout);
     client.tap(track_centre(ew(0, 0)));
     assert_eq!(client.selection(), selected(Subject::Track(ew(0, 0))));
-    assert_eq!(client.shown().grips.len(), 1);
+    assert_eq!(client.shown().handles.len(), 1);
 
     client.input(Input::DragBegin(at(track_centre(ew(0, 0)))));
     client.input(Input::DragMove(at(Vec2::new(0.3, 0.0))));

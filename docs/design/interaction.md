@@ -15,7 +15,7 @@ It changes only by the inputs it is handed: the gestures the UI has
 recognised, the controls pressed and pointed at, and word of what became of
 the commands it gave. Handling an input changes the state and gives the
 commands the UI is to send; interaction changes nothing but itself. What the
-canvas shows beyond the layout and control state, the highlights, the grips,
+canvas shows beyond the layout and control state, the highlights, the grip,
 the overlay and the preview of an edit, the core derives from the state.
 
 The core writes no text. Words that become the user's data, such as the name
@@ -24,9 +24,12 @@ a new train is given, the UI hands it.
 ## Subjects and handles
 
 A **subject** is something of the [layout](layout.md) the user can select and
-act on, named by its layout ID: a block, a train, a destination. A cell of
-the grid is one too, whether or not track lies in it. Selection, hover,
-highlights and relations are all about subjects.
+act on, named by its layout ID: a block, a train, a destination. Selection,
+hover, highlights and relations are all about subjects.
+
+Not every subject is stored in the layout. A slot no track touches is one:
+track is laid from it. The grid has no end, so there is no end of subjects,
+and nothing may count on listing them all.
 
 A **handle** is something visible that stands for one subject: a kind
 together with that subject. The layout holds no notion of handles, and a
@@ -38,9 +41,13 @@ _Avoid_: element.
 A **canvas handle** has a **shape**: the area it is pointed at by, in layout
 coordinates. The core derives the canvas handles and their shapes from the
 layout and from the state it is given with it: control state says where a
-train's symbol lies, and the selection which **grips** show, the handles a
-drag lays track from. A handle is picked by its shape, and the UI draws it
-from that shape. Not every subject has one: a destination has none.
+train's symbol lies, and the selection whether a track has its **grip**, a
+second handle of a selected track from which a drag lays track on. A handle
+is picked by its shape. Not every subject has one: a destination has none.
+
+The handles of slots are as endless as the slots. The core never lists them
+whole: it gives the one at a point, for picking, and those in a box, for
+drawing.
 
 A **panel handle** is a control in a panel that stands for a subject, such as
 a row of the [inventory](#the-inventory). Pressed it selects its subject, and
@@ -73,10 +80,9 @@ subject, or a set of tracks. It stays until the user clears it or the layout
 loses what it names.
 
 A tap gives what the top handle of the pick stack gives for a tap, for most
-kinds the selection of its subject. A tap on nothing selects the cell there
-where track can be laid, and clears the selection otherwise. A drag gives
-what the handle it starts on gives for a drag; where that is nothing, it
-selects a set of tracks.
+kinds the selection of its subject. A tap on nothing clears the selection. A
+drag gives what the handle it starts on gives for a drag; where that is
+nothing, it selects a set of tracks.
 
 A set of tracks that forms one chain of connected tracks is a section. The
 core tells whether a set is one and gives it as a directed section, so the
