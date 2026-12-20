@@ -21,7 +21,7 @@ pub type Point = [f32; 2];
 
 /// How much of each chord the arc of a bending connection takes on either
 /// side of the corner: a diagonal's half-chord.
-const ARC_TANGENT: f32 = core::f32::consts::SQRT_2 / 4.0;
+pub(crate) const ARC_TANGENT: f32 = core::f32::consts::SQRT_2 / 4.0;
 
 /// A slot: the middle of the side a cell shares with a neighbour. Normalized
 /// to the north or east side of its cell, so one slot has one identity.

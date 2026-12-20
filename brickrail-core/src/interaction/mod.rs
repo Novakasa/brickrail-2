@@ -21,7 +21,8 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{
-    DEAD_END_LENGTH, Point, SlotID, connection_shape, cut, rail_along, rail_line, track_centre,
+    ARC_TANGENT, DEAD_END_LENGTH, Point, SlotID, connection_shape, cut, rail_along, rail_line,
+    track_centre,
 };
 use crate::layout::switch::SwitchPositions;
 use crate::layout::{Layout, LayoutChange};
@@ -902,39 +903,61 @@ impl Layout {
     }
 
     /// A switch's shape with the switches set as `positions` has them: a
-    /// band about its mark, a short line along the rail of the branch it is
-    /// set to, about the middle of that rail. The mark follows that branch,
-    /// so it points the way the switch is set, and lies clear of what a
-    /// renderer spreads evenly along the branch to either side of its
-    /// middle.
+    /// band about its mark, and after it one about the fork of each branch
+    /// that has a rail. The mark is a short line along the rail of the
+    /// branch the switch is set to, about the middle of that rail. It
+    /// follows that branch, so it points the way the switch is set, and lies
+    /// clear of what a renderer spreads evenly along the branch to either
+    /// side of its middle. A fork ends where its branch's mark would and
+    /// starts where the rails of the branches part, at the end of the
+    /// straight they share, so that the forks have one base.
     pub(crate) fn switch_shape(&self, switch: SwitchID, positions: &SwitchPositions) -> Shape {
         let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
         let layer = switch.0.track.cell.l;
-        let position = Layout::switch_position(switch, &self.branches(switch), positions);
-        let line = match position.and_then(|branch| Some((branch, connection_shape(branch)?))) {
-            Some((branch, shape)) => {
-                // The rail of the branch from the switch's track on, cut to
-                // the mark at both ends.
-                let mut rail = rail_line(&shape);
+        let branches = self.branches(switch);
+        let position = Layout::switch_position(switch, &branches, positions);
+        // The rail of each branch from the switch's track on, and how far
+        // along it its middle is.
+        let rails: Vec<(TrackConnectionID, Vec<Vec2>, f32)> = branches
+            .iter()
+            .filter_map(|&branch| {
+                let mut rail = rail_line(&connection_shape(branch)?);
                 if branch.track_a != switch.0 {
                     rail.reverse();
                 }
                 let length: f32 = rail.windows(2).map(|pair| pair[0].distance(pair[1])).sum();
-                let mut mark = cut(&rail, length / 2.0 + SWITCH_REACH);
-                mark.reverse();
-                let mut mark = cut(&mark, 2.0 * SWITCH_REACH);
-                mark.reverse();
-                mark
-            }
-            // A switch whose branch has no rail, a portal: a dot at its place.
-            None => vec![slot + SWITCH_INSET * (centre - slot).normalize_or_zero()],
+                Some((branch, rail, length / 2.0))
+            })
+            .collect();
+        // The part of a rail between two distances along it.
+        let stretch = |rail: &[Vec2], from: f32, to: f32| {
+            let mut line = cut(rail, to);
+            line.reverse();
+            let mut line = cut(&line, to - from);
+            line.reverse();
+            line
         };
+        // Where the rail of a branch that bends leaves the straight: up to
+        // there all the rails run as one.
+        let base = (centre.distance(slot) - ARC_TANGENT).max(0.0);
+        let mark = rails
+            .iter()
+            .find(|(branch, ..)| Some(*branch) == position)
+            .map(|(_, rail, middle)| stretch(rail, middle - SWITCH_REACH, middle + SWITCH_REACH))
+            // A switch whose branch has no rail, a portal: a dot at its place.
+            .unwrap_or_else(|| vec![slot + SWITCH_INSET * (centre - slot).normalize_or_zero()]);
+        let forks = rails
+            .iter()
+            .map(|(_, rail, middle)| stretch(rail, base, middle + SWITCH_REACH));
         Shape {
-            parts: vec![Part::Band {
-                layer,
-                line: line.into_iter().map(Point::from).collect(),
-                half_width: SWITCH_HALF_WIDTH,
-            }],
+            parts: core::iter::once(mark)
+                .chain(forks)
+                .map(|line| Part::Band {
+                    layer,
+                    line: line.into_iter().map(Point::from).collect(),
+                    half_width: SWITCH_HALF_WIDTH,
+                })
+                .collect(),
         }
     }
 
@@ -1295,11 +1318,23 @@ mod tests {
         let shape = siding
             .layout
             .switch_shape(SwitchID(stem), &SwitchPositions::new());
-        let [Part::Band { line, .. }] = &shape.parts[..] else {
-            panic!("one band: {shape:?}");
+        let [Part::Band { line, .. }, forks @ ..] = &shape.parts[..] else {
+            panic!("a band first: {shape:?}");
         };
         let stack = siding.layout.pick(Vec2::from(line[line.len() / 2]), 0, 0.0);
         assert_eq!(stack[0], Handle::Switch(SwitchID(stem)));
+        // Each branch has a fork, and the forks start at one place, before
+        // the mark does.
+        let starts: Vec<Vec2> = forks
+            .iter()
+            .map(|part| match part {
+                Part::Band { line, .. } => Vec2::from(line[0]),
+                Part::Disc { .. } => panic!("a band: {part:?}"),
+            })
+            .collect();
+        assert_eq!(starts.len(), 2);
+        assert!(starts[0].distance(starts[1]) < 1e-4);
+        assert!(starts[0].distance(Vec2::from(line[0])) > 0.05);
 
         // A train's ring lies in the panel of its home block, at the end its
         // sensor stops at, and nowhere before the train has a home.

@@ -404,25 +404,38 @@ function drawHeld(
 
 /** How wide a switch's mark is: it lies within the inner part of the rail. */
 const SWITCH_MARK_WIDTH = 0.04;
+/** How strong the forks of a switch are, against its mark. */
+const SWITCH_FORK_ALPHA = 0.3;
 
 /**
- * The marks of the switches: for each a short line along the middle of the
- * branch it is set to, the line its shape is about, so that it is pointed
- * at where it shows and points the way the switch is set.
+ * The marks of the switches. For each the forks of its branches, faint,
+ * which start at one base and part: the ways the switch can be set. Over
+ * them its mark, a short line along the middle of the branch it is set to.
+ * These are the lines its shape is about, so that it is pointed at where it
+ * shows.
  */
 function drawSwitchMarks(ctx: CanvasRenderingContext2D, view: LayoutView) {
+  const forks = new Path2D();
+  const marks = new Path2D();
+  for (const { handle, shape } of view.handles) {
+    if (!("Switch" in handle)) continue;
+    shape.parts.forEach((part, index) => {
+      if (!("Band" in part)) return;
+      const path = index === 0 ? marks : forks;
+      const [first, ...rest] = part.Band.line;
+      path.moveTo(...first);
+      for (const point of rest.length > 0 ? rest : [first]) path.lineTo(...point);
+    });
+  }
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = SWITCH_MARK_WIDTH;
   ctx.lineCap = ctx.lineJoin = "round";
-  ctx.beginPath();
-  for (const { handle, shape } of view.handles) {
-    const part = shape.parts[0];
-    if (!("Switch" in handle) || !part || !("Band" in part)) continue;
-    const [first, ...rest] = part.Band.line;
-    ctx.moveTo(...first);
-    for (const point of rest.length > 0 ? rest : [first]) ctx.lineTo(...point);
-  }
-  ctx.stroke();
+  // One stroke for all forks: where they lie on one another, at their
+  // base, they are no stronger.
+  ctx.globalAlpha = SWITCH_FORK_ALPHA;
+  ctx.stroke(forks);
+  ctx.globalAlpha = 1;
+  ctx.stroke(marks);
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 }
