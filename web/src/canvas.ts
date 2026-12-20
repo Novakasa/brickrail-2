@@ -1,5 +1,11 @@
 import { candidateRim, slotRadius } from "./wasm/brickrail_wasm";
-import { subjectOf, type Highlight, type Overlay, type Role } from "./interaction";
+import {
+  subjectOf,
+  type Highlight,
+  type Overlay,
+  type Role,
+  type SlotPlace,
+} from "./interaction";
 import { signal, tone, trainTone } from "./theme";
 import type {
   ConnectionShape,
@@ -956,7 +962,7 @@ export function draw(
   removed: HandleShape[],
   overlay: Overlay,
   raised: OrientedHandle[],
-  slotHandles: (low: Point, high: Point) => Float32Array,
+  slotHandles: (low: Point, high: Point) => SlotPlace[],
   control: ControlView | null,
   placed: TrainControl[],
   now: number | null,
@@ -988,6 +994,39 @@ export function draw(
   const pixel = 1 / viewport.scale;
   const [left, top] = viewport.toLayout([0, 0]);
   const [right, bottom] = viewport.toLayout([width, height]);
+
+  // A handle track is laid from is a diamond drawn out along the line it
+  // lies on: a track's grip along the track, which tells the grips of two
+  // tracks that cross apart, and a slot's across its cell side.
+  const diamond = (path: CanvasPath, x: number, y: number, dx: number, dy: number, r: number) => {
+    const [long, short] = [r * DIAMOND_LONG, r * DIAMOND_SHORT];
+    path.moveTo(x + dx * long, y + dy * long);
+    path.lineTo(x - dy * short, y + dx * short);
+    path.lineTo(x - dx * long, y - dy * long);
+    path.lineTo(x + dy * short, y - dx * short);
+    path.closePath();
+  };
+
+  // The slots that have a handle, each a small dot in a neutral: only one
+  // that carries a role shows as large as it is. While a stroke is under
+  // way each is a small diamond instead, the shape the stroke's guides show
+  // the slots it has to do with in. They lie under all else, as they do in
+  // handle order. Zoomed far out they are too many and too small to show.
+  if (viewport.scale >= SLOT_SCALE) {
+    const dot = Math.max(SLOT_DOT_RADIUS, 1.25 * pixel);
+    const small = Math.max(SLOT_REST_RADIUS, 1.5 * pixel);
+    ctx.fillStyle = tone("faint");
+    ctx.beginPath();
+    for (const { at: [x, y], along: [dx, dy] } of slotHandles([left, bottom], [right, top])) {
+      if (overlay.guides) {
+        diamond(ctx, x, y, dx, dy, small);
+      } else {
+        ctx.moveTo(x + dot, y);
+        ctx.arc(x, y, dot, 0, 2 * Math.PI);
+      }
+    }
+    ctx.fill();
+  }
 
   drawRemoved(ctx, removed, true);
   drawRims(ctx, view, highlights, true);
@@ -1162,40 +1201,6 @@ export function draw(
     }
     ctx.stroke();
     ctx.setLineDash([]);
-  }
-
-  // A handle track is laid from is a diamond drawn out along the line it lies on: a
-  // track's grip along the track, which tells the grips of two tracks that cross
-  // apart, and a slot's across its cell side.
-  const diamond = (path: CanvasPath, x: number, y: number, dx: number, dy: number, r: number) => {
-    const [long, short] = [r * DIAMOND_LONG, r * DIAMOND_SHORT];
-    path.moveTo(x + dx * long, y + dy * long);
-    path.lineTo(x - dy * short, y + dx * short);
-    path.lineTo(x - dx * long, y - dy * long);
-    path.lineTo(x + dy * short, y - dx * short);
-    path.closePath();
-  };
-
-  // The slots that have a handle, each a small dot in a neutral: only one
-  // that carries a role shows as large as it is. While a stroke is under way each is a small diamond
-  // instead, the shape the stroke's guides show the slots it has to do with
-  // in. Zoomed far out they are too many and too small to show.
-  if (viewport.scale >= SLOT_SCALE) {
-    const slots = slotHandles([left, bottom], [right, top]);
-    const dot = Math.max(SLOT_DOT_RADIUS, 1.25 * pixel);
-    const small = Math.max(SLOT_REST_RADIUS, 1.5 * pixel);
-    ctx.fillStyle = tone("faint");
-    ctx.beginPath();
-    for (let i = 0; i < slots.length; i += 4) {
-      const [x, y] = [slots[i], slots[i + 1]];
-      if (overlay.guides) {
-        diamond(ctx, x, y, slots[i + 2], slots[i + 3], small);
-      } else {
-        ctx.moveTo(x + dot, y);
-        ctx.arc(x, y, dot, 0, 2 * Math.PI);
-      }
-    }
-    ctx.fill();
   }
 
   // The handles that carry a role and are not among the view's, the grip

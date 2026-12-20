@@ -179,18 +179,20 @@ impl Handle {
         }
     }
 
-    /// Where the handle lies in handle order, the bottom at zero. A switch
-    /// and an open end never share a track end, so they share a place, and
-    /// so do the two handles of a train.
+    /// Where the handle lies in handle order, the bottom at zero. A slot is
+    /// of the grid, which all else lies on: whatever reaches over one is
+    /// picked before it. A switch and an open end never share a track end,
+    /// so they share a place, and so do the two handles of a train.
     pub fn order(&self) -> u8 {
         match self {
-            Handle::Block(_) => 0,
-            Handle::Track(_) => 1,
-            Handle::Portal(_) => 2,
-            Handle::Switch(_) | Handle::OpenEnd(_) => 3,
-            Handle::Marker(_) => 4,
-            Handle::Symbol(_) | Handle::HomeRing(_) => 5,
-            Handle::TrackGrip(_) | Handle::Slot(..) => 6,
+            Handle::Slot(_) => 0,
+            Handle::Block(_) => 1,
+            Handle::Track(_) => 2,
+            Handle::Portal(_) => 3,
+            Handle::Switch(_) | Handle::OpenEnd(_) => 4,
+            Handle::Marker(_) => 5,
+            Handle::Symbol(_) | Handle::HomeRing(_) => 6,
+            Handle::TrackGrip(_) => 7,
         }
     }
 }
@@ -1362,6 +1364,18 @@ mod tests {
         let HandleShape { handle, shape } = layout.slot_handle(north).unwrap();
         assert_eq!(handle, Handle::Slot(north));
         assert_eq!(handle.subject(), Subject::Slot(north));
+        // It lies under every other handle: what reaches over it is picked
+        // before it.
+        let over = HandleShape {
+            handle: Handle::Marker(ew(0, 0)),
+            shape: shape.clone(),
+        };
+        let slot = HandleShape {
+            handle,
+            shape: shape.clone(),
+        };
+        let stack = pick(&[slot, over], north.position(), 0, 0.0);
+        assert_eq!(stack, [Handle::Marker(ew(0, 0)), handle]);
         assert!(layout.has_subject(Subject::Slot(north)));
         assert_eq!(shape.distances(north.position(), 0), Some((0.0, 0.0)));
         // The track's two slots have none, from whichever cell they are named.

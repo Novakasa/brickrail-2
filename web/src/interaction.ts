@@ -32,6 +32,12 @@ export function subjectKind(subject: Subject): SubjectKind {
   return Object.keys(subject)[0] as SubjectKind;
 }
 
+/**
+ * Where a slot that has a handle lies, and the direction it lies along:
+ * across its cell side.
+ */
+export type SlotPlace = { at: Point; along: Point };
+
 /** The subject a handle stands for. */
 export function subjectOf(handle: Handle): Subject {
   if ("Portal" in handle) return { Connection: handle.Portal };
@@ -87,7 +93,7 @@ export class Interaction {
   private cachedShown: { key: string; shown: Shown } | null = null;
   private cachedOffers: { key: string; offers: Offer[] } | null = null;
   private cachedView: { key: string; view: LayoutView } | null = null;
-  private cachedSlots: { key: string; slots: Float32Array } | null = null;
+  private cachedSlots: { key: string; slots: SlotPlace[] } | null = null;
 
   constructor(private session: Session) {
     session.onUpdated = () => this.handle("Changed");
@@ -145,11 +151,10 @@ export class Interaction {
   }
 
   /**
-   * Where the slots that have a handle lie on `layer` in the box two corners span: for one
-   * after the other its `x` and `y`, and `x` and `y` of the direction it lies
-   * along, across its cell side.
+   * The slots that have a handle on `layer` in the box two corners span,
+   * each where it lies.
    */
-  slotHandles(low: Point, high: Point, layer: number, timed: Timed): Float32Array {
+  slotHandles(low: Point, high: Point, layer: number, timed: Timed): SlotPlace[] {
     // They change with the layout that is drawn and with whether a request
     // stands. A stroke besides leaves out the slots its guides show, which
     // change as it goes: only then does every input count.
@@ -177,7 +182,13 @@ export class Interaction {
           ),
         ),
       );
-      this.cachedSlots = { key, slots };
+      // The core gives four numbers for each: its place, then the direction
+      // it lies along. Only here is that known.
+      const places: SlotPlace[] = [];
+      for (let i = 0; i < slots.length; i += 4) {
+        places.push({ at: [slots[i], slots[i + 1]], along: [slots[i + 2], slots[i + 3]] });
+      }
+      this.cachedSlots = { key, slots: places };
     }
     return this.cachedSlots.slots;
   }

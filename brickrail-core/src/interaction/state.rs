@@ -421,6 +421,8 @@ impl Interaction {
 
     /// The pick stack at the pointer, among it the handles track is laid
     /// from: the grip of the selection, and the slot nearest the pointer.
+    /// Both are of the true layout, whatever is previewed: see
+    /// [`Interaction::slot_handles`].
     fn pick(&self, world: &World, pointer: Pointer) -> Vec<Handle> {
         let Pointer {
             tolerance, layer, ..
@@ -432,11 +434,15 @@ impl Interaction {
             .pick_in(world.state, &grips, pointer.at(), layer, tolerance)
     }
 
-    /// Where the slots that have a handle lie on `layer` in the box two corners span, for
-    /// a renderer to show each: on every slot no track touches, of the
-    /// layout as it is drawn, but for the slots a stroke's guides show in
-    /// their stead. Each is its place, and the direction it lies along,
-    /// across its cell side.
+    /// Where the slots that have a handle lie on `layer` in the box two
+    /// corners span, for a renderer to show each, but for the slots a
+    /// stroke's guides show in their stead. Each is its place, and the
+    /// direction it lies along, across its cell side.
+    ///
+    /// These are the slots of the layout as it is drawn, with the preview
+    /// of an edit, so that none shows on track the preview draws. Picking
+    /// goes by the true layout, which is the one a press acts on. The two
+    /// differ only while there is a preview, and no slot is picked then.
     pub fn slot_handles(&self, world: &World, a: Vec2, b: Vec2, layer: i32) -> Vec<[f32; 4]> {
         if !self.lays_track(world) {
             return Vec::new();
