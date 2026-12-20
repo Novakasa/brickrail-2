@@ -1,5 +1,6 @@
 import { Interaction as Core } from "./wasm/brickrail_wasm";
 import type { Session } from "./session";
+import type { Timed } from "./perf";
 import { given, t, type Text } from "./text";
 import type {
   Point,
@@ -87,6 +88,7 @@ export class Interaction {
   private cachedShown: { key: string; shown: Shown } | null = null;
   private cachedOffers: { key: string; offers: Offer[] } | null = null;
   private cachedView: { key: string; view: LayoutView } | null = null;
+  private cachedSlotGrips: { key: string; grips: Float32Array } | null = null;
 
   constructor(private session: Session) {
     session.onUpdated = () => this.handle("Changed");
@@ -148,17 +150,37 @@ export class Interaction {
    * after the other its `x` and `y`, and `x` and `y` of the direction it lies
    * along, across its cell side.
    */
-  slotGrips(low: Point, high: Point, layer: number): Float32Array {
-    return this.session.withMirrors((layout, state, control) =>
-      this.core.slotGrips(
-        layout,
-        state,
-        control,
-        new Float32Array(low),
-        new Float32Array(high),
-        layer,
-      ),
-    );
+  slotGrips(low: Point, high: Point, layer: number, timed: Timed): Float32Array {
+    // They change with the layout that is drawn and with whether a request
+    // stands. A stroke besides leaves out the slots its guides show, which
+    // change as it goes: only then does every input count.
+    const { request, overlay } = this.shown();
+    const key = [
+      this.session.version,
+      this.core.revision(),
+      request !== null,
+      overlay.guides ? this.stamp : null,
+      low,
+      high,
+      layer,
+    ].join(":");
+    if (this.cachedSlotGrips?.key !== key) {
+      // Timed where the core is asked: a cached answer costs nothing.
+      const grips = timed("slots", () =>
+        this.session.withMirrors((layout, state, control) =>
+          this.core.slotGrips(
+            layout,
+            state,
+            control,
+            new Float32Array(low),
+            new Float32Array(high),
+            layer,
+          ),
+        ),
+      );
+      this.cachedSlotGrips = { key, grips };
+    }
+    return this.cachedSlotGrips.grips;
   }
 
   /** The actions offered as things stand. */

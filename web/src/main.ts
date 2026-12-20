@@ -57,7 +57,7 @@ function frame(now: number) {
       shown.overlay,
       shown.grips,
       // The canvas shows the one layer.
-      (low, high) => ui.slotGrips(low, high, 0),
+      (low, high) => ui.slotGrips(low, high, 0, timed),
       control,
       session.placed(),
       moves ? now : null,

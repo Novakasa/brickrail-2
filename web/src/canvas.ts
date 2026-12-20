@@ -1193,9 +1193,9 @@ export function draw(
     ctx.fillStyle = tone("faint");
     ctx.beginPath();
     for (let i = 0; i < grips.length; i += 4) {
-      const [x, y, dx, dy] = grips.subarray(i, i + 4);
+      const [x, y] = [grips[i], grips[i + 1]];
       if (overlay.guides) {
-        diamond(ctx, x, y, dx, dy, small);
+        diamond(ctx, x, y, grips[i + 2], grips[i + 3], small);
       } else {
         ctx.moveTo(x + dot, y);
         ctx.arc(x, y, dot, 0, 2 * Math.PI);
