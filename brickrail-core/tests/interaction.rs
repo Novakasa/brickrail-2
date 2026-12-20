@@ -164,13 +164,58 @@ impl Client {
 }
 
 #[test]
-fn a_tap_on_nothing_selects_the_cell_and_a_second_tap_clears_it() {
-    let mut client = Client::new(Layout::default());
+fn a_tap_on_nothing_clears_the_selection() {
+    let mut layout = Layout::default();
+    add_chain(&mut layout, &[ew(0, 0)]);
+    let mut client = Client::new(layout);
+    client.tap(track_centre(ew(0, 0)));
+    assert_eq!(client.selection(), selected(Subject::Track(ew(0, 0))));
     client.tap(Vec2::new(2.1, 0.9));
-    assert_eq!(client.selection(), selected(Subject::Cell(cell(2, 1))));
-    assert_eq!(client.shown().grips.len(), 4, "a grip on every slot");
-    client.tap(Vec2::new(1.9, 1.1));
+    assert_eq!(client.selection(), None, "no cell is selected");
+    assert!(client.shown().grips.is_empty());
+    // Nor does a tap on a slot's grip select anything.
+    client.tap(SlotID::new(cell(2, 1), Cardinal::N).position());
     assert_eq!(client.selection(), None);
+}
+
+#[test]
+fn a_free_slot_has_a_grip_that_shows_as_one_while_pointed_at() {
+    let mut layout = Layout::default();
+    add_chain(&mut layout, &[ew(0, 0)]);
+    let mut client = Client::new(layout);
+    let low = Vec2::splat(-0.6);
+    let slot_grips = |client: &Client| {
+        let world = client.world();
+        client.ui.slot_grips(&world, low, -low, 0)
+    };
+    let north = SlotID::new(cell(0, 0), Cardinal::N);
+    let south = SlotID::new(cell(0, 0), Cardinal::S);
+    // Of the four slots of the cell, the track touches two.
+    // Both lie across a side that runs east and west.
+    let free = [south, north].map(|slot| {
+        let at = slot.position();
+        [at.x, at.y, 0.0, 1.0]
+    });
+    assert_eq!(slot_grips(&client), free);
+    assert!(client.shown().grips.is_empty());
+
+    client.input(Input::Hover(Some(at(north.position()))));
+    let shown = client.shown();
+    assert_eq!(shown.grips.len(), 1);
+    assert_eq!(shown.grips[0].handle, Handle::SlotGrip(north));
+    assert_eq!(shown.grips[0].along, [0.0, 1.0]);
+    assert!(
+        client.roles(Role::Hovered).is_empty(),
+        "a grip marks nothing"
+    );
+    // On a slot a track touches there is none to point at.
+    client.input(Input::Hover(Some(at(Vec2::new(0.5, 0.0)))));
+    assert!(client.shown().grips.is_empty());
+
+    // No track is laid in control: no slot has a grip there.
+    client.control = true;
+    assert!(slot_grips(&client).is_empty());
+    client.input(Input::Hover(Some(at(north.position()))));
     assert!(client.shown().grips.is_empty());
 }
 
@@ -189,12 +234,36 @@ fn a_tap_on_nothing_clears_the_selection_while_control_runs() {
 }
 
 #[test]
-fn a_drag_from_a_cells_grip_lays_track_and_selects_its_last_track() {
+fn a_drag_from_a_slots_grip_lays_track_and_selects_its_last_track() {
     let mut client = Client::new(Layout::default());
-    client.tap(Vec2::ZERO);
     let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
+    // Before it lays track the stroke marks nothing, and its guides show
+    // the slot it started from, leading into the cell the pointer is in:
+    // the same to either side of the slot.
+    for (x, way) in [(0.3, -1.0), (0.7, 1.0)] {
+        client.input(Input::DragBegin(at(grip)));
+        client.input(Input::DragMove(at(Vec2::new(x, 0.0))));
+        assert_eq!(client.roles(Role::Engaged), []);
+        let guides = client.shown().overlay.guides.unwrap();
+        let entered = guides.entered.unwrap();
+        assert_eq!((entered.at, entered.toward), ([0.5, 0.0], [way, 0.0]));
+        assert_eq!(guides.exits.len(), 3);
+        // No slot the guides show has its grip shown besides.
+        let world = client.world();
+        let (low, high) = (Vec2::splat(-3.0), Vec2::splat(3.0));
+        let grips = client.ui.slot_grips(&world, low, high, 0);
+        let shown = |at: [f32; 2]| grips.iter().any(|grip| grip[..2] == at);
+        assert!(!shown(entered.at) && !guides.exits.iter().any(|exit| shown(exit.at)));
+        assert!(shown([2.5, 1.0]), "every other free slot has");
+        client.input(Input::Cancel);
+    }
     client.input(Input::DragBegin(at(grip)));
     client.input(Input::DragMove(at(Vec2::new(2.6, 0.0))));
+    assert!(client.shown().grips.is_empty());
+    assert_eq!(client.roles(Role::Engaged), [], "no cell is marked");
+    // The slot it crossed last shows for as long as the stroke lasts.
+    let entered = client.shown().overlay.guides.unwrap().entered.unwrap();
+    assert_eq!((entered.at, entered.toward), ([2.5, 0.0], [1.0, 0.0]));
     // Nothing is selected while the stroke lasts, and the layout shows as
     // the stroke would leave it.
     let shown = client.shown();
@@ -229,8 +298,8 @@ fn a_drag_from_a_tracks_grip_goes_on_from_the_track() {
     client.input(Input::DragMove(at(Vec2::new(0.3, 0.0))));
     assert_eq!(
         client.roles(Role::Engaged),
-        [Subject::Track(ew(0, 0)), Subject::Cell(cell(0, 0))],
-        "the track it starts from, and the cell the pointer is in"
+        [Subject::Track(ew(0, 0))],
+        "the track it starts from, and no cell"
     );
     client.input(Input::DragMove(at(Vec2::new(1.6, 0.0))));
     client.act(Input::DragEnd);
@@ -242,14 +311,17 @@ fn a_drag_from_a_tracks_grip_goes_on_from_the_track() {
 
 #[test]
 fn a_stroke_taken_back_lays_nothing_and_leaves_the_selection() {
-    let mut client = Client::new(Layout::default());
-    client.tap(Vec2::ZERO);
+    let mut layout = Layout::default();
+    add_chain(&mut layout, &[ew(5, 0)]);
+    let mut client = Client::new(layout);
+    client.tap(track_centre(ew(5, 0)));
     let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
     client.input(Input::DragBegin(at(grip)));
     client.input(Input::DragMove(at(Vec2::new(1.6, 0.0))));
+    assert_eq!(client.ui.view(&client.world()).tracks.len(), 2);
     assert_eq!(client.input(Input::Back), []);
-    assert_eq!(client.selection(), selected(Subject::Cell(cell(0, 0))));
-    assert_eq!(client.ui.view(&client.world()).tracks.len(), 0);
+    assert_eq!(client.selection(), selected(Subject::Track(ew(5, 0))));
+    assert_eq!(client.ui.view(&client.world()).tracks.len(), 1);
     assert_eq!(client.input(Input::DragEnd), [], "the drag is over");
 }
 
@@ -265,7 +337,8 @@ fn a_drag_in_control_mode_lays_no_track() {
 fn a_drag_from_nothing_selects_the_tracks_in_its_box() {
     let mut client = Client::new(straight_two_blocks().layout);
     client.tap(track_centre(ew(5, 0)));
-    client.input(Input::DragBegin(at(Vec2::new(2.6, 1.0))));
+    // Off every slot: a drag from a free slot would lay track.
+    client.input(Input::DragBegin(at(Vec2::new(2.6, 0.8))));
     client.input(Input::DragMove(at(Vec2::new(5.4, -1.0))));
     let tracks = [ew(3, 0), ew(4, 0), ew(5, 0)].into_iter().collect();
     assert_eq!(client.selection(), Some(Selection::Tracks(tracks)));

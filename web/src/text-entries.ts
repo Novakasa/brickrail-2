@@ -121,7 +121,7 @@ export const entries = {
     text: "Selecting tracks",
   },
   "hint.grip": {
-    where: "Status bar, while the pointer is on a grip of a selected track or cell",
+    where: "Status bar, while the pointer is on the grip of a selected track or of a slot no track touches",
     placeholder: true,
     text: "Drag to lay track",
   },
@@ -579,7 +579,7 @@ export const entries = {
     text: "dead ends",
   },
   "kind.cell": {
-    where: "What a selected cell of the grid is called, before its id",
+    where: "Not shown yet",
     text: "cell",
     placeholder: true,
   },

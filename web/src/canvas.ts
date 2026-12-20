@@ -4,6 +4,7 @@ import { signal, tone, trainTone } from "./theme";
 import type {
   ConnectionShape,
   ControlView,
+  Grip,
   HandleShape,
   LayoutView,
   Point,
@@ -930,6 +931,29 @@ function drawRemoved(
   ctx.lineJoin = "miter";
 }
 
+/** The radius of the dot a slot grip shows as while not pointed at, in cells. */
+const SLOT_DOT_RADIUS = 0.028;
+/**
+ * The radius a slot's diamond is drawn by while a stroke is under way, in
+ * cells: that of a slot the stroke can cross while the pointer is far from
+ * crossing it, and of every slot it has nothing to do with.
+ */
+const SLOT_GRIP_RADIUS = 0.0325;
+/**
+ * How far a grip's diamond reaches along the line the grip lies on and
+ * across it, as shares of the radius of its shape.
+ */
+const GRIP_LONG = 1.4;
+const GRIP_SHORT = 0.65;
+/**
+ * The radius the diamond of a slot a stroke is about to cross is drawn by,
+ * in cells: that of a grip's shape, so that it shows as large as a slot
+ * grip pointed at.
+ */
+const EXIT_RADIUS = 0.1;
+/** The least scale, in pixels a cell, at which slot grips show. */
+const SLOT_GRIP_SCALE = 24;
+
 export function draw(
   canvas: HTMLCanvasElement,
   viewport: Viewport,
@@ -937,7 +961,8 @@ export function draw(
   highlights: Highlight[],
   removed: HandleShape[],
   overlay: Overlay,
-  grips: HandleShape[],
+  grips: Grip[],
+  slotGrips: (low: Point, high: Point) => Float32Array,
   control: ControlView | null,
   placed: TrainControl[],
   now: number | null,
@@ -970,23 +995,6 @@ export function draw(
   const [left, top] = viewport.toLayout([0, 0]);
   const [right, bottom] = viewport.toLayout([width, height]);
 
-  // Cell borders: slots sit at the middle of each side. They are for laying
-  // track by, and show in edit mode only.
-  if (!control) {
-    ctx.strokeStyle = tone("grid");
-    ctx.lineWidth = pixel;
-    ctx.beginPath();
-    for (let x = Math.floor(left) + 0.5; x < right; x++) {
-      ctx.moveTo(x, bottom);
-      ctx.lineTo(x, top);
-    }
-    for (let y = Math.floor(bottom) + 0.5; y < top; y++) {
-      ctx.moveTo(left, y);
-      ctx.lineTo(right, y);
-    }
-    ctx.stroke();
-  }
-
   drawRemoved(ctx, removed, true);
   drawRims(ctx, view, highlights, true);
 
@@ -1013,18 +1021,6 @@ export function draw(
 
   drawRemoved(ctx, removed, false);
   drawRims(ctx, view, highlights, false);
-
-  // A cell shows the roles it carries as its square: washed where a gesture
-  // works with it, and washed and outlined where it is selected.
-  ctx.strokeStyle = tone("strong");
-  ctx.lineWidth = 2 * pixel;
-  for (const { subject, role } of highlights) {
-    if (!("Cell" in subject) || (role !== "selected" && role !== "engaged")) continue;
-    const { x, y } = subject.Cell;
-    ctx.fillStyle = role === "selected" ? tone("strong", 0.12) : signal("candidate", 0.16);
-    ctx.fillRect(x - 0.5, y - 0.5, 1, 1);
-    if (role === "selected") ctx.strokeRect(x - 0.5, y - 0.5, 1, 1);
-  }
 
   // Connections are the rail: an outer part, and an inner part over it. All
   // outer parts go below all inner ones, so that where connections share a
@@ -1174,22 +1170,53 @@ export function draw(
     ctx.setLineDash([]);
   }
 
-  // The grips, each a diamond in the colour of what may be picked, as far
-  // across as its shape.
+  // A grip is a diamond drawn out along the line the grip lies on: a
+  // track's along the track, which tells the grips of two tracks that cross
+  // apart, and a slot's across its cell side.
+  const diamond = (path: CanvasPath, x: number, y: number, dx: number, dy: number, r: number) => {
+    const [long, short] = [r * GRIP_LONG, r * GRIP_SHORT];
+    path.moveTo(x + dx * long, y + dy * long);
+    path.lineTo(x - dy * short, y + dx * short);
+    path.lineTo(x - dx * long, y - dy * long);
+    path.lineTo(x + dy * short, y - dx * short);
+    path.closePath();
+  };
+
+  // The slot grips, each a small dot in a neutral: only the one pointed at
+  // shows as a grip. While a stroke is under way each is a small diamond
+  // instead, the shape the stroke's guides show the slots it has to do with
+  // in. Zoomed far out they are too many and too small to show.
+  if (viewport.scale >= SLOT_GRIP_SCALE) {
+    const grips = slotGrips([left, bottom], [right, top]);
+    const dot = Math.max(SLOT_DOT_RADIUS, 1.25 * pixel);
+    const small = Math.max(SLOT_GRIP_RADIUS, 1.5 * pixel);
+    ctx.fillStyle = tone("faint");
+    ctx.beginPath();
+    for (let i = 0; i < grips.length; i += 4) {
+      const [x, y, dx, dy] = grips.subarray(i, i + 4);
+      if (overlay.guides) {
+        diamond(ctx, x, y, dx, dy, small);
+      } else {
+        ctx.moveTo(x + dot, y);
+        ctx.arc(x, y, dot, 0, 2 * Math.PI);
+      }
+    }
+    ctx.fill();
+  }
+
+  // The grips that show as grips, the selection's and the slot grip pointed
+  // at: each in the colour of what may be picked, and as large as its
+  // shape.
   ctx.fillStyle = signal("candidate");
-  for (const { shape } of grips) {
+  ctx.beginPath();
+  for (const { shape, along: [dx, dy] } of grips) {
     for (const part of shape.parts) {
       if (!("Disc" in part)) continue;
       const { centre: [x, y], radius } = part.Disc;
-      ctx.beginPath();
-      ctx.moveTo(x + radius, y);
-      ctx.lineTo(x, y + radius);
-      ctx.lineTo(x - radius, y);
-      ctx.lineTo(x, y - radius);
-      ctx.closePath();
-      ctx.fill();
+      diamond(ctx, x, y, dx, dy, radius);
     }
   }
+  ctx.fill();
 
   // The box of a box selection.
   if (overlay.box) {
@@ -1237,37 +1264,33 @@ export function draw(
     }
   }
 
-  // What the gesture in progress can do next: on each slot whose crossing
-  // takes it on, a triangle pointing the way across. Each is a progress bar:
-  // faint, and filled from its base as far as the pointer has come toward
-  // crossing there.
+  // Where the gesture in progress is and what it can do next, each slot the
+  // half of a grip's diamond that points the way the gesture goes across it,
+  // in the colour of what may be picked. The slot it crossed last points
+  // into the cell the pointer is in, as large as a slot grip pointed at.
+  // Each slot whose crossing takes it on points out of that cell, as small
+  // as the slots the gesture has nothing to do with, and grows to that same
+  // size as the pointer comes toward crossing there: over the half of the
+  // cell nearer to it, slowly at first and fastest as it crosses.
   if (overlay.guides) {
-    const size = 16 * pixel;
-    for (const { at, toward, progress } of overlay.guides.exits) {
-      // The base, its long side, lies on the cell side, centred on the
-      // slot; the tip points across.
-      const along = [toward[0] * size, toward[1] * size];
-      const across = [-along[1], along[0]];
-      // The triangle up to a share of its height: all of it for one.
-      const upTo = (share: number) => {
-        ctx.beginPath();
-        ctx.moveTo(at[0] + across[0], at[1] + across[1]);
-        ctx.lineTo(
-          at[0] + along[0] * share + across[0] * (1 - share),
-          at[1] + along[1] * share + across[1] * (1 - share),
-        );
-        ctx.lineTo(
-          at[0] + along[0] * share - across[0] * (1 - share),
-          at[1] + along[1] * share - across[1] * (1 - share),
-        );
-        ctx.lineTo(at[0] - across[0], at[1] - across[1]);
-        ctx.closePath();
-        ctx.fill();
-      };
-      ctx.fillStyle = signal("candidate", 0.3);
-      upTo(1);
-      ctx.fillStyle = signal("candidate");
-      if (progress > 0) upTo(progress);
+    const { entered, exits } = overlay.guides;
+    const rest = Math.max(SLOT_GRIP_RADIUS, 1.5 * pixel);
+    const full = Math.max(EXIT_RADIUS, rest);
+    const half = ([x, y]: Point, [dx, dy]: Point, r: number) => {
+      const [long, short] = [r * GRIP_LONG, r * GRIP_SHORT];
+      ctx.moveTo(x - dy * short, y + dx * short);
+      ctx.lineTo(x + dx * long, y + dy * long);
+      ctx.lineTo(x + dy * short, y - dx * short);
+      ctx.closePath();
+    };
+    ctx.fillStyle = signal("candidate");
+    ctx.beginPath();
+    if (entered) half(entered.at, entered.toward, full);
+    for (const { at, toward, progress } of exits) {
+      const share = Math.min(Math.max(2 * progress - 1, 0), 1);
+      const eased = share * share;
+      half(at, toward, rest + (full - rest) * eased);
     }
+    ctx.fill();
   }
 }

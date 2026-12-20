@@ -25,7 +25,7 @@ const ARC_TANGENT: f32 = core::f32::consts::SQRT_2 / 4.0;
 
 /// A slot: the middle of the side a cell shares with a neighbour. Normalized
 /// to the north or east side of its cell, so one slot has one identity.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SlotID {
     pub cell: CellID,
@@ -45,6 +45,25 @@ impl SlotID {
 
     pub fn position(&self) -> Vec2 {
         self.cell.get_vec2() + 0.5 * self.side.get_vec2()
+    }
+
+    /// The direction across the cell side the slot is the middle of: the
+    /// way track runs through the slot.
+    pub fn across(&self) -> Vec2 {
+        self.side.get_vec2()
+    }
+
+    /// The slot nearest to `point` on `layer`.
+    pub fn nearest(point: Vec2, layer: i32) -> Self {
+        let cell = CellID::new(point.x.round() as i32, point.y.round() as i32, layer);
+        let off = point - cell.get_vec2();
+        let side = match (off.x.abs() > off.y.abs(), off.x > 0.0, off.y > 0.0) {
+            (true, true, _) => Cardinal::E,
+            (true, false, _) => Cardinal::W,
+            (false, _, true) => Cardinal::N,
+            (false, _, false) => Cardinal::S,
+        };
+        SlotID::new(cell, side)
     }
 
     /// The two cells this slot lies between, each with the side the slot is
@@ -203,11 +222,23 @@ pub struct StrokeExit {
     pub progress: f32,
 }
 
-/// What a drawing gesture can do next from the cell the pointer is in, for a
-/// renderer to hint at.
+/// The slot a drawing gesture crossed into the cell its pointer is in.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct StrokeEntry {
+    pub at: Point,
+    /// The direction the gesture goes on in from the slot: across its side,
+    /// into the cell the pointer is in.
+    pub toward: Point,
+}
+
+/// Where a drawing gesture is and what it can do next from the cell the
+/// pointer is in, for a renderer to hint at.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrokeGuides {
+    /// The slot the cell was entered by, if it was entered by one.
+    pub entered: Option<StrokeEntry>,
     /// The ways on: all of the cell's slots but the one entered by.
     pub exits: Vec<StrokeExit>,
 }
@@ -216,12 +247,14 @@ pub struct StrokeGuides {
 /// cell it is in by crossing `entered`, or having started there for `None`.
 pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> StrokeGuides {
     let cell = CellID::new(point.x.round() as i32, point.y.round() as i32, layer);
-    let exits: Vec<(SlotID, Cardinal)> = [Cardinal::N, Cardinal::E, Cardinal::S, Cardinal::W]
+    let sides = [Cardinal::N, Cardinal::E, Cardinal::S, Cardinal::W]
         .into_iter()
-        .map(|side| (SlotID::new(cell, side), side))
-        .filter(|&(slot, _)| Some(slot) != entered)
-        .collect();
-    let entered = entered.filter(|_| exits.len() == 3);
+        .map(|side| (SlotID::new(cell, side), side));
+    let (by, exits): (Vec<_>, Vec<_>) = sides.partition(|&(slot, _)| Some(slot) == entered);
+    let entered = by.first().map(|&(slot, side)| StrokeEntry {
+        at: slot.position().into(),
+        toward: (-side.get_vec2()).into(),
+    });
     // How far across the cell toward a side the pointer is: nothing on the
     // side opposite, one on the side itself.
     let progress = |side: Cardinal| {
@@ -229,6 +262,7 @@ pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> Stroke
         entered.map_or(0.0, |_| 1.0 - distance.clamp(0.0, 1.0))
     };
     StrokeGuides {
+        entered,
         exits: exits
             .iter()
             .map(|&(exit, side)| StrokeExit {
@@ -795,6 +829,34 @@ impl Layout {
         })
     }
 
+    /// Whether no track touches `slot`.
+    pub fn slot_is_free(&self, slot: SlotID) -> bool {
+        !slot.cells().into_iter().any(|(cell, side)| {
+            [Cardinal::N, Cardinal::E, Cardinal::S, Cardinal::W]
+                .into_iter()
+                .filter(|&other| other != side)
+                .filter_map(|other| Orientation::from_cardinals(side, other))
+                .any(|orientation| self.tracks.contains(&TrackID::new(cell, orientation)))
+        })
+    }
+
+    /// The slots no track touches on `layer`, among those in the box two
+    /// corners span.
+    pub fn free_slots_in_box(&self, a: Vec2, b: Vec2, layer: i32) -> Vec<SlotID> {
+        let (low, high) = (a.min(b), a.max(b));
+        let inside = |slot: &SlotID| {
+            let at = slot.position();
+            at.cmpge(low).all() && at.cmple(high).all()
+        };
+        let cells = |low: f32, high: f32| (low.floor() as i32 - 1)..=(high.ceil() as i32);
+        cells(low.x, high.x)
+            .flat_map(|x| cells(low.y, high.y).map(move |y| CellID::new(x, y, layer)))
+            .flat_map(|cell| [Cardinal::N, Cardinal::E].map(|side| SlotID { cell, side }))
+            .filter(inside)
+            .filter(|&slot| self.slot_is_free(slot))
+            .collect()
+    }
+
     /// The end of a drawing gesture at `point`: its cell, and the track of
     /// that cell whose chord the point is on, the nearest if several are.
     pub fn gesture_end(&self, point: Vec2, layer: i32) -> GestureEnd {
@@ -985,8 +1047,22 @@ mod tests {
         // Where a gesture starts every side leads on, and none lays a track.
         let start = stroke_guides(Vec2::new(1.2, 0.3), 0, None);
         assert_eq!(progress(&start), [0.0; 4]);
-        // Entered from the west: north, east and south lead on.
+        assert_eq!(start.entered, None);
+        // Entered from the west: north, east and south lead on, and the
+        // gesture goes on east from the west slot.
         let entered = stroke_guides(Vec2::new(1.0, 0.0), 0, Some(west));
+        let entry = StrokeEntry {
+            at: [0.5, 0.0],
+            toward: [1.0, 0.0],
+        };
+        assert_eq!(entered.entered, Some(entry));
+        // From the cell on its other side the same slot leads west.
+        let back = stroke_guides(Vec2::new(0.0, 0.0), 0, Some(west));
+        let entry = StrokeEntry {
+            at: [0.5, 0.0],
+            toward: [-1.0, 0.0],
+        };
+        assert_eq!(back.entered, Some(entry));
         let exits: Vec<(Point, Point)> = entered
             .exits
             .iter()

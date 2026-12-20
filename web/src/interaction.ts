@@ -2,6 +2,7 @@ import { Interaction as Core } from "./wasm/brickrail_wasm";
 import type { Session } from "./session";
 import { given, t, type Text } from "./text";
 import type {
+  Point,
   Action,
   Compass,
   ControlCommand,
@@ -36,7 +37,7 @@ export function subjectOf(handle: Handle): Subject {
   if ("Symbol" in handle) return { Train: handle.Symbol };
   if ("HomeRing" in handle) return { Train: handle.HomeRing };
   if ("TrackGrip" in handle) return { Track: handle.TrackGrip };
-  if ("SlotGrip" in handle) return { Cell: handle.SlotGrip[0] };
+  if ("SlotGrip" in handle) return { Cell: handle.SlotGrip.cell };
   return handle;
 }
 
@@ -140,6 +141,24 @@ export class Interaction {
       this.cachedShown = { key, shown };
     }
     return this.cachedShown.shown;
+  }
+
+  /**
+   * Where the slot grips lie on `layer` in the box two corners span: for one
+   * after the other its `x` and `y`, and `x` and `y` of the direction it lies
+   * along, across its cell side.
+   */
+  slotGrips(low: Point, high: Point, layer: number): Float32Array {
+    return this.session.withMirrors((layout, state, control) =>
+      this.core.slotGrips(
+        layout,
+        state,
+        control,
+        new Float32Array(low),
+        new Float32Array(high),
+        layer,
+      ),
+    );
   }
 
   /** The actions offered as things stand. */

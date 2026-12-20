@@ -17,11 +17,11 @@ use crate::interaction::request::{Pick, Place, Request, TrainHandle, go_home, tr
 use crate::interaction::step::{Effect, Step, Then};
 use crate::interaction::world::{Given, Refusal, World};
 use crate::interaction::{
-    Handle, HandleDifference, HandleKind, HandleShape, Selection, SelectionContext, StrokeStart,
-    Subject,
+    Grip, Handle, HandleDifference, HandleKind, HandleShape, Selection, SelectionContext,
+    StrokeStart, Subject,
 };
 use crate::layout::Layout;
-use crate::primitives::{CellID, TrackID, TrainID};
+use crate::primitives::{TrackID, TrainID};
 
 /// How far the rim of a candidate reaches beyond its shape: a press on the
 /// rim chooses the candidate as one on its shape does, whatever the
@@ -164,8 +164,10 @@ pub struct Shown {
     /// What the preview of an edit removes, to mark where it was.
     pub removed: Vec<HandleShape>,
     pub overlay: Overlay,
-    /// The grips that show: the handles a drag lays track from.
-    pub grips: Vec<HandleShape>,
+    /// The grips that show as grips: the handles a drag lays track from,
+    /// those of the selection and the slot grip the pointer is on. Every
+    /// other slot grip shows as [`Interaction::slot_grips`] has it.
+    pub grips: Vec<Grip>,
     /// The request that stands.
     pub request: Option<Request>,
     /// Why the edit pointed at cannot be previewed.
@@ -333,7 +335,7 @@ fn candidate_over(world: &World, candidates: &[Handle], pointer: Pointer) -> Opt
     let reach = pointer.tolerance.max(CANDIDATE_RIM);
     let stack = world
         .layout
-        .pick_in(world.state, None, pointer.at(), pointer.layer, reach);
+        .pick_in(world.state, &[], pointer.at(), pointer.layer, reach);
     let reached: Vec<Handle> = stack
         .into_iter()
         .filter(|handle| place(handle).is_some())
@@ -343,6 +345,11 @@ fn candidate_over(world: &World, candidates: &[Handle], pointer: Pointer) -> Opt
 }
 
 impl StrokeDrag {
+    /// Where the stroke is and what it can do next.
+    fn guides(&self) -> StrokeGuides {
+        stroke_guides(self.at, self.layer, self.crossed.last().copied())
+    }
+
     /// Works out the stroke so far: notes the track a release would run
     /// into, the track it goes on from and whether it lays any, and answers
     /// its command, as a release now would make it for `released`.
@@ -392,24 +399,64 @@ impl Interaction {
         (!context.covered.is_empty()).then_some(context)
     }
 
-    /// The selection whose grips show: the selection in edit mode, while no
-    /// request stands.
-    fn gripped(&self, world: &World) -> Option<&Selection> {
-        if self.request.is_some() || world.control {
-            return None;
-        }
-        self.selection(world)
+    /// Whether grips are to be had: in edit mode, while no request stands.
+    fn grips_show(&self, world: &World) -> bool {
+        self.request.is_none() && !world.control
     }
 
-    /// The pick stack at the pointer, the grips that show among it.
+    /// The grips of the selection.
+    fn selection_grips(&self, world: &World) -> Vec<HandleShape> {
+        let selection = self.selection(world).filter(|_| self.grips_show(world));
+        selection.map_or_else(Vec::new, |selection| world.layout.grips(selection))
+    }
+
+    /// The grip of `slot`, while grips are to be had.
+    fn slot_grip(&self, world: &World, slot: SlotID) -> Option<HandleShape> {
+        world
+            .layout
+            .slot_grip(slot)
+            .filter(|_| self.grips_show(world))
+    }
+
+    /// The pick stack at the pointer, among it the grips to be had there:
+    /// those of the selection, and that of the slot nearest the pointer.
     fn pick(&self, world: &World, pointer: Pointer) -> Vec<Handle> {
-        let gripped = self.gripped(world);
         let Pointer {
             tolerance, layer, ..
         } = pointer;
+        let mut grips = self.selection_grips(world);
+        grips.extend(self.slot_grip(world, SlotID::nearest(pointer.at(), layer)));
         world
             .layout
-            .pick_in(world.state, gripped, pointer.at(), layer, tolerance)
+            .pick_in(world.state, &grips, pointer.at(), layer, tolerance)
+    }
+
+    /// Where the slot grips lie on `layer` in the box two corners span, for
+    /// a renderer to show each: on every slot no track touches, of the
+    /// layout as it is drawn, but for the slots a stroke's guides show in
+    /// their stead. Each is its place, and the direction it lies along,
+    /// across its cell side.
+    pub fn slot_grips(&self, world: &World, a: Vec2, b: Vec2, layer: i32) -> Vec<[f32; 4]> {
+        if !self.grips_show(world) {
+            return Vec::new();
+        }
+        let layout = self.previewed().unwrap_or(world.layout);
+        let guided: Vec<Point> = match &self.gesture {
+            Some(Gesture::Stroke(drag)) => {
+                let guides = drag.guides();
+                let exits = guides.exits.iter().map(|exit| exit.at);
+                exits.chain(guides.entered.map(|by| by.at)).collect()
+            }
+            _ => Vec::new(),
+        };
+        let free = layout.free_slots_in_box(a, b, layer);
+        free.into_iter()
+            .filter(|slot| !guided.contains(&slot.position().into()))
+            .map(|slot| {
+                let (at, along) = (slot.position(), slot.across());
+                [at.x, at.y, along.x, along.y]
+            })
+            .collect()
     }
 
     /// The layout an edit pointed at or under way would leave, where it
@@ -628,15 +675,14 @@ impl Interaction {
     /// A tap on the canvas with no request standing: it goes to the top
     /// handle of the pick stack, which for most kinds selects its subject.
     /// A grip is for dragging: a tap on it is a tap on what lies under it.
-    /// A tap on nothing selects the cell there in edit mode, or nothing if
-    /// that cell is selected, and clears the selection while control runs.
+    /// A tap on nothing clears the selection.
     fn tap(&mut self, given: &Given, pointer: Pointer, effects: &mut Vec<Effect>) {
         let world = &given.world;
         let stack = self.pick(world, pointer);
         self.hovered = stack.first().copied();
         for handle in stack {
             match handle {
-                Handle::TrackGrip(_) | Handle::SlotGrip(..) => continue,
+                Handle::TrackGrip(_) | Handle::SlotGrip(_) => continue,
                 // A train's home ring is a button: it sends the train home.
                 // It selects nothing: the symbol is what selects a train.
                 Handle::HomeRing(train) => {
@@ -648,13 +694,7 @@ impl Interaction {
             }
             return;
         }
-        if world.control {
-            self.selection = None;
-            return;
-        }
-        let cell: CellID = world.layout.gesture_end(pointer.at(), pointer.layer).cell;
-        let cell = Selection::Subject(Subject::Cell(cell));
-        self.selection = (self.selection.as_ref() != Some(&cell)).then_some(cell);
+        self.selection = None;
     }
 
     /// The gesture a drag begins that went down at `pointer`: what the kind
@@ -682,9 +722,15 @@ impl Interaction {
             Some(Handle::HomeRing(train)) => carry(*train, TrainHandle::HomeRing),
             // Laying track is for edit mode.
             Some(handle) if !world.control => handle.stroke_start().map(|start| {
+                // From a slot the stroke is in the cell the pointer went
+                // down in, whichever of the slot's two that is.
+                let end = match start.from.track {
+                    Some(_) => start.from,
+                    None => world.layout.gesture_end(at, pointer.layer),
+                };
                 Gesture::Stroke(StrokeDrag {
                     crossed: start.crossed.clone(),
-                    end: start.from,
+                    end,
                     start,
                     at,
                     layer: pointer.layer,
@@ -759,7 +805,7 @@ impl Interaction {
                     } = pointer;
                     let stack = world
                         .layout
-                        .pick_in(world.state, None, point, layer, tolerance);
+                        .pick_in(world.state, &[], point, layer, tolerance);
                     let section =
                         track_in(&stack).and_then(|to| world.layout.section_between(from, to));
                     if let Some(section) = section {
@@ -1051,20 +1097,16 @@ impl Interaction {
                 }
             }
             (Some(Standing::Place { .. }), _) | (None, Some(Gesture::Select(_))) => {}
-            // The track a stroke starts from, until it lays its first; the
-            // track a release would run into, while the pointer is on it;
-            // and the cells it works in where it is on no track.
+            // The track a stroke starts from, until it lays its first, and
+            // the track a release would run into, while the pointer is on
+            // it. The slot it last crossed is among its guides.
             (None, Some(Gesture::Stroke(drag))) => {
-                let from = drag.start.from;
-                if !drag.laid {
-                    let start = from.track.map(Subject::Track);
-                    mark(start.unwrap_or(Subject::Cell(from.cell)), Role::Engaged);
+                if let Some(track) = drag.start.from.track.filter(|_| !drag.laid) {
+                    mark(Subject::Track(track), Role::Engaged);
                 }
-                let joined = drag.joined.map(Subject::Track);
-                mark(
-                    joined.unwrap_or(Subject::Cell(drag.end.cell)),
-                    Role::Engaged,
-                );
+                if let Some(joined) = drag.joined {
+                    mark(Subject::Track(joined), Role::Engaged);
+                }
             }
             (None, Some(Gesture::Carry(carry))) => {
                 for handle in &carry.candidates {
@@ -1107,11 +1149,7 @@ impl Interaction {
             (Some(_), _) | (None, None) => Overlay::default(),
             // The ways on from the pointer's cell.
             (None, Some(Gesture::Stroke(drag))) => Overlay {
-                guides: Some(stroke_guides(
-                    drag.at,
-                    drag.layer,
-                    drag.crossed.last().copied(),
-                )),
+                guides: Some(drag.guides()),
                 ..Overlay::default()
             },
             (None, Some(Gesture::Carry(carry))) => {
@@ -1131,6 +1169,16 @@ impl Interaction {
                 ..Overlay::default()
             },
         }
+    }
+
+    /// The grips that show as grips: those of the selection, and the slot
+    /// grip the pointer is on while no gesture is under way.
+    fn shown_grips(&self, world: &World) -> Vec<Grip> {
+        let mut grips = self.selection_grips(world);
+        if let (None, Some(Handle::SlotGrip(slot))) = (&self.gesture, self.hovered) {
+            grips.extend(self.slot_grip(world, slot));
+        }
+        grips.into_iter().filter_map(Grip::of).collect()
     }
 
     fn hint(&self) -> Option<Hint> {
@@ -1163,9 +1211,7 @@ impl Interaction {
             highlights: self.highlights(world),
             removed: difference.map_or_else(Vec::new, |difference| difference.removed.clone()),
             overlay: self.overlay(world),
-            grips: self
-                .gripped(world)
-                .map_or_else(Vec::new, |selection| world.layout.grips(selection)),
+            grips: self.shown_grips(world),
             request: self.request.as_ref().map(|standing| match standing {
                 Standing::Pick { pick, .. } => Request::Pick(*pick),
                 Standing::Place { place, .. } => Request::Place(place.clone()),

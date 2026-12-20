@@ -197,10 +197,16 @@ export type Effect = { "Layout": { command: LayoutCommand, then: Then | null, } 
 export type Facing = "Forward" | "Backward";
 
 /**
+ * A grip as it shows: its handle and shape, and the direction of the line
+ * it lies along, for a renderer to draw it by.
+ */
+export type Grip = { handle: Handle, shape: Shape, along: [number, number], };
+
+/**
  * Something the canvas shows that stands for one subject: its kind, with
  * what names the subject.
  */
-export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "SlotGrip": [CellID, Cardinal] };
+export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "SlotGrip": SlotID };
 
 /**
  * The kinds of canvas handle.
@@ -554,9 +560,11 @@ highlights: Array<Highlight>,
  */
 removed: Array<HandleShape>, overlay: Overlay, 
 /**
- * The grips that show: the handles a drag lays track from.
+ * The grips that show as grips: the handles a drag lays track from,
+ * those of the selection and the slot grip the pointer is on. Every
+ * other slot grip shows as [`Interaction::slot_grips`] has it.
  */
-grips: Array<HandleShape>, 
+grips: Array<Grip>, 
 /**
  * The request that stands.
  */
@@ -627,6 +635,16 @@ export type StrategyID = number;
 export type StrategyStatus = "Paused" | "Running" | "Failed";
 
 /**
+ * The slot a drawing gesture crossed into the cell its pointer is in.
+ */
+export type StrokeEntry = { at: [number, number], 
+/**
+ * The direction the gesture goes on in from the slot: across its side,
+ * into the cell the pointer is in.
+ */
+toward: [number, number], };
+
+/**
  * A slot whose crossing takes a drawing gesture on.
  */
 export type StrokeExit = { at: [number, number], 
@@ -644,10 +662,14 @@ toward: [number, number],
 progress: number, };
 
 /**
- * What a drawing gesture can do next from the cell the pointer is in, for a
- * renderer to hint at.
+ * Where a drawing gesture is and what it can do next from the cell the
+ * pointer is in, for a renderer to hint at.
  */
 export type StrokeGuides = { 
+/**
+ * The slot the cell was entered by, if it was entered by one.
+ */
+entered: StrokeEntry | null, 
 /**
  * The ways on: all of the cell's slots but the one entered by.
  */

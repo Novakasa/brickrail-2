@@ -16,6 +16,7 @@ use brickrail_core::session::{self, Input};
 use brickrail_core::simulation::{SimulationState, StateEvent};
 use brickrail_core::stored;
 use brickrail_core::time::Time;
+use glam::Vec2;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
@@ -339,6 +340,27 @@ impl Interaction {
         Ok(json(&self.inner.offers(&given)))
     }
 
+    /// Where the slot grips lie in the box two corners span, for a
+    /// renderer to show each: for one after the other its `x` and `y`,
+    /// and `x` and `y` of the direction it lies along, across its cell side.
+    #[wasm_bindgen(js_name = slotGrips)]
+    pub fn slot_grips(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        control: bool,
+        low: &[f32],
+        high: &[f32],
+        layer: i32,
+    ) -> Vec<f32> {
+        let corner = |at: &[f32]| Vec2::new(at[0], at[1]);
+        let world = world_of(layout, state, control);
+        let grips = self
+            .inner
+            .slot_grips(&world, corner(low), corner(high), layer);
+        grips.into_iter().flatten().collect()
+    }
+
     /// What the UI shows of the interaction: a `Shown`.
     pub fn shown(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
         json(&self.inner.shown(&world_of(layout, state, control)))
@@ -503,25 +525,29 @@ mod tests {
         fn view(&self) -> Value {
             value(&self.ui.view(&self.mirror, &self.state, self.control))
         }
+
+        fn slot_grips(&self, low: [f32; 2], high: [f32; 2]) -> Vec<f32> {
+            let (layout, state) = (&self.mirror, &self.state);
+            self.ui
+                .slot_grips(layout, state, self.control, &low, &high, 0)
+        }
     }
 
     fn pointer(x: f32, y: f32) -> Value {
         json!({ "point": [x, y], "tolerance": 0.02 })
     }
 
-    /// A drag from a cell's grip becomes one command: the interaction
+    /// A drag from a slot's grip becomes one command: the interaction
     /// previews it, the session applies it, and the mirror follows by the
     /// session's changes.
     #[test]
     fn a_drawn_run_reaches_the_mirror_through_the_session() {
         let mut client = Client::new();
-        client.input(json!({ "Tap": pointer(0.0, 0.0) }));
-        let shown = client.shown();
-        assert_eq!(
-            shown["selection"]["Subject"]["Cell"],
-            json!({ "x": 0, "y": 0, "l": 0 })
-        );
-        assert_eq!(shown["grips"].as_array().unwrap().len(), 4);
+        assert_eq!(client.slot_grips([-0.6, -0.6], [0.6, 0.6]).len(), 16);
+        client.input(json!({ "Hover": pointer(0.5, 0.0) }));
+        let grips = client.shown()["grips"].clone();
+        let slot = json!({ "cell": { "x": 0, "y": 0, "l": 0 }, "side": "E" });
+        assert_eq!(grips[0]["handle"]["SlotGrip"], slot);
 
         client.input(json!({ "DragBegin": pointer(0.5, 0.0) }));
         client.input(json!({ "DragMove": pointer(2.6, 0.0) }));
