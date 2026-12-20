@@ -25,8 +25,10 @@ hub.
 
 Open, in the order it blocks other work:
 
-1. What the spike turned up: no reconnect to a running program, and 120 ms
-   per host write.
+1. What the spike turned up: no reconnect to a running program, 120 ms
+   per host write, and a status write that blocks for seconds on a dying
+   link. It points to an async hub program that ends itself when a
+   heartbeat from the host stops.
 2. The device boundary between session and devices.
 3. Everything in the hubs system that the spike shapes.
 4. Broadcast to layout hubs, which waits for a latency measurement.
@@ -167,8 +169,12 @@ What else it showed:
 
 - A host write takes 120 ms until it is acknowledged, and a write to its
   echoed status takes the same 120 ms (median; 119 to 121 over 100). The
-  characteristic takes acknowledged writes only. Where the 120 ms comes from
-  and whether the host can lower it is not looked into.
+  characteristic takes acknowledged writes only. The likely cause, from the
+  firmware source and not measured on the air: on connecting, the hub asks
+  the host for a connection interval of 30 to 60 ms, and a write and its
+  acknowledgement take one interval each. Only the host could choose a
+  shorter one, and neither btleplug nor Web Bluetooth lets it, so 120 ms is
+  taken as given.
 - Hub to host is fast: 200 blocking `write_bytes` took 12.6 ms each, and all
   arrived in order.
 - In async code two tasks wrote 200 statuses in 68 ms and the host got 8,
@@ -183,7 +189,24 @@ What else it showed:
   belongs to the idle state between programs.
 - A program can restore reachability itself: one that sent a status every
   100 ms and ended on the first failed write was advertising again 0.1 s
-  after a clean disconnect, in two runs. An unclean loss is not tested.
+  after a clean disconnect, in two runs. Switching the host's adapter off
+  counts as clean: the hub noticed at once.
+- A link lost without a goodbye, the hub carried out of range, one run
+  each:
+  - In a plain loop the status write blocks. The failing one blocked 9.8 s
+    before it raised, and the one before it 4.8 s before it succeeded. The
+    program ended about 10 s after the last status the host got. The host
+    gave up 5.0 s after that status; 5 s is the supervision timeout the hub
+    asks for.
+  - In async code, with one task sending statuses and another watching a
+    byte the host rewrites three times a second, the program ended 1.5 s
+    after the byte last changed, as set, and 1.4 s after the last delivered
+    status. The watching task was never held up longer than 10 ms. The link
+    was still half alive then: the hub's exit message reached the host,
+    which gave up only 11 s later.
+- A program that has ended is started again with one command, no download.
+  `hub.system.storage` (128 bytes on a City hub) keeps its content from one
+  run to the next.
 - With no program running, the hub sends event 3 (telemetry) several times
   a second.
 

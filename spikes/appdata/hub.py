@@ -5,6 +5,7 @@
 # Buffer: mode 0 = [phase, arg], mode 1 = pattern (one host write),
 # mode 2 = tail, only reachable by a write at a large offset.
 
+from pybricks.hubs import CityHub
 from pybricks.messaging import AppData
 from pybricks.tools import StopWatch, multitask, run_task, wait
 from ustruct import pack
@@ -15,6 +16,7 @@ MODES = [(0, 2), (1, PATTERN), (2, TAIL)]
 
 app = AppData(MODES)
 sw = StopWatch()
+hub = CityHub()
 
 
 def phase():
@@ -145,6 +147,63 @@ def watchdog(p):
         wait(100)
 
 
+def unclean(p):
+    # The link dies without a goodbye. Statuses carry the hub's clock; what
+    # the failing write looked like goes to storage, which outlives the
+    # program, and phase 12 reads it back.
+    n = longest = 0
+    sw.reset()
+    while True:
+        t = sw.time()
+        try:
+            app.write_bytes(pack("<BHI", p, n, t))
+        except Exception:
+            hub.system.storage(0, write=pack("<IIIH", t, sw.time(), longest, n))
+            raise SystemExit
+        n += 1
+        longest = max(longest, sw.time() - t)
+        wait(100)
+
+
+def stored(p):
+    report(p, hub.system.storage(0, read=14))
+
+
+def heartbeat(p):
+    # Async: one task sends statuses, another watches a byte the host keeps
+    # changing and ends the program when it has stood still for 1.5 s.
+    st = [0, 0]  # statuses sent, longest gap between two passes of the watcher
+
+    async def sender():
+        while True:
+            try:
+                await app.write_bytes(pack("<BHI", p, st[0], sw.time()))
+                st[0] += 1
+            except Exception:
+                pass
+            await wait(100)
+
+    async def watcher():
+        last = app.get_bytes(0, 1)
+        seen = prev = sw.time()
+        while True:
+            now = sw.time()
+            st[1] = max(st[1], now - prev)
+            prev = now
+            v = app.get_bytes(0, 1)
+            if v != last:
+                last = v
+                seen = now
+            elif now - seen > 1500:
+                hub.system.storage(0, write=pack("<IIIH", seen, now, st[1], st[0]))
+                return
+            await wait(10)
+
+    sw.reset()
+    run_task(multitask(sender(), watcher(), race=True))
+    raise SystemExit
+
+
 PHASES = {
     1: atomic,
     2: atomic,
@@ -156,6 +215,9 @@ PHASES = {
     8: offline,
     9: recreate,
     10: watchdog,
+    11: unclean,
+    12: stored,
+    14: heartbeat,
 }
 
 print("spike ready")
