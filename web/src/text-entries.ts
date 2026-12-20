@@ -121,9 +121,14 @@ export const entries = {
     text: "Selecting tracks",
   },
   "hint.grip": {
-    where: "Status bar, while the pointer is on what a drag lays track from: the grip of a selected track, or a slot no track touches",
+    where: "Status bar, while the pointer is on what a drag lays track from: the grip of a selected track or of a selected slot",
     placeholder: true,
     text: "Drag to lay track",
+  },
+  "hint.slot": {
+    where: "Status bar, while the pointer is on a slot no track touches that is not selected",
+    placeholder: true,
+    text: "Click to select, then lay track from here",
   },
   "hint.home": {
     where: "Status bar, while the pointer is on a train's home ring",

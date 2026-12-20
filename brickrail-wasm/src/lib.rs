@@ -544,7 +544,7 @@ mod tests {
         json!({ "point": [x, y], "tolerance": 0.02 })
     }
 
-    /// A drag from a slot becomes one command: the interaction
+    /// A drag from the selected slot becomes one command: the interaction
     /// previews it, the session applies it, and the mirror follows by the
     /// session's changes.
     #[test]
@@ -556,6 +556,7 @@ mod tests {
         let slot = json!({ "cell": { "x": 0, "y": 0, "l": 0 }, "side": "E" });
         assert_eq!(grips[0]["handle"]["Slot"], slot);
 
+        client.input(json!({ "Tap": pointer(0.5, 0.0) }));
         client.input(json!({ "DragBegin": pointer(0.5, 0.0) }));
         client.input(json!({ "DragMove": pointer(2.6, 0.0) }));
         assert_eq!(client.view()["tracks"].as_array().unwrap().len(), 2);

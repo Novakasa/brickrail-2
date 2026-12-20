@@ -44,6 +44,7 @@ export function subjectOf(handle: Handle): Subject {
   if ("Symbol" in handle) return { Train: handle.Symbol };
   if ("HomeRing" in handle) return { Train: handle.HomeRing };
   if ("TrackGrip" in handle) return { Track: handle.TrackGrip };
+  if ("SlotGrip" in handle) return { Slot: handle.SlotGrip };
   return handle;
 }
 

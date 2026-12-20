@@ -96,6 +96,7 @@ pub enum HandleKind {
     HomeRing,
     TrackGrip,
     Slot,
+    SlotGrip,
 }
 
 /// Something the canvas shows that stands for one subject: its kind, with
@@ -118,6 +119,8 @@ pub enum Handle {
     TrackGrip(TrackID),
     /// A slot no track touches.
     Slot(SlotID),
+    /// The grip of a selected slot: where track is laid from it.
+    SlotGrip(SlotID),
 }
 
 impl Handle {
@@ -133,6 +136,7 @@ impl Handle {
             Handle::HomeRing(_) => HandleKind::HomeRing,
             Handle::TrackGrip(_) => HandleKind::TrackGrip,
             Handle::Slot(..) => HandleKind::Slot,
+            Handle::SlotGrip(_) => HandleKind::SlotGrip,
         }
     }
 
@@ -147,18 +151,17 @@ impl Handle {
             Handle::Marker(track) => Subject::Marker(track),
             Handle::Symbol(train) | Handle::HomeRing(train) => Subject::Train(train),
             Handle::TrackGrip(track) => Subject::Track(track),
-            Handle::Slot(slot) => Subject::Slot(slot),
+            Handle::Slot(slot) | Handle::SlotGrip(slot) => Subject::Slot(slot),
         }
     }
 
-    /// How laying track starts from the handle, for a kind it starts from:
-    /// an open end and a track's grip go on from their track, and a slot
-    /// from itself.
+    /// How laying track starts from the handle, for a kind a drag lays
+    /// track from: a track's grip goes on from its track, and a slot's from
+    /// its slot.
     pub fn stroke_start(&self) -> Option<StrokeStart> {
         match *self {
-            Handle::OpenEnd(end) => Some(StrokeStart::Track(end.track)),
             Handle::TrackGrip(track) => Some(StrokeStart::Track(track)),
-            Handle::Slot(slot) => Some(StrokeStart::Slot(slot)),
+            Handle::SlotGrip(slot) => Some(StrokeStart::Slot(slot)),
             _ => None,
         }
     }
@@ -174,7 +177,7 @@ impl Handle {
                 let (a, b) = track.slot_positions();
                 Some((b - a).normalize())
             }
-            Handle::Slot(slot) => Some(slot.across()),
+            Handle::Slot(slot) | Handle::SlotGrip(slot) => Some(slot.across()),
             _ => None,
         }
     }
@@ -192,7 +195,7 @@ impl Handle {
             Handle::Switch(_) | Handle::OpenEnd(_) => 4,
             Handle::Marker(_) => 5,
             Handle::Symbol(_) | Handle::HomeRing(_) => 6,
-            Handle::TrackGrip(_) => 7,
+            Handle::TrackGrip(_) | Handle::SlotGrip(_) => 7,
         }
     }
 }
@@ -856,6 +859,13 @@ impl Layout {
                     shape: disc(track.cell.l, track_centre(track), GRIP_RADIUS),
                 }]
             }
+            // A selected slot has one on itself, as large as the slot.
+            Selection::Subject(Subject::Slot(slot)) if self.slot_is_free(slot) => {
+                vec![HandleShape {
+                    handle: Handle::SlotGrip(slot),
+                    shape: disc(slot.cell.l, slot.position(), SLOT_RADIUS),
+                }]
+            }
             _ => Vec::new(),
         }
     }
@@ -1407,10 +1417,11 @@ mod tests {
         let on = Some(StrokeStart::Track(track));
         assert_eq!(Handle::TrackGrip(track).stroke_start(), on);
         let end = Handle::OpenEnd(toward(track, Cardinal::E));
-        assert_eq!(end.stroke_start(), on);
+        assert_eq!(end.stroke_start(), None);
         let cell = CellID::new(0, 0, 0);
         let slot = SlotID::new(cell, Cardinal::W);
-        let start = Handle::Slot(slot).stroke_start().unwrap();
+        assert_eq!(Handle::Slot(slot).stroke_start(), None);
+        let start = Handle::SlotGrip(slot).stroke_start().unwrap();
         assert_eq!(start, StrokeStart::Slot(slot));
         assert_eq!((start.track(), start.crossed()), (None, vec![slot]));
         assert_eq!(StrokeStart::Track(track).crossed(), []);

@@ -200,12 +200,12 @@ export type Facing = "Forward" | "Backward";
  * Something the canvas shows that stands for one subject: its kind, with
  * what names the subject.
  */
-export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "Slot": SlotID };
+export type Handle = { "Block": BlockID } | { "Track": TrackID } | { "Portal": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Symbol": TrainID } | { "HomeRing": TrainID } | { "TrackGrip": TrackID } | { "Slot": SlotID } | { "SlotGrip": SlotID };
 
 /**
  * The kinds of canvas handle.
  */
-export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "Marker" | "Symbol" | "HomeRing" | "TrackGrip" | "Slot";
+export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "Marker" | "Symbol" | "HomeRing" | "TrackGrip" | "Slot" | "SlotGrip";
 
 /**
  * A handle with its shape.

@@ -41,9 +41,10 @@ _Avoid_: element.
 A **canvas handle** has a **shape**: the area it is pointed at by, in layout
 coordinates. The core derives the canvas handles and their shapes from the
 layout and from the state it is given with it: control state says where a
-train's symbol lies, and the selection whether a track has its **grip**, a
-second handle of a selected track from which a drag lays track on. A handle
-is picked by its shape. Not every subject has one: a destination has none.
+train's symbol lies, and the selection whether a slot or a track has its
+**grip**, a second handle of the selected slot or track from which a drag
+lays track. A handle is picked by its shape. Not every subject has one: a
+destination has none.
 
 The handles of slots are as endless as the slots. The core never lists them
 whole: it gives the one at a point, for picking, and those in a box, for
@@ -138,7 +139,9 @@ A **gesture** is a tap or a drag on the canvas. The UI tells the two apart,
 which takes the clock and the screen the core has none of, and hands the
 core the gesture. What it does is decided there, by the handle it starts on
 and by nothing chosen beforehand: laying track is a drag from a grip, not a
-mode of the pointer.
+mode of the pointer. A slot or a track gives a drag no track itself, so the
+tap that selects it is what brings up somewhere to lay track from, for a
+finger as for a mouse.
 _Avoid_: tool.
 
 ## Actions

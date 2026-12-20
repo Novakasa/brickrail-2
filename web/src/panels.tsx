@@ -1006,8 +1006,10 @@ function HintWords({ hint, session, offers }: { hint: Hint; session: Session; of
   if ("HomeRing" in handle) {
     return <span>{t("hint.home", titleOf({ Train: handle.HomeRing }, session))}</span>;
   }
-  // What a drag lays track from says so: it is no more than that.
-  if ("TrackGrip" in handle || "Slot" in handle) return <span>{t("hint.grip")}</span>;
+  // What a drag lays track from says so: it is no more than that. A slot
+  // says how it comes to be that.
+  if ("TrackGrip" in handle || "SlotGrip" in handle) return <span>{t("hint.grip")}</span>;
+  if ("Slot" in handle) return <span>{t("hint.slot")}</span>;
   return <span>{titleOf(subjectOf(handle), session)}</span>;
 }
 

@@ -188,9 +188,19 @@ fn a_tap_on_a_free_slot_selects_it_until_track_touches_it() {
         let handles = client.shown().handles;
         handles.iter().map(|one| one.handle).collect()
     };
-    assert_eq!(shown(&client), [Handle::Slot(slot)]);
+    // With it shows its grip, which a drag lays track from.
+    let both = [Handle::SlotGrip(slot), Handle::Slot(slot)];
+    assert_eq!(shown(&client), both);
     client.input(Input::Hover(Some(at(Vec2::new(0.0, 0.0)))));
-    assert_eq!(shown(&client), [Handle::Slot(slot)]);
+    assert_eq!(shown(&client), both);
+    // Pointed at, the grip is what a press would act on, and says nothing
+    // more of the slot than that it is selected.
+    client.input(Input::Hover(Some(at(slot.position()))));
+    assert_eq!(
+        client.shown().hint,
+        Some(Hint::Handle(Handle::SlotGrip(slot)))
+    );
+    assert_eq!(client.roles(Role::Hovered), []);
     // Track laid from it touches it: it is no subject any more.
     client.drag(slot.position(), Vec2::new(4.6, 1.0));
     assert_eq!(client.selection(), selected(Subject::Track(ew(4, 1))));
@@ -250,9 +260,10 @@ fn a_tap_on_nothing_clears_the_selection_while_control_runs() {
 }
 
 #[test]
-fn a_drag_from_a_slot_lays_track_and_selects_its_last_track() {
+fn a_drag_from_the_selected_slot_lays_track_and_selects_its_last_track() {
     let mut client = Client::new(Layout::default());
     let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
+    client.tap(grip);
     // Before it lays track the stroke marks nothing, and its guides show
     // the slot it started from, leading into the cell the pointer is in:
     // the same to either side of the slot.
@@ -330,15 +341,39 @@ fn a_stroke_taken_back_lays_nothing_and_leaves_the_selection() {
     let mut layout = Layout::default();
     add_chain(&mut layout, &[ew(5, 0)]);
     let mut client = Client::new(layout);
-    client.tap(track_centre(ew(5, 0)));
-    let grip = SlotID::new(cell(0, 0), Cardinal::E).position();
-    client.input(Input::DragBegin(at(grip)));
+    let slot = SlotID::new(cell(0, 0), Cardinal::E);
+    client.tap(slot.position());
+    client.input(Input::DragBegin(at(slot.position())));
     client.input(Input::DragMove(at(Vec2::new(1.6, 0.0))));
     assert_eq!(client.ui.view(&client.world()).tracks.len(), 2);
     assert_eq!(client.input(Input::Back), []);
-    assert_eq!(client.selection(), selected(Subject::Track(ew(5, 0))));
+    assert_eq!(client.selection(), selected(Subject::Slot(slot)));
     assert_eq!(client.ui.view(&client.world()).tracks.len(), 1);
     assert_eq!(client.input(Input::DragEnd), [], "the drag is over");
+}
+
+#[test]
+fn a_drag_lays_no_track_from_what_is_not_selected() {
+    let mut layout = Layout::default();
+    add_chain(&mut layout, &[ew(0, 0)]);
+    let mut client = Client::new(layout);
+    // From a free slot it selects the tracks in its box.
+    let slot = SlotID::new(cell(-2, 0), Cardinal::E).position();
+    client.input(Input::DragBegin(at(slot)));
+    client.input(Input::DragMove(at(Vec2::new(0.4, 0.6))));
+    assert!(client.shown().overlay.span.is_some());
+    assert_eq!(client.act(Input::DragEnd), []);
+    assert_eq!(
+        client.selection(),
+        Some(Selection::Tracks([ew(0, 0)].into_iter().collect()))
+    );
+    // From a track that is not selected alone it selects a section.
+    assert_eq!(client.drag(track_centre(ew(0, 0)), Vec2::new(1.6, 0.0)), []);
+    // An open end is nowhere to lay track from, selected or not.
+    let end = toward(ew(0, 0), Cardinal::E);
+    client.input(Input::Select(selected(Subject::OpenEnd(end))));
+    assert_eq!(client.drag(Vec2::new(0.5, 0.0), Vec2::new(1.6, 0.0)), []);
+    assert_eq!(client.layout.tracks.len(), 1);
 }
 
 #[test]
@@ -353,7 +388,6 @@ fn a_drag_in_control_mode_lays_no_track() {
 fn a_drag_from_nothing_selects_the_tracks_in_its_box() {
     let mut client = Client::new(straight_two_blocks().layout);
     client.tap(track_centre(ew(5, 0)));
-    // Off every slot: a drag from a free slot would lay track.
     client.input(Input::DragBegin(at(Vec2::new(2.6, 0.8))));
     client.input(Input::DragMove(at(Vec2::new(5.4, -1.0))));
     let tracks = [ew(3, 0), ew(4, 0), ew(5, 0)].into_iter().collect();

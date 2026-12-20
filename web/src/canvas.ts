@@ -220,6 +220,7 @@ function layScratch(ctx: CanvasRenderingContext2D) {
 function drawRings(
   ctx: CanvasRenderingContext2D,
   view: LayoutView,
+  raised: OrientedHandle[],
   highlights: Highlight[],
   trains: boolean,
 ) {
@@ -229,7 +230,10 @@ function drawRings(
     const key = JSON.stringify(subject);
     roles.set(key, (roles.get(key) ?? new Set()).add(role));
   }
-  const marked = view.handles.flatMap(({ handle, shape }) => {
+  // A slot's handle is not among the view's: it comes with those raised.
+  // A grip has no ring of its own: its subject's handle has.
+  const slots = raised.filter(({ handle }) => "Slot" in handle);
+  const marked = [...view.handles, ...slots].flatMap(({ handle, shape }) => {
     const look = ringLook(roles.get(JSON.stringify(subjectOf(handle))) ?? new Set());
     return look ? [{ shape, look, block: "Block" in handle }] : [];
   });
@@ -1159,7 +1163,7 @@ export function draw(
   }
   if (control) drawPanelMarks(ctx, control);
   drawSymbols(ctx, placed, looks);
-  drawRings(ctx, view, highlights, !control);
+  drawRings(ctx, view, raised, highlights, !control);
   // What a dragged train may be dropped on is marked in the train's colour.
   drawCandidates(
     ctx,
@@ -1203,12 +1207,13 @@ export function draw(
     ctx.setLineDash([]);
   }
 
-  // The handles that carry a role and are not among the view's, the grip
-  // of the selected track and the slots selected and pointed at: each in
-  // the colour of what may be picked, and as large as its shape.
+  // The grips, of the selected track or slot: each in the colour of what
+  // may be picked, and as large as its shape. A slot itself has its ring
+  // and no more.
   ctx.fillStyle = signal("candidate");
   ctx.beginPath();
-  for (const { shape, along: [dx, dy] } of raised) {
+  for (const { handle, shape, along: [dx, dy] } of raised) {
+    if ("Slot" in handle) continue;
     for (const part of shape.parts) {
       if (!("Disc" in part)) continue;
       const { centre: [x, y], radius } = part.Disc;

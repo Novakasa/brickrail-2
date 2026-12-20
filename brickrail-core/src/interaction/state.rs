@@ -17,7 +17,7 @@ use crate::interaction::request::{Pick, Place, Request, TrainHandle, go_home, tr
 use crate::interaction::step::{Effect, Step, Then};
 use crate::interaction::world::{Given, Refusal, World};
 use crate::interaction::{
-    Handle, HandleDifference, HandleKind, HandleShape, OrientedHandle, Selection, SelectionContext,
+    Handle, HandleDifference, HandleShape, OrientedHandle, Selection, SelectionContext,
     StrokeStart, Subject,
 };
 use crate::layout::Layout;
@@ -681,15 +681,15 @@ impl Interaction {
 
     /// A tap on the canvas with no request standing: it goes to the top
     /// handle of the pick stack, which for most kinds selects its subject.
-    /// A track's grip is for dragging: a tap on it is a tap on what lies
-    /// under it. A tap on nothing clears the selection.
+    /// A grip is for dragging: a tap on it is a tap on what lies under
+    /// it. A tap on nothing clears the selection.
     fn tap(&mut self, given: &Given, pointer: Pointer, effects: &mut Vec<Effect>) {
         let world = &given.world;
         let stack = self.pick(world, pointer);
         self.hovered = stack.first().copied();
         for handle in stack {
             match handle {
-                Handle::TrackGrip(_) => continue,
+                Handle::TrackGrip(_) | Handle::SlotGrip(_) => continue,
                 // A train's home ring is a button: it sends the train home.
                 // It selects nothing: the symbol is what selects a train.
                 Handle::HomeRing(train) => {
@@ -728,28 +728,30 @@ impl Interaction {
             Some(Handle::Symbol(train)) => carry(*train, TrainHandle::Symbol),
             Some(Handle::HomeRing(train)) => carry(*train, TrainHandle::HomeRing),
             // Laying track is for edit mode.
-            Some(handle) if !world.control => handle.stroke_start().map(|start| {
-                // From a slot the stroke is in the cell the pointer went
-                // down in, whichever of the slot's two that is.
-                let end = match start {
-                    StrokeStart::Track(track) => GestureEnd {
-                        cell: track.cell,
-                        track: Some(track),
-                    },
-                    StrokeStart::Slot(_) => world.layout.gesture_end(at, pointer.layer),
-                };
-                Gesture::Stroke(StrokeDrag {
-                    crossed: start.crossed(),
-                    end,
-                    start,
-                    at,
-                    layer: pointer.layer,
-                    joined: None,
-                    head: None,
-                    laid: false,
-                    before: before.clone(),
+            Some(handle) if !world.control => {
+                handle.stroke_start().map(|start| {
+                    // From a slot the stroke is in the cell the pointer went
+                    // down in, whichever of the slot's two that is.
+                    let end = match start {
+                        StrokeStart::Track(track) => GestureEnd {
+                            cell: track.cell,
+                            track: Some(track),
+                        },
+                        StrokeStart::Slot(_) => world.layout.gesture_end(at, pointer.layer),
+                    };
+                    Gesture::Stroke(StrokeDrag {
+                        crossed: start.crossed(),
+                        end,
+                        start,
+                        at,
+                        layer: pointer.layer,
+                        joined: None,
+                        head: None,
+                        laid: false,
+                        before: before.clone(),
+                    })
                 })
-            }),
+            }
             _ => None,
         };
         if let Some(Gesture::Stroke(_)) = own {
@@ -1070,10 +1072,10 @@ impl Interaction {
     fn highlights(&self, world: &World) -> Vec<Highlight> {
         let mut out: Vec<Highlight> = Vec::new();
         let mut mark = |subject: Subject, role: Role| out.push(marked(subject, role));
-        // What a handle stands for is marked, but for a track's grip: its
-        // track is selected, and pointing at the grip says nothing more.
-        let of =
-            |handle: &Handle| (handle.kind() != HandleKind::TrackGrip).then(|| handle.subject());
+        // What a handle stands for is marked, but for a grip: its subject
+        // is selected, and pointing at the grip says nothing more.
+        let grip = |handle: &Handle| handle.stroke_start().is_some();
+        let of = |handle: &Handle| (!grip(handle)).then(|| handle.subject());
         if let Some(Preview {
             after: Some((_, difference)),
             ..
