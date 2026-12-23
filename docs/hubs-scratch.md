@@ -96,19 +96,28 @@ Host to hub, one block that fits one write (152 bytes on a City hub):
 - `beat`: a counter the host raises with every write, several times a
   second whether or not anything else changed.
 - `epoch`: raised by the host to stop the train.
-- Config: speeds, acceleration, chroma threshold, port inversion.
 - A window of legs: the `seq` of the first, then `facing` and markers for
   each. It holds every leg the hub has not yet reported as accepted.
 
-Hub to host, `Status { boot, epoch, accepted, hits, fault, battery, last_end }`
+The configuration is not in the block. It is written once after the
+program starts, to its own part of the buffer, with an id the hub echoes:
+the speed table, acceleration, chroma threshold, ports and inversion. A
+marker then names a speed by its place in the table.
+
+Hub to host,
+`Status { boot, config, epoch, accepted, hits, fault, battery, last_end }`
 in at most 19 bytes, on every change and a few times a second.
 
 What the hub does:
 
 - It takes legs from the window in order, each only if its `seq` is
   `accepted + 1`.
+- Until it holds a configuration it takes no legs and reports `config`
+  as none.
 - On a new `epoch` it stops the motor, empties its queue, sets both
-  counters to zero and reports the new `epoch`.
+  counters to zero, clears `fault` and reports the new `epoch`.
+- On a fault it stops the motor and reports it. Its program keeps running,
+  so the hub stays connected.
 - When `beat` has stood still for 1.5 s it stops the motor, stores why,
   and ends its program. Only then can the host find the hub again.
 - `last_end` is that stored reason from the previous run.
@@ -118,8 +127,9 @@ What the host does with a status:
 - `hits`: it emits `new - old` marker hits. A `MarkerHit` carries only the
   train, so the host keeps no leg bookkeeping.
 - `accepted`: legs it covers leave the window.
-- `boot`: a change means the program restarted and its queue is gone. That
-  raises a notice; legs are never silently resent.
+- `boot`: a change means the program restarted and its queue and
+  configuration are gone. That raises a notice; legs are never silently
+  resent.
 - No status for 1.5 s, or a disconnect: the train is lost.
 
 A lost train makes the session stop in an emergency, which stops all
@@ -143,6 +153,44 @@ A `fault` in a status makes the session stop in an emergency the same way.
 The hub that found it has already stopped its own train.
 
 Not settled: the sizes of a leg and of the window, and the two timeouts.
+
+## Hub lifecycle, sketch
+
+A connection is made and ended by hub commands in either mode, and can
+outlive control mode. A hub is reachable only while no program runs on it,
+so a connected hub is one whose program runs: the host keeps `beat` going
+for as long as the connection lasts, in edit mode too.
+
+The host holds a state per hub. Roughly: disconnected, connecting,
+downloading where the hub's program is not the current one, starting,
+configuring, **ready**. Ready means connected, a status seen from the
+running program, and its `config` the one the host expects. It is what
+"available" means where control begins.
+
+- The configuration is sent in configuring and nowhere else. A status with
+  another `boot` or `config` than expected puts the hub back there.
+- Leaving ready, for whatever reason, sets every pulse motor on the hub to
+  unknown, and in control mode is the lost hub of the emergency stop.
+- Ending control is a new `epoch`, not a disconnect: a train's motors
+  stop, pulse motors keep their state, and the hub stays ready.
+
+A ready hub can take a new configuration in place: the host writes it and
+the echo follows. Only losing the program or the connection leaves ready.
+Not settled: whether the user may edit configured values in control mode.
+
+The program on the hub is a cache. A hub keeps its program when it ends
+and when the hub is switched off, and starting it takes one command,
+where a download of the old train program's 7.7 kB would take about six
+seconds at 120 ms a write. The profile has no command that reads which
+program a hub holds, so the host can only start it and look:
+
+- The program reports an id of its own build in its status. The host
+  compares it with the build it carries; another id, or no status in time,
+  means stop and download.
+- Starting a program the host did not put there can run someone else's
+  code, motors included. So the host remembers, per hub and outside the
+  layout, that it downloaded there, and downloads without trying where it
+  does not.
 
 ## AppData
 
@@ -269,12 +317,77 @@ Ideas:
 - Measure before designing: a Pico broadcasting a counter, a hub logging the
   gaps, several train hubs connected.
 
+## Hubs in the layout, sketch
+
+From a discussion on 2026-12-23. The developer's facts: a train can have
+several hubs, usually one with the sensor and another for a second motor; a
+switch can need several motors, a three-way switch two; and two switches
+can share one motor to spare motors where they need not move
+independently.
+
+So the parts are bound, not the subject:
+
+- A **hub** is a radio identity with ports. What it runs follows from what
+  is bound to it.
+- A **train** has motors and one sensor, each on a hub and port. Inversion
+  sits on the motor binding. The train carries a speed configuration: the
+  duty cycle for each of the simulation's speeds.
+- A **pulse motor** is a layout subject of its own, with two states, a
+  pulse length and the duty cycle of its pulse. It exists without a hub;
+  its hub and port are a binding.
+  Switches use it now, level crossings later, as in brickrail-rs.
+- A **switch** entry maps each branch to the states it needs of its
+  motors. The mapping is per switch, so two switches on one motor can be
+  flipped against each other.
+
+The coupling is the simulation's business, hardware or not: setting one
+switch moves the other, so a virtual run obeys it too. Control and
+persistent state then hold motor states and a switch's position is derived
+from them. The device boundary sees only motors.
+
+A pulse motor reports nothing, so its state is **unknown** until it is
+first commanded, and a combination of motor states that is no branch does
+occur on the table. A switch whose motors are unknown, or stand in no
+branch's combination, has no position. Committing a leg pulses every motor
+the branch needs whose state is unknown, whatever was there, so a switch
+gets its position the first time a train takes it. What a real motor
+was last commanded to is held with its hub, beside the session: it goes
+back to unknown only when the hub leaves ready, and outlives control mode
+otherwise. Real control begins from it. A virtual run begins from
+persistent state and never touches it, so real motors keep their state
+through one.
+
+Two kinds of hub program follow:
+
+- The **sensor hub** of a train runs the leg queue of the sketch above.
+- A **puppet hub** has its state set explicitly and decides nothing: the
+  speeds of a train's further motors, or the states of pulse motors. One
+  state-only protocol serves both, and it is the layout hub protocol
+  above. The host can derive a train puppet's state from the legs it sent
+  and the sensor hub's `hits`, with no further status field.
+
+brickrail-rs gave both train hubs the legs and sent the second one a
+"sensor advance" by hand, through the host. It worked, so the delay of a
+relay through the host is tolerable for a start.
+
+Being state and not events, the puppet protocol can also ride a broadcast
+the puppet observes, which frees connections for sensor hubs. The
+broadcast comes from the separate broadcaster only. A Pybricks hub as
+broadcaster is left out; it might return with a SPIKE Prime hub the host
+reaches by USB, and is no priority. Not settled: how an unconnected puppet
+is started, reports its battery and counts as available.
+
 ## Backends
 
-- What drives a device is a binding per device in the layout: a train is
-  virtual or on a hub, a switch motor on a hub and port. Mixed backends are
-  then the routing the session already does. No plugin system; a new backend
-  is a new variant.
+- What drives a device is a binding per part in the layout, as sketched
+  above: a part with no hub is virtual, and a part with one is driven by
+  it. Mixed backends are then the routing the session already does. No
+  plugin system; a new backend is a new variant.
+- One flag runs the whole layout virtually, bindings or not. Hub states
+  then do not matter: control needs no hub. Persistent state is shared
+  between virtual and real runs for now, so where the trains stand can be
+  stale after a virtual run. Where the flag is set is not
+  settled.
 - The session boundary gains switch positions out, device availability in,
   and a safety event in for an unexpected marker.
 - DCC fits "legs in, marker hits out" if the leg executor runs in the host
