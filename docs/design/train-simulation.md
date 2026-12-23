@@ -411,6 +411,14 @@ such as a displaced train. A notice says what it is about and leaves the
 wording to the UI. It stands until the user dismisses it, so a user who looks
 later still finds it.
 
+## Emergency Stop
+
+An **emergency stop** stops every train at once and ends control mode. It
+follows when a hub reports a fault, such as an unexpected marker, or when a
+train's hub is lost. Nothing resumes from it: control begins again as it
+does after any end, and a train that was driving raises a
+[notice](#notices), since where it really stands is the user's to check.
+
 ## Train Driver
 
 The **train driver** bridges the simulation and the physical or simulated
@@ -450,8 +458,10 @@ the driver only knows whether it has more legs to execute.
 The **BLE driver** is backed by a train hub that runs the driver's behavior
 itself, reacting to sensor detections without a round trip to the simulation.
 The simulation downloads committed legs to the hub's queue, and the hub
-reports back asynchronously: a marker passed, or an unexpected marker, which
-is treated as a safety event.
+reports each marker passed back asynchronously. A fault, such as an
+unexpected marker, stops the hub's train and goes to the session, not the
+simulation: it is an [emergency stop](#emergency-stop). A hub that loses
+its host stops its train by itself.
 
 Only committed legs are sent to the hub: a leg on the train is safe to traverse.
 

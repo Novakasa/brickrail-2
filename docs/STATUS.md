@@ -143,3 +143,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-17 | Every pointer move hands the core an input and reads back all the interaction shows as JSON; what that costs on a large layout is unmeasured | Web UI |
 | 2026-12-17 | The core holds how far a candidate's rim reaches and the canvas draws the rim that wide; whether a number that is also a look belongs there is open | Editor geometry queries |
 | 2026-12-18 | Rejections, layout changes, state events and the stored states reach the UI declared as unknown; whether to derive their full types is open | wasm wrapper |
+| 2026-12-23 | The emergency stop: a hub fault or a lost hub stops every train and ends control, and control begins only while every needed hub is available | BLE driver |
+| 2026-12-23 | A recovery that drives a hub train stopped between blocks into its block; until then it is put right by hand after an emergency stop | BLE driver |

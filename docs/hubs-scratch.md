@@ -19,19 +19,26 @@ Roughly agreed in conversation:
 - AppData is tried first as the channel; framed stdin is the fallback.
 - A switch settle time is left out for now. Legs are committed early, at
   Approaching, and a settle time can be added later.
+- A hub's fault, such as an unexpected marker, triggers an emergency
+  stop; it is the most important trigger. A lost train triggers one too.
+  An emergency stop stops all running trains immediately (decided
+  2026-12-23). Where the session then has a stopped train matters little;
+  likely the target block of its current leg, for the user to check.
+
+The emergency stop is in the design (`train-simulation.md`,
+`architecture.md`): it ends control mode, nothing resumes, and control
+begins only while every needed hub is available.
 
 The AppData spike is done (below): AppData carries the protocol on a City
-hub.
+hub. It turned up three things the sketch below is rewritten for: no
+reconnect to a running program, 120 ms per host write, and a status write
+that blocks for seconds on a dying link.
 
 Open, in the order it blocks other work:
 
-1. What the spike turned up: no reconnect to a running program, 120 ms
-   per host write, and a status write that blocks for seconds on a dying
-   link. It points to an async hub program that ends itself when a
-   heartbeat from the host stops.
-2. The device boundary between session and devices.
-3. Everything in the hubs system that the spike shapes.
-4. Broadcast to layout hubs, which waits for a latency measurement.
+1. The device boundary between session and devices.
+2. Everything in the hubs system that the spike shapes.
+3. Broadcast to layout hubs, which waits for a latency measurement.
 
 ## Two boundaries
 
@@ -77,30 +84,65 @@ The old protocol covers the first two by stop-and-wait and not the third.
 
 ## Train hub protocol, sketch
 
-The hub keeps two counters, both counted since its program started:
-`accepted`, the legs taken into its queue, and `hits`, the markers passed.
+Second draft, after the spike. Everything is absolute state: the host
+rewrites one block, the hub repeats one status, and either may be lost or
+repeated without harm.
 
-- Host to hub: `Leg { seq, facing, markers[] }`. The hub takes it only if
-  `seq == accepted + 1` and ignores anything else.
-- Hub to host: `Status { boot, accepted, hits, fault, battery }`, on every
-  change and about once a second.
+The hub keeps two counters, both counted since the last stop: `accepted`,
+the legs taken into its queue, and `hits`, the markers passed.
+
+Host to hub, one block that fits one write (152 bytes on a City hub):
+
+- `beat`: a counter the host raises with every write, several times a
+  second whether or not anything else changed.
+- `epoch`: raised by the host to stop the train.
+- Config: speeds, acceleration, chroma threshold, port inversion.
+- A window of legs: the `seq` of the first, then `facing` and markers for
+  each. It holds every leg the hub has not yet reported as accepted.
+
+Hub to host, `Status { boot, epoch, accepted, hits, fault, battery, last_end }`
+in at most 19 bytes, on every change and a few times a second.
+
+What the hub does:
+
+- It takes legs from the window in order, each only if its `seq` is
+  `accepted + 1`.
+- On a new `epoch` it stops the motor, empties its queue, sets both
+  counters to zero and reports the new `epoch`.
+- When `beat` has stood still for 1.5 s it stops the motor, stores why,
+  and ends its program. Only then can the host find the hub again.
+- `last_end` is that stored reason from the previous run.
 
 What the host does with a status:
 
 - `hits`: it emits `new - old` marker hits. A `MarkerHit` carries only the
   train, so the host keeps no leg bookkeeping.
-- `accepted`: a sent leg not covered after a short timeout is sent again.
+- `accepted`: legs it covers leave the window.
 - `boot`: a change means the program restarted and its queue is gone. That
   raises a notice; legs are never silently resent.
+- No status for 1.5 s, or a disconnect: the train is lost.
 
-A lost leg is resent, a duplicate is ignored by its `seq`, and a lost status
-is made up by the next one. An unexpected marker is a sticky field of the
-status, not a one-off event. Counters are small and compared modulo wrap.
+A lost train makes the session stop in an emergency, which stops all
+running trains immediately. The host raises `epoch` on every hub it can
+still reach; one it cannot reach stops itself by its `beat` within 1.5 s.
+The lost hub is then found, its program started again with one command, and
+its new `boot` raises the notice.
 
-The sketch also had the first status after a reconnect catch the simulation
-up. The spike rules that out on firmware 4.1.3: a hub does not advertise
-while its program runs, so the host gets back in only after the program has
-ended. What a train does when its connection drops is open.
+Why this shape:
+
+- A write costs 120 ms, so legs travel several at a time, and `beat`
+  rides on the same write.
+- One write is atomic against the program's reads, so a block that fits one
+  write needs no rule about what is written last.
+- The hub program is async: a status write that blocks on a dying link must
+  not hold up the task that watches `beat` and the sensor.
+- An unexpected marker is a sticky `fault` in the status, not a one-off
+  event. Counters are small and compared modulo wrap.
+
+A `fault` in a status makes the session stop in an emergency the same way.
+The hub that found it has already stopped its own train.
+
+Not settled: the sizes of a leg and of the window, and the two timeouts.
 
 ## AppData
 
@@ -115,21 +157,9 @@ Checked against the firmware source at the wire level:
   newer write replaces one not yet sent. A status of absolute counters is
   right in both.
 
-Mapped onto the protocol:
-
-- Config (speeds, acceleration, chroma threshold, port inversion) at fixed
-  offsets, read by the program directly. Fields are independent of each
-  other, so seeing one updated before another is harmless.
-- One leg slot: `seq, facing, count, markers`. The host writes the next leg
-  once a status shows the previous one accepted. The hub compares the slot's
-  `seq` with `accepted + 1` on each pass of its loop.
-- The status is one AppData event.
-
-A leg larger than one write has its body written first and its `seq` byte
-last. The hub looks only at `seq`, so it never reads a half-written body.
-Two conditions make that safe: the host starts on leg N+1 only after a
-status shows leg N accepted, and the hub copies the body out of the slot as
-it accepts. A resend repeats the same writes and changes nothing.
+Mapped onto the protocol: the host's block is the buffer, written whole or
+in part at its offsets, and the status is one AppData event. Fields are read
+by the program directly on each pass of its loop.
 
 Why it beats stdin for us: no stdin buffer to fill, rewriting the same bytes
 is harmless, no byte stream to lose sync on, and `print` output and
@@ -138,8 +168,7 @@ stdin polling on both sides.
 
 Costs:
 
-- One leg per round trip, and a round trip is 120 ms (below). More slots
-  would fix it.
+- A host write takes 120 ms (below), so legs go several to a write.
 - Needs firmware with profile 1.4.0 or later.
 
 ## The AppData spike

@@ -79,10 +79,13 @@ before any change is applied, and takes each accepted change as an input.
 Which changes it takes, and how an edit flows in control mode, are in the
 [editing design](editing.md).
 
-Control mode begins and ends by command. It ends only while every train a
+Control mode begins and ends by command. It begins only while every hub the
+layout needs is available, and a command ends it only while every train a
 hub drives stands. A train driven virtually may be driving: it is recorded
-as standing where its committed legs end, a block it holds. So persistent
-state says where each train is when control ends.
+as standing where its committed legs end, a block it holds. An
+[emergency stop](train-simulation.md#emergency-stop) ends control too, and
+waits for no train. So persistent state says where each train is when
+control ends, as well as it is known.
 
 In edit mode the user can say where a train stands on the table: the train is
 **relocated**, a change to persistent state alone that leaves the layout as it
