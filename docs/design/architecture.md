@@ -20,18 +20,22 @@ WebAssembly as readily as to native code. Its components:
   train simulation design;
 - the **state mirror**: simulation state together with the one function that
   applies a state event to it;
-- the virtual driver;
+- the [virtual driver](drivers.md#virtual-driver);
 - the [session](#the-session), which holds the editor, the simulation and the
   virtual drivers of one open layout and routes between them;
-- the codec for the hub protocol.
+- the [hubs component](hubs.md), which owns
+  [hardware state](#layout-and-state): it keeps the layout's hubs connected
+  and running their programs, and holds the
+  [hub drivers](drivers.md#hub-driver).
 
-A **host** is a program that embeds some of the core's components, passes
-them time and performs all I/O: external happenings become core inputs, core
+A **host** is a program that embeds some of the core's components, passes them
+time and performs all I/O: external happenings become core inputs, core
 outputs go to their consumers. A host that owns a layout embeds a session; a
-client embeds the mirrors and interaction. Three hosts exist: the daemon,
-the desktop app's native side (the same code as the daemon, in one process),
-and the browser, which loads the core as WebAssembly. Bluetooth to the hubs is
-owned by the native hosts, in-process.
+client embeds the mirrors and interaction. Three hosts exist: the daemon, the
+desktop app's native side (the same code as the daemon, in one process), and
+the browser, which loads the core as WebAssembly. The radio that reaches the
+hubs is I/O like any other: the host runs it and relays bytes between it and
+the hubs component.
 
 The daemon and the desktop app share one host library; the browser reaches
 the core through a thin WebAssembly wrapper. Arrows point at what is depended
@@ -48,27 +52,50 @@ flowchart TD
     core[Core<br/>brickrail-core]
 ```
 
-## Layout, state and modes
+## Layout and state
+
+Four things are held about a layout. They differ in what they describe, in
+the component that owns them and in how long they last.
+
+| | Describes | Owned by | Lasts |
+|---|---|---|---|
+| Layout | what the user authors | the editor | stored; saved by the user |
+| Persistent state | where things stand on the table | the session | stored; across runs |
+| Control state | what the simulation is doing | the simulation | one run |
+| Hardware state | what is known of the hubs | the hubs component | while the layout is open; never stored |
 
 The **layout** is everything the user authors: the [model of the physical
-track](layout.md), tracks, connections, switches, markers and blocks, and the
-trains, destinations and strategies that run on it. Its stored form is a
-single human-readable, versioned document.
+track](layout.md), tracks, connections, switches, markers and blocks, the
+trains, destinations and strategies that run on it, and the hardware bound to
+it. Its stored form is a single human-readable, versioned document.
 
-**Persistent state** is what is true on the table from one run to the next
-that the layout does not say: where each train stands and how each switch is
-set. It is kept with its layout: a cache, not a save file.
+**Persistent state** is what stays true on the table across runs and is not
+in the layout: the position of each train and the state of each
+[pulse motor](layout.md#hubs-and-what-they-drive). The switch settings follow
+from the pulse motor states. Persistent state is stored with its layout. It
+is a cache, not a save file.
 
-**Control state** is the simulation's runtime state, such as where each train
-stands, what it has committed to and how each switch is set. It lives inside
-the simulation and is created fresh when control mode
-begins, each placed train standing where persistent state recorded it or else
-in its [home block](train-simulation.md), each switch set as recorded or else
-to its default branch.
+**Control state** is the runtime state of the simulation, such as the train
+positions, each train's commitments and the state of each pulse motor. It
+lives inside the simulation and is new every time control mode begins. A
+placed train then takes its position from persistent state, and stands in its
+[home block](train-simulation.md) when none is recorded. A pulse motor takes
+its state from persistent state, and is
+[unknown](train-simulation.md#switch-positions) when none is recorded. A
+pulse motor that a hub moves takes it from hardware state instead.
+
+**Hardware state** is what is known of the hubs. For each hub it holds the
+[hub state](hubs.md#hardware-state), which says how far the hub is toward
+being ready to drive. For each pulse motor bound to a hub it holds the state
+the hub was last told to put it in. Hardware state belongs to no mode and no
+run: hubs are connected and made ready in edit mode as well, and they stay
+ready when a run ends.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show
 control state, and a client derives it from the layout and persistent state.
+
+## Modes and runs
 
 The application is in one of two modes. In **edit mode** the user changes the
 layout through layout commands and no simulation runs. In **control mode** the
@@ -79,13 +106,27 @@ before any change is applied, and takes each accepted change as an input.
 Which changes it takes, and how an edit flows in control mode, are in the
 [editing design](editing.md).
 
-Control mode begins and ends by command. It begins only while every hub the
-layout needs is available, and a command ends it only while every train a
-hub drives stands. A train driven virtually may be driving: it is recorded
-as standing where its committed legs end, a block it holds. An
+Control mode begins with a command and ends with a command. A **run** is one
+stretch of control mode, from its beginning to its end. Whether a run is real
+or virtual is decided when control begins.
+
+A **real run** drives the hardware that the layout
+[binds](layout.md#hubs-and-what-they-drive): a train whose sensor is bound is
+driven by its hubs, and a bound pulse motor is moved by its hub. Trains and
+pulse motors without a binding are virtual in the same run. A real run can
+begin only when every hub with at least one binding is
+[ready](hubs.md#hardware-state). Its bound pulse motors begin as hardware
+state has them, and only its unbound ones begin from persistent state.
+
+A **virtual run** drives no hardware: it ignores the bindings, needs no hub
+and leaves hardware state as it is.
+
+A command can end a run only when every train that hubs drive stands. A
+virtual train may be moving when control ends: the position recorded for it
+is the end of its committed legs, a block it holds. An
 [emergency stop](train-simulation.md#emergency-stop) ends control too, and
-waits for no train. So persistent state says where each train is when
-control ends, as well as it is known.
+does not wait for the trains to stand. So when control ends, persistent state
+holds each train's position as far as it is known.
 
 In edit mode the user can say where a train stands on the table: the train is
 **relocated**, a change to persistent state alone that leaves the layout as it
@@ -123,7 +164,8 @@ whether it comes from the UI, a script or a test. A [layout
 command](editing.md) edits the layout and is undoable; in control mode it is
 accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
-with a response.
+with a response. A **hub command** asks the hubs component for something, such
+as connecting a hub, and is valid in edit mode and in control mode.
 
 A **mirror** is a piece of state together with the one function that applies
 its change stream, and nothing else: any holder that applies the same stream
@@ -148,17 +190,30 @@ The simulation may ask to be woken at a deadline; it is never shown a clock.
 
 ## The session
 
-The **session** is the core component that holds one layout while it is open:
-the editor, the persistent state and, in control mode, the simulation and the
-virtual drivers. Its inputs are commands, marker hits from hubs and the
-current time; its outputs are layout changes, state events, driver
-instructions for hubs and the time it next wants to be woken.
+The **session** is the core component that holds one layout for as long as it
+is open. It always holds the editor and persistent state; it holds the
+simulation and the virtual drivers in control mode only. Its inputs are
+commands, what the hubs component reports and the current time. Its outputs
+are layout changes, state events, what it asks of the hubs component and the
+time at which it next wants to be woken. Everything between those inputs and
+outputs is internal to the session.
 
-What lies between is the session's own. It gates commands by mode, begins and
-ends control, and carries an edit made in control mode through the editor and
-the simulation. It routes each driver instruction to the train's driver, a
-virtual driver it holds or a hub behind its host, and each marker hit back;
-the simulation does not know which it is talking to.
+The session gates commands by mode, begins and ends control, and passes an
+edit made in control mode through the editor and the simulation. It routes
+each driver instruction to the [driver](drivers.md) of the train it is for,
+and each marker hit to the simulation. A train's driver is either a virtual
+driver, which the session holds, or a hub driver, which the hubs component
+holds; the simulation does not know which kind it is.
+
+The [hubs component](hubs.md) stands outside the session, because hardware
+state belongs to no run. The host holds both and relays between them. The
+session asks two things of the hubs component: the driver instructions of
+the trains that hubs drive, and the state each bound pulse motor is to be in.
+The hubs component reports three: marker hits,
+[faults](hubs.md#the-hub-protocol) and [lost](hubs.md#hardware-state) hubs. All
+of this names trains and pulse motors; a hub, a port or a protocol is never
+named to the session. In a real run a fault or a lost hub leads to an
+[emergency stop](train-simulation.md#emergency-stop).
 
 The session brings what it holds up to the time on an input before handling
 it, delivering each marker hit and each deadline at the instant it falls, in

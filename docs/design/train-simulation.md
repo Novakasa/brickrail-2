@@ -3,8 +3,9 @@
 The train simulation moves trains across a layout safely: it knows where every
 train is, decides which moves are safe, and drives trains, physical or virtual,
 through those moves. This file defines the model it works with, from layout
-through movement and planning to the driver. The grid, tracks, connections and
-the logical graph are defined in the [layout](layout.md) design.
+through movement to planning. The grid, tracks, connections and the logical
+graph are defined in the [layout](layout.md) design, and the driver that
+carries a train through its legs in the [drivers](drivers.md) design.
 
 ## Markers
 
@@ -392,17 +393,38 @@ are kept.
 
 ## Switch Positions
 
-A switch's **position** is the branch it is set to: the branch a train
-leaving the switch's track end takes. Every switch has a position at all
-times: when control begins it is the position [persistent
-state](architecture.md) recorded, or else the switch's default branch.
+Switches are moved by [pulse motors](layout.md#hubs-and-what-they-drive).
+Simulation state holds the state of each pulse motor and stores no switch
+positions. A pulse motor is in one of its two states or **unknown**: pulse
+motors give no feedback, so the simulation knows only the last state it set.
+When control begins, a pulse motor has the state that
+[persistent state](architecture.md) recorded, and is unknown when nothing is
+recorded. In a [real run](architecture.md#modes-and-runs), a pulse motor
+bound to a hub starts as
+[hardware state](architecture.md#layout-and-state) has it, not from
+persistent state.
 
-Committing a leg sets every switch the leg comes to from its branching side
-to the branch the leg takes. A switch the leg comes to by one of its branches
-is left as it is: switches are sprung, and a train passes one that way
-however it is set. The position is also set directly, on request, to any of
-the switch's branches. A switch whose track a train holds keeps its position,
-so the switches of a committed leg stay as the commit set them.
+The **position** of a switch is the branch it is set to: the branch a train
+takes when it leaves the switch's track end. It is the branch whose mapping
+in the [switch entry](layout.md#switches) equals the current states of the
+switch's pulse motors. A switch has no position when any of its pulse motors
+is unknown, or when no branch maps the combination of states they are in. A
+switch without pulse motors never has a position: nothing moves it, and the
+user sets it by hand on the table.
+
+**Setting a switch** to a branch puts each of its pulse motors in the state
+that branch requires, skipping the motors already known to be in that state.
+Committing a leg sets each switch the leg reaches from its branching side to
+the branch the leg uses. A switch the leg reaches through one of its branches
+is not set: switches are sprung, so a train passes whatever the position. A
+switch is also set directly, on request, to any branch. A switch on a track
+that a train holds keeps its position, so the switches of a committed leg
+stay as the commit set them.
+
+What is actually set is a pulse motor, so switches that share a pulse motor
+move together: setting one switch may change another's position, or leave it
+without one. This coupling does not depend on hardware bindings. It is a
+property of the physical layout.
 
 ## Notices
 
@@ -413,66 +435,10 @@ later still finds it.
 
 ## Emergency Stop
 
-An **emergency stop** stops every train at once and ends control mode. It
-follows when a hub reports a fault, such as an unexpected marker, or when a
-train's hub is lost. Nothing resumes from it: control begins again as it
-does after any end, and a train that was driving raises a
-[notice](#notices), since where it really stands is the user's to check.
-
-## Train Driver
-
-The **train driver** bridges the simulation and the physical or simulated
-train. It receives leg data, executes it autonomously, and reports marker hits
-back. The simulation state is hardware-agnostic: it reacts to marker hits
-without knowing what produced them, so it behaves identically whether trains are
-BLE hardware or virtual.
-
-### Interface
-
-Simulation → driver: append a leg to the driver's queue, carrying the leg's
-markers and the train's facing.
-
-Driver → simulation: a **marker hit**, the sole driver-to-simulation signal,
-reporting that the train passed a marker.
-
-The driver does not report leg completion; the simulation infers it from the
-Entered marker hit. A hardware train advances through its own leg queue locally
-while the simulation derives its own state independently from the marker hits.
-
-### Driver Behavior
-
-The driver keeps a queue of legs. Each leg carries its markers, with speed and
-detection data, and a facing. The driver executes the legs in order, driving
-at each marker's speed and reporting each marker hit to the simulation. It
-goes straight on to the next queued leg, and slows and stops as its markers
-run out where there is none or the next one turns the train around.
-
-The driver's leg data holds only markers and facing: no block sections, block
-identities or locks. The planner controls when a train proceeds by controlling
-when it commits legs, and dispatch to the driver follows directly from a leg
-entering the train's queue. Neither the queue nor the driver knows about locks;
-the driver only knows whether it has more legs to execute.
-
-### BLE Driver
-
-The **BLE driver** is backed by a train hub that runs the driver's behavior
-itself, reacting to sensor detections without a round trip to the simulation.
-The simulation downloads committed legs to the hub's queue, and the hub
-reports each marker passed back asynchronously. A fault, such as an
-unexpected marker, stops the hub's train and goes to the session, not the
-simulation: it is an [emergency stop](#emergency-stop). A hub that loses
-its host stops its train by itself.
-
-Only committed legs are sent to the hub: a leg on the train is safe to traverse.
-
-### Virtual Driver
-
-The **virtual driver** simulates travel without hardware. It advances a
-continuous position against the leg's marker positions at a simulated speed and
-emits a marker hit whenever the position crosses the next marker. Marker
-positions reflect actual layout distances, so simulated travel times are
-consistent across legs of different lengths. Turning around takes a fixed time:
-two markers at the same place, as on a reversal leg, are that time apart, so a
-reversal leg is driven for a moment rather than over as it begins. It receives
-the same leg data as the BLE driver and produces the same events; the simulation
-does not distinguish the two.
+An **emergency stop** stops all trains at once and ends control mode. It
+happens when a hub reports a [fault](hubs.md#the-hub-protocol), such as an
+unexpected marker, or when a hub of a real run is
+[lost](hubs.md#hardware-state). There is no resuming: control next
+begins as it does after any other end. Each train that was driving at the
+time raises a [notice](#notices), because its true position is unverified and
+the user must check it.

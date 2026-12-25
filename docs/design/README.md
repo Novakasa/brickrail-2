@@ -13,11 +13,12 @@ rewrite, never append. Spec: `driftless:design`.
 ## Systems
 
 - **Architecture** — a core of pure components embedded by native and browser
-  hosts, one web UI, and the layout store, modes, commands and events that connect
-  them. ([architecture.md](architecture.md))
+  hosts, one web UI, and the kinds of state, modes, layout store, commands and
+  events that connect them. ([architecture.md](architecture.md))
 - **Layout** — the grid of cells and layers, tracks and their orientations,
-  connections and the switches they form, the logical graph that pathfinding
-  runs on, and the trains, destinations and strategies that run on it.
+  the connections and the switches they form, the logical graph that
+  pathfinding works on, the trains, destinations and strategies that run on
+  the layout, and the hubs, motors and sensors bound to it.
   ([layout.md](layout.md))
 - **Layout editing** — layout commands resolved into primitive layout changes,
   the editor that holds the authoritative layout and its history, and the
@@ -26,8 +27,15 @@ rewrite, never append. Spec: `driftless:design`.
   the selection and its context, hover and highlights, gestures, and the
   actions, fields, inspector and inventory that offer what can be done. ([interaction.md](interaction.md))
 - **Train simulation** — moves trains safely across a layout: markers, blocks
-  and legs; the leg queue, locking and planning; the driver that executes legs
-  on hardware or virtually. ([train-simulation.md](train-simulation.md))
+  and legs; the leg queue, locking and planning; switch positions and the
+  emergency stop. ([train-simulation.md](train-simulation.md))
+- **Train drivers** — carry out the simulation's legs on a train: the driver
+  interface and behavior, the virtual driver, and the hub driver with what it
+  tells a train's sensor hub and puppet hubs. ([drivers.md](drivers.md))
+- **Hubs** — reaching the hardware: the hubs component and its transport,
+  hub programs, hardware state and when a hub is ready, the protocol between
+  host and hub, which is state that both sides repeat, and the puppet hubs
+  that move pulse motors. ([hubs.md](hubs.md))
 - **Planner** — chooses the legs to commit for all trains together: the
   pass, the search over where every train stands, its costs, and the
   solution that commits come from. ([planner.md](planner.md))

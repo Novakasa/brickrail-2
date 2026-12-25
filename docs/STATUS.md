@@ -33,7 +33,7 @@ Full rules: the `driftless:conventions` skill.
 | Locking and planner | active | 2026-12-16 | A pass runs the joint search of the planner design, without a bound, and commits each ready train's first move from its solution; a reversal costs one track of travel and a penalty of nine. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2026-12-13 | Schedule and random strategies run with dwells, pass over destinations a train cannot reach and fail with a notice when none is left, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-13 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host, and ends control with trains driving. | [architecture](design/architecture.md) |
-| Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [train simulation](design/train-simulation.md) |
+| Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [drivers](design/drivers.md) |
 | Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-12 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run can be built on random strategies over a destination per block, generated inputs wait for a soak failure. | [testing](design/testing.md) |
 
@@ -42,7 +42,7 @@ Full rules: the `driftless:conventions` skill.
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
-| BLE driver | deferred | 2026-11-24 | Pybricks codec in the core, btleplug transport in the host library. | [train simulation](design/train-simulation.md) |
+| Hubs | active | 2026-12-23 | The AppData spike on one City hub is done and the hubs design is written; one train end to end on the sensor hub protocol comes next. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
 | Web UI | active | 2026-12-17 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-18 | Exposes the session, the mirrors with their views and the interaction, with JSON across and TypeScript declarations derived from the core's types. | [architecture](design/architecture.md) |
@@ -53,12 +53,10 @@ Full rules: the `driftless:conventions` skill.
 | Captured | Item | Topic |
 |---|---|---|
 | 2026-10-10 | Controlled time mode for pause, slow-mo, stepping, and deterministic replay | Host library and daemon |
-| 2026-10-10 | Evaluate the handwritten Rust Pybricks protocol implementation from the previous rewrite: reuse or redo? | BLE driver |
 | 2026-11-24 | Event recording switch: dump state events to a file for replay and debugging | Host library and daemon |
 | 2026-11-24 | Ordered maps or a fixed hasher in the core so replays are deterministic | Simulation (leg queue, position, state events) |
 | 2026-11-24 | Native app as a remote client of a daemon | Desktop app |
 | 2026-11-24 | Daemon discovery by mDNS, or a printed URL and QR code at startup | Host library and daemon |
-| 2026-11-25 | Marker hits carry only the train; hub-side safety events such as a colour mismatch need an input of their own | BLE driver |
 | 2026-12-05 | Marker positions in route.rs use a per-track length with quarter-circle curves; replace it with centre-to-centre connection lengths per the layout design | Editor geometry queries |
 | 2026-12-05 | Grow the command catalogue from what the throwaway canvas teaches, one command and its boundary tests at a time, never speculatively | Layout model and layout commands |
 | 2026-12-05 | The train simulation design says endpoint markers are removed with the block; the editing design only sets them where none sit. Pick one | Layout model and layout commands |
@@ -76,8 +74,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-07 | A pointer is on a track within a quarter cell of its chord, though the drawn rail's arcs leave the chord near the slots; should picking follow the rail? | Editor geometry queries |
 | 2026-12-08 | A wheel event counts as a mouse wheel when it is vertical only and a whole number of 120-unit notches in `wheelDeltaY`, and as a touchpad otherwise | Web UI |
 | 2026-12-08 | A mouse with a smooth-scrolling wheel counts as a touchpad and would pan instead of zoom; a setting for it may be needed | Web UI |
-| 2026-12-08 | Switch motors: a switch's entry names its motors; its position derives from theirs when motors are assigned and BLE mode is active, set directly otherwise | BLE driver |
-| 2026-12-08 | A switch's default branch is the first in connection order; whether it should be the straight one is open | Layout model and layout commands |
 | 2026-12-08 | The section a drag selects is the shortest chain between its two ends; where two routes join them, as round a siding, the user cannot pick the other | Web UI |
 | 2026-12-08 | Routing a section drag through the tracks the pointer passed is the likely fix for choosing between two routes | Web UI |
 | 2026-12-08 | Resizing a block in the web UI is removing and adding it | Web UI |
@@ -108,8 +104,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-09 | Define all user-facing text in one central place, so agent-written text is easy to replace | Web UI |
 | 2026-12-09 | Rethink colours as a theme: everything but trains neutral, in a dark and a light theme, perhaps with a configurable colour bias | Web UI |
 | 2026-12-09 | Highlighting and hovering should be more consistent between trains and other elements | Web UI |
-| 2026-12-09 | Design the BLE layer's boundary so it does not contradict a later Web Bluetooth implementation; the first is native Bluetooth in Rust | BLE driver |
-| 2026-12-09 | The BLE layer reaches stationary layout hubs by direct connection or through one device that only broadcasts, one-way: a Pybricks hub or a Pico W | BLE driver |
 | 2026-12-09 | Level crossings as a concept; the physical part rests on a shared pulse motor concept that switches use too | Layout model and layout commands |
 | 2026-12-09 | Tooltips on hover in the rendered layout that say which commands are on offer there | Web UI |
 | 2026-12-09 | A train's home ring is a button in control mode but looks and hovers as the train; it wants a look of its own, perhaps as its own element | Web UI |
@@ -129,7 +123,7 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-12 | Hovering a destination or strategy in a panel shows nothing on the canvas, as neither has a canvas handle; whether its blocks should show is open | Web UI |
 | 2026-12-12 | The fields and the per-kind descriptions in `web/src/subjects.ts` need no DOM and could be tested against the wasm core | Web UI |
 | 2026-12-12 | Rejections and store errors in words of their own; they show as the rejection's JSON or the decoder's message | Web UI |
-| 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | BLE driver |
+| 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | Hubs |
 | 2026-12-13 | Standing conditions that resolve by themselves, derived from simulation state and shown in the notice box as a concept of their own beside notices | Web UI |
 | 2026-12-13 | A failed strategy stays failed when it or the layout is edited so that it could run again; whether such an edit should restart it is open | Plans, destinations, strategies |
 | 2026-12-15 | A block's passthrough speed has no field in the web UI yet | Web UI |
@@ -143,5 +137,19 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-17 | Every pointer move hands the core an input and reads back all the interaction shows as JSON; what that costs on a large layout is unmeasured | Web UI |
 | 2026-12-17 | The core holds how far a candidate's rim reaches and the canvas draws the rim that wide; whether a number that is also a look belongs there is open | Editor geometry queries |
 | 2026-12-18 | Rejections, layout changes, state events and the stored states reach the UI declared as unknown; whether to derive their full types is open | wasm wrapper |
-| 2026-12-23 | The emergency stop: a hub fault or a lost hub stops every train and ends control, and control begins only while every needed hub is available | BLE driver |
-| 2026-12-23 | A recovery that drives a hub train stopped between blocks into its block; until then it is put right by hand after an emergency stop | BLE driver |
+| 2026-12-23 | A recovery that drives a hub train stopped between blocks into its block; until then it is put right by hand after an emergency stop | Hubs |
+| 2026-12-23 | The sizes of a leg and of the leg window, and how long a silent beat or an overdue status may last, are not settled; the sketch used 1.5 s for both | Hubs |
+| 2026-12-23 | One write is 152 bytes and one status 19 bytes on a City hub; other hub types are unmeasured | Hubs |
+| 2026-12-23 | Framed stdin is the fallback channel should AppData fail on a hub type | Hubs |
+| 2026-12-23 | Whether the user may change configured values, such as a train's speeds or a pulse length, while control runs is open | Hubs |
+| 2026-12-23 | How hardware state reaches clients, a mirror of its own or otherwise, and what a hub reports of its battery, is open | Hubs |
+| 2026-12-23 | Broadcast to puppet hubs from a Pico 2 W on USB serial, to free connections for sensor hubs; measure the latency first, with several train hubs connected | Hubs |
+| 2026-12-23 | A puppet hub that only observes a broadcast: how it is started, reports its battery and counts as ready is open | Hubs |
+| 2026-12-23 | Where the user says whether a run is real or virtual is open | Session |
+| 2026-12-23 | Persistent state is shared by real and virtual runs, so where the trains stand can be stale after a virtual run | Layout and persistent-state files |
+| 2026-12-23 | The resting state shows pulse motors as persistent state has them, while a real run begins its bound ones from hardware state; which edit mode should show is open | Session |
+| 2026-12-23 | Two switches on one pulse motor: whether a leg may be committed that needs the motor against a switch another train holds, and how a direct request is refused, is open | Locking and planner |
+| 2026-12-23 | A switch without motors has no position and is never set; whether a leg may cross it from its branching side, and what the control view shows there, is open | Simulation (leg queue, position, state events) |
+| 2026-12-23 | Control and persistent state hold switch positions; the design has them hold pulse motor states, with positions derived and the default branch gone | Simulation (leg queue, position, state events) |
+| 2026-12-23 | Hubs, pulse motors, bindings, a train's motors, sensor and speed configuration, and a switch entry's motor mapping join the layout model, with commands and cascades | Layout model and layout commands |
+| 2026-12-23 | The session asks pulse motor states of the hubs component and takes faults and lost hubs from it; `driver.rs` has legs and marker hits only | Session |

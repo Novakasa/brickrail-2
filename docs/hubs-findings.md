@@ -1,0 +1,164 @@
+# Hubs: findings
+
+What was measured and learned about Pybricks hubs while the
+[hubs design](design/hubs.md) was worked out. The design says what was
+decided; this file holds the facts and reasons behind it, and ideas not yet
+decided. Open questions are in `STATUS.md`. The working reference
+implementation is the sibling repository `../brickrail-rs`
+(`pybricks-ble/`, `pybricks/programs/`, `brickrail/src/ble.rs`,
+`brickrail/src/ble_train.rs`).
+
+## The old code
+
+`pybricks_hub.rs` cannot be reused as it is: btleplug types run through it,
+it reads the program from a filesystem path, opens an adapter manager per
+hub, has no disconnect handling, and panics on event IDs and status flags it
+does not know. The Pybricks profile is at 1.7.0 and has an event 3.
+
+Worth carrying over, about a hundred lines: the UUIDs, command and event
+IDs, capabilities parsing and the program download sequence.
+
+`smart_train.py` implements the old route model (indexed legs, leg
+intentions, sensor keys), so the hub program is rewritten either way.
+
+brickrail-rs gave both hubs of a train the legs and sent the second one a
+"sensor advance" by hand, through the host. It worked, so the delay of a
+relay through the host is tolerable.
+
+## Why not the io_hub protocol
+
+A BLE connection has a CRC and acknowledged retransmission on every packet:
+data arrives intact and in order, or the connection drops. Checksums and
+NAKs add nothing. What BLE leaves open:
+
+- A full stdin buffer: the firmware refuses the whole write with a BUSY
+  error (0x81) and says nothing when room frees up.
+- A firmware comment says the City and Technic hub chip (cc2640) can drop
+  the response to a host command while it is busy sending events, so a write
+  can be applied without the host knowing.
+- Reconnects: the hub program keeps running through a disconnect, and the
+  old message IDs give no way to resync.
+
+The old protocol covers the first two by stop-and-wait and not the third.
+
+## AppData at the wire
+
+Checked against the firmware source:
+
+- Host to hub: the command `[7][offset u16 LE][bytes]` is copied into a
+  buffer the program declared, at that offset. Nothing queues; later writes
+  overwrite. The program reads the buffer when it chooses.
+- Hub to host: the program's write arrives as one notification
+  `[2][bytes]`, an AppData event. The firmware holds one outgoing message.
+  In a plain loop `write_bytes` blocks until it is sent; in async code a
+  newer write replaces one not yet sent.
+
+Why it beats stdin: no stdin buffer to fill, rewriting the same bytes is
+harmless, no byte stream to lose sync on, and `print` output and tracebacks
+stay on stdout. It also drops framing, reassembly, timeouts and stdin
+polling on both sides. It needs firmware with profile 1.4.0 or later.
+
+## The AppData spike
+
+Run on 2026-12-20 against one City hub, firmware 4.1.3, profile 1.7.0, from
+Linux (BlueZ, bleak). The programs are in `spikes/appdata/`.
+
+What it set out to answer:
+
+- AppData works; it is enabled in the City hub build.
+- The Python API is `pybricks.messaging.AppData(modes)` with `modes` a list
+  of `(mode, size)`. The buffer is the sizes added up, each mode at the
+  offset of those before it. `get_bytes(mode)` copies a mode's bytes,
+  `get_bytes(mode, index)` returns one byte as an int, `write_bytes(data)`
+  sends an event. `pybricks.tools.AppData` is still there as an alias.
+  Creating the object sends `[0][mode numbers]` to the host.
+- The City hub reports a max write size of 155, so 152 bytes per AppData
+  write. An event carries 19 bytes at most; a larger `write_bytes` raises
+  `ValueError`. The program limit is 16232 bytes, bytecode format v6. Other
+  hub types are not measured.
+- A single write is atomic against a program read: 0 torn in 17580 reads
+  over 124 writes of a 152-byte pattern. As a control, the same pattern in
+  two writes tore 8971 of 17908 reads.
+- The program can only poll. The type has no callback and no new-data flag.
+
+What else it showed:
+
+- A host write takes 120 ms until it is acknowledged, and a write to its
+  echoed status takes the same 120 ms (median; 119 to 121 over 100). The
+  characteristic takes acknowledged writes only. The likely cause, from the
+  firmware source and not measured on the air: on connecting, the hub asks
+  the host for a connection interval of 30 to 60 ms, and a write and its
+  acknowledgement take one interval each. Only the host could choose a
+  shorter one, and neither btleplug nor Web Bluetooth lets it, so 120 ms is
+  taken as given. It is why legs travel several to a write and the beat
+  rides on the same write.
+- Hub to host is fast: 200 blocking `write_bytes` took 12.6 ms each, and all
+  arrived in order.
+- In async code two tasks wrote 200 statuses in 68 ms and the host got 8,
+  each task's in order. A third task kept running at 0.5 ms per pass.
+- A write at an offset past the first 152 bytes works. A write reaching
+  outside the buffer is refused with an ATT error (0x13).
+- `write_bytes` raises while no host is connected, and creating `AppData`
+  fails then too. A program that is to outlive its connection catches both.
+- A program outlives its connection, and the hub does not advertise while
+  it runs: a program that ended itself 20 s in was seen again at 20.0 s,
+  one that ended at 8 s at 8.0 s. The firmware source agrees; advertising
+  belongs to the idle state between programs.
+- A program can restore reachability itself: one that sent a status every
+  100 ms and ended on the first failed write was advertising again 0.1 s
+  after a clean disconnect, in two runs. Switching the host's adapter off
+  counts as clean: the hub noticed at once.
+- A link lost without a goodbye, the hub carried out of range, one run
+  each:
+  - In a plain loop the status write blocks. The failing one blocked 9.8 s
+    before it raised, and the one before it 4.8 s before it succeeded. The
+    program ended about 10 s after the last status the host got. The host
+    gave up 5.0 s after that status; 5 s is the supervision timeout the hub
+    asks for.
+  - In async code, with one task sending statuses and another watching a
+    byte the host rewrites three times a second, the program ended 1.5 s
+    after the byte last changed, as set, and 1.4 s after the last delivered
+    status. The watching task was never held up longer than 10 ms. The link
+    was still half alive then: the hub's exit message reached the host,
+    which gave up only 11 s later.
+- A program that has ended is started again with one command, no download,
+  where a download of the old train program's 7.7 kB would take about six
+  seconds at 120 ms a write. `hub.system.storage` (128 bytes on a City hub)
+  keeps its content from one run to the next.
+- The profile has no command that reads which program a hub holds.
+- With no program running, the hub sends event 3 (telemetry) several times
+  a second.
+
+## Broadcast, ideas
+
+Why the relay hub in brickrail-rs was probably late: host to relay by
+stop-and-wait over stdin, the relay's Python loop, advertising at about
+100 ms, the observer's scan window, and one radio shared between the relay's
+connection and its advertising. Adverts are never acknowledged. The old
+format also carried only the eight most recently changed devices, and hubs
+filtered on an 8-bit checksum of their name.
+
+- What a puppet hub is told is whole state, repeated, so the same message
+  works over a connection and over a broadcast.
+- A Pico 2 W on USB serial as the broadcaster: its own radio and advertising
+  interval, no BLE hop from the host, any OS (btleplug cannot advertise),
+  and reachable from a browser by Web Serial. MicroPython, a few dozen
+  lines; the radio repeats an advert without Python's help.
+- A Pybricks hub as broadcaster is left out; it might return with a SPIKE
+  Prime hub the host reaches by USB.
+- The Pybricks advert: manufacturer data (0xFF), company ID 0x0397, a
+  channel byte, then typed values; 26 bytes at most including value headers,
+  so about 24 raw bytes.
+- At 2 bits per port, a byte per four-port hub: 12 hubs with an index byte
+  each, 24 without. Two bits come from the old controller's three switch
+  states and are an assumption.
+- Measure before designing: a Pico broadcasting a counter, a hub logging the
+  gaps, several train hubs connected.
+
+## Other backends
+
+- DCC fits "legs in, marker hits out" if the leg executor runs in the host
+  and occupancy detectors stand in for markers. It asks only that nothing
+  Pybricks-specific enters the device boundary.
+- Web Bluetooth is a transport under the hubs component. Pairing needs a
+  user gesture and the browser's chooser, and it cannot advertise.

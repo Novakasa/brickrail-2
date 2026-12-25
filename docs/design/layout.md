@@ -1,11 +1,11 @@
 # Layout
 
-The [layout](architecture.md) is what the user authors and the [train
-simulation](train-simulation.md) runs on: the model of the physical track,
-tracks, connections, switches, markers and blocks, with the graphs derived
-from them,
-and the trains, destinations and strategies that run on it. This file
-describes both; [editing](editing.md) describes how the layout changes.
+The [layout](architecture.md) is what the user authors and what the
+[train simulation](train-simulation.md) runs on: the model of the physical
+track, tracks, connections, switches, markers and blocks, the graphs derived
+from these, the trains, destinations and strategies that run on it, and the
+hardware bound to it. This file describes all of them. How the layout changes
+is [editing](editing.md).
 
 ## Grid
 
@@ -71,10 +71,15 @@ toward it. Each branch is named by where its track leads from the shared slot,
 straight on, left or right, which is why orientations are few and bending is
 confined to connections.
 
-The layout holds an entry for every switch, carrying the switch's
-configuration. Which branch a switch is set to, its
-[position](train-simulation.md), is control state. A renderer shows it on the
-rail, at the switch.
+The layout has one entry per switch, which is the switch's configuration: for
+each branch, the state that each of the switch's
+[pulse motors](#hubs-and-what-they-drive) must be in. This mapping from
+branch to motor states is per switch, so two switches that share one pulse
+motor can have opposite mappings. A switch's
+[position](train-simulation.md#switch-positions) is the branch it is set to.
+It is derived from the states of the switch's pulse motors, which are
+[control state](architecture.md#layout-and-state). A renderer draws
+the position on the rail, at the switch.
 
 ## Fouling
 
@@ -133,14 +138,52 @@ them, and which strategy, if any, is the default for trains without one of
 their own. These are edited like the rest of the layout, with the same
 commands, changes and history.
 
-Blocks, trains, destinations and strategies are the **named** kinds: every
-one of them has a name, given when it is made and the user's to change, and
-no two of one kind share theirs. A kind is named or it is not; none has
-names for some of its own and not for others.
+Blocks, trains, destinations, strategies, hubs and pulse motors are **named**
+kinds: each of them has a name, which it is given when it is created and
+which the user may change. A name is unique within its kind. Being named is a
+property of the whole kind: no kind has some instances with a name and some
+without.
 
-A **train definition** is what the layout holds of a train, such as its name
-and its home block. A train exists from its definition and is placed on the track
-by its home block, a block with a heading that is no other train's
-home; where it stands and what it drives are simulation state. Destinations
-and strategies, and what a train and its home block are, are defined in the
-[train simulation](train-simulation.md) design.
+A **train definition** is the layout's record of a train, such as its name,
+its home block and [what drives it](#hubs-and-what-they-drive). A train
+exists by its definition and is placed on the track by its home block. A home
+block is a block together with a heading, and one home block serves at most
+one train. A train's position and what it is driving are simulation state,
+not layout. Destinations, strategies, the train and the home block are
+defined in the [train simulation](train-simulation.md) design.
+
+## Hubs and what they drive
+
+The layout also holds the hardware that moves it. It describes the hardware
+part by part, a part being a motor or a sensor. A part lives with its owner,
+a train, or is a layout entry of its own, and each part is bound to a hub
+separately.
+
+A **hub** is a programmable brick with a Bluetooth radio and numbered ports.
+Its layout entry holds a name, which is the Bluetooth name the hub is
+discovered by. The entry does not say what the hub does: that
+[follows from its bindings](hubs.md).
+
+A **binding** assigns one part to one port of one hub. A part without a
+binding is driven by no hardware and is otherwise the same.
+
+Of the hardware, a train definition holds:
+
+- its **motors**, any number, each with its binding and an inverted flag;
+- its **sensor**, exactly one, with its binding, which detects
+  [markers](train-simulation.md#markers);
+- its **speed configuration**: what each simulation speed
+  ([Slow, Cruise, Fast](train-simulation.md#marker-speed)) means on this
+  train's motors, and how the sensor recognizes a marker.
+
+The parts of one train may be spread over several hubs, such as a second
+motor on a hub of its own.
+
+A **pulse motor** is a motor that is powered briefly to throw something over
+and is unpowered afterwards. It is a layout entry of its own, with two
+**states**, a pulse length, a pulse strength and its binding.
+
+A [switch](#switches) entry lists the pulse motors that move the switch: one
+for a switch with two branches, two for a switch with three, none for a
+switch that nothing moves. One pulse motor may be listed in several switch
+entries, and those switches then move as one.
