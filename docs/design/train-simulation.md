@@ -436,7 +436,7 @@ later still finds it.
 ## Emergency Stop
 
 An **emergency stop** stops all trains at once and ends control mode. It
-happens when a hub reports a [fault](hubs.md#the-hub-protocol), such as an
+happens when a hub reports a [fault](drivers.md#the-sensor-hubs-part), such as an
 unexpected marker, or when a hub of a real run is
 [lost](hubs.md#hardware-state). There is no resuming: control next
 begins as it does after any other end. Each train that was driving at the

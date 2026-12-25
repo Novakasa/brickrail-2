@@ -153,3 +153,12 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-23 | Control and persistent state hold switch positions; the design has them hold pulse motor states, with positions derived and the default branch gone | Simulation (leg queue, position, state events) |
 | 2026-12-23 | Hubs, pulse motors, bindings, a train's motors, sensor and speed configuration, and a switch entry's motor mapping join the layout model, with commands and cascades | Layout model and layout commands |
 | 2026-12-23 | The session asks pulse motor states of the hubs component and takes faults and lost hubs from it; `driver.rs` has legs and marker hits only | Session |
+| 2026-12-25 | An observing hub is configured over a connection and then let go into a listening hub state that counts as ready by assumption; the user can invalidate it by hand | Hubs |
+| 2026-12-25 | A train's puppet motors may be on observing hubs, not only pulse motors | Hubs |
+| 2026-12-25 | Over a broadcast the beat must come from the host and be per hub: the broadcaster's radio repeats its last advert unaided, and withholding one hub's beat is how its program is ended so it can be connected again | Hubs |
+| 2026-12-25 | A first observe spike needs no broadcaster board: one Pybricks hub broadcasts a counter and another logs the gaps, with train hubs connected | Hubs |
+| 2026-12-25 | An observing hub answers on request only: the broadcast carries a report counter, and a hub that sees it change broadcasts a small status, echoing the counter, for a short while; all hubs answer at once | Hubs |
+| 2026-12-25 | Beginning a real run could ask every listening hub to report first, so that listening is checked at the moment it matters | Hubs |
+| 2026-12-25 | The broadcast encoding is undesigned: about 24 bytes for beats, train motor speeds, pulse motor states and the report counter, one advert for all hubs or one per hub in rotation, a slot per hub given at configuration, and a configuration generation that makes a hub ignore a broadcast laid out for another configuration | Hubs |
+| 2026-12-25 | Whether a puppet hub's state uses one compact encoding over a connection and over a broadcast is open | Hubs |
+| 2026-12-25 | Second observe spike on the Pico 2 W: latency from host over serial to a hub's motor, and whether the Pico hears hubs answer while it advertises | Hubs |

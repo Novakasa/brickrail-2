@@ -210,9 +210,10 @@ state belongs to no run. The host holds both and relays between them. The
 session asks two things of the hubs component: the driver instructions of
 the trains that hubs drive, and the state each bound pulse motor is to be in.
 The hubs component reports three: marker hits,
-[faults](hubs.md#the-hub-protocol) and [lost](hubs.md#hardware-state) hubs. All
-of this names trains and pulse motors; a hub, a port or a protocol is never
-named to the session. In a real run a fault or a lost hub leads to an
+[faults](drivers.md#the-sensor-hubs-part) and
+[lost](hubs.md#hardware-state) hubs. All of this names trains and pulse
+motors; a hub, a port or a protocol is never named to the session. In a real
+run a fault or a lost hub leads to an
 [emergency stop](train-simulation.md#emergency-stop).
 
 The session brings what it holds up to the time on an input before handling

@@ -18,9 +18,10 @@ core component it is pure: bytes and time go in, bytes come out.
 It has two sides. Toward the [session](architecture.md#the-session) it speaks
 of trains and pulse motors. In come driver instructions and the states that
 [pulse motors](layout.md#hubs-and-what-they-drive) are to be in. Out go
-[marker hits](drivers.md#interface), [faults](#the-hub-protocol) and
-[lost](#hardware-state) hubs. Its [hub drivers](drivers.md#hub-driver) turn
-a train or a pulse motor into a hub and a port, by the
+[marker hits](drivers.md#interface),
+[faults](drivers.md#the-sensor-hubs-part) and [lost](#hardware-state) hubs.
+Its [hub drivers](drivers.md#hub-driver) turn a train or a pulse motor into a
+hub and a port, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout.
 
 Toward the hubs it uses the **transport**, which has five operations: find a
@@ -137,13 +138,11 @@ several times a second. In every program it holds:
 - the id of the current program start, which is new after a restart;
 - the program's build;
 - the hub configuration;
-- a fault, if there is one;
 - the reason the program ended the time before.
 
-A **fault** is the program's report that it met something it should not
-have, such as an unexpected marker. The component passes a fault in a status
-on to the session. When a status is overdue or the connection has ended, the
-hub is lost.
+When a status is overdue or the connection has ended, the hub is lost. That
+is the only failure every hub can show while its program runs: a puppet hub
+has nothing else to report.
 
 ### The puppet hub's part
 
