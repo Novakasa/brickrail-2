@@ -30,6 +30,13 @@ disconnects it. The host owns the transport, and the transport gives the
 bytes no meaning. A host implements it over Bluetooth; tests implement it
 with a fake.
 
+The transport knows the Pybricks profile only as far as reaching it. On
+connecting it hands the component what the hub says of itself, its firmware
+version and its capabilities, as bytes. From then on it carries the
+component's writes to the hub and the hub's notifications to the component.
+The component never calls the transport: it emits requests, and what the
+transport did or heard comes back as events.
+
 Looking for a hub does not fail: it goes on until the hub is found or the
 component stops looking. A write to a hub is answered, as taken or refused,
 and the component waits for the answer before it writes to that hub again.
@@ -61,9 +68,10 @@ motor on the hub and a state for each
 
 What follows holds for both programs.
 
-The component carries both programs in compiled form. They are built along
-with the core, so every host has the same ones. A program's **build** is a
-digest of that compiled form.
+The component carries both programs in compiled form. They are compiled
+ahead and kept with the core's source, so every host has the same ones and
+building the core needs no hub tooling. A program's **build** is a digest of
+that compiled form.
 
 A program stays on its hub when it ends and when the hub is powered off, so
 the program on a hub is a cache. The component starts the program that is
@@ -76,7 +84,9 @@ Starting a program can make motors run, so the component starts only programs
 it downloaded itself. The host keeps the record of which hubs were downloaded
 to, by hub name. The record is kept next to the
 [layout store](architecture.md#the-layout-store) and is not part of the
-layout.
+layout. The host hands the component a hub's entry with the command that
+connects the hub, and the component tells the host when a download to a hub
+has completed.
 
 ## Hardware state
 
