@@ -113,17 +113,16 @@ A hub that leaves ready is **lost**.
 
 ## The hub protocol
 
-A host and a hub speak one protocol, the **hub protocol**. It has two layers.
+The **hub protocol** is what a host and a hub speak, and it is the same for
+every hub program. It keeps the program alive, identified and configured, and
+it carries two things it does not look into: the **desired state**, from the
+host to the hub, and the **report**, from the hub to the host.
 
-The lower layer is the same for every hub program. It keeps the program
-alive, identified and configured, and it carries two things it does not look
-into: the **desired state**, from the host to the hub, and the **report**,
-from the hub to the host. The rest of this section describes it.
-
-The upper layer belongs to the hub program and defines what the desired state
-and the report hold. It is the [puppet hub protocol](#puppet-hub-protocol)
-below, or the [sensor hub protocol](drivers.md#sensor-hub-protocol), which is
-described with the train driver.
+What the desired state and the report hold is the hub program's own protocol,
+which the hub protocol carries. For a puppet hub it is the
+[puppet hub protocol](#puppet-hub-protocol) below. For a sensor hub it is the
+[sensor hub protocol](drivers.md#sensor-hub-protocol), described with the
+train driver.
 
 In both directions the protocol carries absolute state and no events. The
 host writes the full desired state, repeatedly, and the hub sends its full

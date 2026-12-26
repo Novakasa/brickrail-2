@@ -78,8 +78,8 @@ The hub driver is part of the [hubs component](hubs.md#the-hubs-component).
 The simulation names a train; the hub driver knows, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout, which hubs and
 ports that is. What it exchanges with a hub travels by the
-[hub protocol](hubs.md#the-hub-protocol), whose upper layer for a sensor hub
-is [below](#sensor-hub-protocol).
+[hub protocol](hubs.md#the-hub-protocol), which carries the
+[sensor hub protocol](#sensor-hub-protocol) below.
 
 ### A train's hubs
 
@@ -99,9 +99,9 @@ reports as passed. To these it applies the driver's speed rule (code:
 
 ### Sensor hub protocol
 
-The sensor hub protocol is the upper layer of the
-[hub protocol](hubs.md#the-hub-protocol) for a sensor hub. Its desired state
-holds two fields:
+The sensor hub protocol is what the
+[hub protocol](hubs.md#the-hub-protocol) carries for a sensor hub. Its desired
+state holds two fields:
 
 - The **epoch** is a counter the host increments to stop the train.
 - The **leg window** is every leg the hub has not yet reported as accepted.
