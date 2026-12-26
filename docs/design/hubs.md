@@ -19,20 +19,20 @@ It has two sides. Toward the [session](architecture.md#the-session) it speaks
 of trains and pulse motors. In come driver instructions and the states that
 [pulse motors](layout.md#hubs-and-what-they-drive) are to be in. Out go
 [marker hits](drivers.md#interface),
-[faults](drivers.md#the-sensor-hubs-part) and [lost](#hardware-state) hubs.
+[faults](drivers.md#sensor-hub-protocol) and [lost](#hardware-state) hubs.
 Its [hub drivers](drivers.md#hub-driver) turn a train or a pulse motor into a
 hub and a port, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout.
 
-Toward the hubs it uses the **transport**, which has six operations: find a
-hub by name, connect to it, write bytes to it, bytes were received,
-disconnect, and the connection ended. Finding has no failure: it goes on
-until the hub is found or a disconnect cancels it. Connecting is answered
-with the hub's capabilities, such as the largest write it takes, or with a
-failure. A write is answered as taken or refused, and the component has one
-write to a hub under way at a time. The host owns the transport, and the
-transport gives the bytes no meaning. A host implements it with its own
-Bluetooth; tests implement it with a fake.
+Toward the hubs it uses the **transport**: the interface through which the
+component finds a hub by name, connects to it, exchanges bytes with it and
+disconnects it. The host owns the transport, and the transport gives the
+bytes no meaning. A host implements it over Bluetooth; tests implement it
+with a fake.
+
+Looking for a hub does not fail: it goes on until the hub is found or the
+component stops looking. A write to a hub is answered, as taken or refused,
+and the component waits for the answer before it writes to that hub again.
 
 Hubs run the Pybricks firmware. The component uses the Pybricks profile to
 download a program to a hub and to start it. Once the program has started,
@@ -55,14 +55,15 @@ that train by itself, as the hub's half of the train's
 [hub driver](drivers.md#hub-driver), and its protocol is described there.
 
 A **puppet hub** is any other hub. Its program decides nothing: the host
-[sets its state](#the-puppet-hubs-part), which is a speed for each train
+[sets its state](#puppet-hub-protocol), which is a speed for each train
 motor on the hub and a state for each
 [pulse motor](layout.md#hubs-and-what-they-drive) on it.
 
 What follows holds for both programs.
 
-The programs are compiled with the core, and a program's **build** is a
-digest of its compiled form.
+The component carries both programs in compiled form. They are built along
+with the core, so every host has the same ones. A program's **build** is a
+digest of that compiled form.
 
 A program stays on its hub when it ends and when the hub is powered off, so
 the program on a hub is a cache. The component starts the program that is
@@ -79,9 +80,8 @@ layout.
 
 ## Hardware state
 
-[Hardware state](architecture.md#layout-and-state) has three parts: the hub
-state of each hub, the last failure of each hub, and what each bound pulse
-motor was last told.
+[Hardware state](architecture.md#layout-and-state) is what the component
+knows of each hub: its hub state, and what the hub was last told.
 
 A hub can be found while it advertises, and it advertises only while no
 program runs on it. A program that has lost its host cannot be reconnected to
@@ -90,7 +90,10 @@ program is running, and a program ends itself when its host goes silent.
 
 **Hub state** is held by the component for each hub and is one of
 disconnected, connecting, downloading, starting, configuring and ready. A hub
-is downloading only when a [download is needed](#hub-programs).
+is downloading only when a [download is needed](#hub-programs). A hub that
+became disconnected without the user asking for it has a **failure**: the
+reason, such as a firmware that is too old or an overdue status. The failure
+stands until the hub is connected again.
 
 A hub is **ready** when three things hold: it is connected, a
 [status](#the-hub-protocol) has arrived from its running program, and the hub
@@ -106,43 +109,48 @@ the new configuration as a status has before it is overdue. When a status
 otherwise shows a configuration other than the expected one, or none, as it
 does after the program restarted, the hub goes back to configuring.
 
-A hub that leaves ready is **lost**. A hub's **last failure** says why it was
-last lost or failed to become ready, such as a firmware that is too old or an
-overdue status.
+A hub that leaves ready is **lost**.
 
-Pulse motors give no feedback, so all that is known of a bound pulse motor is
-the state its hub was last told to put it in. The component keeps that for
-each of them. A pulse motor is
-[unknown](train-simulation.md#switch-positions) until its hub, being ready,
-is told a state for it, and unknown again when the hub is lost.
+What the hub was last told is the last
+[desired state](#the-hub-protocol) written to it while it was ready. The
+component drops it when the hub is lost.
+
+What is known of a part bound to a hub follows from what its hubs were last
+told, and the component keeps nothing for a part itself. A
+[pulse motor](layout.md#hubs-and-what-they-drive) gives no feedback, so a
+bound one is in the state its hub was last told to put it in. It is
+[unknown](train-simulation.md#switch-positions) while its hub has been told
+no state for it, as when the hub was lost.
 
 ## The hub protocol
 
-A host and a hub speak one protocol, the **hub protocol**. It has a part that
-every hub program shares, described here, and a part of its own for each of
-the two programs: the [puppet hub's](#the-puppet-hubs-part) below, and the
-[sensor hub's](drivers.md#the-sensor-hubs-part) with the train driver.
+A host and a hub speak one protocol, the **hub protocol**. It has two layers.
+
+The lower layer is the same for every hub program. It keeps the program
+alive, identified and configured, and it carries two things it does not look
+into: the **desired state**, from the host to the hub, and the **report**,
+from the hub to the host. The rest of this section describes it.
+
+The upper layer belongs to the hub program and defines what the desired state
+and the report hold. It is the [puppet hub protocol](#puppet-hub-protocol)
+below, or the [sensor hub protocol](drivers.md#sensor-hub-protocol), which is
+described with the train driver.
 
 In both directions the protocol carries absolute state and no events. The
-host writes the full state it wants a hub to have, repeatedly, and the hub
-reports its full status, repeatedly. A message that is lost or arrives twice
-does no harm in either direction, and neither side blocks on the other.
-No separate message acknowledges anything: the hub's status shows what the
-hub accepted.
+host writes the full desired state, repeatedly, and the hub sends its full
+status, repeatedly. A message that is lost or arrives twice does no harm in
+either direction, and neither side blocks on the other. No separate message
+acknowledges anything: the hub's status shows what the hub accepted.
 
 The channel is Pybricks AppData. Toward the hub it is a buffer on the hub,
 which the host overwrites and the program reads when it chooses to. Toward
 the host, the program writes a message and the host receives a notification.
-The state the host wants fits in one write, and one write is atomic, so the
-program never sees a partly updated state.
+One write from the host holds the beat and the desired state. A write is
+atomic, so the program never sees a partly updated desired state.
 
-The hub configuration has a part of the buffer to itself and can take several
-writes. The state the host writes holds a digest of the configuration the
-host expects, and the program takes up a configuration only when what it read
-has that digest.
-
-The shared part is two things: the beat, which the host writes, and the
-status, which the hub reports. Each program's part adds fields to both.
+The hub configuration has a part of the buffer to itself, and it fits in one
+write as well. The host writes it there and waits for the status to show its
+digest.
 
 The **beat** is a counter the host increments with every write. The host
 writes several times a second even when nothing else has changed, for the
@@ -151,32 +159,30 @@ long, the hub stops its motors and the program ends, so the host can find the
 hub again. No blocking operation in the hub program may delay watching the
 beat. The main case is writing a status on a connection that is dying.
 
-The **status** is the hub's report. The hub sends it on every change and
-several times a second. In every program it holds:
+The **status** is what the hub sends. The hub sends it on every change and
+several times a second. It holds:
 
 - the id of the current program start, which is new after a restart;
 - the program's build;
-- a digest of the hub configuration the program took up, or none;
-- the reason the program ended the time before.
+- a digest of the hub configuration the program has, or none;
+- the reason the program ended the time before;
+- the report.
 
 When a status is overdue or the connection has ended, the hub is lost. That
-is the only failure every hub can show while its program runs: a puppet hub
-has nothing else to report. The component disconnects a hub whose status is
-overdue, and a hub is connected again only when the user asks.
+is the only failure every hub can show while its program runs. The component
+disconnects a hub whose status is overdue, and a hub is connected again only
+when the user asks.
 
-### The puppet hub's part
+### Puppet hub protocol
 
-To a puppet hub the host writes, beside the beat, the complete desired state:
-a speed for each train motor and a state for each pulse motor, or none for a
-pulse motor the session has asked no state for. The speeds come from the
-[hub drivers](drivers.md#a-trains-hubs) of the trains the motors belong to.
-The pulse motor states are the ones the session asks for,
-and the component records each in [hardware state](#hardware-state) as it
-writes it.
+A puppet hub's desired state is the state of everything on the hub: a speed
+for each train motor and a state for each pulse motor. Its report is empty.
 
-The hub runs its train motors at the given speeds. It pulses a pulse motor
-when a state is given that differs from the state it last pulsed that motor
-to.
+A train motor's speed comes from the
+[hub driver](drivers.md#a-trains-hubs) of its train, and the hub runs the
+motor at that speed.
 
-A puppet hub's status adds nothing to the shared one. When the beat has not
-changed for too long, the hub stops its train motors as its program ends.
+A pulse motor's state is the one the session asked for. The hub pulses the
+motor whenever that state differs from the one it last pulsed the motor to.
+Until the session has asked for a state, the desired state holds none for the
+motor and the hub leaves it alone.

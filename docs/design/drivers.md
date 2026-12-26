@@ -69,7 +69,7 @@ Each marker in a leg carries a speed name: Slow, Cruise or Fast. The hub
 holds the train's speed configuration, which turns the name into motor
 behavior.
 
-On a [fault](#the-sensor-hubs-part), such as an unexpected marker, the hub
+On a [fault](#sensor-hub-protocol), such as an unexpected marker, the hub
 stops its train. The fault goes to the session, not to the simulation, and
 the outcome is an [emergency stop](train-simulation.md#emergency-stop). A hub
 that has lost its host stops its train on its own.
@@ -78,8 +78,8 @@ The hub driver is part of the [hubs component](hubs.md#the-hubs-component).
 The simulation names a train; the hub driver knows, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout, which hubs and
 ports that is. What it exchanges with a hub travels by the
-[hub protocol](hubs.md#the-hub-protocol), whose sensor hub part is
-[below](#the-sensor-hubs-part).
+[hub protocol](hubs.md#the-hub-protocol), whose upper layer for a sensor hub
+is [below](#sensor-hub-protocol).
 
 ### A train's hubs
 
@@ -90,32 +90,33 @@ The hub that carries the train's sensor is its
 motors, and decides when to slow and when to stop.
 
 A train's remaining motors, those not on its sensor hub, are on
-[puppet hubs](hubs.md#the-puppet-hubs-part), which only run a motor at the
+[puppet hubs](hubs.md#puppet-hub-protocol), which only run a motor at the
 speed they are told. The hub driver computes that speed. Its inputs are the
 legs it sent to the sensor hub and the count of markers the sensor hub
 reports as passed. To these it applies the driver's speed rule (code:
 `target_speed` in `driver.rs`), described under
 [Marker Speed](train-simulation.md#marker-speed).
 
-### The sensor hub's part
+### Sensor hub protocol
 
-To the shared part of the hub protocol, a sensor hub adds its own. Beside the
-beat, the host writes two fields:
+The sensor hub protocol is the upper layer of the
+[hub protocol](hubs.md#the-hub-protocol) for a sensor hub. Its desired state
+holds two fields:
 
 - The **epoch** is a counter the host increments to stop the train.
 - The **leg window** is every leg the hub has not yet reported as accepted.
-  Each leg has a sequence number, and legs are numbered in the order of their
-  [commit](train-simulation.md#leg-queue), anew in each epoch.
+  Each leg has a sequence number: its place among the legs
+  [committed](train-simulation.md#leg-queue) since the epoch began.
 
-A sensor hub's status adds to the shared one:
+Its report holds:
 
 - the current epoch;
 - the count of legs accepted and the count of markers passed, both zero when
   an epoch starts;
 - a fault, if there is one.
 
-A **fault** is the sensor hub's report that it met something it should not
-have, such as an unexpected marker. Only a sensor hub can raise one.
+A **fault** is what a sensor hub raises when it meets something it should
+not have, such as an unexpected marker. Only a sensor hub can raise one.
 
 The hub behaves as follows:
 
@@ -129,14 +130,14 @@ The hub behaves as follows:
 Nothing in the program may delay watching the sensor, as nothing may delay
 [watching the beat](hubs.md#the-hub-protocol).
 
-The hub driver reads two counts from a status:
+The hub driver reads two counts from a report:
 
 - When the count of markers passed rises by n, n marker hits go to the
   simulation.
 - When the count of legs accepted rises by n, those n legs leave the leg
   window.
 
-A fault in a status it passes on to the session.
+A fault in a report it passes on to the session.
 
 A program that restarts has lost its legs. The hub driver never sends legs a
 second time.

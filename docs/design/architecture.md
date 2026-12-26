@@ -85,11 +85,12 @@ its state from persistent state, and is
 pulse motor that a hub moves takes it from hardware state instead.
 
 **Hardware state** is what is known of the hubs. For each hub it holds the
-[hub state](hubs.md#hardware-state), which says how far the hub is toward
-being ready to drive, and why the hub last failed. For each pulse motor bound
-to a hub it holds the state the hub was last told to put it in. Hardware
-state belongs to no mode and no run: hubs are connected and made ready in
-edit mode as well, and they stay ready when a run ends.
+[hub state](hubs.md#hardware-state), which is how far the hub is toward being
+ready to drive, and what the hub was last told. What is known of a part bound
+to a hub follows from that: a pulse motor is in the state its hub was last
+told to put it in. Hardware state belongs to no mode and no run: hubs are
+connected and made ready in edit mode as well, and they stay ready when a run
+ends.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show
@@ -210,7 +211,7 @@ state belongs to no run. The host holds both and relays between them. The
 session asks two things of the hubs component: the driver instructions of
 the trains that hubs drive, and the state each bound pulse motor is to be in.
 The hubs component reports three: marker hits,
-[faults](drivers.md#the-sensor-hubs-part) and
+[faults](drivers.md#sensor-hub-protocol) and
 [lost](hubs.md#hardware-state) hubs. All of this names trains and pulse
 motors; a hub, a port or a protocol is never named to the session. In a real
 run a fault or a lost hub leads to an
