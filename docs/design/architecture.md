@@ -86,10 +86,10 @@ pulse motor that a hub moves takes it from hardware state instead.
 
 **Hardware state** is what is known of the hubs. For each hub it holds the
 [hub state](hubs.md#hardware-state), which says how far the hub is toward
-being ready to drive. For each pulse motor bound to a hub it holds the state
-the hub was last told to put it in. Hardware state belongs to no mode and no
-run: hubs are connected and made ready in edit mode as well, and they stay
-ready when a run ends.
+being ready to drive, and why the hub last failed. For each pulse motor bound
+to a hub it holds the state the hub was last told to put it in. Hardware
+state belongs to no mode and no run: hubs are connected and made ready in
+edit mode as well, and they stay ready when a run ends.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show

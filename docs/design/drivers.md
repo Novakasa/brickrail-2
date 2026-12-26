@@ -105,7 +105,7 @@ beat, the host writes two fields:
 - The **epoch** is a counter the host increments to stop the train.
 - The **leg window** is every leg the hub has not yet reported as accepted.
   Each leg has a sequence number, and legs are numbered in the order of their
-  [commit](train-simulation.md#leg-queue).
+  [commit](train-simulation.md#leg-queue), anew in each epoch.
 
 A sensor hub's status adds to the shared one:
 
