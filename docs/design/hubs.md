@@ -80,8 +80,8 @@ layout.
 
 ## Hardware state
 
-[Hardware state](architecture.md#layout-and-state) is what the component
-knows of each hub: its hub state, and what the hub was last told.
+[Hardware state](architecture.md#layout-and-state) is the hub state of each
+hub.
 
 A hub can be found while it advertises, and it advertises only while no
 program runs on it. A program that has lost its host cannot be reconnected to
@@ -110,17 +110,6 @@ otherwise shows a configuration other than the expected one, or none, as it
 does after the program restarted, the hub goes back to configuring.
 
 A hub that leaves ready is **lost**.
-
-What the hub was last told is the last
-[desired state](#the-hub-protocol) written to it while it was ready. The
-component drops it when the hub is lost.
-
-What is known of a part bound to a hub follows from what its hubs were last
-told, and the component keeps nothing for a part itself. A
-[pulse motor](layout.md#hubs-and-what-they-drive) gives no feedback, so a
-bound one is in the state its hub was last told to put it in. It is
-[unknown](train-simulation.md#switch-positions) while its hub has been told
-no state for it, as when the hub was lost.
 
 ## The hub protocol
 
@@ -183,6 +172,7 @@ A train motor's speed comes from the
 motor at that speed.
 
 A pulse motor's state is the one the session asked for. The hub pulses the
-motor whenever that state differs from the one it last pulsed the motor to.
-Until the session has asked for a state, the desired state holds none for the
-motor and the hub leaves it alone.
+motor whenever that state differs from the one it last pulsed the motor to. A
+program that has just started has pulsed nothing, so it pulses every motor it
+is given a state for. Until the session has asked for a state, the desired
+state holds none for the motor and the hub leaves it alone.

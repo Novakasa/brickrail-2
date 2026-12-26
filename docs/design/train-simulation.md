@@ -399,10 +399,9 @@ positions. A pulse motor is in one of its two states or **unknown**: pulse
 motors give no feedback, so the simulation knows only the last state it set.
 When control begins, a pulse motor has the state that
 [persistent state](architecture.md) recorded, and is unknown when nothing is
-recorded. In a [real run](architecture.md#modes-and-runs), a pulse motor
-bound to a hub starts as
-[hardware state](architecture.md#layout-and-state) has it, not from
-persistent state.
+recorded. A [real run](architecture.md#modes-and-runs) begins by telling the
+hub of each bound pulse motor that state, so the hardware follows the
+simulation.
 
 The **position** of a switch is the branch it is set to: the branch a train
 takes when it leaves the switch's track end. It is the branch whose mapping

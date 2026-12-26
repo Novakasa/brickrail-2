@@ -147,7 +147,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-23 | A puppet hub that only observes a broadcast: how it is started, reports its battery and counts as ready is open | Hubs |
 | 2026-12-23 | Where the user says whether a run is real or virtual is open | Session |
 | 2026-12-23 | Persistent state is shared by real and virtual runs, so where the trains stand can be stale after a virtual run | Layout and persistent-state files |
-| 2026-12-23 | The resting state shows pulse motors as persistent state has them, while a real run begins its bound ones from hardware state; which edit mode should show is open | Session |
 | 2026-12-23 | Two switches on one pulse motor: whether a leg may be committed that needs the motor against a switch another train holds, and how a direct request is refused, is open | Locking and planner |
 | 2026-12-23 | A switch without motors has no position and is never set; whether a leg may cross it from its branching side, and what the control view shows there, is open | Simulation (leg queue, position, state events) |
 | 2026-12-23 | Control and persistent state hold switch positions; the design has them hold pulse motor states, with positions derived and the default branch gone | Simulation (leg queue, position, state events) |

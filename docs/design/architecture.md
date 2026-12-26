@@ -82,13 +82,10 @@ accessory takes its state from persistent state, and is
 [unknown](train-simulation.md#switch-positions) when none is recorded.
 
 **Hardware state** is what is known of the hardware the layout
-[binds](layout.md#hubs-and-what-they-drive): whether it is
-[ready](hubs.md#hardware-state) to drive, and what it was last told. The
-hardware is physical and stays as it is whatever the application does, so
-hardware state belongs to no mode and no run: hardware is made ready in edit
-mode as well, and it stays ready when a run ends. Control state takes one
-thing from it: in a [real run](#modes-and-runs), a bound accessory begins in
-the state hardware state has for it.
+[binds](layout.md#hubs-and-what-they-drive): how far it is toward being
+[ready](hubs.md#hardware-state) to drive. The hardware is physical and stays
+as it is whatever the application does, so hardware state has a lifetime
+independent of the modes.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show
@@ -113,12 +110,11 @@ A **real run** drives the hardware that the layout
 [binds](layout.md#hubs-and-what-they-drive): a train whose sensor is bound
 and a bound accessory are moved by hardware. Trains and accessories without a
 binding are virtual in the same run. A real run can begin only when all the
-hardware the layout binds is [ready](hubs.md#hardware-state). Its bound
-accessories begin as hardware state has them, and only its unbound ones begin
-from persistent state.
+hardware the layout binds is [ready](hubs.md#hardware-state). As it begins,
+the hardware is told the state of each bound accessory.
 
-A **virtual run** drives no hardware: it ignores the bindings, needs no
-hardware to be ready and leaves hardware state as it is.
+A **virtual run** drives no hardware: it ignores the bindings and needs no
+hardware to be ready.
 
 A command can end a run only when every train that hardware drives stands. A
 virtual train may be moving when control ends: the position recorded for it
