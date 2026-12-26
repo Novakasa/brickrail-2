@@ -24,9 +24,8 @@ WebAssembly as readily as to native code. Its components:
 - the [session](#the-session), which holds the editor, the simulation and the
   virtual drivers of one open layout and routes between them;
 - the [hubs component](hubs.md), which owns
-  [hardware state](#layout-and-state): it keeps the layout's hubs connected
-  and running their programs, and holds the
-  [hub drivers](drivers.md#hub-driver).
+  [hardware state](#layout-and-state): it keeps the layout's hardware ready
+  to drive, and holds the [hub drivers](drivers.md#hub-driver).
 
 A **host** is a program that embeds some of the core's components, passes them
 time and performs all I/O: external happenings become core inputs, core
@@ -34,8 +33,8 @@ outputs go to their consumers. A host that owns a layout embeds a session; a
 client embeds the mirrors and interaction. Three hosts exist: the daemon, the
 desktop app's native side (the same code as the daemon, in one process), and
 the browser, which loads the core as WebAssembly. The radio that reaches the
-hubs is I/O like any other: the host runs it and relays bytes between it and
-the hubs component.
+hardware is I/O like any other: the host runs it and relays bytes between it
+and the hubs component.
 
 The daemon and the desktop app share one host library; the browser reaches
 the core through a thin WebAssembly wrapper. Arrows point at what is depended
@@ -60,37 +59,36 @@ the component that owns them and in how long they last.
 | | Describes | Owned by | Lasts |
 |---|---|---|---|
 | Layout | what the user authors | the editor | stored; saved by the user |
-| Persistent state | where things stand on the table | the session | stored; across runs |
 | Control state | what the simulation is doing | the simulation | one run |
-| Hardware state | what is known of the hubs | the hubs component | while the layout is open; never stored |
+| Persistent state | where things stand on the table | the session | stored; across runs |
+| Hardware state | what is known of the hardware | the hubs component | while the layout is open; never stored |
 
 The **layout** is everything the user authors: the [model of the physical
 track](layout.md), tracks, connections, switches, markers and blocks, the
 trains, destinations and strategies that run on it, and the hardware bound to
 it. Its stored form is a single human-readable, versioned document.
 
-**Persistent state** is what stays true on the table across runs and is not
-in the layout: the position of each train and the state of each
-[pulse motor](layout.md#hubs-and-what-they-drive). The switch settings follow
-from the pulse motor states. Persistent state is stored with its layout. It
-is a cache, not a save file.
-
 **Control state** is the runtime state of the simulation, such as the train
-positions, each train's commitments and the state of each pulse motor. It
-lives inside the simulation and is new every time control mode begins. A
-placed train then takes its position from persistent state, and stands in its
-[home block](train-simulation.md) when none is recorded. A pulse motor takes
-its state from persistent state, and is
-[unknown](train-simulation.md#switch-positions) when none is recorded. A
-pulse motor that a hub moves takes it from hardware state instead.
+positions, each train's commitments and the state of each
+[accessory](layout.md#hubs-and-what-they-drive). It lives inside the
+simulation and is new every time control mode begins.
 
-**Hardware state** is what is known of the hubs. For each hub it holds the
-[hub state](hubs.md#hardware-state), which is how far the hub is toward being
-ready to drive, and what the hub was last told. What is known of a part bound
-to a hub follows from that: a pulse motor is in the state its hub was last
-told to put it in. Hardware state belongs to no mode and no run: hubs are
-connected and made ready in edit mode as well, and they stay ready when a run
-ends.
+**Persistent state** is the part of control state that stays true on the
+table across runs: the position of each train and the state of each
+accessory. It is stored with its layout, and it is a cache, not a save file.
+When control begins, a placed train takes its position from persistent state,
+and stands in its [home block](train-simulation.md) when none is recorded. An
+accessory takes its state from persistent state, and is
+[unknown](train-simulation.md#switch-positions) when none is recorded.
+
+**Hardware state** is what is known of the hardware the layout
+[binds](layout.md#hubs-and-what-they-drive): whether it is
+[ready](hubs.md#hardware-state) to drive, and what it was last told. The
+hardware is physical and stays as it is whatever the application does, so
+hardware state belongs to no mode and no run: hardware is made ready in edit
+mode as well, and it stays ready when a run ends. Control state takes one
+thing from it: in a [real run](#modes-and-runs), a bound accessory begins in
+the state hardware state has for it.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show
@@ -112,17 +110,17 @@ stretch of control mode, from its beginning to its end. Whether a run is real
 or virtual is decided when control begins.
 
 A **real run** drives the hardware that the layout
-[binds](layout.md#hubs-and-what-they-drive): a train whose sensor is bound is
-driven by its hubs, and a bound pulse motor is moved by its hub. Trains and
-pulse motors without a binding are virtual in the same run. A real run can
-begin only when every hub with at least one binding is
-[ready](hubs.md#hardware-state). Its bound pulse motors begin as hardware
-state has them, and only its unbound ones begin from persistent state.
+[binds](layout.md#hubs-and-what-they-drive): a train whose sensor is bound
+and a bound accessory are moved by hardware. Trains and accessories without a
+binding are virtual in the same run. A real run can begin only when all the
+hardware the layout binds is [ready](hubs.md#hardware-state). Its bound
+accessories begin as hardware state has them, and only its unbound ones begin
+from persistent state.
 
-A **virtual run** drives no hardware: it ignores the bindings, needs no hub
-and leaves hardware state as it is.
+A **virtual run** drives no hardware: it ignores the bindings, needs no
+hardware to be ready and leaves hardware state as it is.
 
-A command can end a run only when every train that hubs drive stands. A
+A command can end a run only when every train that hardware drives stands. A
 virtual train may be moving when control ends: the position recorded for it
 is the end of its committed legs, a block it holds. An
 [emergency stop](train-simulation.md#emergency-stop) ends control too, and
@@ -209,12 +207,12 @@ holds; the simulation does not know which kind it is.
 The [hubs component](hubs.md) stands outside the session, because hardware
 state belongs to no run. The host holds both and relays between them. The
 session asks two things of the hubs component: the driver instructions of
-the trains that hubs drive, and the state each bound pulse motor is to be in.
-The hubs component reports three: marker hits,
-[faults](drivers.md#sensor-hub-protocol) and
-[lost](hubs.md#hardware-state) hubs. All of this names trains and pulse
-motors; a hub, a port or a protocol is never named to the session. In a real
-run a fault or a lost hub leads to an
+the trains that hardware drives, and the state each bound accessory is to be
+in. The hubs component reports three: marker hits,
+[faults](drivers.md#sensor-hub-protocol) and that hardware was
+[lost](hubs.md#hardware-state). All of this names trains and accessories; a
+hub, a port or a protocol is never named to the session. In a real run a
+fault or lost hardware leads to an
 [emergency stop](train-simulation.md#emergency-stop).
 
 The session brings what it holds up to the time on an input before handling

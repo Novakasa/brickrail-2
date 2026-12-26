@@ -179,9 +179,13 @@ Of the hardware, a train definition holds:
 The parts of one train may be spread over several hubs, such as a second
 motor on a hub of its own.
 
+An **accessory** is a part beside the track with a state that the simulation
+sets. It is a layout entry of its own, with its binding. The one kind of
+accessory is the pulse motor.
+
 A **pulse motor** is a motor that is powered briefly to throw something over
-and is unpowered afterwards. It is a layout entry of its own, with two
-**states**, a pulse length, a pulse strength and its binding.
+and is unpowered afterwards. It has two **states**, a pulse length and a
+pulse strength.
 
 A [switch](#switches) entry lists the pulse motors that move the switch: one
 for a switch with two branches, two for a switch with three, none for a

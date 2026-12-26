@@ -16,11 +16,11 @@ open layout and of no other, and it implements the hub protocol. Like every
 core component it is pure: bytes and time go in, bytes come out.
 
 It has two sides. Toward the [session](architecture.md#the-session) it speaks
-of trains and pulse motors. In come driver instructions and the states that
-[pulse motors](layout.md#hubs-and-what-they-drive) are to be in. Out go
+of trains and [accessories](layout.md#hubs-and-what-they-drive). In come
+driver instructions and the states that accessories are to be in. Out go
 [marker hits](drivers.md#interface),
 [faults](drivers.md#sensor-hub-protocol) and [lost](#hardware-state) hubs.
-Its [hub drivers](drivers.md#hub-driver) turn a train or a pulse motor into a
+Its [hub drivers](drivers.md#hub-driver) turn a train or an accessory into a
 hub and a port, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout.
 
