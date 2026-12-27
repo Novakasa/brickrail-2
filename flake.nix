@@ -46,6 +46,9 @@
           ++ lib.optionals isLinux (
             with pkgs;
             [
+              # btleplug reaches BlueZ over D-Bus.
+              pkg-config
+              dbus
               # Pybricks hub tooling.
               uv
               mpremote

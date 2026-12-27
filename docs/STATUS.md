@@ -42,7 +42,7 @@ Full rules: the `driftless:conventions` skill.
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
-| Hubs | active | 2026-12-23 | The AppData spike on one City hub is done and the hubs design is written; one train end to end on the sensor hub protocol comes next. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
+| Hubs | active | 2026-12-26 | The core has the Pybricks profile codec and the transport's requests and events, and the host library carries them out over btleplug, untried on a hub; the hub link and a skeleton program come next. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
 | Web UI | active | 2026-12-17 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-18 | Exposes the session, the mirrors with their views and the interaction, with JSON across and TypeScript declarations derived from the core's types. | [architecture](design/architecture.md) |
@@ -161,3 +161,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-25 | The broadcast encoding is undesigned: about 24 bytes for beats, train motor speeds, pulse motor states and the report counter, one advert for all hubs or one per hub in rotation, a slot per hub given at configuration, and a configuration generation that makes a hub ignore a broadcast laid out for another configuration | Hubs |
 | 2026-12-25 | Whether a puppet hub's state uses one compact encoding over a connection and over a broadcast is open | Hubs |
 | 2026-12-25 | Second observe spike on the Pico 2 W: latency from host over serial to a hub's motor, and whether the Pico hears hubs answer while it advertises | Hubs |
+| 2026-12-26 | The Bluetooth transport counts a remembered hub as found only once the radio hears it; whether BlueZ reports that reliably, also while other hubs are connected, is untried | Hubs |
+| 2026-12-26 | A recording transport that logs requests and events with their times, so a session on the table replays into the hubs component as a test | Hubs |
+| 2026-12-26 | The hub programs' logic runs under the MicroPython unix port against a stub `pybricks`, to keep the fake hub and the real programs from drifting apart | Hubs |

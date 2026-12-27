@@ -5,6 +5,7 @@ pub mod control_view;
 pub mod driver;
 pub mod editing;
 pub mod geometry;
+pub mod hubs;
 pub mod interaction;
 pub mod layout;
 pub mod leg_graph;

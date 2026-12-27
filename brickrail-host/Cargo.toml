@@ -1,0 +1,15 @@
+[package]
+name = "brickrail-host"
+version = "0.1.0"
+edition = "2024"
+description = "The native host library of brickrail: performs the I/O the core asks for. Shared by the daemon and the desktop app."
+
+[dependencies]
+brickrail-core = { path = "../brickrail-core" }
+btleplug = "0.13"
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
+uuid = "1"
+log = "0.4"
+env_logger = "0.11"

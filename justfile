@@ -8,3 +8,15 @@ web *args: web-install
 # Install the web UI's npm dependencies if they are missing.
 web-install:
     test -d web/node_modules || npm --prefix web install
+
+# Run every test that needs no hardware.
+test:
+    cargo test --workspace
+
+# Run the checks that need a powered Pybricks hub running no program, named by its Bluetooth name.
+test-hw hub:
+    BRICKRAIL_HUB="{{ hub }}" cargo test -p brickrail-host --test hardware -- --ignored --test-threads=1 --nocapture
+
+# Reach a hub by hand, e.g. `just hubctl scan` or `just hubctl info <hub name>`.
+hubctl *args:
+    cargo run -q -p brickrail-host --bin hubctl -- {{ args }}

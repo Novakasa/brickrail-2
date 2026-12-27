@@ -1,0 +1,87 @@
+//! The transport: what the hubs component asks of the radio and what it
+//! hears back. A host carries out each request and feeds in each event; the
+//! bytes mean nothing to it. See "The hubs component" in
+//! `docs/design/hubs.md`.
+
+use serde::{Deserialize, Serialize};
+
+/// Hubs component → transport. A hub is named by its Bluetooth name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransportRequest {
+    /// Look for the hub until it is found or `StopFinding` arrives. Looking
+    /// does not fail.
+    Find {
+        hub: String,
+    },
+    StopFinding {
+        hub: String,
+    },
+    /// Connect to a hub that was found. Answered by `Connected` or
+    /// `Disconnected`.
+    Connect {
+        hub: String,
+    },
+    /// Write to the hub's command characteristic. Answered by `WriteTaken`
+    /// or `WriteRefused`; the component sends no second write to the hub
+    /// before the answer.
+    Write {
+        hub: String,
+        bytes: Vec<u8>,
+    },
+    /// Answered by `Disconnected`.
+    Disconnect {
+        hub: String,
+    },
+}
+
+/// Transport → hubs component.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransportEvent {
+    Found {
+        hub: String,
+    },
+    Connected {
+        hub: String,
+        info: HubInfo,
+    },
+    WriteTaken {
+        hub: String,
+    },
+    WriteRefused {
+        hub: String,
+    },
+    /// A notification from the hub's event characteristic.
+    Notification {
+        hub: String,
+        bytes: Vec<u8>,
+    },
+    /// The connection ended or could not be made, whoever caused it.
+    Disconnected {
+        hub: String,
+    },
+}
+
+impl TransportEvent {
+    pub fn hub(&self) -> &str {
+        match self {
+            TransportEvent::Found { hub }
+            | TransportEvent::Connected { hub, .. }
+            | TransportEvent::WriteTaken { hub }
+            | TransportEvent::WriteRefused { hub }
+            | TransportEvent::Notification { hub, .. }
+            | TransportEvent::Disconnected { hub } => hub,
+        }
+    }
+}
+
+/// What a hub says of itself on connecting, as the transport read it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HubInfo {
+    /// The firmware revision string, such as `4.1.3`.
+    pub firmware: Vec<u8>,
+    /// The software revision string, which is the version of the Pybricks
+    /// profile, such as `1.7.0`.
+    pub profile: Vec<u8>,
+    /// The hub capabilities characteristic.
+    pub capabilities: Vec<u8>,
+}
