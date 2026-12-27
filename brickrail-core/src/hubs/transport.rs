@@ -55,7 +55,8 @@ pub enum TransportEvent {
         hub: String,
         bytes: Vec<u8>,
     },
-    /// The connection ended or could not be made, whoever caused it.
+    /// The connection ended or could not be made, whoever caused it, and the
+    /// radio has let go of the hub.
     Disconnected {
         hub: String,
     },

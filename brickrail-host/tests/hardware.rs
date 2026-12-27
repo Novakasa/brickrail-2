@@ -5,12 +5,18 @@
 
 use std::time::Duration;
 
+use brickrail_core::hubs::programs::PUPPET;
 use brickrail_core::hubs::pybricks::{Capabilities, Event, ProfileVersion, command};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
+use brickrail_core::hubs::{HubState, Output};
 use brickrail_host::ble::BleTransport;
+use brickrail_host::hubs::HubsHost;
+use brickrail_host::record::DownloadRecord;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 fn hub_name() -> String {
+    // `RUST_LOG=brickrail_host=debug` shows what the transport does.
+    let _ = env_logger::builder().format_timestamp_millis().try_init();
     std::env::var("BRICKRAIL_HUB").expect("BRICKRAIL_HUB names the hub to test against")
 }
 
@@ -81,8 +87,9 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     })
     .await;
 
+    // The radio takes its time to let go, and says so only when it has.
     transport.request(TransportRequest::Disconnect { hub: hub.clone() });
-    expect(&mut events, "Disconnected", secs(3), |e| {
+    expect(&mut events, "Disconnected", secs(8), |e| {
         matches!(e, TransportEvent::Disconnected { .. }).then_some(())
     })
     .await;
@@ -104,4 +111,81 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     })
     .await;
     transport.request(TransportRequest::StopFinding { hub });
+}
+
+/// Runs the host until the hub is in `state`, and returns the states it went
+/// through on the way.
+async fn until(host: &mut HubsHost, hub: &str, state: HubState, within: Duration) -> Vec<HubState> {
+    let mut states = vec![];
+    let wait = async {
+        while host.hubs().state(hub).unwrap().0 != state {
+            for output in host.next().await {
+                match output {
+                    Output::State { state, failure, .. } => {
+                        println!("{:6} ms  {state:?} {failure:?}", host.now().as_millis());
+                        states.push(state);
+                    }
+                    Output::Log { line, .. } => println!("          | {line}"),
+                    _ => {}
+                }
+            }
+        }
+    };
+    if tokio::time::timeout(within, wait).await.is_err() {
+        panic!(
+            "the hub is {:?}, not {state:?}, after {within:?}",
+            host.hubs().state(hub).unwrap()
+        );
+    }
+    states
+}
+
+#[tokio::test]
+#[ignore = "needs a powered hub; run with `just test-hw <hub name>`"]
+async fn a_hub_is_downloaded_to_once_kept_ready_and_freed() {
+    use HubState::*;
+    let hub = hub_name();
+    let secs = Duration::from_secs;
+    let record = std::env::temp_dir().join(format!("brickrail-test-record-{}", std::process::id()));
+    let _ = std::fs::remove_file(&record);
+    let mut host = HubsHost::start(DownloadRecord::open(record.clone()).unwrap())
+        .await
+        .unwrap();
+    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET, vec![]))
+        .unwrap();
+
+    // Nothing records a download, so the program is downloaded.
+    host.connect(&hub).unwrap();
+    let states = until(&mut host, &hub, Ready, secs(60)).await;
+    assert_eq!(states, [Downloading, Starting, Configuring, Ready]);
+
+    // The beat keeps it ready.
+    let kept = tokio::time::timeout(secs(8), until(&mut host, &hub, Disconnected, secs(60))).await;
+    assert!(
+        kept.is_err(),
+        "the hub was lost: {:?}",
+        host.hubs().state(&hub)
+    );
+
+    // Let go, its program ends by itself and the hub is found again; this
+    // time the program is only started.
+    host.disconnect(&hub).unwrap();
+    host.connect(&hub).unwrap();
+    let states = until(&mut host, &hub, Ready, secs(30)).await;
+    assert_eq!(states, [Starting, Configuring, Ready]);
+
+    // A changed configuration is taken in place.
+    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET, vec![1, 2, 3]))
+        .unwrap();
+    let kept = tokio::time::timeout(secs(4), until(&mut host, &hub, Configuring, secs(60))).await;
+    assert!(
+        kept.is_err(),
+        "the hub left ready: {:?}",
+        host.hubs().state(&hub)
+    );
+    assert_eq!(host.hubs().state(&hub), Some((Ready, None)));
+
+    host.disconnect(&hub).unwrap();
+    let _ = std::fs::remove_file(&record);
+    host.released(secs(8)).await;
 }

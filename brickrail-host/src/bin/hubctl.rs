@@ -3,9 +3,13 @@
 
 use std::time::Duration;
 
+use brickrail_core::hubs::programs::PUPPET;
 use brickrail_core::hubs::pybricks::{Capabilities, Event, ProfileVersion};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
+use brickrail_core::hubs::{HubState, Output};
 use brickrail_host::ble::{self, BleTransport};
+use brickrail_host::hubs::HubsHost;
+use brickrail_host::record::DownloadRecord;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -30,9 +34,21 @@ enum Command {
         #[arg(long, default_value_t = 3.0)]
         seconds: f32,
     },
+    /// Bring a hub to ready as a puppet hub with nothing on it and keep it
+    /// there, showing its states and what its program prints, until ctrl-c.
+    Connect {
+        /// The hub's Bluetooth name.
+        hub: String,
+        /// Download the program even if the record has the hub.
+        #[arg(long)]
+        download: bool,
+    },
 }
 
 type Failure = Box<dyn std::error::Error>;
+
+/// How long the radio gets to let go of a hub before hubctl ends anyway.
+const RELEASE_WITHIN: Duration = Duration::from_secs(8);
 
 #[tokio::main]
 async fn main() -> Result<(), Failure> {
@@ -40,6 +56,7 @@ async fn main() -> Result<(), Failure> {
     match Cli::parse().command {
         Command::Scan { seconds } => scan(seconds).await,
         Command::Info { hub, seconds } => info(hub, seconds).await,
+        Command::Connect { hub, download } => connect(hub, download).await,
     }
 }
 
@@ -134,9 +151,83 @@ async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
         }
     }
 
-    transport.request(TransportRequest::Disconnect { hub: hub.clone() });
-    transport.request(TransportRequest::StopFinding { hub });
-    // Let the radio let go before the process ends.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    transport.request(TransportRequest::StopFinding { hub: hub.clone() });
+    transport.request(TransportRequest::Disconnect { hub });
+    // The radio lets go before the process ends, or the next connect fails.
+    let released = async {
+        while let Some(event) = events.recv().await {
+            if matches!(event, TransportEvent::Disconnected { .. }) {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(RELEASE_WITHIN, released).await;
+    Ok(())
+}
+
+/// The record of downloads that hubctl keeps, apart from any layout store.
+fn record_path() -> std::path::PathBuf {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/state")))
+        .unwrap_or_else(|| ".".into());
+    state.join("brickrail/hubctl-downloaded-hubs")
+}
+
+fn show(host: &HubsHost, outputs: Vec<Output>) {
+    let at = host.now().as_millis() as f32 / 1000.0;
+    for output in outputs {
+        match output {
+            Output::State {
+                state,
+                failure: Some(failure),
+                ..
+            } => {
+                println!("{at:8.2}  {state:?}: {failure:?}")
+            }
+            Output::State { state, .. } => println!("{at:8.2}  {state:?}"),
+            Output::Log { line, .. } => println!("{at:8.2}  | {line}"),
+            Output::Transport(_) | Output::Downloaded { .. } => {}
+        }
+    }
+}
+
+async fn connect(hub: String, download: bool) -> Result<(), Failure> {
+    let mut record = DownloadRecord::open(record_path())?;
+    if download {
+        record.remove(&hub)?;
+    }
+    let mut host = HubsHost::start(record).await?;
+    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET, vec![]))
+        .map_err(|rejection| format!("{rejection:?}"))?;
+    println!(
+        "program {} build {:08x}; ctrl-c disconnects",
+        PUPPET.name, PUPPET.build
+    );
+    let outputs = host
+        .connect(&hub)
+        .map_err(|rejection| format!("{rejection:?}"))?;
+    show(&host, outputs);
+
+    let mut connected = false;
+    loop {
+        tokio::select! {
+            outputs = host.next() => show(&host, outputs),
+            _ = tokio::signal::ctrl_c() => break,
+        }
+        let state = host.hubs().state(&hub).map(|(state, _)| state);
+        connected |= state != Some(HubState::Disconnected);
+        if connected && state == Some(HubState::Disconnected) {
+            let outputs = host.released(RELEASE_WITHIN).await;
+            show(&host, outputs);
+            return Ok(());
+        }
+    }
+    let outputs = host
+        .disconnect(&hub)
+        .map_err(|rejection| format!("{rejection:?}"))?;
+    show(&host, outputs);
+    let outputs = host.released(RELEASE_WITHIN).await;
+    show(&host, outputs);
     Ok(())
 }

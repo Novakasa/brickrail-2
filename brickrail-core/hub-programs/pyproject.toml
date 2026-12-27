@@ -1,0 +1,8 @@
+[project]
+name = "brickrail-hub-programs"
+version = "0.0.0"
+description = "Compiles the hub programs the core carries."
+requires-python = ">=3.12"
+dependencies = [
+    "pybricksdev>=2.3.0",
+]

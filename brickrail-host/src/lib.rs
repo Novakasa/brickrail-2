@@ -2,3 +2,5 @@
 //! and hosts" in `docs/design/architecture.md`.
 
 pub mod ble;
+pub mod hubs;
+pub mod record;

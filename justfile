@@ -20,3 +20,7 @@ test-hw hub:
 # Reach a hub by hand, e.g. `just hubctl scan` or `just hubctl info <hub name>`.
 hubctl *args:
     cargo run -q -p brickrail-host --bin hubctl -- {{ args }}
+
+# Compile the hub programs the core carries; run after changing anything in brickrail-core/hub-programs.
+hub-programs:
+    cd brickrail-core/hub-programs && uv run python build.py

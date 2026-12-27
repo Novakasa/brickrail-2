@@ -1,0 +1,459 @@
+//! Boundary tests of the hubs component against fake hubs: what it takes a
+//! hub through on the way to ready, and what it makes of a hub that fails.
+
+use brickrail_core::hubs::link::{BEAT_INTERVAL, STATUS_OVERDUE};
+use brickrail_core::hubs::programs::PUPPET;
+use brickrail_core::hubs::transport::TransportRequest;
+use brickrail_core::hubs::{Failure, HubState, Output};
+use brickrail_core::testing::hubs::{
+    END_BEAT_SILENT, END_HOST_GONE, FakeHub, HubsHarness, program_of_build,
+};
+use brickrail_core::time::Duration;
+
+use HubState::*;
+
+const HUB: &str = "train hub";
+
+fn ms(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+fn secs(secs: u64) -> Duration {
+    Duration::from_secs(secs)
+}
+
+/// A harness whose hub is ready, downloaded to and recorded as such.
+fn ready() -> HubsHarness {
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(10));
+    h
+}
+
+fn writes(h: &HubsHarness) -> usize {
+    h.air
+        .requests
+        .iter()
+        .filter(|(_, request)| matches!(request, TransportRequest::Write { .. }))
+        .count()
+}
+
+#[test]
+fn a_new_hub_is_downloaded_to_started_configured_and_ready() {
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    assert_eq!(h.state(HUB), Disconnected);
+
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(10));
+
+    assert_eq!(
+        h.states(HUB),
+        [Connecting, Downloading, Starting, Configuring, Ready]
+    );
+    assert_eq!(h.failure(HUB), None);
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+    assert!(h.downloaded.contains(HUB));
+    assert_eq!(h.air.hub(HUB).config(), Some(&[0u8; 148][..]));
+}
+
+#[test]
+fn a_hub_downloaded_to_before_is_only_started() {
+    let mut h = ready();
+    h.disconnect(HUB);
+    h.run_for(secs(1));
+    assert!(!h.air.hub(HUB).is_running());
+    h.outputs.clear();
+
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(10));
+
+    assert_eq!(h.states(HUB), [Connecting, Starting, Configuring, Ready]);
+    assert_eq!(h.air.hub(HUB).starts, 2);
+}
+
+#[test]
+fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
+    // The hub holds the current program, but nothing records who put it
+    // there.
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::holding(&PUPPET));
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(10));
+
+    assert_eq!(
+        h.states(HUB),
+        [Connecting, Downloading, Starting, Configuring, Ready]
+    );
+    assert_eq!(h.air.hub(HUB).starts, 1);
+}
+
+#[test]
+fn a_hub_holding_another_build_is_downloaded_to_again() {
+    let mut hub = FakeHub::default();
+    hub.stored = Some(program_of_build(PUPPET.build ^ 1));
+    let mut h = HubsHarness::with_hub(HUB, hub);
+    h.downloaded.insert(HUB.to_string());
+
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(15));
+
+    assert_eq!(
+        h.states(HUB),
+        [
+            Connecting,
+            Starting,
+            Downloading,
+            Starting,
+            Configuring,
+            Ready
+        ]
+    );
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+}
+
+#[test]
+fn a_hub_whose_program_reports_nothing_is_downloaded_to_again() {
+    let mut hub = FakeHub::default();
+    hub.stored = Some(b"somebody else's program".to_vec());
+    let mut h = HubsHarness::with_hub(HUB, hub);
+    h.downloaded.insert(HUB.to_string());
+
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(20));
+
+    assert_eq!(
+        h.states(HUB),
+        [
+            Connecting,
+            Starting,
+            Downloading,
+            Starting,
+            Configuring,
+            Ready
+        ]
+    );
+}
+
+#[test]
+fn a_recorded_hub_that_holds_no_program_is_downloaded_to_again() {
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    h.downloaded.insert(HUB.to_string());
+
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(15));
+
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+}
+
+#[test]
+fn a_program_that_reports_nothing_after_its_download_has_failed() {
+    let mut hub = FakeHub::default();
+    hub.mute = true;
+    let mut h = HubsHarness::with_hub(HUB, hub);
+
+    h.connect(HUB);
+    h.run_until(HUB, Disconnected, secs(15));
+
+    assert_eq!(h.failure(HUB), Some(Failure::ProgramFailed));
+    assert_eq!(
+        h.states(HUB),
+        [Connecting, Downloading, Starting, Disconnected]
+    );
+    assert!(!h.air.hub(HUB).is_connected());
+}
+
+#[test]
+fn a_firmware_without_app_data_is_a_failure() {
+    let mut hub = FakeHub::default();
+    hub.profile = "1.3.0";
+    let mut h = HubsHarness::with_hub(HUB, hub);
+
+    h.connect(HUB);
+    h.run_until(HUB, Disconnected, secs(5));
+
+    assert_eq!(h.failure(HUB), Some(Failure::FirmwareTooOld));
+    assert_eq!(h.air.hub(HUB).stored, None);
+    assert!(!h.air.hub(HUB).is_connected());
+}
+
+#[test]
+fn a_hub_with_writes_too_short_for_the_protocol_is_unfit() {
+    let mut hub = FakeHub::default();
+    hub.max_write_size = 100;
+    let mut h = HubsHarness::with_hub(HUB, hub);
+
+    h.connect(HUB);
+    h.run_until(HUB, Disconnected, secs(5));
+
+    assert_eq!(h.failure(HUB), Some(Failure::HubUnfit));
+}
+
+#[test]
+fn a_refused_download_is_a_failure() {
+    let mut hub = FakeHub::default();
+    hub.refuses_writes = true;
+    let mut h = HubsHarness::with_hub(HUB, hub);
+
+    h.connect(HUB);
+    h.run_until(HUB, Disconnected, secs(5));
+
+    assert_eq!(h.failure(HUB), Some(Failure::DownloadRefused));
+    assert!(!h.downloaded.contains(HUB));
+}
+
+#[test]
+fn a_download_cut_short_leaves_no_program_and_is_done_over() {
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    h.connect(HUB);
+    h.run_until(HUB, Downloading, secs(5));
+    h.run_for(ms(500));
+    h.air.power_off(h.now, HUB);
+    h.run_for(ms(100));
+
+    assert_eq!(h.state(HUB), Disconnected);
+    assert_eq!(h.failure(HUB), Some(Failure::ConnectionLost));
+    assert_eq!(h.air.hub(HUB).stored, None);
+    assert!(!h.downloaded.contains(HUB));
+
+    h.air.power_on(h.now, HUB);
+    h.connect(HUB);
+    assert_eq!(
+        h.failure(HUB),
+        None,
+        "a failure stands until the next connect"
+    );
+    h.run_until(HUB, Ready, secs(10));
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+}
+
+#[test]
+fn the_beat_keeps_a_ready_hub_alive() {
+    let mut h = ready();
+    h.outputs.clear();
+    let (writes_before, beats_before) = (writes(&h), h.air.hub(HUB).beats);
+
+    h.run_for(secs(60));
+
+    assert_eq!(h.state(HUB), Ready);
+    assert!(
+        h.outputs
+            .iter()
+            .all(|(_, o)| matches!(o, Output::Transport(_)))
+    );
+    assert_eq!(h.air.hub(HUB).starts, 1);
+    // Several times a second, and never faster than a write is answered.
+    let written = (writes(&h) - writes_before) as u64;
+    let expected = 60_000 / BEAT_INTERVAL.as_millis() as u64;
+    assert!(
+        (expected - 2..=expected).contains(&written),
+        "{written} writes"
+    );
+    assert_eq!((h.air.hub(HUB).beats - beats_before) as u64, written);
+}
+
+#[test]
+fn a_hub_carried_out_of_range_is_lost_and_its_program_ends() {
+    let mut h = ready();
+    h.air.out_of_range(h.now, HUB);
+    let gone = h.now;
+
+    h.run_until(HUB, Disconnected, secs(3));
+
+    assert_eq!(h.failure(HUB), Some(Failure::StatusOverdue));
+    let took = h.now.since(gone);
+    assert!(
+        took >= STATUS_OVERDUE - ms(200) && took <= STATUS_OVERDUE + ms(50),
+        "{took:?}"
+    );
+    assert!(
+        h.air
+            .requests
+            .iter()
+            .any(|(_, r)| matches!(r, TransportRequest::Disconnect { .. })),
+        "the component disconnects a hub whose status is overdue"
+    );
+
+    h.run_for(secs(2));
+    assert!(!h.air.hub(HUB).is_running());
+    assert_eq!(h.air.hub(HUB).last_end, END_BEAT_SILENT);
+}
+
+#[test]
+fn a_hub_switched_off_is_lost() {
+    let mut h = ready();
+    h.air.power_off(h.now, HUB);
+    h.run_for(ms(50));
+
+    assert_eq!(h.state(HUB), Disconnected);
+    assert_eq!(h.failure(HUB), Some(Failure::ConnectionLost));
+
+    // It stays disconnected: a hub is connected again only when the user
+    // asks.
+    h.air.power_on(h.now, HUB);
+    let requests = h.air.requests.len();
+    h.run_for(secs(10));
+    assert_eq!(h.state(HUB), Disconnected);
+    assert_eq!(h.air.requests.len(), requests);
+}
+
+#[test]
+fn a_program_that_ends_while_connected_is_a_failure() {
+    let mut h = ready();
+    // The hub goes deaf to the beat, as a program stuck in a loop would.
+    h.air.hub_mut(HUB).refuses_writes = true;
+    h.run_until(HUB, Disconnected, secs(3));
+
+    assert_eq!(h.failure(HUB), Some(Failure::ProgramEnded));
+    assert_eq!(h.air.hub(HUB).last_end, END_BEAT_SILENT);
+}
+
+#[test]
+fn a_disconnect_the_user_asks_for_is_no_failure_and_frees_the_hub() {
+    let mut h = ready();
+    h.disconnect(HUB);
+
+    assert_eq!(h.state(HUB), Disconnected);
+    assert_eq!(h.failure(HUB), None);
+
+    // The program notices its host is gone and ends, so the hub can be
+    // found again.
+    h.run_for(ms(500));
+    assert!(!h.air.hub(HUB).is_running());
+    assert_eq!(h.air.hub(HUB).last_end, END_HOST_GONE);
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(10));
+    assert!(h.logs(HUB).iter().any(|line| line.contains("reason 2")));
+}
+
+#[test]
+fn giving_up_the_search_stops_it() {
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    h.air.power_off(h.now, HUB);
+    h.connect(HUB);
+    h.run_for(secs(120));
+    assert_eq!(h.state(HUB), Connecting, "looking for a hub does not fail");
+
+    h.disconnect(HUB);
+    assert_eq!(h.state(HUB), Disconnected);
+    h.air.power_on(h.now, HUB);
+    h.run_for(secs(5));
+    assert_eq!(h.state(HUB), Disconnected);
+    assert!(!h.air.hub(HUB).is_connected());
+}
+
+#[test]
+fn a_configuration_changed_while_ready_is_sent_in_place() {
+    let mut h = ready();
+    h.outputs.clear();
+
+    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET, vec![1, 2, 3]);
+    h.take(outcome);
+    h.run_for(secs(1));
+
+    assert_eq!(h.states(HUB), [], "the hub stays ready");
+    assert_eq!(h.state(HUB), Ready);
+    assert_eq!(&h.air.hub(HUB).config().unwrap()[..4], [1, 2, 3, 0]);
+}
+
+#[test]
+fn a_hub_that_never_shows_its_configuration_is_a_failure() {
+    let mut hub = FakeHub::default();
+    hub.ignores_config = true;
+    let mut h = HubsHarness::with_hub(HUB, hub);
+
+    h.connect(HUB);
+    h.run_until(HUB, Disconnected, secs(15));
+
+    assert_eq!(h.failure(HUB), Some(Failure::ConfigurationNotTaken));
+    assert_eq!(
+        h.states(HUB),
+        [Connecting, Downloading, Starting, Configuring, Disconnected]
+    );
+}
+
+#[test]
+fn a_ready_hub_that_stops_showing_a_new_configuration_goes_back_to_configuring() {
+    let mut h = ready();
+    h.air.hub_mut(HUB).ignores_config = true;
+    h.outputs.clear();
+
+    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET, vec![9]);
+    h.take(outcome);
+    h.run_for(STATUS_OVERDUE - ms(100));
+    assert_eq!(h.state(HUB), Ready, "it has as long as a status has");
+    h.run_for(ms(200));
+    assert_eq!(h.state(HUB), Configuring);
+
+    h.air.hub_mut(HUB).ignores_config = false;
+    h.run_until(HUB, Ready, secs(2));
+}
+
+#[test]
+fn a_program_that_restarted_is_configured_again() {
+    let mut h = ready();
+    h.outputs.clear();
+
+    h.air.restart_program(h.now, HUB);
+    h.run_for(secs(2));
+
+    assert_eq!(h.states(HUB), [Configuring, Ready]);
+    assert_eq!(h.air.hub(HUB).starts, 2);
+}
+
+#[test]
+fn the_desired_state_reaches_the_hub_at_once_and_stays() {
+    let mut h = ready();
+    h.run_for(ms(50));
+
+    let outcome = h.hubs.set_desired(h.now, HUB, vec![7, 8, 9]);
+    h.take(outcome);
+    // One write, not the wait for the next beat.
+    h.run_for(ms(250));
+    assert_eq!(&h.air.hub(HUB).desired().unwrap()[..4], [7, 8, 9, 0]);
+
+    h.run_for(secs(5));
+    assert_eq!(&h.air.hub(HUB).desired().unwrap()[..4], [7, 8, 9, 0]);
+    assert_eq!(h.state(HUB), Ready);
+}
+
+#[test]
+fn what_the_program_prints_is_logged_line_by_line() {
+    let mut h = ready();
+    h.air.print(h.now, HUB, "Traceback (most rec");
+    h.air.print(h.now, HUB, "ent call last):\r\n  File");
+    h.run_for(ms(10));
+
+    assert_eq!(h.logs(HUB), ["Traceback (most recent call last):"]);
+    h.air.print(h.now, HUB, " \"x.py\"\n");
+    h.run_for(ms(10));
+    assert_eq!(h.logs(HUB).last(), Some(&"  File \"x.py\""));
+}
+
+#[test]
+fn hubs_are_brought_up_side_by_side() {
+    let mut h = HubsHarness::with_hub("a", FakeHub::default());
+    h.air.add("b", FakeHub::default());
+    let outcome = h.hubs.set_hub(h.now, "b", &PUPPET, vec![5]);
+    h.take(outcome);
+
+    h.connect("a");
+    h.connect("b");
+    h.run_until("a", Ready, secs(10));
+    h.run_until("b", Ready, secs(1));
+    h.air.power_off(h.now, "a");
+    h.run_for(secs(5));
+
+    assert_eq!(h.state("a"), Disconnected);
+    assert_eq!(h.state("b"), Ready);
+}
+
+#[test]
+fn a_removed_hub_is_let_go() {
+    let mut h = ready();
+    let outcome = h.hubs.remove_hub(h.now, HUB);
+    h.take(outcome);
+    h.run_for(secs(1));
+
+    assert_eq!(h.hubs.state(HUB), None);
+    assert!(!h.air.hub(HUB).is_connected());
+    assert_eq!(h.states(HUB).last(), Some(&Disconnected));
+}

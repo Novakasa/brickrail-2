@@ -23,6 +23,7 @@ use crate::time::{Duration, Time};
 use crate::virtual_driver::VirtualDriver;
 
 pub mod edit_walk;
+pub mod hubs;
 
 pub fn ew(x: i32, y: i32) -> TrackID {
     TrackID::new(CellID::new(x, y, 0), Orientation::EW)

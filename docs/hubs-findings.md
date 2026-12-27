@@ -129,6 +129,39 @@ What else it showed:
 - With no program running, the hub sends event 3 (telemetry) several times
   a second.
 
+## The hub link on a hub
+
+Run on 2026-12-27 against one City hub, firmware 4.1.3, from Linux (BlueZ,
+btleplug 0.13), with the puppet program that drives nothing. The checks are
+in `brickrail-host/tests/hardware.rs`.
+
+- From the connect command to ready takes 3.5 s with a download and 1.5 s
+  without: 1.6 s to find and connect, 1.4 s to download 1377 bytes, 0.1 to
+  0.2 s from the start command to the first status, 0.3 s to configure.
+- Writing the beat before the program has opened its buffer does no harm.
+- A hub stays ready on a beat every 300 ms, and takes a changed
+  configuration in place.
+- BlueZ holds a connection for 2 to 2.7 s after it is asked to let go. The
+  program's statuses still go out meanwhile, so the program ends by the
+  silent beat after 1.5 s, not by a status it cannot send. The hub is heard
+  advertising 30 ms after the connection ends and is connected again 0.2 s
+  later.
+- A connect made while BlueZ still holds the connection is answered as
+  made, at once, and a read over it works. The connection then ends when
+  BlueZ lets go, 2 s after it was asked to, with nothing to say why. A
+  connect after that takes 1.4 s and holds. Measured with btleplug alone on
+  a hub running no program, at 0.1 s and at 1 s after the disconnect.
+- So the transport reports a hub as disconnected only when BlueZ has let
+  go, and a host waits for that before it ends. Within one transport an
+  early connect cannot happen anyway, since a hub counts as found only once
+  it is heard advertising.
+- Not measured: a connect to a hub whose program is still running. Such a
+  hub does not advertise, so the connect would be expected to hang until it
+  times out, which may be what made reconnects in brickrail-rs take 10 to
+  20 s.
+- When the host's process ends, the connection ends at once, and the program
+  ends by the status it cannot send.
+
 ## Broadcast, ideas
 
 Why the relay hub in brickrail-rs was probably late: host to relay by

@@ -16,7 +16,7 @@ use btleplug::api::{
 use btleplug::platform::{Adapter, Manager, Peripheral, PeripheralId};
 use futures::{Stream, StreamExt};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinSet};
 use uuid::Uuid;
 
 pub use btleplug::Error;
@@ -29,6 +29,9 @@ const SOFTWARE_REVISION: Uuid = Uuid::from_u128(pybricks::SOFTWARE_REVISION_UUID
 
 /// How long connecting, and then discovering services, may each take.
 const CONNECT_STEP_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the radio has to let go of a hub before the transport stops
+/// waiting for it. BlueZ takes two to three seconds.
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(6);
 /// How often a scan that failed to start is tried again.
 const SCAN_RETRY: Duration = Duration::from_secs(2);
 
@@ -58,6 +61,9 @@ impl BleTransport {
             stale,
             found: HashMap::new(),
             links: HashMap::new(),
+            releasing: HashMap::new(),
+            releases: JoinSet::new(),
+            release_count: 0,
         };
         tokio::spawn(actor.run(request_rx, internal_rx, central));
         Ok((BleTransport { requests }, event_rx))
@@ -167,6 +173,8 @@ enum Internal {
         hub: String,
         result: Result<Connection, Error>,
     },
+    /// The radio let go of the hub, or ran out of time to.
+    Released { hub: String, release: u64 },
 }
 
 struct Actor {
@@ -180,6 +188,12 @@ struct Actor {
     /// Hubs found and not yet connected to.
     found: HashMap<String, Peripheral>,
     links: HashMap<String, Link>,
+    /// The hubs the radio is letting go of, each with the number of its
+    /// release. `Disconnected` is emitted when the radio is done, since a
+    /// connect made before that fails.
+    releasing: HashMap<String, u64>,
+    releases: JoinSet<()>,
+    release_count: u64,
 }
 
 impl Actor {
@@ -197,6 +211,7 @@ impl Actor {
                     None => break,
                 },
                 Some(message) = internal.recv() => self.handle_internal(message),
+                Some(_) = self.releases.join_next() => {}
                 event = central.next() => match event {
                     Some(event) => self.handle_central(event).await,
                     None => break,
@@ -204,12 +219,37 @@ impl Actor {
                 _ = retry.tick() => self.update_scan().await,
             }
         }
-        for (_, link) in self.links.drain() {
-            close(link);
+        let links: Vec<_> = self.links.drain().collect();
+        for (hub, link) in links {
+            self.release(hub, link);
         }
         if self.scanning {
             let _ = self.adapter.stop_scan().await;
         }
+        // Leave the radio free for whoever comes next.
+        while self.releases.join_next().await.is_some() {}
+    }
+
+    /// Ends a link's tasks and lets go of its hub. `Disconnected` follows
+    /// when the radio has let go.
+    fn release(&mut self, hub: String, link: Link) {
+        log::debug!("{hub}: letting go");
+        for task in &link.tasks {
+            task.abort();
+        }
+        self.stale.insert(link.id.clone());
+        self.release_count += 1;
+        let release = self.release_count;
+        self.releasing.insert(hub.clone(), release);
+        let internal = self.internal.clone();
+        self.releases.spawn(async move {
+            match tokio::time::timeout(RELEASE_TIMEOUT, link.peripheral.disconnect()).await {
+                Ok(Ok(())) => log::debug!("{hub}: let go"),
+                Ok(Err(error)) => log::debug!("{hub}: letting go failed: {error}"),
+                Err(_) => log::warn!("{hub}: the radio did not let go in time"),
+            }
+            let _ = internal.send(Internal::Released { hub, release });
+        });
     }
 
     fn emit(&self, event: TransportEvent) {
@@ -237,11 +277,11 @@ impl Actor {
             }
             TransportRequest::Disconnect { hub } => {
                 self.found.remove(&hub);
-                if let Some(link) = self.links.remove(&hub) {
-                    self.stale.insert(link.id.clone());
-                    close(link);
+                match self.links.remove(&hub) {
+                    Some(link) => self.release(hub, link),
+                    None if self.releasing.contains_key(&hub) => {}
+                    None => self.emit(TransportEvent::Disconnected { hub }),
                 }
-                self.emit(TransportEvent::Disconnected { hub });
             }
         }
     }
@@ -267,8 +307,12 @@ impl Actor {
             writes: None,
             tasks: vec![task.abort_handle()],
         };
-        if let Some(old) = self.links.insert(hub, link) {
-            close(old);
+        // What is still owed for an earlier connection must not be taken
+        // for the end of this one.
+        self.releasing.remove(&hub);
+        if let Some(old) = self.links.insert(hub.clone(), link) {
+            self.release(hub.clone(), old);
+            self.releasing.remove(&hub);
         }
     }
 
@@ -304,11 +348,15 @@ impl Actor {
                     Err(error) => {
                         log::warn!("{hub}: connecting failed: {error}");
                         if let Some(link) = self.links.remove(&hub) {
-                            self.stale.insert(link.id.clone());
-                            close(link);
+                            self.release(hub, link);
                         }
-                        self.emit(TransportEvent::Disconnected { hub });
                     }
+                }
+            }
+            Internal::Released { hub, release } => {
+                if self.releasing.get(&hub) == Some(&release) {
+                    self.releasing.remove(&hub);
+                    self.emit(TransportEvent::Disconnected { hub });
                 }
             }
         }
@@ -316,17 +364,17 @@ impl Actor {
 
     async fn handle_central(&mut self, event: CentralEvent) {
         if let CentralEvent::DeviceDisconnected(id) = &event {
+            log::debug!("{id}: the radio reports it disconnected");
             self.stale.insert(id.clone());
             let hub = self
                 .links
                 .iter()
                 .find(|(_, link)| &link.id == id)
                 .map(|(hub, _)| hub.clone());
-            if let Some(hub) = hub {
-                if let Some(link) = self.links.remove(&hub) {
-                    close(link);
-                }
-                self.emit(TransportEvent::Disconnected { hub });
+            if let Some(hub) = hub
+                && let Some(link) = self.links.remove(&hub)
+            {
+                self.release(hub, link);
             }
             return;
         }
@@ -342,6 +390,7 @@ impl Actor {
         if !self.wanted.remove(&name) {
             return;
         }
+        log::debug!("{name}: found by {event:?}");
         match self.adapter.peripheral(&id).await {
             Ok(peripheral) => {
                 self.found.insert(name.clone(), peripheral);
@@ -370,18 +419,6 @@ impl Actor {
             self.scanning = false;
         }
     }
-}
-
-/// Ends a link's tasks and lets go of its hub, without waiting for the radio.
-fn close(link: Link) {
-    for task in &link.tasks {
-        task.abort();
-    }
-    tokio::spawn(async move {
-        if let Err(error) = link.peripheral.disconnect().await {
-            log::debug!("disconnect: {error}");
-        }
-    });
 }
 
 /// Connects, reads what the hub says of itself and subscribes to its events.
