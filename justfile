@@ -17,9 +17,9 @@ test: test-hub-programs
 test-hub-programs:
     cd brickrail-core/hub-programs && uv run python -m unittest discover -s tests
 
-# Run the checks that need a powered Pybricks hub running no program, named by its Bluetooth name.
-test-hw hub:
-    BRICKRAIL_HUB="{{ hub }}" cargo test -p brickrail-host --test hardware -- --ignored --test-threads=1 --nocapture
+# Run the checks that need a powered Pybricks hub running no program, named by its Bluetooth name. No motor runs. With the port of a plugged-in colour sensor, e.g. `just test-hw Crab B`, the pilot hub also takes legs.
+test-hw hub sensor="":
+    BRICKRAIL_HUB="{{ hub }}" {{ if sensor != "" { "BRICKRAIL_SENSOR_PORT=" + sensor } else { "" } }} cargo test -p brickrail-host --test hardware -- --ignored --test-threads=1 --nocapture
 
 # Reach a hub by hand, e.g. `just hubctl scan` or `just hubctl info <hub name>`.
 hubctl *args:

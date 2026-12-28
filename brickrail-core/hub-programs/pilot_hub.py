@@ -13,7 +13,7 @@ from pybricks.parameters import Port
 from pybricks.tools import StopWatch, wait
 
 from capture import Capture
-from devices import motor_on, sensor_on
+from devices import motor_on, sensor_on, short_error_text
 from hub_link import run
 from legs import FAULT_NO_SENSOR, Legs
 from marker import Matcher
@@ -89,7 +89,7 @@ class PilotHub:
                 self.sensor = sensor_on(port)
         except Exception as e:
             name = "train motor" if kind == TRAIN_MOTOR else "sensor"
-            print("port %s: no %s found: %r" % (PORTS[i], name, e))
+            print("port %s: no %s found (%s)" % (PORTS[i], name, short_error_text(e)))
 
     def configure(self, config):
         # What follows the ports: the speeds and how markers are recognized.

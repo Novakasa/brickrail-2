@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 class FakeMotor:
     def __init__(self, port):
         if port in missing:
-            raise OSError("no device")
+            raise OSError(19, "a long message about a missing device")
         self.port = port
         self.duty = 0
         motors[port] = self
@@ -29,7 +29,7 @@ class FakeMotor:
 class FakeSensor:
     def __init__(self, port):
         if port in missing:
-            raise OSError("no device")
+            raise OSError(19, "a long message about a missing device")
 
 
 class Clock:

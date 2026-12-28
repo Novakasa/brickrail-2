@@ -6,7 +6,7 @@
 
 from pybricks.parameters import Port
 
-from devices import motor_on
+from devices import motor_on, short_error_text
 from hub_link import run
 from motors import PulseMotor, TrainMotor
 
@@ -56,7 +56,7 @@ class PuppetHub:
             try:
                 motor = motor_on(getattr(Port, PORTS[i]))
             except Exception as e:
-                print("port %s: no motor found: %r" % (PORTS[i], e))
+                print("port %s: no motor found (%s)" % (PORTS[i], short_error_text(e)))
                 continue
             self.devices[i] = TrainMotor(motor) if kind == TRAIN_MOTOR else PulseMotor(motor)
         self.configure(config)

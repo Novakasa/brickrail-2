@@ -22,3 +22,12 @@ def sensor_on(port):
         return ColorDistanceSensor(port)
     except Exception:
         return ColorSensor(port)
+
+
+def short_error_text(error):
+    """A short text for an error. The message Pybricks gives for a missing
+    device is several lines long, so an OSError is shown by its number
+    only; 19 means no device on the port."""
+    if isinstance(error, OSError) and error.args:
+        return "error %s" % error.args[0]
+    return repr(error)
