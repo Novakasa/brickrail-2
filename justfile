@@ -25,6 +25,11 @@ test-hw hub sensor="":
 hubctl *args:
     cargo run -q -p brickrail-host --bin hubctl -- {{ args }}
 
+# Build the web UI and serve it with the daemon on http://localhost:4810; extra args go to the daemon (e.g. `just daemon --hubs fake`).
+daemon *args: web-install
+    npm --prefix web run build
+    cargo run -q -p brickrail-daemon -- --web web/dist {{ args }}
+
 # Compile the hub programs the core carries; run after changing anything in brickrail-core/hub-programs.
 hub-programs:
     cd brickrail-core/hub-programs && uv run python build.py

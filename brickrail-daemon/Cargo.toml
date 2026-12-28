@@ -1,0 +1,12 @@
+[package]
+name = "brickrail-daemon"
+version = "0.1.0"
+edition = "2024"
+description = "The brickrail daemon: hosts a layout by the table and serves the web UI and its socket on the local network."
+
+[dependencies]
+brickrail-host = { path = "../brickrail-host" }
+clap = { version = "4", features = ["derive"] }
+env_logger = "0.11"
+log = "0.4"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

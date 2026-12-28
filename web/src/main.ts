@@ -1,16 +1,28 @@
 import init from "./wasm/brickrail_wasm";
 import { offered, shortcutOf } from "./actions";
 import { animated, draw, Viewport } from "./canvas";
-import { BrowserHost } from "./host";
+import { BrowserHost, type Host } from "./host";
 import { Interaction, type Pointer } from "./interaction";
 import { mountPanels } from "./panels";
 import { Session } from "./session";
+import { SocketHost } from "./socket-host";
 import { startPerf, type Timed } from "./perf";
 import { onThemeChange, showThemeKnobs } from "./theme";
 import type { Point } from "./types";
 
+/**
+ * The host of this page: the daemon named by `?daemon=host:port`, else the
+ * one that served the page, else the browser itself.
+ */
+async function findHost(): Promise<Host> {
+  const named = new URLSearchParams(location.search).get("daemon");
+  const served = location.protocol.startsWith("http") ? location.host : null;
+  const address = named ?? served;
+  return (address && (await SocketHost.open(address))) || new BrowserHost();
+}
+
 await init();
-const session = await Session.connect(new BrowserHost());
+const session = await Session.connect(await findHost());
 const ui = new Interaction(session);
 ui.confirm = (question) => window.confirm(question);
 // A layout the host opens takes the place of the one shown: what was

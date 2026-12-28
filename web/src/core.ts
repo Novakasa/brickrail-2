@@ -141,6 +141,13 @@ export type CarryLink = { train: TrainID, from: [number, number], out: [number, 
 export type CellID = { x: number, y: number, l: number, };
 
 /**
+ * Client → host. The host answers with a reply of the same `id`.
+ */
+export type ClientMessage = { id: number, request: ClientRequest, };
+
+export type ClientRequest = { "Session": SessionInput } | { "Store": StoreRequest };
+
+/**
  * One of the eight ways a chord of a track can point, north as +y.
  */
 export type Compass = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
@@ -281,6 +288,11 @@ export type HighlightRole = "selected" | "hovered" | "candidate" | "engaged" | "
  * thing nearest to hand, as `Back` takes it.
  */
 export type Hint = { "Request": Request } | { "Carry": Pick } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
+
+/**
+ * Host → client. A client is sent `Opened` first, when it connects.
+ */
+export type HostMessage = { "Opened": Opened } | { "Updates": Array<SessionUpdate> } | { "SessionReply": { id: number, reply: { Ok : SessionReply } | { Err : SessionRejection }, } } | { "StoreReply": { id: number, reply: { Ok : StoreReply } | { Err : StoreRejection }, } };
 
 /**
  * What the user asks of a hub. Valid in every mode.
@@ -470,6 +482,11 @@ facing: Facing,
 leg_end: LegEnd, };
 
 /**
+ * The layouts in a host's store and which of them is open.
+ */
+export type Listing = { names: Array<string>, open: string, };
+
+/**
  * A block with travel direction and facing resolved. Used as input to pathfinding.
  */
 export type LogicalBlockID = { block: BlockID, direction: BlockDirection, facing: Facing, };
@@ -526,6 +543,11 @@ export type MarkerView = { track: TrackID, position: [number, number], color: Ma
  * dismisses it or what it is about is gone.
  */
 export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID, } } | { "DestinationUnreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
+
+/**
+ * A layout a host opened: its name in the layout store and where it stands.
+ */
+export type Opened = { name: string, snapshot: SessionSnapshot, };
 
 /**
  * A handle with its shape and the direction of the line it lies along, for
@@ -791,6 +813,18 @@ acceleration: number, deceleration: number, };
 export type Stands = { line: Array<[number, number]>, sensor: boolean, };
 
 export type StateEvent = unknown;
+
+/**
+ * Why a store request was not carried out.
+ */
+export type StoreRejection = "NotInEditMode" | { "Missing": { name: string, } } | "Unnamed" | "NameTooLong" | { "Taken": { name: string, } } | { "NotOpened": { name: string, reason: string, } } | { "NotImported": { reason: string, } } | { "StoreFailed": { reason: string, } };
+
+export type StoreReply = "Done" | { "Listing": Listing } | { "Named": string } | { "Document": string };
+
+/**
+ * Something a client asks of the layout store.
+ */
+export type StoreRequest = "Layouts" | { "Open": { name: string, } } | { "Create": { name: string, } } | { "Rename": { name: string, to: string, } } | { "Remove": { name: string, } } | "Save" | "Revert" | { "ExportLayout": { name: string, } } | { "ImportLayout": { name: string, document: string, } };
 
 /**
  * A strategy as the user defines it. How it runs is simulation state.

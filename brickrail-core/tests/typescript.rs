@@ -58,6 +58,9 @@ fn write_the_declarations() {
     found.visit::<SessionInput>();
     found.visit::<SessionOutcome>();
     found.visit::<SessionSnapshot>();
+    // What crosses a client's socket.
+    found.visit::<brickrail_core::client_protocol::ClientMessage>();
+    found.visit::<brickrail_core::client_protocol::HostMessage>();
     // What the mirrors show.
     found.visit::<LayoutView>();
     found.visit::<ControlView>();

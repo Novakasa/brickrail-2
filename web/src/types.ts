@@ -7,7 +7,6 @@ import type {
   BlockID,
   Destination,
   MarkerData,
-  SessionSnapshot,
   Strategy,
   StrategyID,
   TrackID,
@@ -39,8 +38,3 @@ export type Definitions = {
   default_strategy: StrategyID | null;
 };
 
-/** A layout a host opened: its name in the layout store and where it stands. */
-export type Opened = { name: string; snapshot: SessionSnapshot };
-
-/** The layouts in a host's store and which of them is open. */
-export type Listing = { names: string[]; open: string };

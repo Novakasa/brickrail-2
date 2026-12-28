@@ -21,7 +21,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Tech stack reset | active | 2026-12-08 | Edit and control mode both run in the browser on the session; the host library and daemon come next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
+| Tech stack reset | active | 2026-12-28 | Edit and control mode run in the browser on the session, and the daemon hosts the same session natively behind a socket; the desktop app comes next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
 
 ### Core
 
@@ -34,14 +34,14 @@ Full rules: the `driftless:conventions` skill.
 | Plans, destinations, strategies | active | 2026-12-13 | Schedule and random strategies run with dwells, pass over destinations a train cannot reach and fail with a notice when none is left, and trains without a strategy follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2026-12-28 | The session runs in the core, under the control harness and, through the wasm wrapper, under the web UI's browser host; it holds the hardware component, hands it the layout after every edit, passes transport requests out and transport events in, begins real and virtual runs, waits in connecting mode until the bound hardware is ready, and ends control with trains driving. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [drivers](design/drivers.md) |
-| Layout and persistent-state files | active | 2026-12-08 | The stored form is in the core and the browser host keeps the layout store; the host library's folder store comes with the host library. | [architecture](design/architecture.md) |
+| Layout and persistent-state files | active | 2026-12-28 | The stored form is in the core; the browser host keeps the layout store in the browser's storage and the host library keeps it as a folder of documents. | [architecture](design/architecture.md) |
 | Soak runs and generated inputs | deferred | 2026-12-12 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run can be built on random strategies over a destination per block, generated inputs wait for a soak failure. | [testing](design/testing.md) |
 
 ### Hosts and UI
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
+| Host library and daemon | active | 2026-12-28 | The host library keeps a folder layout store, hosts a session on it and serves the built web UI and the client socket on one port, with Bluetooth, fake hubs or no hubs for a transport; the daemon is that behind a command line, tried with several browsers editing and running one layout, and never yet with a real hub. | [architecture](design/architecture.md) |
 | Hubs | active | 2026-12-28 | The hardware component takes its hubs from a layout, each with the program and configuration its bindings give it, reports each hub's status for the hardware mirror and whether the bound hardware is ready, and connects the bound hubs when asked; it brings a City hub from disconnected to ready over btleplug and keeps it there by the hub protocol, under boundary tests on a fake hub and checks on a real one; a puppet hub runs a train motor on a real hub, with pulse motors tried on the fake hub only; the pilot hub program drove a train past a red and a blue marker on a real hub once, from legs typed into `hubctl drive`, and takes epochs and legs in the hardware checks with no motor configured. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
 | Web UI | active | 2026-12-17 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
@@ -181,7 +181,12 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-28 | Whether a downloading hub shows how far the download is | Hubs |
 | 2026-12-28 | A real run drives every train virtually and differs from a virtual run only in waiting for bound hardware | Session |
 | 2026-12-28 | The web UI shows neither connecting mode nor the hardware mirror, and has no way to begin a real run | Web UI |
-| 2026-12-28 | No native host runs a session: `brickrail-host` hosts the hardware component alone, for `hubctl` and the hardware checks, and nothing carries out the session's transport requests over Bluetooth | Hubs |
 | 2026-12-28 | Hardware that is lost during a real run changes hub state and nothing else; the emergency stop it leads to is not built | Session |
 | 2026-12-28 | The wasm build carries the compiled hub programs, which the browser host cannot use; their share of its size is unmeasured | Web UI |
 | 2026-12-28 | A hub's log lines leave the session beside its updates; whether clients get them is open | Hubs |
+| 2026-12-28 | A client whose connection to the daemon ends is told only by a failed request; what the UI shows then, and whether it connects again, is open | Web UI |
+| 2026-12-28 | The page asks the server it came from for a socket and falls back to hosting in the browser, so a browser-only deployment logs one failed connection at start | Web UI |
+| 2026-12-28 | The folder store writes a layout's name into its file names with every byte but lower-case letters, digits, space, `-` and `_` escaped, so `Untitled` is `%55ntitled.saved.json`; whether names that differ only in case should instead be one name is open | Layout and persistent-state files |
+| 2026-12-28 | The daemon names the first layout of an empty store `Untitled` itself, apart from the UI's text entry of the same wording | Host library and daemon |
+| 2026-12-28 | `brickrail-host` still has `HardwareHost`, a host of the hardware component alone, for `hubctl` and the hardware checks | Host library and daemon |
+| 2026-12-28 | The fake hubs of the daemon are the test harness's fake air, which the core compiles into every build | Host library and daemon |

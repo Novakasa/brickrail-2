@@ -241,6 +241,17 @@ export const entries = {
     where: "Layout menu: error of opening a layout, with the decoder's own message",
     text: (name: string, error: string) => `"${name}" could not be opened: ${error}`,
   },
+  "layouts.error.store_failed": {
+    where:
+      "Layout menu: error of a store call on a daemon whose layout folder could not be read or written, with the system's own message",
+    text: (error: string) => `Layout store error: ${error}`,
+    placeholder: true,
+  },
+  "layouts.error.host_lost": {
+    where: "Layout menu: error of a store call when the connection to the daemon has ended",
+    text: "Connection to the host lost",
+    placeholder: true,
+  },
 
   // The inspector and what every panel shares.
 
