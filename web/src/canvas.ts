@@ -3,7 +3,7 @@ import {
   subjectOf,
   type Highlight,
   type Overlay,
-  type Role,
+  type HighlightRole,
   type SlotPlace,
 } from "./interaction";
 import { signal, tone, trainTone } from "./theme";
@@ -146,7 +146,7 @@ function drawHomeTrain(
 }
 
 /** Which ring the roles a handle carries give it, if any. */
-function ringLook(carried: Set<Role>): "hovered" | "selected" | "both" | null {
+function ringLook(carried: Set<HighlightRole>): "hovered" | "selected" | "both" | null {
   const [hovered, selected] = [carried.has("hovered"), carried.has("selected")];
   return hovered && selected ? "both" : selected ? "selected" : hovered ? "hovered" : null;
 }
@@ -224,7 +224,7 @@ function drawRings(
   highlights: Highlight[],
   trains: boolean,
 ) {
-  const roles = new Map<string, Set<Role>>();
+  const roles = new Map<string, Set<HighlightRole>>();
   for (const { subject, role } of highlights) {
     if ("Train" in subject && !trains) continue;
     const key = JSON.stringify(subject);
@@ -835,7 +835,7 @@ const ARRIVING_RIM = 0.014;
 function drawArrivingCapsule(
   ctx: CanvasRenderingContext2D,
   id: number,
-  { line: body, facing, then }: TrainControl["leg_panels"][number],
+  { line: body, facing, leg_end: then }: TrainControl["leg_panels"][number],
   look: TrainLook = "plain",
 ) {
   const path = () => {
@@ -1303,8 +1303,8 @@ export function draw(
     };
     ctx.fillStyle = signal("candidate");
     ctx.beginPath();
-    if (entered) half(entered.at, entered.toward, full);
-    for (const { at, toward, progress } of exits) {
+    if (entered) half(entered.position, entered.toward, full);
+    for (const { position: at, toward, progress } of exits) {
       const share = Math.min(Math.max(2 * progress - 1, 0), 1);
       const eased = share * share;
       half(at, toward, rest + (full - rest) * eased);

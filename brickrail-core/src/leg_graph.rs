@@ -92,17 +92,17 @@ impl LegGraph {
         self.legs.is_empty()
     }
 
-    pub fn nodes(&self) -> impl Iterator<Item = LogicalBlockID> + '_ {
+    pub fn logical_blocks(&self) -> impl Iterator<Item = LogicalBlockID> + '_ {
         self.outgoing.keys().copied()
     }
 
     /// Legs leaving a logical block.
-    pub fn outgoing(&self, block: LogicalBlockID) -> &[LegIndex] {
+    pub fn legs_from(&self, block: LogicalBlockID) -> &[LegIndex] {
         self.outgoing.get(&block).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// Legs arriving at a logical block.
-    pub fn incoming(&self, block: LogicalBlockID) -> &[LegIndex] {
+    pub fn legs_into(&self, block: LogicalBlockID) -> &[LegIndex] {
         self.incoming.get(&block).map(Vec::as_slice).unwrap_or(&[])
     }
 
@@ -130,7 +130,7 @@ impl LegGraph {
         visited: &mut BTreeSet<LogicalBlockID>,
         out: &mut Vec<Vec<LegIndex>>,
     ) {
-        for &index in self.outgoing(at) {
+        for &index in self.legs_from(at) {
             let target = self.leg(index).target_logical_block_id();
             if !visited.insert(target) {
                 continue;
@@ -154,7 +154,7 @@ impl LegGraph {
     ) -> BTreeMap<LogicalBlockID, u32> {
         let mut distances: BTreeMap<LogicalBlockID, u32> = BTreeMap::new();
         let mut heap: BinaryHeap<Reverse<(u32, LogicalBlockID)>> = BinaryHeap::new();
-        for node in self.nodes() {
+        for node in self.logical_blocks() {
             if is_goal(node) {
                 distances.insert(node, 0);
                 heap.push(Reverse((0, node)));
@@ -164,10 +164,10 @@ impl LegGraph {
             if distances.get(&node).is_some_and(|&d| d < distance) {
                 continue;
             }
-            for &index in self.incoming(node) {
+            for &index in self.legs_into(node) {
                 let leg = self.leg(index);
                 let source = leg.start_logical_block_id();
-                let candidate = distance + leg.cost;
+                let candidate = distance + leg.travel_cost;
                 if distances.get(&source).is_none_or(|&d| candidate < d) {
                     distances.insert(source, candidate);
                     heap.push(Reverse((candidate, source)));

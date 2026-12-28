@@ -7,7 +7,7 @@
 
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::Compass;
-use brickrail_core::interaction::world::{self, Given, World};
+use brickrail_core::interaction::world::{self, ClientWorld, InteractionEnvironment};
 use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
@@ -166,7 +166,7 @@ impl LayoutMirror {
     pub fn resting(&self, persistent: &str) -> Result<StateMirror, String> {
         let persistent: PersistentState = parse(persistent)?;
         Ok(StateMirror {
-            state: self.layout.resting(&persistent),
+            state: self.layout.resting_state(&persistent),
         })
     }
 
@@ -189,7 +189,7 @@ impl LayoutMirror {
     /// The layout as a renderer draws it: a `LayoutView`, with every switch
     /// at its default branch.
     pub fn view(&self) -> String {
-        json(&self.layout.view(&SwitchPositions::new()))
+        json(&self.layout.layout_view(&SwitchPositions::new()))
     }
 
     /// The layout as a renderer draws it given control state, that of
@@ -198,7 +198,7 @@ impl LayoutMirror {
     /// to where the train is.
     #[wasm_bindgen(js_name = viewIn)]
     pub fn view_in(&self, state: &StateMirror) -> String {
-        json(&self.layout.view_in(&state.state))
+        json(&self.layout.layout_view_in_state(&state.state))
     }
 
     /// Control state as a renderer draws it: a `ControlView`.
@@ -236,53 +236,57 @@ extern "C" {
     /// The words that become the user's data, which the UI has as it has
     /// every text: an object with `newName(kind, n)`, `headed(block,
     /// toward)` and `again(name, n)`, each answering a string.
-    pub type Words;
+    pub type NameWording;
 
     #[wasm_bindgen(method, js_name = newName)]
-    fn new_name(this: &Words, kind: &str, n: u32) -> String;
+    fn new_name(this: &NameWording, kind: &str, n: u32) -> String;
 
     #[wasm_bindgen(method)]
-    fn headed(this: &Words, block: &str, toward: &str) -> String;
+    fn headed(this: &NameWording, block: &str, toward: &str) -> String;
 
     #[wasm_bindgen(method)]
-    fn again(this: &Words, name: &str, n: u32) -> String;
+    fn again(this: &NameWording, name: &str, n: u32) -> String;
 }
 
-impl world::Words for Words {
+impl world::NameWording for NameWording {
     fn new_name(&self, kind: SubjectKind, n: usize) -> String {
-        Words::new_name(self, &format!("{kind:?}"), n as u32)
+        NameWording::new_name(self, &format!("{kind:?}"), n as u32)
     }
 
-    fn headed(&self, block: &str, toward: Compass) -> String {
-        Words::headed(self, block, &format!("{toward:?}"))
+    fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
+        NameWording::headed(self, block, &format!("{toward:?}"))
     }
 
-    fn again(&self, name: &str, n: usize) -> String {
-        Words::again(self, name, n as u32)
+    fn repeated_name(&self, name: &str, n: usize) -> String {
+        NameWording::again(self, name, n as u32)
     }
 }
 
 /// The mirrors as the core reads them, where `control` says whether control
 /// runs.
-fn world_of<'a>(layout: &'a LayoutMirror, state: &'a StateMirror, control: bool) -> World<'a> {
-    World {
+fn world_of<'a>(
+    layout: &'a LayoutMirror,
+    state: &'a StateMirror,
+    control: bool,
+) -> ClientWorld<'a> {
+    ClientWorld {
         layout: &layout.layout,
-        state: &state.state,
-        control,
+        control_state: &state.state,
+        control_runs: control,
     }
 }
 
 /// What an input is decided from: the world, the UI's words and `history`,
-/// what the host says of the editor's `History`.
-fn given<'a>(
-    words: &'a dyn world::Words,
-    world: World<'a>,
+/// what the host says of the editor's `EditorHistoryStatus`.
+fn environment<'a>(
+    name_wording: &'a dyn world::NameWording,
+    world: ClientWorld<'a>,
     history: &str,
-) -> Result<Given<'a>, String> {
-    Ok(Given {
+) -> Result<InteractionEnvironment<'a>, String> {
+    Ok(InteractionEnvironment {
         world,
         history: parse(history)?,
-        words,
+        name_wording,
     })
 }
 
@@ -292,14 +296,14 @@ fn given<'a>(
 #[wasm_bindgen]
 pub struct Interaction {
     inner: state::Interaction,
-    words: Box<dyn world::Words>,
+    name_wording: Box<dyn world::NameWording>,
 }
 
 impl Interaction {
-    fn with(words: Box<dyn world::Words>) -> Interaction {
+    fn with(name_wording: Box<dyn world::NameWording>) -> Interaction {
         Interaction {
             inner: state::Interaction::new(),
-            words,
+            name_wording,
         }
     }
 }
@@ -307,14 +311,14 @@ impl Interaction {
 #[wasm_bindgen]
 impl Interaction {
     #[wasm_bindgen(constructor)]
-    pub fn new(words: Words) -> Interaction {
-        Interaction::with(Box::new(words))
+    pub fn new(name_wording: NameWording) -> Interaction {
+        Interaction::with(Box::new(name_wording))
     }
 
-    /// Takes an interaction `Input` and answers the `Effect`s the UI is to
+    /// Takes an interaction `InteractionInput` and answers the `InteractionEffect`s the UI is to
     /// carry out for it. `state` is control state as it is shown, that of
     /// control mode or the resting one, `control` whether control runs and
-    /// `history` what the host says of the editor's `History`.
+    /// `history` what the host says of the editor's `EditorHistoryStatus`.
     pub fn handle(
         &mut self,
         layout: &LayoutMirror,
@@ -323,12 +327,16 @@ impl Interaction {
         history: &str,
         input: &str,
     ) -> Result<String, String> {
-        let given = given(&*self.words, world_of(layout, state, control), history)?;
-        let input: state::Input = parse(input)?;
-        Ok(json(&self.inner.handle(&given, input)))
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, control),
+            history,
+        )?;
+        let input: state::InteractionInput = parse(input)?;
+        Ok(json(&self.inner.handle_input(&environment, input)))
     }
 
-    /// The actions offered as things stand, each an `Offer`.
+    /// The actions offered as things stand, each an `ActionOffer`.
     pub fn offers(
         &self,
         layout: &LayoutMirror,
@@ -336,8 +344,12 @@ impl Interaction {
         control: bool,
         history: &str,
     ) -> Result<String, String> {
-        let given = given(&*self.words, world_of(layout, state, control), history)?;
-        Ok(json(&self.inner.offers(&given)))
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, control),
+            history,
+        )?;
+        Ok(json(&self.inner.offers(&environment)))
     }
 
     /// Where the slots that have a handle lie in the box two corners span, for a
@@ -361,15 +373,19 @@ impl Interaction {
         grips.into_iter().flatten().collect()
     }
 
-    /// What the UI shows of the interaction: a `Shown`.
+    /// What the UI shows of the interaction: a `InteractionView`.
     pub fn shown(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
-        json(&self.inner.shown(&world_of(layout, state, control)))
+        json(
+            &self
+                .inner
+                .interaction_view(&world_of(layout, state, control)),
+        )
     }
 
     /// The layout to draw, as the edit pointed at or under way would leave
     /// it: a `LayoutView`.
     pub fn view(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
-        json(&self.inner.view(&world_of(layout, state, control)))
+        json(&self.inner.layout_view(&world_of(layout, state, control)))
     }
 
     /// Counts the changes of the preview: the layout to draw is the same
@@ -433,14 +449,14 @@ mod tests {
     /// Names as a test reads them.
     struct Plain;
 
-    impl world::Words for Plain {
+    impl world::NameWording for Plain {
         fn new_name(&self, kind: SubjectKind, n: usize) -> String {
             format!("{kind:?} {n}")
         }
-        fn headed(&self, block: &str, toward: Compass) -> String {
+        fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
             format!("{block} {toward:?}")
         }
-        fn again(&self, name: &str, n: usize) -> String {
+        fn repeated_name(&self, name: &str, n: usize) -> String {
             format!("{name} {n}")
         }
     }
@@ -509,16 +525,15 @@ mod tests {
         fn act(&mut self, input: Value) -> Value {
             let effects = self.input(input);
             for effect in effects.as_array().unwrap() {
-                if let Some(layout) = effect.get("Layout") {
+                if let Some(layout) = effect.get("SendLayoutCommand") {
                     let outcome = self.send(json!({ "LayoutCommand": layout["command"] }));
                     let edit = &outcome["reply"]["Ok"]["LayoutEdited"];
                     assert!(edit.is_object(), "{outcome}");
-                    if !layout["then"].is_null() {
-                        let applied =
-                            json!({ "created": edit["created_subjects"], "then": layout["then"] });
-                        self.input(json!({ "Applied": applied }));
+                    if !layout["select_after"].is_null() {
+                        let applied = json!({ "created_subjects": edit["created_subjects"], "select_after": layout["select_after"] });
+                        self.input(json!({ "LayoutCommandApplied": applied }));
                     }
-                } else if let Some(control) = effect.get("Control") {
+                } else if let Some(control) = effect.get("SendControlCommand") {
                     let outcome = self.send(json!({ "ControlCommand": control }));
                     assert_eq!(outcome["reply"]["Ok"], "Done", "{outcome}");
                 }
@@ -571,7 +586,10 @@ mod tests {
         let preview = client.view();
         let effects = client.act(json!("DragEnd"));
         let tracks = json!(["1,0,0|EW", "2,0,0|EW"]);
-        assert_eq!(effects[0]["Layout"]["command"]["AddTracks"], tracks);
+        assert_eq!(
+            effects[0]["SendLayoutCommand"]["command"]["AddTracks"],
+            tracks
+        );
         // The preview left out the dead end the stroke could go on from.
         assert_eq!(client.view()["tracks"], preview["tracks"]);
         assert_eq!(preview["dead_ends"].as_array().unwrap().len(), 1);
@@ -603,7 +621,7 @@ mod tests {
             let selection = json!({ "Tracks": tracks[from..=to] });
             client.input(json!({ "Select": selection }));
             let effects = client.act(json!({ "Run": "BlockAdd" }));
-            assert!(effects[0]["Layout"]["command"]["AddBlock"].is_object());
+            assert!(effects[0]["SendLayoutCommand"]["command"]["AddBlock"].is_object());
             client.shown()["selection"]["Subject"]["Block"].clone()
         };
         let (a, b) = (block(0, 2), block(7, 9));
@@ -650,7 +668,7 @@ mod tests {
         assert_eq!(client.act(json!({ "Run": "TrainSend" })), json!([]));
         assert_eq!(client.shown()["request"]["Pick"]["Send"]["train"], 0);
         let effects = client.act(json!({ "Tap": pointer(8.0, 0.0) }));
-        let sent = &effects[0]["Control"]["SetDestination"];
+        let sent = &effects[0]["SendControlCommand"]["SetDestination"];
         assert_eq!(
             sent["destination"]["blocks"][b.as_str().unwrap()],
             Value::Null

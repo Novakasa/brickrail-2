@@ -11,7 +11,7 @@ use glam::Vec2;
 use crate::driver::target_speed;
 use crate::geometry::{LayoutView, Point, rail_along};
 use crate::geometry::{sensor_past, track_centre};
-use crate::interaction::{Handle, HandleShape, PanelZone, Part, Shape, pick};
+use crate::interaction::{Handle, HandleShape, PanelZone, Shape, ShapePart, pick_handles};
 use crate::layout::Layout;
 use crate::leg_progress::LegProgress;
 use crate::persistent::PersistentState;
@@ -33,7 +33,7 @@ pub struct LegPanel {
     /// at that end the way the train travels.
     pub facing: Facing,
     /// What the train does in the block once it is there.
-    pub then: LegEnd,
+    pub leg_end: LegEnd,
 }
 
 /// What a train does in the block a committed leg ends in, by the driver's
@@ -403,7 +403,7 @@ impl Layout {
             return Vec::new();
         };
         // From the end the sensor is toward, back along the panel.
-        if PanelZone::of(position) == PanelZone::Last {
+        if PanelZone::for_position(position) == PanelZone::Last {
             line.reverse();
         }
         line.into_iter().map(Point::from).collect()
@@ -414,8 +414,10 @@ impl Layout {
     /// or else in its home block, and every switch as it is recorded or else
     /// at its default branch. It is what there is to show of control state
     /// in edit mode, and the same queries show it.
-    pub fn resting(&self, recorded: &PersistentState) -> SimulationState {
-        Simulation::new(self.clone(), recorded).state().clone()
+    pub fn resting_state(&self, persistent_state: &PersistentState) -> SimulationState {
+        Simulation::new(self.clone(), persistent_state)
+            .state()
+            .clone()
     }
 
     /// Every canvas handle with its shape, given control state: in control
@@ -433,7 +435,7 @@ impl Layout {
         for (&id, train) in &state.train_states {
             // Where the train is and, for one that drives, where its legs
             // end: its symbol is in each of those panels.
-            let parts: Vec<Part> = std::iter::once(train.position_block())
+            let parts: Vec<ShapePart> = std::iter::once(train.position_block())
                 .chain(Self::leg_ends(train).into_iter().map(|(to, _)| to))
                 .filter_map(|at| {
                     let line = self.in_panel(at);
@@ -442,7 +444,7 @@ impl Layout {
                         .get(&at.block)
                         .and_then(|block| block.section.first())
                         .map_or(0, |first| first.track.cell.l);
-                    (!line.is_empty()).then_some(Part::Band {
+                    (!line.is_empty()).then_some(ShapePart::Band {
                         layer,
                         line,
                         half_width: SYMBOL_HALF_WIDTH,
@@ -462,16 +464,16 @@ impl Layout {
     /// The layout as a renderer draws it while control runs: its switches
     /// set as control state has them and its handles as
     /// [`Layout::control_handles`] has them.
-    pub fn view_in(&self, state: &SimulationState) -> LayoutView {
+    pub fn layout_view_in_state(&self, state: &SimulationState) -> LayoutView {
         LayoutView {
             handles: self.control_handles(state),
-            ..self.view(&state.switch_positions)
+            ..self.layout_view(&state.switch_positions)
         }
     }
 
     /// The pick stack for `point` on `layer`, given control state and the
     /// grips that show.
-    pub fn pick_in(
+    pub fn pick_handles_in_state(
         &self,
         state: &SimulationState,
         grips: &[HandleShape],
@@ -481,7 +483,7 @@ impl Layout {
     ) -> Vec<Handle> {
         let mut handles = self.control_handles(state);
         handles.extend_from_slice(grips);
-        pick(&handles, point, layer, tolerance)
+        pick_handles(&handles, point, layer, tolerance)
     }
 
     /// Control state as a renderer draws it.
@@ -540,8 +542,10 @@ impl Layout {
                 .filter(|&way| !self.is_passthrough_only(way))
                 .collect();
             for ways in ways.chunk_by(|a, b| a.block == b.block) {
-                let zones: BTreeSet<PanelZone> =
-                    ways.iter().map(|&way| PanelZone::of(way)).collect();
+                let zones: BTreeSet<PanelZone> = ways
+                    .iter()
+                    .map(|&way| PanelZone::for_position(way))
+                    .collect();
                 for zone in zones {
                     if let Some(at) = self.panel_place(ways[0].block, zone) {
                         goals.entry(train).or_default().push(at.into());
@@ -605,7 +609,7 @@ impl Layout {
                 .map(|(to, then)| LegPanel {
                     line: self.in_panel(to),
                     facing: to.facing,
-                    then,
+                    leg_end: then,
                 })
                 .filter(|panel| !panel.line.is_empty())
                 .collect(),

@@ -11,9 +11,9 @@ pub mod state;
 pub mod step;
 pub mod world;
 
-pub use state::{Input, Interaction, Shown};
-pub use step::Effect;
-pub use world::{Given, World};
+pub use state::{Interaction, InteractionInput, InteractionView};
+pub use step::InteractionEffect;
+pub use world::{ClientWorld, InteractionEnvironment};
 
 use std::collections::BTreeSet;
 
@@ -267,7 +267,7 @@ const HOME_RADIUS: f32 = 0.105;
 /// One piece of a shape, on one layer.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Part {
+pub enum ShapePart {
     /// Everything within `half_width` of a line.
     Band {
         layer: i32,
@@ -281,10 +281,10 @@ pub enum Part {
     },
 }
 
-impl Part {
+impl ShapePart {
     fn layer(&self) -> i32 {
         match self {
-            Part::Band { layer, .. } | Part::Disc { layer, .. } => *layer,
+            ShapePart::Band { layer, .. } | ShapePart::Disc { layer, .. } => *layer,
         }
     }
 
@@ -292,10 +292,12 @@ impl Part {
     /// the line or centre the part is built around.
     fn distances(&self, point: Vec2) -> (f32, f32) {
         let (core, reach) = match self {
-            Part::Band {
+            ShapePart::Band {
                 line, half_width, ..
             } => (distance_to_line(line, point), *half_width),
-            Part::Disc { centre, radius, .. } => (Vec2::from(*centre).distance(point), *radius),
+            ShapePart::Disc { centre, radius, .. } => {
+                (Vec2::from(*centre).distance(point), *radius)
+            }
         };
         ((core - reach).max(0.0), core)
     }
@@ -324,7 +326,7 @@ fn distance_to_line(line: &[Point], point: Vec2) -> f32 {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Shape {
-    pub parts: Vec<Part>,
+    pub parts: Vec<ShapePart>,
 }
 
 impl Shape {
@@ -343,7 +345,7 @@ impl Shape {
 /// The shape that is one disc.
 fn disc(layer: i32, centre: Vec2, radius: f32) -> Shape {
     Shape {
-        parts: vec![Part::Disc {
+        parts: vec![ShapePart::Disc {
             layer,
             centre: centre.into(),
             radius,
@@ -371,7 +373,7 @@ pub struct OrientedHandle {
 
 impl OrientedHandle {
     /// A handle of a kind that lies along a line, with that line.
-    pub fn of(HandleShape { handle, shape }: HandleShape) -> Option<OrientedHandle> {
+    pub fn from_handle_shape(HandleShape { handle, shape }: HandleShape) -> Option<OrientedHandle> {
         let along = handle.lies_along()?.into();
         Some(OrientedHandle {
             handle,
@@ -386,7 +388,12 @@ impl OrientedHandle {
 /// the point come first and those the tolerance alone reaches after them,
 /// each group topmost in handle order first. Handles at one place in the
 /// order come nearest first.
-pub fn pick(handles: &[HandleShape], point: Vec2, layer: i32, tolerance: f32) -> Vec<Handle> {
+pub fn pick_handles(
+    handles: &[HandleShape],
+    point: Vec2,
+    layer: i32,
+    tolerance: f32,
+) -> Vec<Handle> {
     let mut hits: Vec<(bool, u8, f32, Handle)> = handles
         .iter()
         .filter_map(|HandleShape { handle, shape }| {
@@ -486,7 +493,7 @@ pub struct Related {
 }
 
 /// The subjects a list of changes created.
-pub fn created(changes: &[LayoutChange]) -> Vec<Subject> {
+pub fn created_subjects(changes: &[LayoutChange]) -> Vec<Subject> {
     let subject = |change: &LayoutChange| match change {
         LayoutChange::AddTrack(track) => Some(Subject::Track(*track)),
         LayoutChange::AddConnection(conn) if conn.is_portal() => Some(Subject::Connection(*conn)),
@@ -537,7 +544,7 @@ impl PanelZone {
     /// The zone for a train that stands in a block this way. The sensor
     /// stops at the last track travelling with the section facing forward
     /// or against it facing backward, and at the first the other two ways.
-    pub(crate) fn of(position: LogicalBlockID) -> Self {
+    pub(crate) fn for_position(position: LogicalBlockID) -> Self {
         if (position.direction == BlockDirection::Aligned) == (position.facing == Facing::Forward) {
             PanelZone::Last
         } else {
@@ -546,7 +553,7 @@ impl PanelZone {
     }
 
     /// The zone's place on a panel's centreline.
-    pub(crate) fn on(self, line: &[Vec2]) -> Vec2 {
+    pub(crate) fn point_on_line(self, line: &[Vec2]) -> Vec2 {
         match self {
             PanelZone::First => line[0],
             PanelZone::Last => line[line.len() - 1],
@@ -593,12 +600,12 @@ impl Layout {
             .copied()
     }
 
-    fn is_open(&self, end: DirectedTrackID) -> bool {
+    fn is_open_end(&self, end: DirectedTrackID) -> bool {
         self.tracks.contains(&end.track) && self.connections_at(end).next().is_none()
     }
 
     /// The block whose section `track` lies in.
-    fn block_of(&self, track: TrackID) -> Option<BlockID> {
+    fn block_containing_track(&self, track: TrackID) -> Option<BlockID> {
         let holds = |data: &crate::layout::block::BlockData| {
             data.section.iter().any(|directed| directed.track == track)
         };
@@ -617,7 +624,7 @@ impl Layout {
             Subject::Track(track) => self.tracks.contains(&track),
             Subject::Connection(conn) => conn.is_portal() && self.connections.contains(&conn),
             Subject::Switch(switch) => self.switches.contains_key(&switch),
-            Subject::OpenEnd(end) => self.is_open(end),
+            Subject::OpenEnd(end) => self.is_open_end(end),
             Subject::Marker(track) => self.markers.contains_key(&track),
             Subject::Train(train) => self.trains.contains_key(&train),
             Subject::Destination(id) => self.destinations.contains_key(&id),
@@ -643,14 +650,14 @@ impl Layout {
                 if conn.track_a != end {
                     rail.reverse();
                 }
-                parts.push(Part::Band {
+                parts.push(ShapePart::Band {
                     layer,
                     line: points(cut(&rail, length(&rail) / 2.0)),
                     half_width: TRACK_HALF_WIDTH,
                 });
             }
             if parts.len() == before {
-                parts.push(Part::Band {
+                parts.push(ShapePart::Band {
                     layer,
                     line: points(vec![centre, stub_end(end)]),
                     half_width: TRACK_HALF_WIDTH,
@@ -666,7 +673,7 @@ impl Layout {
         let Some(data) = self.blocks.get(&block) else {
             return Shape::default();
         };
-        let band = |layer: i32, line: Vec<Vec2>| Part::Band {
+        let band = |layer: i32, line: Vec<Vec2>| ShapePart::Band {
             layer,
             line: points(line),
             half_width: BLOCK_HALF_WIDTH,
@@ -691,9 +698,9 @@ impl Layout {
     fn home_ring_shape(&self, train: TrainID) -> Option<Shape> {
         let home = self.trains.get(&train)?.home?;
         let layer = self.blocks.get(&home.block)?.section.first()?.track.cell.l;
-        let centre = self.panel_place(home.block, PanelZone::of(home.forward()))?;
+        let centre = self.panel_place(home.block, PanelZone::for_position(home.forward()))?;
         Some(Shape {
-            parts: vec![Part::Disc {
+            parts: vec![ShapePart::Disc {
                 layer,
                 centre: centre.into(),
                 radius: HOME_RADIUS,
@@ -774,7 +781,7 @@ impl Layout {
 
     /// A zone's place in a block's panel.
     pub(crate) fn panel_place(&self, block: BlockID, zone: PanelZone) -> Option<Vec2> {
-        Some(zone.on(&self.block_panel(block)?))
+        Some(zone.point_on_line(&self.block_panel(block)?))
     }
 
     /// Every canvas handle the layout alone gives, with its shape, in
@@ -791,7 +798,7 @@ impl Layout {
         }
         for conn in self.portals() {
             // One part at each of the two track ends, where their rail stops.
-            let parts = [conn.track_a, conn.track_b].map(|end| Part::Disc {
+            let parts = [conn.track_a, conn.track_b].map(|end| ShapePart::Disc {
                 layer: end.track.cell.l,
                 centre: stub_end(end).into(),
                 radius: PORTAL_RADIUS,
@@ -808,7 +815,7 @@ impl Layout {
             );
         }
         for &track in &self.tracks {
-            for end in ends(track).into_iter().filter(|&end| self.is_open(end)) {
+            for end in ends(track).into_iter().filter(|&end| self.is_open_end(end)) {
                 add(
                     Handle::OpenEnd(end),
                     disc(track.cell.l, stub_end(end), OPEN_END_RADIUS),
@@ -952,7 +959,7 @@ impl Layout {
         Shape {
             parts: core::iter::once(mark)
                 .chain(forks)
-                .map(|line| Part::Band {
+                .map(|line| ShapePart::Band {
                     layer,
                     line: line.into_iter().map(Point::from).collect(),
                     half_width: SWITCH_HALF_WIDTH,
@@ -962,8 +969,8 @@ impl Layout {
     }
 
     /// The pick stack for `point` on `layer`: see [`pick`].
-    pub fn pick(&self, point: Vec2, layer: i32, tolerance: f32) -> Vec<Handle> {
-        pick(&self.handles(), point, layer, tolerance)
+    pub fn pick_handles_at(&self, point: Vec2, layer: i32, tolerance: f32) -> Vec<Handle> {
+        pick_handles(&self.handles(), point, layer, tolerance)
     }
 
     /// The tracks on `layer` whose centre lies in the box two corners span.
@@ -981,7 +988,10 @@ impl Layout {
     /// the greater. `None` if the set is empty, names a track the layout
     /// lacks, falls into several chains, closes into a ring, or holds more
     /// than one connection at a track end.
-    pub fn section_of(&self, tracks: &BTreeSet<TrackID>) -> Option<Vec<DirectedTrackID>> {
+    pub fn section_through_tracks(
+        &self,
+        tracks: &BTreeSet<TrackID>,
+    ) -> Option<Vec<DirectedTrackID>> {
         if tracks.is_empty() || !tracks.is_subset(&self.tracks) {
             return None;
         }
@@ -1049,7 +1059,7 @@ impl Layout {
                     if self.switches.contains_key(&SwitchID(end)) {
                         related.push(Subject::Switch(SwitchID(end)));
                     }
-                    if self.is_open(end) {
+                    if self.is_open_end(end) {
                         related.push(Subject::OpenEnd(end));
                     }
                     // The portals at this end, and the switches a branch
@@ -1068,7 +1078,7 @@ impl Layout {
                         }
                     }
                 }
-                related.extend(self.block_of(track).map(Subject::Block));
+                related.extend(self.block_containing_track(track).map(Subject::Block));
             }
             Subject::Connection(conn) => {
                 related.push(Subject::Track(conn.track_a.track));
@@ -1193,7 +1203,7 @@ impl Layout {
                         covered.insert(Subject::Block(block));
                     }
                 }
-                section = self.section_of(&tracks);
+                section = self.section_through_tracks(&tracks);
             }
         }
         let related: BTreeSet<Related> = covered
@@ -1233,7 +1243,7 @@ mod tests {
         // Block `a` is tracks 0..=2 with a marker on each endpoint track.
         let fixture = straight_two_blocks();
         let layout = &fixture.layout;
-        let at = |x: f32, y: f32| layout.pick(Vec2::new(x, y), 0, 0.0);
+        let at = |x: f32, y: f32| layout.pick_handles_at(Vec2::new(x, y), 0, 0.0);
         assert_eq!(at(4.0, 0.0), [Handle::Track(ew(4, 0))]);
         assert_eq!(
             at(1.0, 0.0),
@@ -1256,7 +1266,7 @@ mod tests {
             [Handle::Track(ew(4, 0)), Handle::Track(ew(5, 0))]
         );
         // Another layer has nothing.
-        assert_eq!(layout.pick(Vec2::new(1.0, 0.0), 1, 0.5), []);
+        assert_eq!(layout.pick_handles_at(Vec2::new(1.0, 0.0), 1, 0.5), []);
     }
 
     #[test]
@@ -1266,7 +1276,7 @@ mod tests {
         // On the track just beside its marker: the marker lies higher in
         // handle order, and is only near.
         assert_eq!(
-            layout.pick(Vec2::new(0.2, 0.0), 0, 0.1),
+            layout.pick_handles_at(Vec2::new(0.2, 0.0), 0, 0.1),
             [
                 Handle::Track(ew(0, 0)),
                 Handle::Block(fixture.a),
@@ -1274,7 +1284,7 @@ mod tests {
             ]
         );
         // Off the rail both are near misses, and the marker comes first.
-        let near = layout.pick(Vec2::new(0.0, 0.35), 0, 0.3);
+        let near = layout.pick_handles_at(Vec2::new(0.0, 0.35), 0, 0.3);
         assert_eq!(
             near,
             [
@@ -1284,14 +1294,16 @@ mod tests {
             ]
         );
         // With no tolerance a miss is a miss.
-        assert_eq!(layout.pick(Vec2::new(0.0, 0.35), 0, 0.0), []);
+        assert_eq!(layout.pick_handles_at(Vec2::new(0.0, 0.35), 0, 0.0), []);
     }
 
     #[test]
     fn open_ends_switches_and_trains_can_be_pointed_at() {
         let fixture = straight_two_blocks();
         let west = toward(ew(0, 0), Cardinal::W);
-        let stack = fixture.layout.pick(Vec2::new(-0.25, 0.0), 0, 0.0);
+        let stack = fixture
+            .layout
+            .pick_handles_at(Vec2::new(-0.25, 0.0), 0, 0.0);
         assert_eq!(stack[0], Handle::OpenEnd(west));
         assert!(stack.contains(&Handle::Track(ew(0, 0))));
         // A connected end is no open end.
@@ -1318,18 +1330,20 @@ mod tests {
         let shape = siding
             .layout
             .switch_shape(SwitchID(stem), &SwitchPositions::new());
-        let [Part::Band { line, .. }, forks @ ..] = &shape.parts[..] else {
+        let [ShapePart::Band { line, .. }, forks @ ..] = &shape.parts[..] else {
             panic!("a band first: {shape:?}");
         };
-        let stack = siding.layout.pick(Vec2::from(line[line.len() / 2]), 0, 0.0);
+        let stack = siding
+            .layout
+            .pick_handles_at(Vec2::from(line[line.len() / 2]), 0, 0.0);
         assert_eq!(stack[0], Handle::Switch(SwitchID(stem)));
         // Each branch has a fork, and the forks start at one place, before
         // the mark does.
         let starts: Vec<Vec2> = forks
             .iter()
             .map(|part| match part {
-                Part::Band { line, .. } => Vec2::from(line[0]),
-                Part::Disc { .. } => panic!("a band: {part:?}"),
+                ShapePart::Band { line, .. } => Vec2::from(line[0]),
+                ShapePart::Disc { .. } => panic!("a band: {part:?}"),
             })
             .collect();
         assert_eq!(starts.len(), 2);
@@ -1348,16 +1362,16 @@ mod tests {
             .find(|shape| shape.handle == train)
             .unwrap()
             .shape;
-        let [Part::Disc { centre, .. }] = &shape.parts[..] else {
+        let [ShapePart::Disc { centre, .. }] = &shape.parts[..] else {
             panic!("a train's shape is one disc");
         };
         // Block a is tracks 0 to 2 heading east: its panel is above it, from
         // 0.55 to 1.45, and a train travelling with it stops at the east end.
         assert!((Vec2::from(*centre) - Vec2::new(1.45, PANEL_BESIDE)).length() < 1e-4);
-        assert_eq!(layout.pick(Vec2::from(*centre), 0, 0.0), [train]);
+        assert_eq!(layout.pick_handles_at(Vec2::from(*centre), 0, 0.0), [train]);
         home(&mut layout, fixture.train, against(fixture.a));
         let west = layout.home_ring_shape(fixture.train).unwrap();
-        let [Part::Disc { centre, .. }] = &west.parts[..] else {
+        let [ShapePart::Disc { centre, .. }] = &west.parts[..] else {
             panic!("a train's shape is one disc");
         };
         assert!((Vec2::from(*centre) - Vec2::new(0.55, PANEL_BESIDE)).length() < 1e-4);
@@ -1393,10 +1407,10 @@ mod tests {
         let state = crate::simulation::SimulationState::default();
         let selected = Selection::Subject(Subject::Track(ew(0, 0)));
         let at = track_centre(ew(0, 0));
-        let stack = layout.pick_in(&state, &layout.grips(&selected), at, 0, 0.0);
+        let stack = layout.pick_handles_in_state(&state, &layout.grips(&selected), at, 0, 0.0);
         assert_eq!(stack[0], Handle::TrackGrip(ew(0, 0)));
         assert!(stack.contains(&Handle::Marker(ew(0, 0))));
-        let bare = layout.pick_in(&state, &[], at, 0, 0.0);
+        let bare = layout.pick_handles_in_state(&state, &[], at, 0, 0.0);
         assert_eq!(bare[..], stack[1..]);
     }
 
@@ -1419,7 +1433,7 @@ mod tests {
             handle,
             shape: shape.clone(),
         };
-        let stack = pick(&[slot, over], north.position(), 0, 0.0);
+        let stack = pick_handles(&[slot, over], north.position(), 0, 0.0);
         assert_eq!(stack, [Handle::Marker(ew(0, 0)), handle]);
         assert!(layout.has_subject(Subject::Slot(north)));
         assert_eq!(shape.distances(north.position(), 0), Some((0.0, 0.0)));
@@ -1490,27 +1504,36 @@ mod tests {
         let layout = &fixture.layout;
         let set = |xs: &[i32]| xs.iter().map(|&x| ew(x, 0)).collect::<BTreeSet<_>>();
         let east: Vec<_> = (3..=6).map(|x| toward(ew(x, 0), Cardinal::E)).collect();
-        assert_eq!(layout.section_of(&set(&[5, 3, 6, 4])), Some(east));
-        assert_eq!(layout.section_of(&set(&[4])).map(|s| s.len()), Some(1));
+        assert_eq!(
+            layout.section_through_tracks(&set(&[5, 3, 6, 4])),
+            Some(east)
+        );
+        assert_eq!(
+            layout.section_through_tracks(&set(&[4])).map(|s| s.len()),
+            Some(1)
+        );
         // Two chains, an unknown track, and nothing at all are no section.
-        assert_eq!(layout.section_of(&set(&[3, 4, 6])), None);
-        assert_eq!(layout.section_of(&set(&[3, 40])), None);
-        assert_eq!(layout.section_of(&set(&[])), None);
+        assert_eq!(layout.section_through_tracks(&set(&[3, 4, 6])), None);
+        assert_eq!(layout.section_through_tracks(&set(&[3, 40])), None);
+        assert_eq!(layout.section_through_tracks(&set(&[])), None);
 
         let siding = oval_with_siding().layout;
         // A whole ring has no ends.
         let ring = crate::testing::oval().layout;
-        assert_eq!(ring.section_of(&ring.tracks), None);
+        assert_eq!(ring.section_through_tracks(&ring.tracks), None);
         // Both branches of a switch are more than one way on.
         let stem = track(0, 0, Orientation::NE);
         let forked = BTreeSet::from([stem, ew(1, 0), track(1, 0, Orientation::NW)]);
-        assert_eq!(siding.section_of(&forked), None);
+        assert_eq!(siding.section_through_tracks(&forked), None);
         // One branch alone is a chain, whatever a block makes of the switch.
         let through = BTreeSet::from([stem, ew(1, 0), ew(2, 0)]);
-        assert_eq!(siding.section_of(&through).map(|s| s.len()), Some(3));
+        assert_eq!(
+            siding.section_through_tracks(&through).map(|s| s.len()),
+            Some(3)
+        );
         // What comes back is what a block's section is checked as.
         let bottom: BTreeSet<TrackID> = (2..=5).map(|x| ew(x, 0)).collect();
-        let section = siding.section_of(&bottom).unwrap();
+        let section = siding.section_through_tracks(&bottom).unwrap();
         assert!(matches!(
             siding.check_section(&section),
             Ok(_) | Err(crate::layout::SectionError::Overlaps(_))
@@ -1701,7 +1724,7 @@ mod tests {
 
         // It lies where the rail of each end stops, above the track there,
         // and the two ends are open no longer.
-        let at = |x: f32, y: f32| layout.pick(Vec2::new(x, y), 0, 0.0);
+        let at = |x: f32, y: f32| layout.pick_handles_at(Vec2::new(x, y), 0, 0.0);
         assert_eq!(at(1.25, 0.0), [portal, Handle::Track(ew(1, 0))]);
         assert_eq!(at(4.75, 3.0), [portal, Handle::Track(ew(5, 3))]);
         assert!(!layout.has_subject(Subject::OpenEnd(near)));
@@ -1842,7 +1865,7 @@ mod tests {
         );
         let section = editor
             .layout()
-            .section_of(&tracks.iter().copied().collect())
+            .section_through_tracks(&tracks.iter().copied().collect())
             .unwrap();
         let added = editor
             .apply_command(LayoutCommand::AddBlock(BlockData {

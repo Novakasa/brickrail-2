@@ -7,22 +7,22 @@ import type {
   Action,
   Compass,
   ControlCommand,
-  Effect,
+  InteractionEffect,
   Handle,
   HandleKind,
   InteractionInput,
   LayoutCommand,
   LayoutView,
-  Offer,
+  ActionOffer,
   Pick,
   Selection,
   SelectionContext,
-  Shown,
+  InteractionView,
   Subject,
   SubjectKind,
 } from "./types";
 
-export type { Highlight, Overlay, Pointer, Role, SubjectKind } from "./types";
+export type { Highlight, Overlay, Pointer, HighlightRole, SubjectKind } from "./types";
 
 export function kindOf(handle: Handle): HandleKind {
   return Object.keys(handle)[0] as HandleKind;
@@ -91,8 +91,8 @@ export class Interaction {
   private core = new Core(words);
   /** Counts the inputs handled: what was derived before one may not hold. */
   private stamp = 0;
-  private cachedShown: { key: string; shown: Shown } | null = null;
-  private cachedOffers: { key: string; offers: Offer[] } | null = null;
+  private cachedShown: { key: string; shown: InteractionView } | null = null;
+  private cachedOffers: { key: string; offers: ActionOffer[] } | null = null;
   private cachedView: { key: string; view: LayoutView } | null = null;
   private cachedSlots: { key: string; slots: SlotPlace[] } | null = null;
 
@@ -105,7 +105,7 @@ export class Interaction {
   }
 
   /** Hands the core an input. Answers what it gives to be carried out. */
-  private handle(input: InteractionInput): Effect[] {
+  private handle(input: InteractionInput): InteractionEffect[] {
     this.stamp += 1;
     return this.session.withMirrors((layout, state, control) =>
       JSON.parse(
@@ -120,18 +120,18 @@ export class Interaction {
     this.onChange();
   }
 
-  private async carryOut(effect: Effect) {
-    if ("Layout" in effect) {
-      const { command, then } = effect.Layout;
+  private async carryOut(effect: InteractionEffect) {
+    if ("SendLayoutCommand" in effect) {
+      const { command, select_after } = effect.SendLayoutCommand;
       const created = await this.session.command(command);
-      if (created && then) this.input({ Applied: { created, then } });
-    } else if ("Control" in effect) {
-      await this.session.control(effect.Control);
-    } else if ("Relocate" in effect) {
-      await this.session.relocate(effect.Relocate.train, effect.Relocate.block);
-    } else if ("Mode" in effect) {
-      await this.session.setControl(effect.Mode.control);
-    } else if (effect.Store === "Save") {
+      if (created && select_after) this.input({ LayoutCommandApplied: { created_subjects: created, select_after } });
+    } else if ("SendControlCommand" in effect) {
+      await this.session.control(effect.SendControlCommand);
+    } else if ("RelocateTrain" in effect) {
+      await this.session.relocate(effect.RelocateTrain.train, effect.RelocateTrain.block);
+    } else if ("SetControlMode" in effect) {
+      await this.session.setControl(effect.SetControlMode.control);
+    } else if (effect.AskLayoutStore === "Save") {
       await this.session.save();
     } else if (await this.confirm(t("action.layout.revert.confirm"))) {
       await this.session.revert();
@@ -140,10 +140,10 @@ export class Interaction {
   }
 
   /** What shows of the interaction, as the core derives it. */
-  shown(): Shown {
+  shown(): InteractionView {
     const key = `${this.session.version}:${this.stamp}`;
     if (this.cachedShown?.key !== key) {
-      const shown: Shown = this.session.withMirrors((layout, state, control) =>
+      const shown: InteractionView = this.session.withMirrors((layout, state, control) =>
         JSON.parse(this.core.shown(layout, state, control)),
       );
       this.cachedShown = { key, shown };
@@ -195,10 +195,10 @@ export class Interaction {
   }
 
   /** The actions offered as things stand. */
-  offers(): Offer[] {
+  offers(): ActionOffer[] {
     const key = `${this.session.version}:${this.stamp}:${this.history()}`;
     if (this.cachedOffers?.key !== key) {
-      const offers: Offer[] = this.session.withMirrors((layout, state, control) =>
+      const offers: ActionOffer[] = this.session.withMirrors((layout, state, control) =>
         JSON.parse(this.core.offers(layout, state, control, this.history())),
       );
       this.cachedOffers = { key, offers };

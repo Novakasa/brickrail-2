@@ -32,7 +32,7 @@ pub const REVERSAL_PENALTY: u32 = 9;
 /// A leg's travel cost: how long a train takes to drive it. The same for
 /// every train while a train's definition says nothing of its speed.
 fn travel_cost(leg: &RouteLeg) -> u32 {
-    leg.cost
+    leg.travel_cost
 }
 
 /// A leg's penalty: the charge for what a train would rather not do.

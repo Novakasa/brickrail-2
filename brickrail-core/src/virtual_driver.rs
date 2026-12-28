@@ -30,7 +30,7 @@ impl Default for SpeedProfile {
 }
 
 impl SpeedProfile {
-    pub fn of(&self, speed: TrainSpeed) -> f32 {
+    pub fn speed_of(&self, speed: TrainSpeed) -> f32 {
         match speed {
             TrainSpeed::Slow => self.slow,
             TrainSpeed::Cruise => self.cruise,
@@ -101,7 +101,7 @@ impl VirtualDriver {
         let Some(front) = self.legs.front() else {
             return 0.0;
         };
-        self.speeds.of(target_speed(
+        self.speeds.speed_of(target_speed(
             front.markers[self.marker_index].speed,
             front.markers.len() - 1 - self.marker_index,
             front.facing,

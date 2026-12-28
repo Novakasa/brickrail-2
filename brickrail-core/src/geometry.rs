@@ -212,7 +212,7 @@ pub fn stroke(start: Option<TrackID>, crossed: &[SlotID], end: &GestureEnd) -> S
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrokeExit {
     pub slot: SlotID,
-    pub at: Point,
+    pub position: Point,
     /// The direction the pointer crosses the slot's side in, out of its cell.
     pub toward: Point,
     /// How near the pointer is to crossing, and so to laying the track from
@@ -228,7 +228,7 @@ pub struct StrokeExit {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrokeEntry {
     pub slot: SlotID,
-    pub at: Point,
+    pub position: Point,
     /// The direction the gesture goes on in from the slot: across its side,
     /// into the cell the pointer is in.
     pub toward: Point,
@@ -255,7 +255,7 @@ pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> Stroke
     let (by, exits): (Vec<_>, Vec<_>) = sides.partition(|&(slot, _)| Some(slot) == entered);
     let entered = by.first().map(|&(slot, side)| StrokeEntry {
         slot,
-        at: slot.position().into(),
+        position: slot.position().into(),
         toward: (-side.get_vec2()).into(),
     });
     // How far across the cell toward a side the pointer is: nothing on the
@@ -270,7 +270,7 @@ pub fn stroke_guides(point: Vec2, layer: i32, entered: Option<SlotID>) -> Stroke
             .iter()
             .map(|&(exit, side)| StrokeExit {
                 slot: exit,
-                at: exit.position().into(),
+                position: exit.position().into(),
                 toward: side.get_vec2().into(),
                 progress: progress(side),
             })
@@ -391,7 +391,7 @@ pub enum Compass {
 
 impl Compass {
     /// The compass point nearest the way `direction` points.
-    pub fn of(direction: Vec2) -> Self {
+    pub fn from_direction(direction: Vec2) -> Self {
         const POINTS: [Compass; 8] = [
             Compass::E,
             Compass::NE,
@@ -449,7 +449,7 @@ pub struct BlockView {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MarkerView {
     pub track: TrackID,
-    pub at: Point,
+    pub position: Point,
     pub color: MarkerColor,
 }
 
@@ -464,11 +464,12 @@ const SENSOR_PAST_MARKER: f32 = 0.2;
 /// rail: clear of the marker, so that the side it is on shows.
 const SENSOR_BESIDE_MARKER: f32 = 0.3;
 
-/// The marker on a track a train's sensor passed heading as `at` does, and
+/// The marker on a track a train's sensor passed heading as `directed_track` does, and
 /// the sensor as it is marked: a little past the marker that way.
-pub(crate) fn sensor_past(at: DirectedTrackID) -> (Vec2, Vec2) {
-    let marker = track_centre(at.track);
-    let travel = SlotID::new(at.track.cell, at.to_cardinal()).position() - marker;
+pub(crate) fn sensor_past(directed_track: DirectedTrackID) -> (Vec2, Vec2) {
+    let marker = track_centre(directed_track.track);
+    let travel =
+        SlotID::new(directed_track.track.cell, directed_track.to_cardinal()).position() - marker;
     (marker, marker + SENSOR_BESIDE_MARKER * travel.normalize())
 }
 
@@ -660,7 +661,7 @@ impl Layout {
 
     /// The layout as a renderer draws it, with its switches set as
     /// `positions` has them.
-    pub fn view(&self, positions: &SwitchPositions) -> LayoutView {
+    pub fn layout_view(&self, positions: &SwitchPositions) -> LayoutView {
         let unset = self.unset_branches(positions);
         let connected: Vec<(TrackID, Cardinal)> = self
             .connections
@@ -729,7 +730,7 @@ impl Layout {
             .iter()
             .map(|(&track, data)| MarkerView {
                 track,
-                at: track_centre(track).into(),
+                position: track_centre(track).into(),
                 color: data.color,
             })
             .collect();
@@ -828,8 +829,8 @@ impl Layout {
         let section = &self.blocks.get(&block)?.section;
         let (first, last) = section.first().zip(section.last())?;
         Some(Headings {
-            aligned: Compass::of(chord(*last)),
-            against: Compass::of(chord(first.opposite())),
+            aligned: Compass::from_direction(chord(*last)),
+            against: Compass::from_direction(chord(first.opposite())),
         })
     }
 
@@ -1051,7 +1052,7 @@ mod tests {
         let entered = stroke_guides(Vec2::new(1.0, 0.0), 0, Some(west));
         let entry = StrokeEntry {
             slot: west,
-            at: [0.5, 0.0],
+            position: [0.5, 0.0],
             toward: [1.0, 0.0],
         };
         assert_eq!(entered.entered, Some(entry));
@@ -1059,14 +1060,14 @@ mod tests {
         let back = stroke_guides(Vec2::new(0.0, 0.0), 0, Some(west));
         let entry = StrokeEntry {
             slot: west,
-            at: [0.5, 0.0],
+            position: [0.5, 0.0],
             toward: [-1.0, 0.0],
         };
         assert_eq!(back.entered, Some(entry));
         let exits: Vec<(Point, Point)> = entered
             .exits
             .iter()
-            .map(|exit| (exit.at, exit.toward))
+            .map(|exit| (exit.position, exit.toward))
             .collect();
         assert_eq!(
             exits,
@@ -1116,7 +1117,7 @@ mod tests {
 
         // The two ends that meet are connected; the outer two are not, and
         // each runs a quarter cell from its track's centre toward its slot.
-        let dead_ends = layout.view(&SwitchPositions::new()).dead_ends;
+        let dead_ends = layout.layout_view(&SwitchPositions::new()).dead_ends;
         assert_eq!(dead_ends.len(), 2);
         assert!(dead_ends.contains(&DeadEnd {
             track: ew(0, 0),
@@ -1184,7 +1185,7 @@ mod tests {
     #[test]
     fn the_view_shows_blocks_along_their_rail_and_markers_at_centres() {
         let fixture = crate::testing::straight_two_blocks();
-        let view = fixture.layout.view(&SwitchPositions::new());
+        let view = fixture.layout.layout_view(&SwitchPositions::new());
         assert_eq!(view.blocks.len(), 2);
         for block in &view.blocks {
             assert_eq!(block.rail.len(), block.tracks.len() - 1);
@@ -1196,7 +1197,7 @@ mod tests {
             );
             for end in [block.id.track_a, block.id.track_b] {
                 assert!(view.markers.iter().any(|marker| marker.track == end
-                    && marker.at == <[f32; 2]>::from(track_centre(end))));
+                    && marker.position == <[f32; 2]>::from(track_centre(end))));
             }
         }
     }
@@ -1206,7 +1207,7 @@ mod tests {
         use crate::testing::{against, aligned};
         // Block `a` is tracks 0..=2, stored eastbound.
         let fixture = crate::testing::straight_two_blocks();
-        let view = fixture.layout.view(&SwitchPositions::new());
+        let view = fixture.layout.layout_view(&SwitchPositions::new());
         assert_eq!(view.trains, vec![]);
         let (west, east, length) = (0.0, 2.0, TRAIN_BODY_LENGTH);
         // The leading end and the trailing end of the body, on y = 0: the
@@ -1219,7 +1220,7 @@ mod tests {
         for (home, leading, trailing) in cases {
             let mut layout = fixture.layout.clone();
             crate::testing::home(&mut layout, fixture.train, home);
-            let view = layout.view(&SwitchPositions::new());
+            let view = layout.layout_view(&SwitchPositions::new());
             let [train] = &view.trains[..] else {
                 panic!("one train is placed");
             };
@@ -1245,7 +1246,7 @@ mod tests {
         let id = block(&mut layout, "a", section);
         let placed = train(&mut layout, 1, "red");
         home(&mut layout, placed, aligned(id));
-        let body = &layout.view(&SwitchPositions::new()).trains[0].body;
+        let body = &layout.layout_view(&SwitchPositions::new()).trains[0].body;
         let past = Vec2::from(body[0]) - track_centre(diagonal);
         let along = Vec2::new(1.0, -1.0).normalize();
         assert!((past - SENSOR_PAST_MARKER * along).length() < 1e-4);
@@ -1292,7 +1293,7 @@ mod tests {
         assert_eq!(layout.switches.keys().collect::<Vec<_>>(), [&switch]);
 
         let set = |positions: &SwitchPositions| -> Vec<TrackConnectionID> {
-            let view = layout.view(positions);
+            let view = layout.layout_view(positions);
             let set = view.connections.iter().filter(|conn| conn.set);
             set.map(|conn| conn.id).collect()
         };
@@ -1353,13 +1354,16 @@ mod compass_tests {
 
     #[test]
     fn a_direction_has_the_compass_point_nearest_it() {
-        assert_eq!(Compass::of(Vec2::new(0.0, 0.5)), Compass::N);
-        assert_eq!(Compass::of(Vec2::new(0.5, -0.5)), Compass::SE);
-        assert_eq!(Compass::of(Vec2::new(-0.5, 0.0)), Compass::W);
-        assert_eq!(Compass::of(Vec2::new(-0.5, -0.5)), Compass::SW);
+        assert_eq!(Compass::from_direction(Vec2::new(0.0, 0.5)), Compass::N);
+        assert_eq!(Compass::from_direction(Vec2::new(0.5, -0.5)), Compass::SE);
+        assert_eq!(Compass::from_direction(Vec2::new(-0.5, 0.0)), Compass::W);
+        assert_eq!(Compass::from_direction(Vec2::new(-0.5, -0.5)), Compass::SW);
         // The chord of a bend runs diagonally.
         let bend = TrackID::new(CellID::new(0, 0, 0), Orientation::NE);
         let (a, b) = bend.slot_positions();
-        assert!(matches!(Compass::of(b - a), Compass::SE | Compass::NW));
+        assert!(matches!(
+            Compass::from_direction(b - a),
+            Compass::SE | Compass::NW
+        ));
     }
 }

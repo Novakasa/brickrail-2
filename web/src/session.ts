@@ -4,7 +4,7 @@ import type {
   ControlCommand,
   ControlView,
   Definitions,
-  History,
+  EditorHistoryStatus,
   Subject,
   SessionInput,
   LayoutCommand,
@@ -12,7 +12,7 @@ import type {
   LogicalBlockID,
   Listing,
   Opened,
-  Refusal,
+  LayoutCommandRefusal,
   SessionRejection,
   SessionReply,
   Result,
@@ -142,7 +142,7 @@ export class Session {
   }
 
   /** What the host has said of the editor's history. */
-  get history(): History {
+  get history(): EditorHistoryStatus {
     return { can_undo: this.canUndo, can_redo: this.canRedo, has_unsaved_changes: this.hasUnsavedChanges };
   }
 
@@ -187,7 +187,7 @@ export class Session {
    * control runs a change to the track itself is refused here as the host
    * would refuse it.
    */
-  check(command: LayoutCommand): Refusal | null {
+  check(command: LayoutCommand): LayoutCommandRefusal | null {
     return JSON.parse(this.mirror.refusal(JSON.stringify(command), this.inControl));
   }
 

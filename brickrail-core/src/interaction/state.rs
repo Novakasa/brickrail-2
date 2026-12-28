@@ -11,11 +11,11 @@ use crate::editing::{self, LayoutCommand};
 use crate::geometry::{
     self, GestureEnd, LayoutView, Point, SlotID, StrokeGuides, slots_crossed, stroke_guides,
 };
-use crate::interaction::actions::{Action, Context, Offer};
-use crate::interaction::link::{Heading, Link, link_of, sets_out};
+use crate::interaction::actions::{Action, ActionContext, ActionOffer};
+use crate::interaction::link::{CarryLink, Heading, link_of, sets_out};
 use crate::interaction::request::{Pick, Place, Request, TrainHandle, go_home, train_drag};
-use crate::interaction::step::{Effect, Step, Then};
-use crate::interaction::world::{Given, Refusal, World};
+use crate::interaction::step::{InteractionEffect, InteractionStep, SelectionAfterCommand};
+use crate::interaction::world::{ClientWorld, InteractionEnvironment, LayoutCommandRefusal};
 use crate::interaction::{
     Handle, HandleDifference, HandleShape, OrientedHandle, Selection, SelectionContext,
     StrokeStart, Subject,
@@ -40,7 +40,7 @@ pub struct Pointer {
 }
 
 impl Pointer {
-    fn at(&self) -> Vec2 {
+    fn position(&self) -> Vec2 {
         Vec2::from(self.point)
     }
 }
@@ -48,8 +48,8 @@ impl Pointer {
 /// Something that reaches the interaction from outside. The pointer comes
 /// as gestures the UI has recognised: it tells a tap from a drag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(rename = "InteractionInput"))]
-pub enum Input {
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum InteractionInput {
     /// The pointer moves with no press going on, or has left the canvas for
     /// `None`.
     Hover(Option<Pointer>),
@@ -80,9 +80,9 @@ pub enum Input {
     EndRequest,
     /// A layout command the interaction gave was applied and created these
     /// subjects.
-    Applied {
-        created: Vec<Subject>,
-        then: Then,
+    LayoutCommandApplied {
+        created_subjects: Vec<Subject>,
+        select_after: SelectionAfterCommand,
     },
     /// The layout or control state changed.
     Changed,
@@ -97,7 +97,7 @@ pub enum Input {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Role {
+pub enum HighlightRole {
     Selected,
     Hovered,
     Candidate,
@@ -109,10 +109,10 @@ pub enum Role {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Highlight {
     pub subject: Subject,
-    pub role: Role,
+    pub role: HighlightRole,
 }
 
-fn marked(subject: Subject, role: Role) -> Highlight {
+fn marked(subject: Subject, role: HighlightRole) -> Highlight {
     Highlight { subject, role }
 }
 
@@ -127,7 +127,7 @@ pub struct Overlay {
     #[serde(default, rename = "box", skip_serializing_if = "Option::is_none")]
     pub span: Option<[Point; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link: Option<Link>,
+    pub link: Option<CarryLink>,
 }
 
 /// What the pointer is doing or is at, for the UI to say in words: the one
@@ -154,7 +154,7 @@ pub enum Hint {
 /// What the UI shows of the interaction, derived from its state.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Shown {
+pub struct InteractionView {
     /// The selection, or `None` once the layout has nothing of what it
     /// names.
     pub selection: Option<Selection>,
@@ -171,7 +171,7 @@ pub struct Shown {
     /// The request that stands.
     pub request: Option<Request>,
     /// Why the edit pointed at cannot be previewed.
-    pub refusal: Option<Refusal>,
+    pub refusal: Option<LayoutCommandRefusal>,
     pub hint: Option<Hint>,
 }
 
@@ -184,7 +184,7 @@ struct Preview {
     /// The layout after the command, with what it adds and removes; `None`
     /// for a command that is refused.
     after: Option<(Layout, HandleDifference)>,
-    refusal: Option<Refusal>,
+    refusal: Option<LayoutCommandRefusal>,
 }
 
 /// Lays track. The pointer picks every slot whose cell side it crosses, and
@@ -195,7 +195,7 @@ struct StrokeDrag {
     start: StrokeStart,
     crossed: Vec<SlotID>,
     end: GestureEnd,
-    at: Vec2,
+    pointer_position: Vec2,
     layer: i32,
     /// The existing track a release here would run into, if any.
     joined: Option<TrackID>,
@@ -220,7 +220,7 @@ struct Carry {
     /// The candidate a release would choose.
     over: Option<Handle>,
     start: Vec2,
-    at: Vec2,
+    pointer_position: Vec2,
 }
 
 /// Selects a set of tracks: the section from the track the drag began on to
@@ -230,7 +230,7 @@ struct Carry {
 struct SelectDrag {
     before: Option<Selection>,
     start: Vec2,
-    at: Vec2,
+    pointer_position: Vec2,
     from: Option<TrackID>,
 }
 
@@ -244,13 +244,13 @@ enum Gesture {
 
 /// The request that stands, with how far its answer has come.
 #[derive(Clone, Debug)]
-enum Standing {
+enum StandingRequest {
     Pick {
         pick: Pick,
         /// The handles with which its step can be had.
         candidates: Vec<Handle>,
         /// Where the pointer is, while it is over the canvas.
-        at: Option<Vec2>,
+        pointer_position: Option<Vec2>,
         /// The candidate a press would choose.
         hovered: Option<Handle>,
         /// What a press going on went down on.
@@ -283,7 +283,7 @@ pub struct Interaction {
     /// The top handle under the pointer, while nothing else goes on.
     hovered: Option<Handle>,
     gesture: Option<Gesture>,
-    request: Option<Standing>,
+    request: Option<StandingRequest>,
     preview: Option<Preview>,
     /// Counts the changes of the preview: the layout to draw is the same
     /// for as long as this and the layout are.
@@ -311,16 +311,16 @@ fn track_in(stack: &[Handle]) -> Option<TrackID> {
 
 /// The candidates of a pick: the handles of its kinds with which its step
 /// can be had.
-fn candidates(given: &Given, pick: Pick) -> Vec<Handle> {
-    let world = &given.world;
+fn candidates(environment: &InteractionEnvironment, pick: Pick) -> Vec<Handle> {
+    let world = &environment.world;
     let fits = |handle: &Handle| {
         pick.kinds().contains(&handle.kind())
-            && pick.next(given, *handle).is_some_and(|step| {
+            && pick.next(environment, *handle).is_some_and(|step| {
                 let command = step.layout_command();
                 command.is_none_or(|command| world.refusal(command).is_none())
             })
     };
-    let handles = world.layout.control_handles(world.state);
+    let handles = world.layout.control_handles(world.control_state);
     let handles = handles.into_iter().map(|one| one.handle);
     handles.filter(fits).collect()
 }
@@ -330,12 +330,16 @@ fn candidates(given: &Given, pick: Pick) -> Vec<Handle> {
 /// where several are reached the topmost kind is taken: a marker's rim lies
 /// on the block the marker is in, and a press on it chooses the marker. Of
 /// one kind it is the first in the pick stack.
-fn candidate_over(world: &World, candidates: &[Handle], pointer: Pointer) -> Option<Handle> {
+fn candidate_over(world: &ClientWorld, candidates: &[Handle], pointer: Pointer) -> Option<Handle> {
     let place = |handle: &Handle| candidates.iter().position(|other| other == handle);
     let reach = pointer.tolerance.max(CANDIDATE_RIM);
-    let stack = world
-        .layout
-        .pick_in(world.state, &[], pointer.at(), pointer.layer, reach);
+    let stack = world.layout.pick_handles_in_state(
+        world.control_state,
+        &[],
+        pointer.position(),
+        pointer.layer,
+        reach,
+    );
     let reached: Vec<Handle> = stack
         .into_iter()
         .filter(|handle| place(handle).is_some())
@@ -347,13 +351,17 @@ fn candidate_over(world: &World, candidates: &[Handle], pointer: Pointer) -> Opt
 impl StrokeDrag {
     /// Where the stroke is and what it can do next.
     fn guides(&self) -> StrokeGuides {
-        stroke_guides(self.at, self.layer, self.crossed.last().copied())
+        stroke_guides(
+            self.pointer_position,
+            self.layer,
+            self.crossed.last().copied(),
+        )
     }
 
     /// Works out the stroke so far: notes the track a release would run
     /// into, the track it goes on from and whether it lays any, and answers
     /// its command, as a release now would make it for `released`.
-    fn work_out(&mut self, layout: &Layout, released: bool) -> Option<LayoutCommand> {
+    fn resolve_stroke_command(&mut self, layout: &Layout, released: bool) -> Option<LayoutCommand> {
         let from = self.start.track();
         let whole = geometry::stroke(from, &self.crossed, &self.end);
         let nowhere = GestureEnd {
@@ -389,30 +397,30 @@ impl Interaction {
 
     /// The selection, or `None` once the layout has nothing of what it
     /// names.
-    pub fn selection(&self, world: &World) -> Option<&Selection> {
+    pub fn selection(&self, world: &ClientWorld) -> Option<&Selection> {
         self.context(world).and(self.selection.as_ref())
     }
 
     /// What the selection means in the layout, or `None` with none.
-    pub fn context(&self, world: &World) -> Option<SelectionContext> {
+    pub fn context(&self, world: &ClientWorld) -> Option<SelectionContext> {
         let context = world.layout.selection_context(self.selection.as_ref()?);
         (!context.covered.is_empty()).then_some(context)
     }
 
     /// Whether track can be laid, and so the handles it is laid from are to
     /// be had: in edit mode, while no request stands.
-    fn lays_track(&self, world: &World) -> bool {
-        self.request.is_none() && !world.control
+    fn lays_track(&self, world: &ClientWorld) -> bool {
+        self.request.is_none() && !world.control_runs
     }
 
     /// The grips of the selection.
-    fn selection_grips(&self, world: &World) -> Vec<HandleShape> {
+    fn selection_grips(&self, world: &ClientWorld) -> Vec<HandleShape> {
         let selection = self.selection(world).filter(|_| self.lays_track(world));
         selection.map_or_else(Vec::new, |selection| world.layout.grips(selection))
     }
 
     /// The handle of `slot`, while track can be laid.
-    fn slot_handle(&self, world: &World, slot: SlotID) -> Option<HandleShape> {
+    fn slot_handle(&self, world: &ClientWorld, slot: SlotID) -> Option<HandleShape> {
         world
             .layout
             .slot_handle(slot)
@@ -423,15 +431,19 @@ impl Interaction {
     /// from: the grip of the selection, and the slot nearest the pointer.
     /// Both are of the true layout, whatever is previewed: see
     /// [`Interaction::slot_handles`].
-    fn pick(&self, world: &World, pointer: Pointer) -> Vec<Handle> {
+    fn pick_handles(&self, world: &ClientWorld, pointer: Pointer) -> Vec<Handle> {
         let Pointer {
             tolerance, layer, ..
         } = pointer;
         let mut grips = self.selection_grips(world);
-        grips.extend(self.slot_handle(world, SlotID::nearest(pointer.at(), layer)));
-        world
-            .layout
-            .pick_in(world.state, &grips, pointer.at(), layer, tolerance)
+        grips.extend(self.slot_handle(world, SlotID::nearest(pointer.position(), layer)));
+        world.layout.pick_handles_in_state(
+            world.control_state,
+            &grips,
+            pointer.position(),
+            layer,
+            tolerance,
+        )
     }
 
     /// Where the slots that have a handle lie on `layer` in the box two
@@ -443,7 +455,7 @@ impl Interaction {
     /// of an edit, so that none shows on track the preview draws. Picking
     /// goes by the true layout, which is the one a press acts on. The two
     /// differ only while there is a preview, and no slot is picked then.
-    pub fn slot_handles(&self, world: &World, a: Vec2, b: Vec2, layer: i32) -> Vec<[f32; 4]> {
+    pub fn slot_handles(&self, world: &ClientWorld, a: Vec2, b: Vec2, layer: i32) -> Vec<[f32; 4]> {
         if !self.lays_track(world) {
             return Vec::new();
         }
@@ -460,8 +472,8 @@ impl Interaction {
         free.into_iter()
             .filter(|slot| !guided.contains(slot))
             .map(|slot| {
-                let (at, along) = (slot.position(), slot.across());
-                [at.x, at.y, along.x, along.y]
+                let (pointer_position, along) = (slot.position(), slot.across());
+                [pointer_position.x, pointer_position.y, along.x, along.y]
             })
             .collect()
     }
@@ -477,7 +489,7 @@ impl Interaction {
     /// `None` or a command that is refused.
     fn set_preview(
         &mut self,
-        world: &World,
+        world: &ClientWorld,
         command: Option<LayoutCommand>,
         open: Option<(TrackID, SlotID)>,
     ) {
@@ -502,7 +514,7 @@ impl Interaction {
     }
 
     /// Takes back the drag under way, or the press of a request.
-    fn cancel(&mut self, world: &World) {
+    fn cancel_gesture_or_press(&mut self, world: &ClientWorld) {
         match self.gesture.take() {
             Some(Gesture::Stroke(drag)) => {
                 self.set_preview(world, None, None);
@@ -513,35 +525,35 @@ impl Interaction {
             None => {}
         }
         match &mut self.request {
-            Some(Standing::Pick { pressed, .. }) => *pressed = None,
-            Some(Standing::Place { pressed, .. }) => *pressed = false,
+            Some(StandingRequest::Pick { pressed, .. }) => *pressed = None,
+            Some(StandingRequest::Place { pressed, .. }) => *pressed = false,
             None => {}
         }
     }
 
-    fn end_request(&mut self, world: &World) {
+    fn end_request(&mut self, world: &ClientWorld) {
         self.request = None;
         self.set_preview(world, None, None);
     }
 
     /// Starts a request: it takes the pointer until it is answered or ended.
-    fn start(&mut self, given: &Given, request: Request) {
-        let world = &given.world;
-        self.cancel(world);
+    fn start_request(&mut self, environment: &InteractionEnvironment, request: Request) {
+        let world = &environment.world;
+        self.cancel_gesture_or_press(world);
         self.hovered = None;
         self.set_preview(world, None, None);
         self.request = Some(match request {
-            Request::Pick(pick) => Standing::Pick {
+            Request::Pick(pick) => StandingRequest::Pick {
                 pick,
-                candidates: candidates(given, pick),
-                at: None,
+                candidates: candidates(environment, pick),
+                pointer_position: None,
                 hovered: None,
                 pressed: None,
                 from: pick
                     .carries()
                     .and_then(|(train, by)| sets_out(world, train, by)),
             },
-            Request::Place(place) => Standing::Place {
+            Request::Place(place) => StandingRequest::Place {
                 place,
                 anchor: None,
                 by: (0, 0),
@@ -552,37 +564,48 @@ impl Interaction {
     }
 
     /// Does what an action or an answer gives.
-    fn perform(&mut self, given: &Given, step: Step, effects: &mut Vec<Effect>) {
-        let world = &given.world;
+    fn perform_step(
+        &mut self,
+        environment: &InteractionEnvironment,
+        step: InteractionStep,
+        effects: &mut Vec<InteractionEffect>,
+    ) {
+        let world = &environment.world;
         self.pointed_at.clear();
         match step {
             // The mode it is in already is no change to ask for.
-            Step::Do(Effect::Mode { control }) if control == world.control => {}
-            Step::Do(effect) => {
+            InteractionStep::Do(InteractionEffect::SetControlMode { control })
+                if control == world.control_runs => {}
+            InteractionStep::Do(effect) => {
                 self.set_preview(world, None, None);
                 effects.push(effect);
             }
-            Step::Select(selection) => self.selection = selection,
-            Step::Ask(request) => self.start(given, request),
+            InteractionStep::Select(selection) => self.selection = selection,
+            InteractionStep::Ask(request) => self.start_request(environment, request),
         }
     }
 
     /// A handle is chosen for the pick that stands, or none is.
-    fn chosen(&mut self, given: &Given, handle: Option<Handle>, effects: &mut Vec<Effect>) {
-        let world = &given.world;
-        let Some(Standing::Pick { pick, .. }) = self.request.take() else {
+    fn handle_chosen_candidate(
+        &mut self,
+        environment: &InteractionEnvironment,
+        handle: Option<Handle>,
+        effects: &mut Vec<InteractionEffect>,
+    ) {
+        let world = &environment.world;
+        let Some(StandingRequest::Pick { pick, .. }) = self.request.take() else {
             return;
         };
         self.set_preview(world, None, None);
-        if let Some(step) = handle.and_then(|handle| pick.next(given, handle)) {
-            self.perform(given, step, effects);
+        if let Some(step) = handle.and_then(|handle| pick.next(environment, handle)) {
+            self.perform_step(environment, step, effects);
         }
     }
 
     /// The pointer of a place request carries what is moved to `point`.
     /// Answers whether that is somewhere else than before.
-    fn carry(&mut self, point: Vec2) -> bool {
-        let Some(Standing::Place {
+    fn move_carried_place(&mut self, point: Vec2) -> bool {
+        let Some(StandingRequest::Place {
             place, anchor, by, ..
         }) = &mut self.request
         else {
@@ -601,9 +624,9 @@ impl Interaction {
 
     /// The step dropping what a place request moves would give, where it is
     /// carried somewhere.
-    fn placing(&self) -> Option<Step> {
+    fn placing_step(&self) -> Option<InteractionStep> {
         match &self.request {
-            Some(Standing::Place { place, by, .. }) if *by != (0, 0) => {
+            Some(StandingRequest::Place { place, by, .. }) if *by != (0, 0) => {
                 Some(place.next(by.0, by.1))
             }
             _ => None,
@@ -611,24 +634,31 @@ impl Interaction {
     }
 
     /// Previews what a place request moves where it is carried.
-    fn show_placing(&mut self, world: &World) {
-        let command = self.placing();
-        let command = command.as_ref().and_then(Step::layout_command).cloned();
+    fn preview_placing(&mut self, world: &ClientWorld) {
+        let command = self.placing_step();
+        let command = command
+            .as_ref()
+            .and_then(InteractionStep::layout_command)
+            .cloned();
         self.set_preview(world, command, None);
     }
 
     /// A press on a place request is let go: what it moves is dropped where
     /// it is previewed. A press that has carried it nowhere ends the
     /// request, and one where the edit would be refused leaves it standing.
-    fn place(&mut self, given: &Given, effects: &mut Vec<Effect>) {
-        let world = &given.world;
-        let Some(Standing::Place { pressed, .. }) = &mut self.request else {
+    fn finish_placing(
+        &mut self,
+        environment: &InteractionEnvironment,
+        effects: &mut Vec<InteractionEffect>,
+    ) {
+        let world = &environment.world;
+        let Some(StandingRequest::Place { pressed, .. }) = &mut self.request else {
             return;
         };
         if !std::mem::take(pressed) {
             return;
         }
-        let Some(step) = self.placing() else {
+        let Some(step) = self.placing_step() else {
             return self.end_request(world);
         };
         let refused = step
@@ -636,35 +666,40 @@ impl Interaction {
             .is_some_and(|command| world.refusal(command).is_some());
         if !refused {
             self.end_request(world);
-            self.perform(given, step, effects);
+            self.perform_step(environment, step, effects);
         }
     }
 
-    fn hover(&mut self, given: &Given, pointer: Option<Pointer>) {
-        let world = &given.world;
+    fn handle_hover(&mut self, environment: &InteractionEnvironment, pointer: Option<Pointer>) {
+        let world = &environment.world;
         match &mut self.request {
             None => {
-                self.hovered = pointer.and_then(|at| self.pick(world, at).first().copied());
+                self.hovered = pointer.and_then(|pointer_position| {
+                    self.pick_handles(world, pointer_position).first().copied()
+                });
             }
-            Some(Standing::Pick {
+            Some(StandingRequest::Pick {
                 pick,
                 candidates,
-                at,
+                pointer_position,
                 hovered,
                 ..
             }) => {
-                *at = pointer.map(|pointer| pointer.at());
+                *pointer_position = pointer.map(|pointer| pointer.position());
                 let over = pointer.and_then(|pointer| candidate_over(world, candidates, pointer));
                 if over == *hovered {
                     return;
                 }
                 *hovered = over;
                 // With hover goes the preview of what choosing it gives.
-                let step = over.and_then(|over| pick.next(given, over));
-                let command = step.as_ref().and_then(Step::layout_command).cloned();
+                let step = over.and_then(|over| pick.next(environment, over));
+                let command = step
+                    .as_ref()
+                    .and_then(InteractionStep::layout_command)
+                    .cloned();
                 self.set_preview(world, command, None);
             }
-            Some(Standing::Place { away, .. }) => {
+            Some(StandingRequest::Place { away, .. }) => {
                 // Off the canvas the layout shows as it is; back on it, as
                 // carried.
                 let Some(pointer) = pointer else {
@@ -672,8 +707,8 @@ impl Interaction {
                     return self.set_preview(world, None, None);
                 };
                 let back = std::mem::take(away);
-                if self.carry(pointer.at()) || back {
-                    self.show_placing(world);
+                if self.move_carried_place(pointer.position()) || back {
+                    self.preview_placing(world);
                 }
             }
         }
@@ -683,9 +718,14 @@ impl Interaction {
     /// handle of the pick stack, which for most kinds selects its subject.
     /// A grip is for dragging: a tap on it is a tap on what lies under
     /// it. A tap on nothing clears the selection.
-    fn tap(&mut self, given: &Given, pointer: Pointer, effects: &mut Vec<Effect>) {
-        let world = &given.world;
-        let stack = self.pick(world, pointer);
+    fn handle_tap(
+        &mut self,
+        environment: &InteractionEnvironment,
+        pointer: Pointer,
+        effects: &mut Vec<InteractionEffect>,
+    ) {
+        let world = &environment.world;
+        let stack = self.pick_handles(world, pointer);
         self.hovered = stack.first().copied();
         for handle in stack {
             match handle {
@@ -694,7 +734,7 @@ impl Interaction {
                 // It selects nothing: the symbol is what selects a train.
                 Handle::HomeRing(train) => {
                     if let Some(effect) = go_home(world, train) {
-                        self.perform(given, Step::Do(effect), effects);
+                        self.perform_step(environment, InteractionStep::Do(effect), effects);
                     }
                 }
                 _ => self.selection = Some(Selection::Subject(handle.subject())),
@@ -706,10 +746,10 @@ impl Interaction {
 
     /// The gesture a drag begins that went down at `pointer`: what the kind
     /// of the top handle there gives for a drag, or else selecting tracks.
-    fn begin(&mut self, given: &Given, pointer: Pointer) -> Gesture {
-        let world = &given.world;
-        let stack = self.pick(world, pointer);
-        let at = pointer.at();
+    fn begin_drag(&mut self, environment: &InteractionEnvironment, pointer: Pointer) -> Gesture {
+        let world = &environment.world;
+        let stack = self.pick_handles(world, pointer);
+        let pointer_position = pointer.position();
         let before = self.selection(world).cloned();
         let carry = |train: TrainID, by: TrainHandle| {
             let pick = train_drag(world, train, by)?;
@@ -718,17 +758,17 @@ impl Interaction {
                 by,
                 pick,
                 from: sets_out(world, train, by),
-                candidates: candidates(given, pick),
+                candidates: candidates(environment, pick),
                 over: None,
-                start: at,
-                at,
+                start: pointer_position,
+                pointer_position,
             }))
         };
         let own = match stack.first() {
             Some(Handle::Symbol(train)) => carry(*train, TrainHandle::Symbol),
             Some(Handle::HomeRing(train)) => carry(*train, TrainHandle::HomeRing),
             // Laying track is for edit mode.
-            Some(handle) if !world.control => {
+            Some(handle) if !world.control_runs => {
                 handle.stroke_start().map(|start| {
                     // From a slot the stroke is in the cell the pointer went
                     // down in, whichever of the slot's two that is.
@@ -737,13 +777,15 @@ impl Interaction {
                             cell: track.cell,
                             track: Some(track),
                         },
-                        StrokeStart::Slot(_) => world.layout.gesture_end(at, pointer.layer),
+                        StrokeStart::Slot(_) => {
+                            world.layout.gesture_end(pointer_position, pointer.layer)
+                        }
                     };
                     Gesture::Stroke(StrokeDrag {
                         crossed: start.crossed(),
                         end,
                         start,
-                        at,
+                        pointer_position,
                         layer: pointer.layer,
                         joined: None,
                         head: None,
@@ -760,21 +802,21 @@ impl Interaction {
         own.unwrap_or_else(|| {
             Gesture::Select(SelectDrag {
                 before,
-                start: at,
-                at,
+                start: pointer_position,
+                pointer_position,
                 from: track_in(&stack),
             })
         })
     }
 
-    fn drag(&mut self, given: &Given, pointer: Pointer) {
-        let world = &given.world;
-        let point = pointer.at();
+    fn handle_drag_move(&mut self, environment: &InteractionEnvironment, pointer: Pointer) {
+        let world = &environment.world;
+        let point = pointer.position();
         match self.gesture.take() {
             Some(Gesture::Stroke(mut drag)) => {
                 drag.crossed
-                    .extend(slots_crossed(drag.at, point, drag.layer));
-                drag.at = point;
+                    .extend(slots_crossed(drag.pointer_position, point, drag.layer));
+                drag.pointer_position = point;
                 // Tracks this stroke has laid count as under the pointer
                 // too, so a stroke can run into itself.
                 let shown = self.previewed().unwrap_or(world.layout);
@@ -782,7 +824,7 @@ impl Interaction {
                 // The preview leaves out running into the track under the
                 // pointer: that happens on release, and until then the
                 // track is only marked.
-                let command = drag.work_out(world.layout, false);
+                let command = drag.resolve_stroke_command(world.layout, false);
                 // The stroke goes on from its last track, at the slot it
                 // crossed last.
                 let open = drag.head.zip(drag.crossed.last().copied());
@@ -798,30 +840,39 @@ impl Interaction {
                 self.gesture = Some(Gesture::Stroke(drag));
             }
             Some(Gesture::Carry(mut carry)) => {
-                carry.at = point;
+                carry.pointer_position = point;
                 let over = candidate_over(world, &carry.candidates, pointer);
                 if over != carry.over {
                     carry.over = over;
-                    let step = over.and_then(|over| carry.pick.next(given, over));
-                    let command = step.as_ref().and_then(Step::layout_command).cloned();
+                    let step = over.and_then(|over| carry.pick.next(environment, over));
+                    let command = step
+                        .as_ref()
+                        .and_then(InteractionStep::layout_command)
+                        .cloned();
                     self.set_preview(world, command, None);
                 }
                 self.gesture = Some(Gesture::Carry(carry));
             }
             Some(Gesture::Select(mut drag)) => {
-                drag.at = point;
+                drag.pointer_position = point;
                 if let Some(from) = drag.from {
                     // Off the track the selection stays as it was.
                     let Pointer {
                         tolerance, layer, ..
                     } = pointer;
-                    let stack = world
-                        .layout
-                        .pick_in(world.state, &[], point, layer, tolerance);
+                    let stack = world.layout.pick_handles_in_state(
+                        world.control_state,
+                        &[],
+                        point,
+                        layer,
+                        tolerance,
+                    );
                     let section =
                         track_in(&stack).and_then(|to| world.layout.section_between(from, to));
                     if let Some(section) = section {
-                        let tracks = section.into_iter().map(|at| at.track);
+                        let tracks = section
+                            .into_iter()
+                            .map(|pointer_position| pointer_position.track);
                         self.selection = Some(Selection::Tracks(tracks.collect()));
                     }
                 } else {
@@ -834,11 +885,15 @@ impl Interaction {
         }
     }
 
-    fn release(&mut self, given: &Given, effects: &mut Vec<Effect>) {
-        let world = &given.world;
+    fn handle_drag_end(
+        &mut self,
+        environment: &InteractionEnvironment,
+        effects: &mut Vec<InteractionEffect>,
+    ) {
+        let world = &environment.world;
         match self.gesture.take() {
             Some(Gesture::Stroke(mut drag)) => {
-                let command = drag.work_out(world.layout, true);
+                let command = drag.resolve_stroke_command(world.layout, true);
                 self.set_preview(world, None, None);
                 // One that lays nothing leaves the selection as it was.
                 let Some(command) = command else {
@@ -846,14 +901,17 @@ impl Interaction {
                     return;
                 };
                 let head = drag.head.map(Subject::Track).map(Selection::Subject);
-                let step = Step::command(command, head.map(Then::Select));
-                self.perform(given, step, effects);
+                let step =
+                    InteractionStep::command(command, head.map(SelectionAfterCommand::Select));
+                self.perform_step(environment, step, effects);
             }
             Some(Gesture::Carry(carry)) => {
                 self.set_preview(world, None, None);
-                let step = carry.over.and_then(|over| carry.pick.next(given, over));
+                let step = carry
+                    .over
+                    .and_then(|over| carry.pick.next(environment, over));
                 if let Some(step) = step {
-                    self.perform(given, step, effects);
+                    self.perform_step(environment, step, effects);
                 }
             }
             Some(Gesture::Select(_)) | None => {}
@@ -863,13 +921,13 @@ impl Interaction {
     /// The layout or control state changed: the candidates of a request or
     /// of a train carried are found again, and the preview is of the layout
     /// as it now is.
-    fn changed(&mut self, given: &Given) {
-        let world = &given.world;
+    fn handle_world_changed(&mut self, environment: &InteractionEnvironment) {
+        let world = &environment.world;
         // The pick that stands or is carried, with the candidate pointed at
         // before and now.
         let pointed = match (&mut self.request, &mut self.gesture) {
             (
-                Some(Standing::Pick {
+                Some(StandingRequest::Pick {
                     pick,
                     candidates: held,
                     hovered,
@@ -879,7 +937,7 @@ impl Interaction {
                 _,
             ) => {
                 let before = *hovered;
-                *held = candidates(given, *pick);
+                *held = candidates(environment, *pick);
                 *hovered = before.filter(|handle| held.contains(handle));
                 if let Some(down) = pressed {
                     *down = down.filter(|handle| held.contains(handle));
@@ -888,7 +946,7 @@ impl Interaction {
             }
             (None, Some(Gesture::Carry(carry))) => {
                 let before = carry.over;
-                carry.candidates = candidates(given, carry.pick);
+                carry.candidates = candidates(environment, carry.pick);
                 carry.over = before.filter(|handle| carry.candidates.contains(handle));
                 Some((carry.pick, before, carry.over))
             }
@@ -897,8 +955,11 @@ impl Interaction {
         match pointed {
             // What choosing the candidate gives may have changed with it.
             Some((pick, _, Some(over))) => {
-                let step = pick.next(given, over);
-                let command = step.as_ref().and_then(Step::layout_command).cloned();
+                let step = pick.next(environment, over);
+                let command = step
+                    .as_ref()
+                    .and_then(InteractionStep::layout_command)
+                    .cloned();
                 self.set_preview(world, command, None);
             }
             // The candidate pointed at is none any more.
@@ -913,114 +974,134 @@ impl Interaction {
 
     /// Hands `decide` the selection and its context as the actions are
     /// decided from them.
-    fn deciding<T>(&self, given: &Given, decide: impl FnOnce(Context) -> T) -> T {
-        let context = self.context(&given.world);
-        decide(Context {
-            given,
+    fn with_action_context<T>(
+        &self,
+        environment: &InteractionEnvironment,
+        decide: impl FnOnce(ActionContext) -> T,
+    ) -> T {
+        let context = self.context(&environment.world);
+        decide(ActionContext {
+            environment,
             selection: context.as_ref().and(self.selection.as_ref()),
             context: context.as_ref(),
         })
     }
 
     /// The action as things stand offer it, with its step.
-    fn offer(&self, given: &Given, action: Action) -> Option<(Offer, Step)> {
-        self.deciding(given, |context| context.offer(action))
+    fn offer(
+        &self,
+        environment: &InteractionEnvironment,
+        action: Action,
+    ) -> Option<(ActionOffer, InteractionStep)> {
+        self.with_action_context(environment, |context| context.offer(action))
     }
 
     /// The actions offered as things stand.
-    pub fn offers(&self, given: &Given) -> Vec<Offer> {
-        self.deciding(given, |context| context.offers())
+    pub fn offers(&self, environment: &InteractionEnvironment) -> Vec<ActionOffer> {
+        self.with_action_context(environment, |context| context.offers())
     }
 
     /// Takes an input, and answers what the UI is to carry out for it.
-    pub fn handle(&mut self, given: &Given, input: Input) -> Vec<Effect> {
-        let world = &given.world;
+    pub fn handle_input(
+        &mut self,
+        environment: &InteractionEnvironment,
+        input: InteractionInput,
+    ) -> Vec<InteractionEffect> {
+        let world = &environment.world;
         let mut effects = Vec::new();
         // A pointer on the canvas is on no control: one that went away
         // while pointed at never said so.
         if matches!(
             input,
-            Input::Hover(Some(_)) | Input::Tap(_) | Input::DragBegin(_)
+            InteractionInput::Hover(Some(_))
+                | InteractionInput::Tap(_)
+                | InteractionInput::DragBegin(_)
         ) {
             self.pointed_action = None;
         }
         match input {
-            Input::Hover(pointer) => self.hover(given, pointer),
-            Input::Tap(pointer) => match &mut self.request {
-                None => self.tap(given, pointer, &mut effects),
-                Some(Standing::Pick { candidates, at, .. }) => {
-                    *at = Some(pointer.at());
+            InteractionInput::Hover(pointer) => self.handle_hover(environment, pointer),
+            InteractionInput::Tap(pointer) => match &mut self.request {
+                None => self.handle_tap(environment, pointer, &mut effects),
+                Some(StandingRequest::Pick {
+                    candidates,
+                    pointer_position,
+                    ..
+                }) => {
+                    *pointer_position = Some(pointer.position());
                     let over = candidate_over(world, candidates, pointer);
-                    self.chosen(given, over, &mut effects);
+                    self.handle_chosen_candidate(environment, over, &mut effects);
                 }
-                Some(Standing::Place { pressed, .. }) => {
+                Some(StandingRequest::Place { pressed, .. }) => {
                     *pressed = true;
-                    self.carry(pointer.at());
-                    self.show_placing(world);
-                    self.place(given, &mut effects);
+                    self.move_carried_place(pointer.position());
+                    self.preview_placing(world);
+                    self.finish_placing(environment, &mut effects);
                 }
             },
-            Input::DragBegin(pointer) => match &mut self.request {
+            InteractionInput::DragBegin(pointer) => match &mut self.request {
                 None => {
-                    self.cancel(world);
-                    self.gesture = Some(self.begin(given, pointer));
+                    self.cancel_gesture_or_press(world);
+                    self.gesture = Some(self.begin_drag(environment, pointer));
                 }
-                Some(Standing::Pick {
+                Some(StandingRequest::Pick {
                     candidates,
-                    at,
+                    pointer_position,
                     pressed,
                     ..
                 }) => {
-                    *at = Some(pointer.at());
+                    *pointer_position = Some(pointer.position());
                     *pressed = Some(candidate_over(world, candidates, pointer));
                 }
-                Some(Standing::Place { pressed, .. }) => {
+                Some(StandingRequest::Place { pressed, .. }) => {
                     *pressed = true;
-                    self.carry(pointer.at());
-                    self.show_placing(world);
+                    self.move_carried_place(pointer.position());
+                    self.preview_placing(world);
                 }
             },
-            Input::DragMove(pointer) => match &self.request {
-                None => self.drag(given, pointer),
-                Some(Standing::Pick { .. }) => {}
-                Some(Standing::Place { .. }) => {
-                    if self.carry(pointer.at()) {
-                        self.show_placing(world);
+            InteractionInput::DragMove(pointer) => match &self.request {
+                None => self.handle_drag_move(environment, pointer),
+                Some(StandingRequest::Pick { .. }) => {}
+                Some(StandingRequest::Place { .. }) => {
+                    if self.move_carried_place(pointer.position()) {
+                        self.preview_placing(world);
                     }
                 }
             },
-            Input::DragEnd => match &mut self.request {
-                None => self.release(given, &mut effects),
-                Some(Standing::Pick { pressed, .. }) => {
+            InteractionInput::DragEnd => match &mut self.request {
+                None => self.handle_drag_end(environment, &mut effects),
+                Some(StandingRequest::Pick { pressed, .. }) => {
                     if let Some(handle) = pressed.take() {
-                        self.chosen(given, handle, &mut effects);
+                        self.handle_chosen_candidate(environment, handle, &mut effects);
                     }
                 }
-                Some(Standing::Place { .. }) => self.place(given, &mut effects),
+                Some(StandingRequest::Place { .. }) => {
+                    self.finish_placing(environment, &mut effects)
+                }
             },
-            Input::Cancel => self.cancel(world),
-            Input::Back => {
+            InteractionInput::Cancel => self.cancel_gesture_or_press(world),
+            InteractionInput::Back => {
                 if self.gesture.is_some() {
-                    self.cancel(world);
+                    self.cancel_gesture_or_press(world);
                 } else if self.request.is_some() {
                     self.end_request(world);
                 } else {
                     self.selection = None;
                 }
             }
-            Input::Run(action) => {
-                if let Some((offer, step)) = self.offer(given, action)
+            InteractionInput::Run(action) => {
+                if let Some((offer, step)) = self.offer(environment, action)
                     && offer.reason.is_none()
                 {
-                    self.perform(given, step, &mut effects);
+                    self.perform_step(environment, step, &mut effects);
                 }
             }
-            Input::PointAtAction(action) => {
+            InteractionInput::PointAtAction(action) => {
                 self.pointed_action = action;
                 // Pointing at a control for an action shows what it would
                 // do. Undo and redo are the history's: a mirror cannot.
                 let offered = action
-                    .and_then(|action| self.offer(given, action))
+                    .and_then(|action| self.offer(environment, action))
                     .filter(|(offer, _)| offer.reason.is_none());
                 let command = offered
                     .as_ref()
@@ -1029,20 +1110,23 @@ impl Interaction {
                     .cloned();
                 self.set_preview(world, command, None);
             }
-            Input::PointAt(subjects) => self.pointed_at = subjects,
-            Input::Preview(command) => self.set_preview(world, command, None),
-            Input::Select(selection) => {
+            InteractionInput::PointAt(subjects) => self.pointed_at = subjects,
+            InteractionInput::Preview(command) => self.set_preview(world, command, None),
+            InteractionInput::Select(selection) => {
                 self.pointed_at.clear();
                 self.selection = selection;
             }
-            Input::Ask(pick) => {
+            InteractionInput::Ask(pick) => {
                 self.pointed_at.clear();
-                self.start(given, Request::Pick(pick));
+                self.start_request(environment, Request::Pick(pick));
             }
-            Input::EndRequest => self.end_request(world),
-            Input::Applied { created, then } => self.selection = then.selection(&created),
-            Input::Changed => self.changed(given),
-            Input::Reset => {
+            InteractionInput::EndRequest => self.end_request(world),
+            InteractionInput::LayoutCommandApplied {
+                created_subjects,
+                select_after,
+            } => self.selection = select_after.resolve_selection(&created_subjects),
+            InteractionInput::Changed => self.handle_world_changed(environment),
+            InteractionInput::Reset => {
                 *self = Interaction {
                     revision: self.revision.wrapping_add(1),
                     ..Interaction::default()
@@ -1054,9 +1138,9 @@ impl Interaction {
 
     /// The layout to draw: as the edit pointed at or under way would leave
     /// it, without the dead end at the track end the edit left open.
-    pub fn view(&self, world: &World) -> LayoutView {
+    pub fn layout_view(&self, world: &ClientWorld) -> LayoutView {
         let layout = self.previewed().unwrap_or(world.layout);
-        let mut view = layout.view_in(world.state);
+        let mut view = layout.layout_view_in_state(world.control_state);
         if let Some(Preview {
             open: Some((track, slot)),
             after: Some(_),
@@ -1069,9 +1153,9 @@ impl Interaction {
         view
     }
 
-    fn highlights(&self, world: &World) -> Vec<Highlight> {
+    fn highlights(&self, world: &ClientWorld) -> Vec<Highlight> {
         let mut out: Vec<Highlight> = Vec::new();
-        let mut mark = |subject: Subject, role: Role| out.push(marked(subject, role));
+        let mut mark = |subject: Subject, role: HighlightRole| out.push(marked(subject, role));
         // What a handle stands for is marked, but for a grip: its subject
         // is selected, and pointing at the grip says nothing more.
         let grip = |handle: &Handle| handle.stroke_start().is_some();
@@ -1083,87 +1167,94 @@ impl Interaction {
         {
             for handle in &difference.added {
                 if let Some(subject) = of(handle) {
-                    mark(subject, Role::Added);
+                    mark(subject, HighlightRole::Added);
                 }
             }
         }
-        if let Some(Standing::Pick { candidates, .. }) = &self.request {
+        if let Some(StandingRequest::Pick { candidates, .. }) = &self.request {
             for handle in candidates {
                 if let Some(subject) = of(handle) {
-                    mark(subject, Role::Candidate);
+                    mark(subject, HighlightRole::Candidate);
                 }
             }
         }
         match self.selection(world) {
-            Some(Selection::Subject(subject)) => mark(*subject, Role::Selected),
+            Some(Selection::Subject(subject)) => mark(*subject, HighlightRole::Selected),
             Some(Selection::Tracks(tracks)) => {
                 for &track in tracks {
-                    mark(Subject::Track(track), Role::Selected);
+                    mark(Subject::Track(track), HighlightRole::Selected);
                 }
             }
             None => {}
         }
         for &subject in &self.pointed_at {
-            mark(subject, Role::Hovered);
+            mark(subject, HighlightRole::Hovered);
         }
         match (&self.request, &self.gesture) {
             // A request that moves a train marks the train.
-            (Some(Standing::Pick { pick, hovered, .. }), _) => {
+            (Some(StandingRequest::Pick { pick, hovered, .. }), _) => {
                 if let Some((train, _)) = pick.carries() {
-                    mark(Subject::Train(train), Role::Hovered);
+                    mark(Subject::Train(train), HighlightRole::Hovered);
                 }
                 if let Some(subject) = hovered.as_ref().and_then(of) {
-                    mark(subject, Role::Hovered);
+                    mark(subject, HighlightRole::Hovered);
                 }
             }
-            (Some(Standing::Place { .. }), _) | (None, Some(Gesture::Select(_))) => {}
+            (Some(StandingRequest::Place { .. }), _) | (None, Some(Gesture::Select(_))) => {}
             // The track a stroke starts from, until it lays its first, and
             // the track a release would run into, while the pointer is on
             // it. The slot it last crossed is among its guides.
             (None, Some(Gesture::Stroke(drag))) => {
                 if let Some(track) = drag.start.track().filter(|_| !drag.laid) {
-                    mark(Subject::Track(track), Role::Engaged);
+                    mark(Subject::Track(track), HighlightRole::Engaged);
                 }
                 if let Some(joined) = drag.joined {
-                    mark(Subject::Track(joined), Role::Engaged);
+                    mark(Subject::Track(joined), HighlightRole::Engaged);
                 }
             }
             (None, Some(Gesture::Carry(carry))) => {
                 for handle in &carry.candidates {
                     if let Some(subject) = of(handle) {
-                        mark(subject, Role::Candidate);
+                        mark(subject, HighlightRole::Candidate);
                     }
                 }
-                mark(Subject::Train(carry.train), Role::Hovered);
+                mark(Subject::Train(carry.train), HighlightRole::Hovered);
                 if let Some(subject) = carry.over.as_ref().and_then(of) {
-                    mark(subject, Role::Hovered);
+                    mark(subject, HighlightRole::Hovered);
                 }
             }
             (None, None) => {
                 if let Some(subject) = self.hovered.as_ref().and_then(of) {
-                    mark(subject, Role::Hovered);
+                    mark(subject, HighlightRole::Hovered);
                 }
             }
         }
         out
     }
 
-    fn overlay(&self, world: &World) -> Overlay {
+    fn overlay(&self, world: &ClientWorld) -> Overlay {
         let layout = world.layout;
         match (&self.request, &self.gesture) {
             (
-                Some(Standing::Pick {
+                Some(StandingRequest::Pick {
                     pick,
-                    at: Some(at),
+                    pointer_position: Some(pointer_position),
                     hovered,
                     from: Some(from),
                     ..
                 }),
                 _,
             ) => Overlay {
-                link: pick
-                    .carries()
-                    .map(|moved| link_of(layout, moved, from.at, Some(from.way), *hovered, *at)),
+                link: pick.carries().map(|moved| {
+                    link_of(
+                        layout,
+                        moved,
+                        from.position,
+                        Some(from.way),
+                        *hovered,
+                        *pointer_position,
+                    )
+                }),
                 ..Overlay::default()
             },
             (Some(_), _) | (None, None) => Overlay::default(),
@@ -1173,11 +1264,18 @@ impl Interaction {
                 ..Overlay::default()
             },
             (None, Some(Gesture::Carry(carry))) => {
-                let from = carry.from.map_or(carry.start, |from| from.at);
+                let from = carry.from.map_or(carry.start, |from| from.position);
                 let out = carry.from.map(|from| from.way);
                 let moved = (carry.train, carry.by);
                 Overlay {
-                    link: Some(link_of(layout, moved, from, out, carry.over, carry.at)),
+                    link: Some(link_of(
+                        layout,
+                        moved,
+                        from,
+                        out,
+                        carry.over,
+                        carry.pointer_position,
+                    )),
                     ..Overlay::default()
                 }
             }
@@ -1185,7 +1283,7 @@ impl Interaction {
                 span: drag
                     .from
                     .is_none()
-                    .then_some([drag.start.into(), drag.at.into()]),
+                    .then_some([drag.start.into(), drag.pointer_position.into()]),
                 ..Overlay::default()
             },
         }
@@ -1194,7 +1292,7 @@ impl Interaction {
     /// The canvas handles that are not among the view's and carry a role:
     /// the grip of the selection, the slot selected, and the slot the
     /// pointer is on while no gesture is under way.
-    fn shown_handles(&self, world: &World) -> Vec<OrientedHandle> {
+    fn shown_handles(&self, world: &ClientWorld) -> Vec<OrientedHandle> {
         let selected = match self.selection(world) {
             Some(Selection::Subject(Subject::Slot(slot))) => Some(*slot),
             _ => None,
@@ -1208,13 +1306,18 @@ impl Interaction {
             .chain(hovered.filter(|_| hovered != selected));
         let mut handles = self.selection_grips(world);
         handles.extend(slots.filter_map(|slot| self.slot_handle(world, slot)));
-        handles.into_iter().filter_map(OrientedHandle::of).collect()
+        handles
+            .into_iter()
+            .filter_map(OrientedHandle::from_handle_shape)
+            .collect()
     }
 
     fn hint(&self) -> Option<Hint> {
         match (&self.request, &self.gesture) {
-            (Some(Standing::Pick { pick, .. }), _) => Some(Hint::Request(Request::Pick(*pick))),
-            (Some(Standing::Place { place, .. }), _) => {
+            (Some(StandingRequest::Pick { pick, .. }), _) => {
+                Some(Hint::Request(Request::Pick(*pick)))
+            }
+            (Some(StandingRequest::Place { place, .. }), _) => {
                 Some(Hint::Request(Request::Place(place.clone())))
             }
             (None, Some(Gesture::Carry(carry))) => Some(Hint::Carry(carry.pick)),
@@ -1231,11 +1334,11 @@ impl Interaction {
     }
 
     /// What the UI shows of the interaction.
-    pub fn shown(&self, world: &World) -> Shown {
+    pub fn interaction_view(&self, world: &ClientWorld) -> InteractionView {
         let context = self.context(world);
         let preview = self.preview.as_ref();
         let difference = preview.and_then(|preview| Some(&preview.after.as_ref()?.1));
-        Shown {
+        InteractionView {
             selection: context.as_ref().and(self.selection.clone()),
             context,
             highlights: self.highlights(world),
@@ -1243,8 +1346,8 @@ impl Interaction {
             overlay: self.overlay(world),
             handles: self.shown_handles(world),
             request: self.request.as_ref().map(|standing| match standing {
-                Standing::Pick { pick, .. } => Request::Pick(*pick),
-                Standing::Place { place, .. } => Request::Place(place.clone()),
+                StandingRequest::Pick { pick, .. } => Request::Pick(*pick),
+                StandingRequest::Place { place, .. } => Request::Place(place.clone()),
             }),
             refusal: preview.and_then(|preview| preview.refusal.clone()),
             hint: self.hint(),

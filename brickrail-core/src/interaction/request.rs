@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
 use crate::geometry::track_centre;
-use crate::interaction::step::{Effect, Step, Then};
-use crate::interaction::world::{Given, World, fresh};
+use crate::interaction::step::{InteractionEffect, InteractionStep, SelectionAfterCommand};
+use crate::interaction::world::{ClientWorld, InteractionEnvironment, fresh};
 use crate::interaction::{Handle, HandleKind, SubjectKind};
 use crate::layout::Layout;
 use crate::layout::destination::Destination;
@@ -165,20 +165,33 @@ impl Pick {
 
     /// What choosing a handle gives, or `None` for a handle that is no
     /// answer.
-    pub fn next(&self, given: &Given, handle: Handle) -> Option<Step> {
-        let world = &given.world;
+    pub fn next(
+        &self,
+        environment: &InteractionEnvironment,
+        handle: Handle,
+    ) -> Option<InteractionStep> {
+        let world = &environment.world;
         let layout = world.layout;
         match *self {
             Pick::Relocate { train } | Pick::Put { train } => {
                 let block = put_at(layout, handle)?;
                 // Where it stands already is nowhere to put it.
-                if world.state.train_states.get(&train)?.position_block() == block {
+                if world
+                    .control_state
+                    .train_states
+                    .get(&train)?
+                    .position_block()
+                    == block
+                {
                     return None;
                 }
-                Some(Step::Do(if matches!(self, Pick::Put { .. }) {
-                    Effect::Control(ControlCommand::RelocateTrain { train, block })
+                Some(InteractionStep::Do(if matches!(self, Pick::Put { .. }) {
+                    InteractionEffect::SendControlCommand(ControlCommand::RelocateTrain {
+                        train,
+                        block,
+                    })
                 } else {
-                    Effect::Relocate { train, block }
+                    InteractionEffect::RelocateTrain { train, block }
                 }))
             }
             Pick::Send { train } => {
@@ -194,14 +207,13 @@ impl Pick {
                     _ => return None,
                 };
                 // Where a standing train is already is nowhere to send it.
-                let state = world.state.train_states.get(&train)?;
+                let state = world.control_state.train_states.get(&train)?;
                 if state.is_standing() && destination.is_satisfied_in(state.position_block()) {
                     return None;
                 }
-                Some(Step::Do(Effect::Control(ControlCommand::SetDestination {
-                    train,
-                    destination,
-                })))
+                Some(InteractionStep::Do(InteractionEffect::SendControlCommand(
+                    ControlCommand::SetDestination { train, destination },
+                )))
             }
             Pick::Home { train } => {
                 let Handle::Marker(marker) = handle else {
@@ -221,7 +233,7 @@ impl Pick {
                     home: Some(home),
                     ..data.clone()
                 };
-                Some(Step::command(
+                Some(InteractionStep::command(
                     LayoutCommand::SetTrain {
                         train,
                         data: Some(data),
@@ -234,9 +246,11 @@ impl Pick {
                     return None;
                 };
                 (to.track != from.track).then(|| {
-                    Step::command(
+                    InteractionStep::command(
                         LayoutCommand::AddConnection(TrackConnectionID::new(from, to)),
-                        Some(Then::Created(SubjectKind::Connection)),
+                        Some(SelectionAfterCommand::FirstCreatedOfKind(
+                            SubjectKind::Connection,
+                        )),
                     )
                 })
             }
@@ -248,7 +262,7 @@ impl Pick {
                 }
                 let mut data = data.clone();
                 data.blocks.insert(block, heading);
-                Some(Step::command(
+                Some(InteractionStep::command(
                     LayoutCommand::SetDestination {
                         destination,
                         data: Some(data),
@@ -275,14 +289,14 @@ impl Pick {
                 });
                 if let Some((&known, _)) = known {
                     return (scheduled || !stops.contains(&known))
-                        .then(|| Step::command(with(known), None));
+                        .then(|| InteractionStep::command(with(known), None));
                 }
                 let made = DestinationID(fresh(layout.destinations.keys().map(|id| &id.0)));
-                Some(Step::command(
+                Some(InteractionStep::command(
                     LayoutCommand::Batch(vec![
                         LayoutCommand::SetDestination {
                             destination: made,
-                            data: Some(given.destination_of_block(block, heading)),
+                            data: Some(environment.destination_of_block(block, heading)),
                         },
                         with(made),
                     ]),
@@ -312,15 +326,15 @@ impl Place {
     }
 
     /// What dropping it so many cells on gives.
-    pub fn next(&self, dx: i32, dy: i32) -> Step {
+    pub fn next(&self, dx: i32, dy: i32) -> InteractionStep {
         let Place::MoveTracks { tracks, whole } = self;
-        Step::command(
+        InteractionStep::command(
             LayoutCommand::MoveTracks {
                 tracks: tracks.clone(),
                 dx,
                 dy,
             },
-            Some(Then::Moved { whole: *whole }),
+            Some(SelectionAfterCommand::MovedTracks { whole: *whole }),
         )
     }
 }
@@ -329,18 +343,18 @@ impl Place {
 /// it does there, facing forward. While control runs it drives there; in
 /// edit mode what is recorded of where it stands is set there at once.
 /// Nothing where the train stands there already.
-pub(crate) fn go_home(world: &World, train: TrainID) -> Option<Effect> {
-    let state = world.state.train_states.get(&train)?;
+pub(crate) fn go_home(world: &ClientWorld, train: TrainID) -> Option<InteractionEffect> {
+    let state = world.control_state.train_states.get(&train)?;
     let home = world.layout.trains.get(&train)?.home?;
     let there = state.position_block() == home.forward();
-    if !world.control {
-        return (!there).then_some(Effect::Relocate {
+    if !world.control_runs {
+        return (!there).then_some(InteractionEffect::RelocateTrain {
             train,
             block: home.forward(),
         });
     }
     (!there || !state.is_standing()).then(|| {
-        Effect::Control(ControlCommand::SetDestination {
+        InteractionEffect::SendControlCommand(ControlCommand::SetDestination {
             train,
             destination: Destination::for_headed_block(home),
         })
@@ -350,23 +364,21 @@ pub(crate) fn go_home(world: &World, train: TrainID) -> Option<Effect> {
 /// What dragging a train asks for, by the handle it is dragged by. The home
 /// ring asks where the train's home becomes. The symbol asks where the train
 /// drives to while control runs, and where it stands in edit mode.
-pub(crate) fn train_drag(world: &World, train: TrainID, by: TrainHandle) -> Option<Pick> {
+pub(crate) fn train_drag(world: &ClientWorld, train: TrainID, by: TrainHandle) -> Option<Pick> {
     match by {
         TrainHandle::HomeRing => world
             .layout
             .trains
             .contains_key(&train)
             .then_some(Pick::Home { train }),
-        TrainHandle::Symbol => {
-            world
-                .state
-                .train_states
-                .contains_key(&train)
-                .then_some(if world.control {
-                    Pick::Send { train }
-                } else {
-                    Pick::Relocate { train }
-                })
-        }
+        TrainHandle::Symbol => world
+            .control_state
+            .train_states
+            .contains_key(&train)
+            .then_some(if world.control_runs {
+                Pick::Send { train }
+            } else {
+                Pick::Relocate { train }
+            }),
     }
 }

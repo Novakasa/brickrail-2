@@ -158,7 +158,7 @@ impl LayoutEditor {
 
     fn build_response(&self, changes: Vec<LayoutChange>) -> EditResponse {
         EditResponse {
-            created_subjects: interaction::created(&changes),
+            created_subjects: interaction::created_subjects(&changes),
             changes,
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),

@@ -2,7 +2,7 @@ import { Pause, Play, Plus, Redo2, Save, Square, Undo2, type LucideIcon } from "
 import type { Interaction } from "./interaction";
 import type { Session } from "./session";
 import { t, type Text } from "./text";
-import type { Action, Offer, Reason, Refusal, Request } from "./types";
+import type { Action, ActionOffer, ActionUnavailableReason, LayoutCommandRefusal, Request } from "./types";
 
 /**
  * The groups of the toolbar, in the order they sit in: what the layout is,
@@ -16,7 +16,7 @@ export type BarGroup = (typeof BAR_GROUPS)[number];
  * had are the core's: see "Actions" in `docs/design/interaction.md`.
  */
 type Showing = {
-  label: Text | ((offer: Offer) => Text);
+  label: Text | ((offer: ActionOffer) => Text);
   /**
    * The symbol its control shows in place of the label, for the few actions
    * a symbol says to everyone. The label then names the control.
@@ -86,13 +86,13 @@ const showings: Record<Action, Showing> = {
 };
 
 /** Why a layout command is refused, in words. */
-export function refusalText(refusal: Refusal): Text {
+export function refusalText(refusal: LayoutCommandRefusal): Text {
   return refusal === "ControlRuns"
     ? t("reason.control_runs")
     : t("reason.rejected", JSON.stringify(refusal.Rejected));
 }
 
-function reasonText(reason: Reason): Text {
+function reasonText(reason: ActionUnavailableReason): Text {
   if (typeof reason !== "string") return refusalText(reason.Refused);
   switch (reason) {
     case "ControlRuns":

@@ -56,7 +56,7 @@ fn go_to(h: &mut Harness, train: TrainID, block: BlockID) {
 
 fn arrive(h: &mut Harness, train: TrainID) {
     let arrived = h.run_until(Duration::from_millis(100), 10_000, |h| {
-        h.train(train).is_standing() && h.sim().plan(train).is_none()
+        h.train(train).is_standing() && h.simulation().plan(train).is_none()
     });
     assert!(arrived);
     h.check_invariants();
@@ -67,7 +67,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     let mut f = straight_two_blocks();
     home(&mut f.layout, f.train, aligned(f.a));
     let mut h = Harness::new(f.layout);
-    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+    let view = |h: &Harness| h.simulation().layout().control_view(h.simulation().state());
 
     let standing = view(&h).trains.remove(0);
     assert!(!standing.driving);
@@ -123,7 +123,7 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
         panic!("one leg: {:?}", leaving.leg_panels);
     };
     assert_eq!(end.facing, Facing::Forward);
-    assert_eq!(end.then, LegEnd::Stops, "no leg follows");
+    assert_eq!(end.leg_end, LegEnd::Stops, "no leg follows");
     let (sensor, rear) = (end.line[0], end.line[end.line.len() - 1]);
     assert!((sensor[0] - 8.18).abs() < 1e-4 && (rear[0] - 7.82).abs() < 1e-4);
     assert_eq!(leaving.held.len(), 9, "the whole straight");
@@ -140,18 +140,21 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     // The train is pointed at by its symbol in the panel of the block it is
     // in, not by the rail, and still by its home.
     let picked = |h: &Harness, x: f32, y: f32| {
-        let (layout, state) = (h.sim().layout(), h.sim().state());
-        layout.pick_in(state, &[], glam::Vec2::new(x, y), 0, 0.0)
+        let (layout, state) = (h.simulation().layout(), h.simulation().state());
+        layout.pick_handles_in_state(state, &[], glam::Vec2::new(x, y), 0, 0.0)
     };
     assert_eq!(picked(&h, 1.0, 0.27)[0], Handle::Symbol(f.train));
     // And by the symbol it will have, in the panel of the block its leg
     // ends in.
     assert_eq!(picked(&h, 8.0, 0.27)[0], Handle::Symbol(f.train));
     assert!(!picked(&h, 5.0, 0.0).contains(&Handle::Symbol(f.train)));
-    let home = h.sim().layout().pick(glam::Vec2::new(1.0, 0.0), 0, 1.0);
+    let home = h
+        .simulation()
+        .layout()
+        .pick_handles_at(glam::Vec2::new(1.0, 0.0), 0, 1.0);
     assert!(home.contains(&Handle::HomeRing(f.train)));
 
-    h.step(Duration::from_secs(4));
+    h.advance_by(Duration::from_secs(4));
     let entering = view(&h).trains.remove(0);
     assert_eq!(tracks(&entering.stretch), along(7, 9));
     assert_eq!(entering.awaited, Some(centre(ew(9, 0))));
@@ -173,7 +176,10 @@ fn a_train_is_in_its_block_while_it_stands_and_between_two_markers_while_it_driv
     assert_eq!(arrived.passed, Some(centre(ew(9, 0))));
     assert!(arrived.sensor.unwrap()[0] > 9.0);
     assert_eq!(picked(&h, 8.0, 0.27)[0], Handle::Symbol(f.train));
-    assert_eq!(h.sim().layout().trains[&f.train].home, Some(aligned(f.a)));
+    assert_eq!(
+        h.simulation().layout().trains[&f.train].home,
+        Some(aligned(f.a))
+    );
 }
 
 #[test]
@@ -193,9 +199,9 @@ fn the_route_through_a_block_has_the_rail_of_that_block_once() {
 
     go_to(&mut h, train, c);
     let leaving = h
-        .sim()
+        .simulation()
         .layout()
-        .control_view(h.sim().state())
+        .control_view(h.simulation().state())
         .trains
         .remove(0);
     // Both legs are committed, and b's rail is in both: the route has each
@@ -214,7 +220,7 @@ fn the_route_through_a_block_has_the_rail_of_that_block_once() {
     let thens: Vec<_> = leaving
         .leg_panels
         .iter()
-        .map(|end| (end.line[0][0].floor(), end.then))
+        .map(|end| (end.line[0][0].floor(), end.leg_end))
         .collect();
     assert_eq!(
         thens,
@@ -230,7 +236,7 @@ fn a_train_turning_around_is_where_it_stood_and_heads_back() {
     let mut f = straight_two_blocks();
     home(&mut f.layout, f.train, aligned(f.b));
     let mut h = Harness::new(f.layout);
-    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+    let view = |h: &Harness| h.simulation().layout().control_view(h.simulation().state());
     let standing = view(&h).trains.remove(0);
 
     // It stands at the east end of b, so its way to a begins by turning
@@ -255,7 +261,7 @@ fn a_train_that_stands_turned_has_its_sensor_inside_and_turns_back() {
     let mut f = straight_two_blocks();
     home(&mut f.layout, f.train, aligned(f.a));
     let mut h = Harness::new(f.layout);
-    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+    let view = |h: &Harness| h.simulation().layout().control_view(h.simulation().state());
 
     // Set on the track the other way round, it stands west of the marker
     // on track 2 that a train facing forward stands past.
@@ -312,7 +318,7 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     let train = train(&mut layout, 1, "red");
     home(&mut layout, train, aligned(a));
     let mut h = Harness::new(layout);
-    let view = |h: &Harness| h.sim().layout().control_view(h.sim().state());
+    let view = |h: &Harness| h.simulation().layout().control_view(h.simulation().state());
 
     // Round the loop it comes back the other way, its sensor still leading:
     // the leg's markers are on track 2, on track 2 again and on track 0.
@@ -370,16 +376,19 @@ fn a_committed_leg_sets_the_switches_it_comes_to_from_their_branching_side() {
     let converge = SwitchID(toward(track(7, 0, Orientation::NW), Cardinal::W));
     let mut h = Harness::new(f.layout);
     let leads_to = |h: &Harness, switch: SwitchID| {
-        let position = h.sim().switch_position(switch).unwrap();
+        let position = h.simulation().switch_position(switch).unwrap();
         position.other(switch.0.track).unwrap().track
     };
 
     go_to(&mut h, f.train_1, f.siding);
     assert_eq!(leads_to(&h, diverge), track(1, 0, Orientation::NW));
-    let view = h.sim().layout().control_view(h.sim().state());
+    let view = h.simulation().layout().control_view(h.simulation().state());
     let shown = view.switches.iter().find(|s| s.id == diverge).unwrap();
     assert_eq!(shown.branches.len(), 2);
-    assert_eq!(shown.position, h.sim().switch_position(diverge).unwrap());
+    assert_eq!(
+        shown.position,
+        h.simulation().switch_position(diverge).unwrap()
+    );
     // Eastbound, the siding's first track bends north: to the left.
     assert_eq!(shown.turn, Turn::Left);
     assert_eq!(shown.held_by, Some(f.train_1));
@@ -409,24 +418,26 @@ fn edit_mode_shows_the_resting_state_by_the_same_queries() {
     home(&mut f.layout, f.train, aligned(f.a));
     let picked = |state: &SimulationState, x: f32| {
         f.layout
-            .pick_in(state, &[], glam::Vec2::new(x, 0.27), 0, 0.0)
+            .pick_handles_in_state(state, &[], glam::Vec2::new(x, 0.27), 0, 0.0)
     };
 
     // With nothing recorded the train stands at home: its symbol is in the
     // panel of block a.
-    let at_home = f.layout.resting(&PersistentState::default());
+    let at_home = f.layout.resting_state(&PersistentState::default());
     assert_eq!(picked(&at_home, 1.0)[0], Handle::Symbol(f.train));
     assert!(!picked(&at_home, 8.0).contains(&Handle::Symbol(f.train)));
 
     // Recorded in block b, it is there, and its home ring is where it was.
     let mut recorded = PersistentState::default();
     recorded.trains.insert(f.train, aligned_forward(f.b));
-    let in_b = f.layout.resting(&recorded);
+    let in_b = f.layout.resting_state(&recorded);
     assert_eq!(picked(&in_b, 8.0)[0], Handle::Symbol(f.train));
     assert!(!picked(&in_b, 1.0).contains(&Handle::Symbol(f.train)));
     let view = f.layout.control_view(&in_b);
     assert_eq!(view.trains[0].position, aligned_forward(f.b));
     assert!(!view.trains[0].driving);
-    let home = f.layout.pick(glam::Vec2::new(1.45, 0.27), 0, 0.0);
+    let home = f
+        .layout
+        .pick_handles_at(glam::Vec2::new(1.45, 0.27), 0, 0.0);
     assert_eq!(home[0], Handle::HomeRing(f.train));
 }

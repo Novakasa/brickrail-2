@@ -6,6 +6,29 @@
 export type Action = "ModeEdit" | "ModeControl" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd";
 
 /**
+ * An action as a context offers it.
+ */
+export type ActionOffer = { action: Action, 
+/**
+ * Whether a control for it shows as pressed.
+ */
+pressed: boolean, 
+/**
+ * Why it is offered disabled, or `None`.
+ */
+reason: ActionUnavailableReason | null, 
+/**
+ * How many subjects it takes away, where the selection is a set of
+ * tracks: it may cover several kinds, each taken away on its own.
+ */
+count: number | null, };
+
+/**
+ * Why an action that applies cannot be had just now.
+ */
+export type ActionUnavailableReason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": LayoutCommandRefusal };
+
+/**
  * A block in control mode.
  */
 export type BlockControl = { id: BlockID, 
@@ -91,6 +114,14 @@ symbol: Array<[number, number]> | null,
 headings: Headings | null, };
 
 export type Cardinal = "N" | "S" | "E" | "W";
+
+/**
+ * From where a moved train sets out to where the pointer has it, or to
+ * where it comes to stand on the candidate under the pointer. `out` and
+ * `in` are the ways the train's front points at the two, unit vectors,
+ * where they are known.
+ */
+export type CarryLink = { train: TrainID, from: [number, number], out: [number, number] | null, to: [number, number], in: [number, number] | null, stands: Stands | null, };
 
 export type CellID = { x: number, y: number, l: number, };
 
@@ -180,10 +211,13 @@ export type EditResponse = { changes: Array<LayoutChange>,
 created_subjects: Array<Subject>, can_undo: boolean, can_redo: boolean, has_unsaved_changes: boolean, };
 
 /**
- * Something for the UI to carry out: the interaction changes nothing but
- * itself.
+ * What the host says of the editor's history, which a mirror lacks.
  */
-export type Effect = { "Layout": { command: LayoutCommand, then: Then | null, } } | { "Control": ControlCommand } | { "Relocate": { train: TrainID, block: LogicalBlockID, } } | { "Mode": { control: boolean, } } | { "Store": Store };
+export type EditorHistoryStatus = { can_undo: boolean, can_redo: boolean, 
+/**
+ * Whether the layout differs from its saved copy.
+ */
+has_unsaved_changes: boolean, };
 
 /**
  * Whether a train's sensor is on the leading or trailing side relative to travel direction.
@@ -212,7 +246,14 @@ export type HandleShape = { handle: Handle, shape: Shape, };
  */
 export type Headings = { aligned: Compass, against: Compass, };
 
-export type Highlight = { subject: Subject, role: Role, };
+export type Highlight = { subject: Subject, role: HighlightRole, };
+
+/**
+ * The role a subject is drawn in: every handle of it shows the role.
+ * Engaged is what the gesture under way works with, and added what the
+ * preview of an edit adds to the layout.
+ */
+export type HighlightRole = "selected" | "hovered" | "candidate" | "engaged" | "added";
 
 /**
  * What the pointer is doing or is at, for the UI to say in words: the one
@@ -221,19 +262,48 @@ export type Highlight = { subject: Subject, role: Role, };
 export type Hint = { "Request": Request } | { "Carry": Pick } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
 
 /**
- * What the host says of the editor's history, which a mirror lacks.
+ * Something for the UI to carry out: the interaction changes nothing but
+ * itself.
  */
-export type History = { can_undo: boolean, can_redo: boolean, 
-/**
- * Whether the layout differs from its saved copy.
- */
-has_unsaved_changes: boolean, };
+export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "SetControlMode": { control: boolean, } } | { "AskLayoutStore": LayoutStoreRequest };
 
 /**
  * Something that reaches the interaction from outside. The pointer comes
  * as gestures the UI has recognised: it tells a tap from a drag.
  */
-export type InteractionInput = { "Hover": Pointer | null } | { "Tap": Pointer } | { "DragBegin": Pointer } | { "DragMove": Pointer } | "DragEnd" | "Cancel" | "Back" | { "Run": Action } | { "PointAtAction": Action | null } | { "PointAt": Array<Subject> } | { "Preview": LayoutCommand | null } | { "Select": Selection | null } | { "Ask": Pick } | "EndRequest" | { "Applied": { created: Array<Subject>, then: Then, } } | "Changed" | "Reset";
+export type InteractionInput = { "Hover": Pointer | null } | { "Tap": Pointer } | { "DragBegin": Pointer } | { "DragMove": Pointer } | "DragEnd" | "Cancel" | "Back" | { "Run": Action } | { "PointAtAction": Action | null } | { "PointAt": Array<Subject> } | { "Preview": LayoutCommand | null } | { "Select": Selection | null } | { "Ask": Pick } | "EndRequest" | { "LayoutCommandApplied": { created_subjects: Array<Subject>, select_after: SelectionAfterCommand, } } | "Changed" | "Reset";
+
+/**
+ * What the UI shows of the interaction, derived from its state.
+ */
+export type InteractionView = { 
+/**
+ * The selection, or `None` once the layout has nothing of what it
+ * names.
+ */
+selection: Selection | null, context: SelectionContext | null, 
+/**
+ * Every subject to mark on the canvas, with the role to mark it in.
+ */
+highlights: Array<Highlight>, 
+/**
+ * What the preview of an edit removes, to mark where it was.
+ */
+removed: Array<HandleShape>, overlay: Overlay, 
+/**
+ * The canvas handles that are not among the view's and carry a role:
+ * the grip of the selected track, and the slots selected and pointed
+ * at. Every other slot is among [`Interaction::slot_handles`].
+ */
+handles: Array<OrientedHandle>, 
+/**
+ * The request that stands.
+ */
+request: Request | null, 
+/**
+ * Why the edit pointed at cannot be previewed.
+ */
+refusal: LayoutCommandRefusal | null, hint: Hint | null, };
 
 /**
  * Everything the user authors: the model of the physical track, tracks,
@@ -260,10 +330,20 @@ export type LayoutChange = unknown;
 export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
 
 /**
+ * Why a layout command is not to be had as things stand.
+ */
+export type LayoutCommandRefusal = { "Rejected": LayoutCommandRejection } | "ControlRuns";
+
+/**
  * Why a command was rejected. A command is rejected only when its own intent
  * cannot be met, never because of what depends on it.
  */
 export type LayoutCommandRejection = unknown;
+
+/**
+ * What the host's layout store is asked for.
+ */
+export type LayoutStoreRequest = "Save" | "Revert";
 
 /**
  * The layout as a renderer draws it.
@@ -302,15 +382,7 @@ facing: Facing,
 /**
  * What the train does in the block once it is there.
  */
-then: LegEnd, };
-
-/**
- * From where a moved train sets out to where the pointer has it, or to
- * where it comes to stand on the candidate under the pointer. `out` and
- * `in` are the ways the train's front points at the two, unit vectors,
- * where they are known.
- */
-export type Link = { train: TrainID, from: [number, number], out: [number, number] | null, to: [number, number], in: [number, number] | null, stands: Stands | null, };
+leg_end: LegEnd, };
 
 /**
  * A block with travel direction and facing resolved. Used as input to pathfinding.
@@ -342,7 +414,7 @@ export type MarkerHitError = unknown;
 /**
  * A marker as a renderer draws it, at its track's centre.
  */
-export type MarkerView = { track: TrackID, at: [number, number], color: MarkerColor, };
+export type MarkerView = { track: TrackID, position: [number, number], color: MarkerColor, };
 
 /**
  * Something that happened which the user should know about. It says what it
@@ -350,24 +422,6 @@ export type MarkerView = { track: TrackID, at: [number, number], color: MarkerCo
  * dismisses it or what it is about is gone.
  */
 export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID, } } | { "DestinationUnreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
-
-/**
- * An action as a context offers it.
- */
-export type Offer = { action: Action, 
-/**
- * Whether a control for it shows as pressed.
- */
-pressed: boolean, 
-/**
- * Why it is offered disabled, or `None`.
- */
-reason: Reason | null, 
-/**
- * How many subjects it takes away, where the selection is a set of
- * tracks: it may cover several kinds, each taken away on its own.
- */
-count: number | null, };
 
 /**
  * A handle with its shape and the direction of the line it lies along, for
@@ -386,12 +440,7 @@ guides?: StrokeGuides | null,
 /**
  * The box of a box selection.
  */
-box?: [[number, number], [number, number]] | null, link?: Link | null, };
-
-/**
- * One piece of a shape, on one layer.
- */
-export type Part = { "Band": { layer: number, line: Array<[number, number]>, half_width: number, } } | { "Disc": { layer: number, centre: [number, number], radius: number, } };
+box?: [[number, number], [number, number]] | null, link?: CarryLink | null, };
 
 /**
  * Where each train stands and how each switch is set. A cache: a record
@@ -425,16 +474,6 @@ export type Pointer = { point: [number, number], tolerance: number, layer: numbe
 export type PortalView = { id: TrackConnectionID, rails: [[[number, number], [number, number]], [[number, number], [number, number]]], };
 
 /**
- * Why an action that applies cannot be had just now.
- */
-export type Reason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": Refusal };
-
-/**
- * Why a layout command is not to be had as things stand.
- */
-export type Refusal = { "Rejected": LayoutCommandRejection } | "ControlRuns";
-
-/**
  * A subject one relation away from another, with what it is to that one.
  */
 export type Related = { relation: Relation, subject: Subject, };
@@ -451,16 +490,14 @@ export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy
 export type Request = { "Pick": Pick } | { "Place": Place };
 
 /**
- * The role a subject is drawn in: every handle of it shows the role.
- * Engaged is what the gesture under way works with, and added what the
- * preview of an edit adds to the layout.
- */
-export type Role = "selected" | "hovered" | "candidate" | "engaged" | "added";
-
-/**
  * What the user has chosen to inspect or act on.
  */
 export type Selection = { "Subject": Subject } | { "Tracks": Array<TrackID> };
+
+/**
+ * What is selected once a layout command is applied.
+ */
+export type SelectionAfterCommand = { "Select": Selection } | { "FirstCreatedOfKind": SubjectKind } | { "MovedTracks": { whole: boolean, } };
 
 /**
  * What a selection means in the layout.
@@ -554,39 +591,12 @@ export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateE
  * The area a handle takes on the canvas, in layout coordinates: what is
  * drawn of it and what a pointer picks it by.
  */
-export type Shape = { parts: Array<Part>, };
+export type Shape = { parts: Array<ShapePart>, };
 
 /**
- * What the UI shows of the interaction, derived from its state.
+ * One piece of a shape, on one layer.
  */
-export type Shown = { 
-/**
- * The selection, or `None` once the layout has nothing of what it
- * names.
- */
-selection: Selection | null, context: SelectionContext | null, 
-/**
- * Every subject to mark on the canvas, with the role to mark it in.
- */
-highlights: Array<Highlight>, 
-/**
- * What the preview of an edit removes, to mark where it was.
- */
-removed: Array<HandleShape>, overlay: Overlay, 
-/**
- * The canvas handles that are not among the view's and carry a role:
- * the grip of the selected track, and the slots selected and pointed
- * at. Every other slot is among [`Interaction::slot_handles`].
- */
-handles: Array<OrientedHandle>, 
-/**
- * The request that stands.
- */
-request: Request | null, 
-/**
- * Why the edit pointed at cannot be previewed.
- */
-refusal: Refusal | null, hint: Hint | null, };
+export type ShapePart = { "Band": { layer: number, line: Array<[number, number]>, half_width: number, } } | { "Disc": { layer: number, centre: [number, number], radius: number, } };
 
 /**
  * Control state: the positions and leg queues of the placed trains, the
@@ -614,11 +624,6 @@ export type Stands = { line: Array<[number, number]>, sensor: boolean, };
 export type StateEvent = unknown;
 
 /**
- * What the host's layout store is asked for.
- */
-export type Store = "Save" | "Revert";
-
-/**
  * A strategy as the user defines it. How it runs is simulation state.
  */
 export type Strategy = { name: string, policy: StrategyPolicy, };
@@ -642,7 +647,7 @@ export type StrategyStatus = "Paused" | "Running" | "Failed";
 /**
  * The slot a drawing gesture crossed into the cell its pointer is in.
  */
-export type StrokeEntry = { slot: SlotID, at: [number, number], 
+export type StrokeEntry = { slot: SlotID, position: [number, number], 
 /**
  * The direction the gesture goes on in from the slot: across its side,
  * into the cell the pointer is in.
@@ -652,7 +657,7 @@ toward: [number, number], };
 /**
  * A slot whose crossing takes a drawing gesture on.
  */
-export type StrokeExit = { slot: SlotID, at: [number, number], 
+export type StrokeExit = { slot: SlotID, position: [number, number], 
 /**
  * The direction the pointer crosses the slot's side in, out of its cell.
  */
@@ -710,11 +715,6 @@ held_by: TrainID | null, };
  * so it can key a map.
  */
 export type SwitchID = string;
-
-/**
- * What is selected once a layout command is applied.
- */
-export type Then = { "Select": Selection } | { "Created": SubjectKind } | { "Moved": { whole: boolean, } };
 
 /**
  * An instant in milliseconds since an epoch the host chooses. The core only

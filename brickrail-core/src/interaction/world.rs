@@ -17,7 +17,7 @@ use crate::simulation::SimulationState;
 /// What the host says of the editor's history, which a mirror lacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct History {
+pub struct EditorHistoryStatus {
     pub can_undo: bool,
     pub can_redo: bool,
     /// Whether the layout differs from its saved copy.
@@ -26,40 +26,40 @@ pub struct History {
 
 /// The words that become the user's data: the name a new subject is given.
 /// The UI has them, as it has every text.
-pub trait Words {
+pub trait NameWording {
     /// The `n`th numbered name of a named kind.
     fn new_name(&self, kind: SubjectKind, n: usize) -> String;
     /// The name of a destination that is a block reached with the heading
     /// that points `toward`.
-    fn headed(&self, block: &str, toward: Compass) -> String;
+    fn headed_destination_name(&self, block: &str, toward: Compass) -> String;
     /// The `n`th of several that would have the same name.
-    fn again(&self, name: &str, n: usize) -> String;
+    fn repeated_name(&self, name: &str, n: usize) -> String;
 }
 
 /// The layout and control state as the client has them: what the interaction
 /// shows is derived from these and its own state.
 #[derive(Clone, Copy)]
-pub struct World<'a> {
+pub struct ClientWorld<'a> {
     pub layout: &'a Layout,
     /// Control state: that of control mode, or the resting one of edit mode.
-    pub state: &'a SimulationState,
+    pub control_state: &'a SimulationState,
     /// Whether control runs.
-    pub control: bool,
+    pub control_runs: bool,
 }
 
 /// What an input is decided from besides the interaction's own state: the
 /// world, and what only deciding needs of the host and the UI.
 #[derive(Clone, Copy)]
-pub struct Given<'a> {
-    pub world: World<'a>,
-    pub history: History,
-    pub words: &'a dyn Words,
+pub struct InteractionEnvironment<'a> {
+    pub world: ClientWorld<'a>,
+    pub history: EditorHistoryStatus,
+    pub name_wording: &'a dyn NameWording,
 }
 
 /// Why a layout command is not to be had as things stand.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Refusal {
+pub enum LayoutCommandRefusal {
     Rejected(editing::LayoutCommandRejection),
     /// It changes the track itself, which no simulation takes while control
     /// runs.
@@ -70,27 +70,31 @@ pub enum Refusal {
 /// refuse it: `control` says whether control runs.
 pub fn resolve(
     layout: &Layout,
-    control: bool,
+    control_runs: bool,
     command: &LayoutCommand,
-) -> Result<Vec<LayoutChange>, Refusal> {
-    let changes = editing::resolve_command(layout, command).map_err(Refusal::Rejected)?;
-    if control && changes.iter().any(LayoutChange::is_structural) {
-        return Err(Refusal::ControlRuns);
+) -> Result<Vec<LayoutChange>, LayoutCommandRefusal> {
+    let changes =
+        editing::resolve_command(layout, command).map_err(LayoutCommandRefusal::Rejected)?;
+    if control_runs && changes.iter().any(LayoutChange::is_structural) {
+        return Err(LayoutCommandRefusal::ControlRuns);
     }
     Ok(changes)
 }
 
-impl World<'_> {
-    pub fn resolve(&self, command: &LayoutCommand) -> Result<Vec<LayoutChange>, Refusal> {
-        resolve(self.layout, self.control, command)
+impl ClientWorld<'_> {
+    pub fn resolve(
+        &self,
+        command: &LayoutCommand,
+    ) -> Result<Vec<LayoutChange>, LayoutCommandRefusal> {
+        resolve(self.layout, self.control_runs, command)
     }
 
-    pub fn refusal(&self, command: &LayoutCommand) -> Option<Refusal> {
+    pub fn refusal(&self, command: &LayoutCommand) -> Option<LayoutCommandRefusal> {
         self.resolve(command).err()
     }
 }
 
-impl Given<'_> {
+impl InteractionEnvironment<'_> {
     /// The name a new subject of a named kind is given: the numbered one
     /// with the first number none of the kind has yet.
     pub(crate) fn new_name(&self, kind: SubjectKind) -> String {
@@ -105,7 +109,7 @@ impl Given<'_> {
             _ => return String::new(),
         };
         (1..)
-            .map(|n| self.words.new_name(kind, n))
+            .map(|n| self.name_wording.new_name(kind, n))
             .find(|name| !taken.contains(&**name))
             .expect("some number is free")
     }
@@ -131,7 +135,9 @@ impl Given<'_> {
                 BlockDirection::Aligned => headings.aligned,
                 BlockDirection::Against => headings.against,
             });
-        let base = toward.map_or(of.clone(), |toward| self.words.headed(&of, toward));
+        let base = toward.map_or(of.clone(), |toward| {
+            self.name_wording.headed_destination_name(&of, toward)
+        });
         let taken: BTreeSet<&str> = self
             .world
             .layout
@@ -140,7 +146,7 @@ impl Given<'_> {
             .map(|one| &*one.name)
             .collect();
         let name = std::iter::once(base.clone())
-            .chain((2..).map(|n| self.words.again(&base, n)))
+            .chain((2..).map(|n| self.name_wording.repeated_name(&base, n)))
             .find(|name| !taken.contains(&**name))
             .expect("some number is free");
         Destination {

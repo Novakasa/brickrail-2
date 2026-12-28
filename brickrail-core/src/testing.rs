@@ -325,18 +325,21 @@ pub struct Harness {
     /// The state control began with: what a client's snapshot holds.
     pub initial: SimulationState,
     pub events: Vec<StateEvent>,
-    pub faults: Vec<MarkerHitError>,
+    pub marker_hit_errors: Vec<MarkerHitError>,
 }
 
 impl Harness {
     /// Begins control with no recorded positions.
     pub fn new(layout: Layout) -> Self {
-        Self::with_recorded(layout, &BTreeMap::new())
+        Self::with_recorded_positions(layout, &BTreeMap::new())
     }
 
     /// Begins control with the positions recorded in an earlier run.
-    pub fn with_recorded(layout: Layout, recorded: &BTreeMap<TrainID, LogicalBlockID>) -> Self {
-        Self::with_persistent(
+    pub fn with_recorded_positions(
+        layout: Layout,
+        recorded: &BTreeMap<TrainID, LogicalBlockID>,
+    ) -> Self {
+        Self::with_persistent_state(
             layout,
             PersistentState {
                 trains: recorded.clone(),
@@ -346,7 +349,7 @@ impl Harness {
     }
 
     /// Begins control with the persistent state of an earlier run.
-    pub fn with_persistent(layout: Layout, persistent: PersistentState) -> Self {
+    pub fn with_persistent_state(layout: Layout, persistent: PersistentState) -> Self {
         let mut session = Session::new(layout, persistent);
         let outcome = session.handle_input(Time::ZERO, SessionInput::BeginControl);
         let [SessionUpdate::ControlBegan(initial)] = &outcome.updates[..] else {
@@ -358,24 +361,25 @@ impl Harness {
             now: Time::ZERO,
             wake_at: outcome.wake_at,
             events: Vec::new(),
-            faults: Vec::new(),
+            marker_hit_errors: Vec::new(),
         }
     }
 
     /// Sends an input at the harness's time and records what comes out.
-    pub fn input(&mut self, input: SessionInput) -> Result<SessionReply, SessionRejection> {
+    pub fn handle_input(&mut self, input: SessionInput) -> Result<SessionReply, SessionRejection> {
         let outcome = self.session.handle_input(self.now, input);
         for update in outcome.updates {
             if let SessionUpdate::StateEvents(events) = update {
                 self.events.extend(events);
             }
         }
-        self.faults.extend(outcome.virtual_marker_hit_errors);
+        self.marker_hit_errors
+            .extend(outcome.virtual_marker_hit_errors);
         self.wake_at = outcome.wake_at;
         outcome.reply
     }
 
-    pub fn sim(&self) -> &Simulation {
+    pub fn simulation(&self) -> &Simulation {
         self.session
             .simulation()
             .expect("the harness is in control")
@@ -389,7 +393,7 @@ impl Harness {
     }
 
     pub fn command(&mut self, command: ControlCommand) -> Result<(), ControlCommandError> {
-        match self.input(SessionInput::ControlCommand(command)) {
+        match self.handle_input(SessionInput::ControlCommand(command)) {
             Ok(_) => Ok(()),
             Err(SessionRejection::ControlCommandRejected(error)) => Err(error),
             Err(other) => panic!("unexpected rejection: {other:?}"),
@@ -402,7 +406,7 @@ impl Harness {
         &mut self,
         command: &LayoutCommand,
     ) -> Result<Vec<LayoutChange>, LayoutChangeRefusal> {
-        match self.input(SessionInput::LayoutCommand(command.clone())) {
+        match self.handle_input(SessionInput::LayoutCommand(command.clone())) {
             Ok(SessionReply::LayoutEdited(response)) => Ok(response.changes),
             Err(SessionRejection::LayoutChangeRefused(refusal)) => Err(refusal),
             other => panic!("{command:?}: {other:?}"),
@@ -412,17 +416,17 @@ impl Harness {
     /// Injects a marker hit from outside, as a hub would send it. One the
     /// simulation cannot account for is recorded as a fault.
     pub fn marker_hit(&mut self, hit: MarkerHit) {
-        match self.input(SessionInput::MarkerHit(hit)) {
+        match self.handle_input(SessionInput::MarkerHit(hit)) {
             Ok(_) => {}
-            Err(SessionRejection::MarkerHitRejected(fault)) => self.faults.push(fault),
+            Err(SessionRejection::MarkerHitRejected(fault)) => self.marker_hit_errors.push(fault),
             Err(other) => panic!("unexpected rejection: {other:?}"),
         }
     }
 
     /// Advances time by `dt`.
-    pub fn step(&mut self, dt: Duration) {
-        self.now = self.now + dt;
-        self.input(SessionInput::AdvanceTime)
+    pub fn advance_by(&mut self, duration: Duration) {
+        self.now = self.now + duration;
+        self.handle_input(SessionInput::AdvanceTime)
             .expect("time passing is never rejected");
     }
 
@@ -437,13 +441,13 @@ impl Harness {
             if done(self) {
                 return true;
             }
-            self.step(dt);
+            self.advance_by(dt);
         }
         done(self)
     }
 
     pub fn train(&self, train: TrainID) -> &crate::simulation::TrainState {
-        self.sim().state().train_state(train).unwrap()
+        self.simulation().state().train_state(train).unwrap()
     }
 
     /// The block a train stands in, if it stands.
@@ -468,11 +472,15 @@ impl Harness {
 
     /// Checks the invariants that must hold between any two inputs.
     pub fn check_invariants(&self) {
-        assert_eq!(self.mirror(), *self.sim().state(), "mirror diverged");
-        assert!(self.faults.is_empty(), "safety faults: {:?}", self.faults);
-        let state = self.sim().state();
+        assert_eq!(self.mirror(), *self.simulation().state(), "mirror diverged");
+        assert!(
+            self.marker_hit_errors.is_empty(),
+            "safety faults: {:?}",
+            self.marker_hit_errors
+        );
+        let state = self.simulation().state();
         let placed: BTreeSet<TrainID> = self
-            .sim()
+            .simulation()
             .layout()
             .trains
             .iter()
@@ -492,7 +500,7 @@ impl Harness {
         }
         for (&train, train_state) in &state.train_states {
             let needed: BTreeSet<TrackID> = match train_state {
-                TrainState::Standing(block) => self.sim().layout().blocks[&block.block]
+                TrainState::Standing(block) => self.simulation().layout().blocks[&block.block]
                     .section
                     .iter()
                     .map(|d| d.track)
@@ -561,18 +569,18 @@ impl EditClient {
     }
 
     /// Sends a command that must be accepted.
-    pub fn must(&mut self, command: LayoutCommand) -> EditResponse {
+    pub fn command_must_apply(&mut self, command: LayoutCommand) -> EditResponse {
         let shown = format!("{command:?}");
         self.command(command)
             .unwrap_or_else(|rejection| panic!("{shown} rejected: {rejection:?}"))
     }
 
     pub fn undo(&mut self) -> EditResponse {
-        self.must(LayoutCommand::Undo)
+        self.command_must_apply(LayoutCommand::Undo)
     }
 
     pub fn redo(&mut self) -> EditResponse {
-        self.must(LayoutCommand::Redo)
+        self.command_must_apply(LayoutCommand::Redo)
     }
 
     pub fn layout(&self) -> &Layout {

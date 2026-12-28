@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{Point, track_centre};
 use crate::interaction::Handle;
 use crate::interaction::request::{End, TrainHandle, end_of, put_at};
-use crate::interaction::world::World;
+use crate::interaction::world::ClientWorld;
 use crate::layout::Layout;
 use crate::primitives::{BlockDirection, BlockID, Facing, TrainID};
 
@@ -29,7 +29,7 @@ pub struct Stands {
 /// where they are known.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct Link {
+pub struct CarryLink {
     pub train: TrainID,
     pub from: Point,
     pub out: Option<Point>,
@@ -43,7 +43,7 @@ pub struct Link {
 /// vector: from the train toward its sensor.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Heading {
-    pub(super) at: Vec2,
+    pub(super) position: Vec2,
     pub(super) way: Vec2,
 }
 
@@ -62,7 +62,7 @@ fn block_end(layout: &Layout, block: BlockID, end: End) -> Option<Heading> {
     let centre = track_centre(last);
     let out = (b - a).dot(centre - track_centre(before)).signum();
     Some(Heading {
-        at: centre,
+        position: centre,
         way: out * (b - a).normalize(),
     })
 }
@@ -84,7 +84,7 @@ fn arrives(layout: &Layout, over: Handle) -> Option<(Vec2, Option<Vec2>)> {
         Handle::Marker(marker) => {
             let (block, end) = end_of(layout, marker)?;
             let heading = block_end(layout, block, end)?;
-            Some((heading.at, Some(heading.way)))
+            Some((heading.position, Some(heading.way)))
         }
         Handle::Block(block) => Some((block_middle(layout, block)?, None)),
         _ => None,
@@ -121,7 +121,7 @@ fn stands_in(layout: &Layout, over: Handle, by: TrainHandle) -> Option<Stands> {
 /// Where a moved train sets out from: the end of its home block it stands
 /// at where its home is moved, and otherwise the marker its sensor passed
 /// last; and the way its front points there.
-pub(super) fn sets_out(world: &World, train: TrainID, by: TrainHandle) -> Option<Heading> {
+pub(super) fn sets_out(world: &ClientWorld, train: TrainID, by: TrainHandle) -> Option<Heading> {
     let layout = world.layout;
     if by == TrainHandle::HomeRing {
         let home = layout.trains.get(&train)?.home?;
@@ -131,7 +131,7 @@ pub(super) fn sets_out(world: &World, train: TrainID, by: TrainHandle) -> Option
         };
         return block_end(layout, home.block, end);
     }
-    let trains = layout.control_view(world.state).trains;
+    let trains = layout.control_view(world.control_state).trains;
     let placed = trains.into_iter().find(|one| one.id == train)?;
     let (passed, sensor) = (Vec2::from(placed.passed?), Vec2::from(placed.sensor?));
     // The sensor is marked past the marker the way the train travels, which
@@ -141,7 +141,7 @@ pub(super) fn sets_out(world: &World, train: TrainID, by: TrainHandle) -> Option
         Facing::Backward => -1.0,
     };
     Some(Heading {
-        at: passed,
+        position: passed,
         way: front * (sensor - passed).normalize(),
     })
 }
@@ -156,9 +156,9 @@ pub(super) fn link_of(
     out: Option<Vec2>,
     over: Option<Handle>,
     pointer: Vec2,
-) -> Link {
+) -> CarryLink {
     let to = over.and_then(|over| arrives(layout, over));
-    Link {
+    CarryLink {
         train,
         from: from.into(),
         out: out.map(Point::from),

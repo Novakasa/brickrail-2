@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, HashSet};
 use brickrail_core::control_view::ControlView;
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::LayoutView;
-use brickrail_core::interaction::actions::Offer;
-use brickrail_core::interaction::world::{History, Refusal};
-use brickrail_core::interaction::{Effect, HandleKind, Shown};
+use brickrail_core::interaction::actions::ActionOffer;
+use brickrail_core::interaction::world::{EditorHistoryStatus, LayoutCommandRefusal};
+use brickrail_core::interaction::{HandleKind, InteractionEffect, InteractionView};
 use brickrail_core::layout::block::BlockData;
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
@@ -62,18 +62,18 @@ fn write_the_declarations() {
     found.visit::<LayoutView>();
     found.visit::<ControlView>();
     found.visit::<LayoutCommand>();
-    found.visit::<Refusal>();
+    found.visit::<LayoutCommandRefusal>();
     found.visit::<BlockData>();
     found.visit::<MarkerData>();
     found.visit::<TrainData>();
     found.visit::<Destination>();
     found.visit::<Strategy>();
     // What the interaction takes and gives.
-    found.visit::<brickrail_core::interaction::Input>();
-    found.visit::<Effect>();
-    found.visit::<History>();
-    found.visit::<Offer>();
-    found.visit::<Shown>();
+    found.visit::<brickrail_core::interaction::InteractionInput>();
+    found.visit::<InteractionEffect>();
+    found.visit::<EditorHistoryStatus>();
+    found.visit::<ActionOffer>();
+    found.visit::<InteractionView>();
     found.visit::<HandleKind>();
 
     let mut text = String::from("// Derived from the core by `npm run types`. Not to be edited.\n");

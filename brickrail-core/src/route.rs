@@ -23,7 +23,7 @@ pub struct RouteLeg {
     /// The starting block as traversed in this leg.
     pub start_block: RouteLegBlock,
     /// The tracks between the start and target blocks.
-    pub travel: Vec<DirectedTrackID>,
+    pub travel_tracks: Vec<DirectedTrackID>,
     /// The target block as traversed in this leg.
     pub target_block: RouteLegBlock,
     /// All markers along the sensor trajectory, in travel order.
@@ -31,7 +31,7 @@ pub struct RouteLeg {
     /// Travel cost, the planner's stand-in for how long the leg takes to
     /// drive: the number of logical tracks on the sensor trajectory, or
     /// [`REVERSAL_TRAVEL_COST`] for a reversal leg.
-    pub cost: u32,
+    pub travel_cost: u32,
 }
 
 /// A block's participation in a route leg.
@@ -109,7 +109,7 @@ impl RouteLeg {
 
     /// Whether this leg is a reversal inside a block.
     pub fn is_reversal(&self) -> bool {
-        self.start_block.block_id == self.target_block.block_id && self.travel.is_empty()
+        self.start_block.block_id == self.target_block.block_id && self.travel_tracks.is_empty()
     }
 
     /// The leg's tracks in travel order: its start block section, its travel
@@ -122,7 +122,7 @@ impl RouteLeg {
         self.start_block
             .section
             .iter()
-            .chain(&self.travel)
+            .chain(&self.travel_tracks)
             .chain(&self.target_block.section)
             .copied()
             .collect()
@@ -134,7 +134,7 @@ impl RouteLeg {
         self.start_block
             .section
             .iter()
-            .chain(&self.travel)
+            .chain(&self.travel_tracks)
             .chain(&self.target_block.section)
             .map(|d| d.track)
             .collect()
@@ -215,7 +215,7 @@ impl RouteLeg {
                 facing: start.facing,
                 section: start_section,
             },
-            travel,
+            travel_tracks: travel,
             target_block: RouteLegBlock {
                 block_id: target.block,
                 direction: target.direction,
@@ -223,7 +223,7 @@ impl RouteLeg {
                 section: target_section,
             },
             markers,
-            cost: if is_reversal {
+            travel_cost: if is_reversal {
                 REVERSAL_TRAVEL_COST
             } else {
                 sensor_trajectory.len() as u32

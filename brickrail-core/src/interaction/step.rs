@@ -13,7 +13,7 @@ use crate::simulation::ControlCommand;
 /// What the host's layout store is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Store {
+pub enum LayoutStoreRequest {
     Save,
     Revert,
 }
@@ -22,56 +22,56 @@ pub enum Store {
 /// itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Effect {
+pub enum InteractionEffect {
     /// Send a layout command. Once it is applied the UI hands back what it
-    /// created together with `then`, if there is one.
-    Layout {
+    /// created together with `select_after`, if there is one.
+    SendLayoutCommand {
         command: LayoutCommand,
-        then: Option<Then>,
+        select_after: Option<SelectionAfterCommand>,
     },
-    Control(ControlCommand),
+    SendControlCommand(ControlCommand),
     /// Record that a train stands in a block, in edit mode.
-    Relocate {
+    RelocateTrain {
         train: TrainID,
         block: LogicalBlockID,
     },
     /// Begin control mode, or end it.
-    Mode {
+    SetControlMode {
         control: bool,
     },
-    Store(Store),
+    AskLayoutStore(LayoutStoreRequest),
 }
 
 /// What is selected once a layout command is applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Then {
+pub enum SelectionAfterCommand {
     Select(Selection),
     /// The first subject of a kind the command created.
-    Created(SubjectKind),
+    FirstCreatedOfKind(SubjectKind),
     /// What was moved, where it now is: the one block if a whole block was
     /// moved, and the tracks otherwise.
-    Moved {
+    MovedTracks {
         whole: bool,
     },
 }
 
-impl Then {
-    pub fn selection(&self, created: &[Subject]) -> Option<Selection> {
+impl SelectionAfterCommand {
+    pub fn resolve_selection(&self, created_subjects: &[Subject]) -> Option<Selection> {
         match self {
-            Then::Select(selection) => Some(selection.clone()),
-            Then::Created(kind) => created
+            SelectionAfterCommand::Select(selection) => Some(selection.clone()),
+            SelectionAfterCommand::FirstCreatedOfKind(kind) => created_subjects
                 .iter()
                 .find(|subject| subject.kind() == *kind)
                 .map(|&subject| Selection::Subject(subject)),
-            Then::Moved { whole } => {
-                let mut blocks = created
+            SelectionAfterCommand::MovedTracks { whole } => {
+                let mut blocks = created_subjects
                     .iter()
                     .filter(|subject| subject.kind() == SubjectKind::Block);
                 if let (true, Some(&block), None) = (*whole, blocks.next(), blocks.next()) {
                     return Some(Selection::Subject(block));
                 }
-                let tracks = created.iter().filter_map(|subject| match subject {
+                let tracks = created_subjects.iter().filter_map(|subject| match subject {
                     Subject::Track(track) => Some(*track),
                     _ => None,
                 });
@@ -83,21 +83,29 @@ impl Then {
 
 /// What an action gives, or an answer to a request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Step {
-    Do(Effect),
+pub enum InteractionStep {
+    Do(InteractionEffect),
     Select(Option<Selection>),
     Ask(Request),
 }
 
-impl Step {
-    pub(crate) fn command(command: LayoutCommand, then: Option<Then>) -> Step {
-        Step::Do(Effect::Layout { command, then })
+impl InteractionStep {
+    pub(crate) fn command(
+        command: LayoutCommand,
+        select_after: Option<SelectionAfterCommand>,
+    ) -> InteractionStep {
+        InteractionStep::Do(InteractionEffect::SendLayoutCommand {
+            command,
+            select_after,
+        })
     }
 
     /// The layout command it sends, if it sends one.
     pub fn layout_command(&self) -> Option<&LayoutCommand> {
         match self {
-            Step::Do(Effect::Layout { command, .. }) => Some(command),
+            InteractionStep::Do(InteractionEffect::SendLayoutCommand { command, .. }) => {
+                Some(command)
+            }
             _ => None,
         }
     }

@@ -17,7 +17,7 @@ fn straight_line_leg_has_three_markers_with_real_distances() {
     let f = straight_two_blocks();
     let graph = LegGraph::build(&f.layout);
 
-    let from_a = graph.outgoing(aligned_forward(f.a));
+    let from_a = graph.legs_from(aligned_forward(f.a));
     let traversals: Vec<_> = from_a
         .iter()
         .map(|&i| graph.leg(i))
@@ -28,7 +28,7 @@ fn straight_line_leg_has_three_markers_with_real_distances() {
 
     assert_eq!(leg.target_logical_block_id(), aligned_forward(f.b));
     assert_eq!(
-        leg.travel,
+        leg.travel_tracks,
         (3..=6)
             .map(|x| toward(ew(x, 0), Cardinal::E))
             .collect::<Vec<_>>()
@@ -37,7 +37,7 @@ fn straight_line_leg_has_three_markers_with_real_distances() {
     assert_eq!(tracks, vec![ew(2, 0), ew(7, 0), ew(9, 0)]);
     let positions: Vec<f32> = leg.markers.iter().map(|m| m.position).collect();
     assert_eq!(positions, vec![0.0, 5.0, 7.0]);
-    assert_eq!(leg.cost, 8);
+    assert_eq!(leg.travel_cost, 8);
     assert_eq!(leg.footprint().len(), 10);
 }
 
@@ -58,7 +58,7 @@ fn passthrough_speed_is_baked_into_marker_speeds() {
         .passthrough_speed = Some(TrainSpeed::Slow);
     let graph = LegGraph::build(&f.layout);
     let leg = graph
-        .outgoing(aligned_forward(f.a))
+        .legs_from(aligned_forward(f.a))
         .iter()
         .map(|&i| graph.leg(i))
         .find(|leg| !leg.is_reversal())
@@ -74,10 +74,10 @@ fn passthrough_speed_is_baked_into_marker_speeds() {
 fn every_logical_block_has_exactly_one_reversal_leg() {
     let f = straight_two_blocks();
     let graph = LegGraph::build(&f.layout);
-    assert_eq!(graph.nodes().count(), 8);
-    for node in graph.nodes() {
+    assert_eq!(graph.logical_blocks().count(), 8);
+    for node in graph.logical_blocks() {
         let reversals: Vec<_> = graph
-            .outgoing(node)
+            .legs_from(node)
             .iter()
             .map(|&i| graph.leg(i))
             .filter(|leg| leg.is_reversal())
@@ -109,7 +109,7 @@ fn straight_line_has_four_traversals_and_eight_reversals() {
     // b's first track.
     let backward = logical(f.a, BlockDirection::Aligned, Facing::Backward);
     let leg = graph
-        .outgoing(backward)
+        .legs_from(backward)
         .iter()
         .map(|&i| graph.leg(i))
         .find(|leg| !leg.is_reversal())
@@ -129,14 +129,14 @@ fn oval_legs_form_a_cycle_and_distances_follow_it() {
     let top = against_forward(f.top);
 
     let to_top: Vec<_> = graph
-        .outgoing(bottom)
+        .legs_from(bottom)
         .iter()
         .map(|&i| graph.leg(i))
         .filter(|leg| leg.target_logical_block_id() == top)
         .collect();
     assert_eq!(to_top.len(), 1);
     let back: Vec<_> = graph
-        .outgoing(top)
+        .legs_from(top)
         .iter()
         .map(|&i| graph.leg(i))
         .filter(|leg| leg.target_logical_block_id() == bottom)
@@ -145,7 +145,7 @@ fn oval_legs_form_a_cycle_and_distances_follow_it() {
 
     let distances = graph.distances_to(|b| b == top);
     assert_eq!(distances[&top], 0);
-    assert_eq!(distances[&bottom], to_top[0].cost);
+    assert_eq!(distances[&bottom], to_top[0].travel_cost);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn siding_gives_two_parallel_legs_from_the_top_block() {
     let graph = LegGraph::build(&f.layout);
     let top = against_forward(f.top);
     let mut targets: Vec<BlockID> = graph
-        .outgoing(top)
+        .legs_from(top)
         .iter()
         .map(|&i| graph.leg(i))
         .filter(|leg| !leg.is_reversal())
@@ -168,7 +168,7 @@ fn siding_gives_two_parallel_legs_from_the_top_block() {
     // Both routes rejoin: each parallel block has a leg back to the top.
     for block in [f.bottom, f.siding] {
         let back = graph
-            .outgoing(aligned_forward(block))
+            .legs_from(aligned_forward(block))
             .iter()
             .map(|&i| graph.leg(i))
             .filter(|leg| leg.target_logical_block_id() == top)
