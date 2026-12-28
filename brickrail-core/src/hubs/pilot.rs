@@ -58,7 +58,7 @@ impl Default for PilotSpeeds {
 }
 
 impl PilotSpeeds {
-    pub fn of(&self, speed: TrainSpeed) -> u8 {
+    pub fn duty_of(&self, speed: TrainSpeed) -> u8 {
         match speed {
             TrainSpeed::Slow => self.slow,
             TrainSpeed::Cruise => self.cruise,
@@ -93,7 +93,7 @@ impl Default for MarkerRecognition {
 impl MarkerRecognition {
     /// Adds a colour with the hue assumed for it. A colour that hue cannot
     /// tell, such as white, is left out.
-    pub fn with(mut self, color: MarkerColor) -> MarkerRecognition {
+    pub fn with_color(mut self, color: MarkerColor) -> MarkerRecognition {
         if let Some(hue) = assumed_hue(color) {
             self.colors.retain(|(known, _)| *known != color);
             self.colors.push((color, hue));
@@ -146,7 +146,7 @@ pub struct PilotConfig {
 }
 
 impl PilotConfig {
-    pub fn with(mut self, port: Port, device: PilotDevice) -> PilotConfig {
+    pub fn with_device(mut self, port: Port, device: PilotDevice) -> PilotConfig {
         self.ports[port.index()] = Some(device);
         self
     }
@@ -213,8 +213,8 @@ pub enum PilotFault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PilotReport {
     pub epoch: u8,
-    pub accepted: u16,
-    pub markers: u16,
+    pub accepted_legs: u16,
+    pub passed_markers: u16,
     pub fault: Option<PilotFault>,
 }
 
@@ -225,8 +225,8 @@ impl PilotReport {
         };
         Some(PilotReport {
             epoch,
-            accepted: u16::from_le_bytes([a0, a1]),
-            markers: u16::from_le_bytes([m0, m1]),
+            accepted_legs: u16::from_le_bytes([a0, a1]),
+            passed_markers: u16::from_le_bytes([m0, m1]),
             fault: match fault {
                 0 => None,
                 1 => Some(PilotFault::UnexpectedMarker),
@@ -241,11 +241,11 @@ impl PilotReport {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PilotProgress {
     /// How many more markers the train has passed.
-    pub hits: u16,
+    pub marker_hits: u16,
     /// The fault, when the hub has just raised it.
     pub fault: Option<PilotFault>,
     /// The hub's program began again and has lost its legs.
-    pub lost: bool,
+    pub legs_lost: bool,
 }
 
 /// The host's half of the pilot hub protocol for one train: the epoch, the
@@ -256,11 +256,11 @@ pub struct LegWindow {
     epoch: u8,
     /// The legs the hub has reported as accepted in this epoch, which is
     /// also the sequence number of the window's first leg.
-    accepted: u16,
-    markers: u16,
-    legs: VecDeque<Vec<u8>>,
+    accepted_legs: u16,
+    passed_markers: u16,
+    unaccepted_legs: VecDeque<Vec<u8>>,
     fault: Option<PilotFault>,
-    lost: bool,
+    legs_lost: bool,
 }
 
 impl LegWindow {
@@ -270,14 +270,14 @@ impl LegWindow {
 
     /// Adds a committed leg. A leg is sent once: after the hub lost its
     /// legs, nothing is added until the next epoch.
-    pub fn push(&mut self, leg: &DriverLeg) {
-        if !self.lost {
-            self.legs.push_back(encode_leg(leg));
+    pub fn push_leg(&mut self, leg: &DriverLeg) {
+        if !self.legs_lost {
+            self.unaccepted_legs.push_back(encode_leg(leg));
         }
     }
 
     /// Stops the train: a new epoch, with no legs.
-    pub fn stop(&mut self) {
+    pub fn begin_new_epoch(&mut self) {
         *self = LegWindow {
             epoch: self.epoch.wrapping_add(1),
             ..LegWindow::default()
@@ -289,8 +289,8 @@ impl LegWindow {
     }
 
     /// The legs not yet reported as accepted.
-    pub fn waiting(&self) -> usize {
-        self.legs.len()
+    pub fn unaccepted_leg_count(&self) -> usize {
+        self.unaccepted_legs.len()
     }
 
     pub fn fault(&self) -> Option<PilotFault> {
@@ -299,11 +299,11 @@ impl LegWindow {
 
     /// The desired state: the epoch and as many of the window's legs as one
     /// write holds, the earliest first.
-    pub fn desired(&self) -> Vec<u8> {
+    pub fn desired_state(&self) -> Vec<u8> {
         let mut bytes = vec![self.epoch];
-        bytes.extend_from_slice(&self.accepted.to_le_bytes());
+        bytes.extend_from_slice(&self.accepted_legs.to_le_bytes());
         bytes.push(0);
-        for leg in &self.legs {
+        for leg in &self.unaccepted_legs {
             if bytes.len() + leg.len() > DESIRED_SIZE - 1 || bytes[3] == u8::MAX {
                 break;
             }
@@ -315,27 +315,27 @@ impl LegWindow {
 
     /// Takes the hub's report and returns what is new in it. A report of
     /// another epoch shows nothing.
-    pub fn report(&mut self, bytes: &[u8]) -> PilotProgress {
+    pub fn take_report(&mut self, bytes: &[u8]) -> PilotProgress {
         let mut progress = PilotProgress::default();
         let Some(report) = PilotReport::decode(bytes) else {
             return progress;
         };
-        if report.epoch != self.epoch || self.lost {
+        if report.epoch != self.epoch || self.legs_lost {
             return progress;
         }
-        let accepted = report.accepted.wrapping_sub(self.accepted);
-        let hits = report.markers.wrapping_sub(self.markers);
-        if accepted as usize > self.legs.len() || hits > u16::MAX / 2 {
+        let newly_accepted = report.accepted_legs.wrapping_sub(self.accepted_legs);
+        let marker_hits = report.passed_markers.wrapping_sub(self.passed_markers);
+        if newly_accepted as usize > self.unaccepted_legs.len() || marker_hits > u16::MAX / 2 {
             // The counts fell back: the program began again.
-            self.lost = true;
-            self.legs.clear();
-            progress.lost = true;
+            self.legs_lost = true;
+            self.unaccepted_legs.clear();
+            progress.legs_lost = true;
             return progress;
         }
-        self.legs.drain(..accepted as usize);
-        self.accepted = report.accepted;
-        self.markers = report.markers;
-        progress.hits = hits;
+        self.unaccepted_legs.drain(..newly_accepted as usize);
+        self.accepted_legs = report.accepted_legs;
+        self.passed_markers = report.passed_markers;
+        progress.marker_hits = marker_hits;
         if report.fault != self.fault {
             self.fault = report.fault;
             progress.fault = report.fault;
@@ -386,7 +386,7 @@ mod tests {
     fn at_epoch(epoch: u8) -> LegWindow {
         let mut window = LegWindow::new();
         for _ in 0..epoch {
-            window.stop();
+            window.begin_new_epoch();
         }
         window
     }
@@ -394,9 +394,9 @@ mod tests {
     #[test]
     fn the_desired_state_is_the_golden_one() {
         let mut window = at_epoch(3);
-        window.push(&forward());
-        window.push(&backward());
-        assert_eq!(window.desired(), GOLDEN_DESIRED);
+        window.push_leg(&forward());
+        window.push_leg(&backward());
+        assert_eq!(window.desired_state(), GOLDEN_DESIRED);
     }
 
     #[test]
@@ -405,8 +405,8 @@ mod tests {
             PilotReport::decode(&GOLDEN_REPORT),
             Some(PilotReport {
                 epoch: 3,
-                accepted: 1,
-                markers: 2,
+                accepted_legs: 1,
+                passed_markers: 2,
                 fault: Some(PilotFault::UnexpectedMarker),
             })
         );
@@ -416,51 +416,55 @@ mod tests {
     #[test]
     fn accepted_legs_leave_the_window_and_markers_count_as_hits() {
         let mut window = at_epoch(3);
-        window.push(&forward());
-        window.push(&backward());
-        let progress = window.report(&GOLDEN_REPORT);
+        window.push_leg(&forward());
+        window.push_leg(&backward());
+        let progress = window.take_report(&GOLDEN_REPORT);
         assert_eq!(
             progress,
             PilotProgress {
-                hits: 2,
+                marker_hits: 2,
                 fault: Some(PilotFault::UnexpectedMarker),
-                lost: false,
+                legs_lost: false,
             }
         );
-        assert_eq!(window.desired(), [3, 1, 0, 1, 0x82, 0x04, 0x24]);
+        assert_eq!(window.desired_state(), [3, 1, 0, 1, 0x82, 0x04, 0x24]);
         // The same report again shows nothing new.
-        assert_eq!(window.report(&GOLDEN_REPORT), PilotProgress::default());
+        assert_eq!(window.take_report(&GOLDEN_REPORT), PilotProgress::default());
     }
 
     #[test]
     fn a_report_of_another_epoch_shows_nothing() {
         let mut window = at_epoch(4);
-        window.push(&forward());
-        assert_eq!(window.report(&GOLDEN_REPORT), PilotProgress::default());
-        assert_eq!(window.waiting(), 1);
+        window.push_leg(&forward());
+        assert_eq!(window.take_report(&GOLDEN_REPORT), PilotProgress::default());
+        assert_eq!(window.unaccepted_leg_count(), 1);
     }
 
     #[test]
     fn counts_that_fall_back_mean_the_legs_are_lost() {
         let mut window = at_epoch(3);
-        window.push(&forward());
-        window.report(&GOLDEN_REPORT);
-        let progress = window.report(&[3, 0, 0, 0, 0, 0]);
-        assert!(progress.lost);
-        window.push(&forward());
-        assert_eq!(window.waiting(), 0, "legs are never sent a second time");
-        window.stop();
-        window.push(&forward());
-        assert_eq!(window.desired()[..4], [4, 0, 0, 1]);
+        window.push_leg(&forward());
+        window.take_report(&GOLDEN_REPORT);
+        let progress = window.take_report(&[3, 0, 0, 0, 0, 0]);
+        assert!(progress.legs_lost);
+        window.push_leg(&forward());
+        assert_eq!(
+            window.unaccepted_leg_count(),
+            0,
+            "legs are never sent a second time"
+        );
+        window.begin_new_epoch();
+        window.push_leg(&forward());
+        assert_eq!(window.desired_state()[..4], [4, 0, 0, 1]);
     }
 
     #[test]
     fn a_window_too_long_for_one_write_sends_its_earliest_legs() {
         let mut window = LegWindow::new();
         for _ in 0..100 {
-            window.push(&forward());
+            window.push_leg(&forward());
         }
-        let desired = window.desired();
+        let desired = window.desired_state();
         assert!(desired.len() < DESIRED_SIZE);
         assert_eq!(desired[3], 36, "four bytes a leg after four of header");
     }
@@ -470,16 +474,16 @@ mod tests {
         let config = PilotConfig {
             capture: true,
             recognition: MarkerRecognition::default()
-                .with(MarkerColor::Red)
-                .with(MarkerColor::White)
-                .with(MarkerColor::Blue),
+                .with_color(MarkerColor::Red)
+                .with_color(MarkerColor::White)
+                .with_color(MarkerColor::Blue),
             ..PilotConfig::default()
         }
-        .with(
+        .with_device(
             Port::new(0).unwrap(),
             PilotDevice::TrainMotor { inverted: true },
         )
-        .with(Port::new(1).unwrap(), PilotDevice::Sensor);
+        .with_device(Port::new(1).unwrap(), PilotDevice::Sensor);
         let mut expected = vec![0u8; 24];
         expected[..8].copy_from_slice(&[1, 1, 0, 0, 3, 0, 0, 0]);
         expected.extend_from_slice(&[40, 70, 100, 40, 90, 1]);

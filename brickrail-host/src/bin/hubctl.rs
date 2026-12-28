@@ -9,7 +9,7 @@ use brickrail_core::hubs::pilot::{
 };
 use brickrail_core::hubs::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
 use brickrail_core::hubs::puppet::{
-    Port, PortDesired, PulseState, PuppetConfig, PuppetDesired, PuppetDevice,
+    Port, PortDesiredState, PulseState, PuppetConfig, PuppetDesiredState, PuppetDevice,
 };
 use brickrail_core::hubs::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
@@ -149,7 +149,7 @@ async fn main() -> Result<(), Failure> {
         Command::Connect { hub, download } => {
             let bench = PuppetBench {
                 config: PuppetConfig::default(),
-                desired: PuppetDesired::default(),
+                desired: PuppetDesiredState::default(),
             };
             keep(hub, download, bench, false, None).await
         }
@@ -165,7 +165,7 @@ async fn main() -> Result<(), Failure> {
             let config = puppet_config(&trains, &pulses, &inverted, acceleration, deceleration)?;
             let bench = PuppetBench {
                 config,
-                desired: PuppetDesired::default(),
+                desired: PuppetDesiredState::default(),
             };
             keep(hub, download, bench, true, None).await
         }
@@ -196,7 +196,7 @@ async fn main() -> Result<(), Failure> {
                 if pilot::assumed_hue(color).is_none() {
                     return Err(format!("{name} cannot be told by its hue").into());
                 }
-                recognition = recognition.with(color);
+                recognition = recognition.with_color(color);
             }
             let mut config = PilotConfig {
                 speeds: PilotSpeeds {
@@ -211,12 +211,12 @@ async fn main() -> Result<(), Failure> {
                 ..PilotConfig::default()
             };
             if let Some(sensor) = sensor {
-                config = config.with(port(&sensor)?, pilot::PilotDevice::Sensor);
+                config = config.with_device(port(&sensor)?, pilot::PilotDevice::Sensor);
             }
             for motor in &motors {
                 let port = port(motor)?;
                 let inverted = inverted.contains(&port);
-                config = config.with(port, pilot::PilotDevice::TrainMotor { inverted });
+                config = config.with_device(port, pilot::PilotDevice::TrainMotor { inverted });
             }
             let captured = capture.map(std::fs::File::create).transpose()?;
             let bench = PilotBench {
@@ -230,7 +230,7 @@ async fn main() -> Result<(), Failure> {
 }
 
 async fn scan(seconds: f32) -> Result<(), Failure> {
-    let names = ble::scan(Duration::from_secs_f32(seconds)).await?;
+    let names = ble::scan_for_hub_names(Duration::from_secs_f32(seconds)).await?;
     if names.is_empty() {
         println!("no Pybricks hub advertises");
     }
@@ -243,7 +243,7 @@ async fn scan(seconds: f32) -> Result<(), Failure> {
 async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
     let (transport, mut events) = BleTransport::start().await?;
     println!("looking for {hub} (ctrl-c gives up)");
-    transport.request(TransportRequest::Find { hub: hub.clone() });
+    transport.send_request(TransportRequest::Find { hub: hub.clone() });
 
     let mut listen_until = None;
     loop {
@@ -261,7 +261,7 @@ async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
         match event {
             TransportEvent::Found { hub } => {
                 println!("found, connecting");
-                transport.request(TransportRequest::Connect { hub });
+                transport.send_request(TransportRequest::Connect { hub });
             }
             TransportEvent::Connected { info, .. } => {
                 println!("firmware  {}", String::from_utf8_lossy(&info.firmware));
@@ -322,8 +322,8 @@ async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
         }
     }
 
-    transport.request(TransportRequest::StopFinding { hub: hub.clone() });
-    transport.request(TransportRequest::Disconnect { hub });
+    transport.send_request(TransportRequest::StopFinding { hub: hub.clone() });
+    transport.send_request(TransportRequest::Disconnect { hub });
     // The radio lets go before the process ends, or the next connect fails.
     let released = async {
         while let Some(event) = events.recv().await {
@@ -370,7 +370,7 @@ fn puppet_config(
             acceleration,
             deceleration,
         };
-        config = config.with(port, device);
+        config = config.with_device(port, device);
     }
     for pulse in pulses {
         let mut fields = pulse.split(':');
@@ -382,7 +382,7 @@ fn puppet_config(
             length: Duration::from_millis(length),
             strength,
         };
-        config = config.with(port, device);
+        config = config.with_device(port, device);
     }
     Ok(config)
 }
@@ -401,7 +401,7 @@ trait Bench {
 
 struct PuppetBench {
     config: PuppetConfig,
-    desired: PuppetDesired,
+    desired: PuppetDesiredState,
 }
 
 impl Bench for PuppetBench {
@@ -423,8 +423,8 @@ impl Bench for PuppetBench {
             [] => {}
             ["stop"] => {
                 for slot in &mut self.desired.ports {
-                    if matches!(slot, PortDesired::Speed(_)) {
-                        *slot = PortDesired::Nothing;
+                    if matches!(slot, PortDesiredState::Speed(_)) {
+                        *slot = PortDesiredState::Nothing;
                     }
                 }
             }
@@ -432,13 +432,13 @@ impl Bench for PuppetBench {
                 let port = port(letter)?;
                 let wanted = match (self.config.ports[port.index()], value) {
                     (Some(PuppetDevice::TrainMotor { .. }), duty) => {
-                        PortDesired::Speed(duty.parse()?)
+                        PortDesiredState::Speed(duty.parse()?)
                     }
                     (Some(PuppetDevice::PulseMotor { .. }), "a" | "A") => {
-                        PortDesired::Pulse(PulseState::A)
+                        PortDesiredState::Pulse(PulseState::A)
                     }
                     (Some(PuppetDevice::PulseMotor { .. }), "b" | "B") => {
-                        PortDesired::Pulse(PulseState::B)
+                        PortDesiredState::Pulse(PulseState::B)
                     }
                     (Some(PuppetDevice::PulseMotor { .. }), _) => {
                         return Err("a pulse motor takes a or b".into());
@@ -447,7 +447,7 @@ impl Bench for PuppetBench {
                         return Err(format!("nothing is configured on {}", port.letter()).into());
                     }
                 };
-                self.desired = self.desired.with(port, wanted);
+                self.desired = self.desired.with_port(port, wanted);
             }
             _ => {
                 return Err("type a port and a value, such as `A 50` or `C a`, or `stop`".into());
@@ -473,7 +473,7 @@ impl Bench for PilotBench {
     }
 
     fn desired(&self) -> Vec<u8> {
-        self.window.desired()
+        self.window.desired_state()
     }
 
     fn typed(&mut self, line: &str) -> Result<(), Failure> {
@@ -481,7 +481,7 @@ impl Bench for PilotBench {
         match words[..] {
             [] => {}
             ["stop"] => {
-                self.window.stop();
+                self.window.begin_new_epoch();
                 self.markers = 0;
                 println!("epoch {}", self.window.epoch());
             }
@@ -506,7 +506,7 @@ impl Bench for PilotBench {
                 if leg.markers.len() > MAX_MARKERS {
                     return Err(format!("a leg holds {MAX_MARKERS} markers at most").into());
                 }
-                self.window.push(&leg);
+                self.window.push_leg(&leg);
             }
             _ => return Err(LEG_HELP.into()),
         }
@@ -514,19 +514,22 @@ impl Bench for PilotBench {
     }
 
     fn report(&mut self, report: &[u8]) {
-        let waiting = self.window.waiting();
-        let progress = self.window.report(report);
-        if self.window.waiting() < waiting {
-            println!("          leg accepted, {} waiting", self.window.waiting());
+        let waiting = self.window.unaccepted_leg_count();
+        let progress = self.window.take_report(report);
+        if self.window.unaccepted_leg_count() < waiting {
+            println!(
+                "          leg accepted, {} waiting",
+                self.window.unaccepted_leg_count()
+            );
         }
-        for _ in 0..progress.hits {
+        for _ in 0..progress.marker_hits {
             self.markers += 1;
             println!("          marker {} passed", self.markers);
         }
         if let Some(fault) = progress.fault {
             println!("          fault: {fault:?}; `stop` clears it");
         }
-        if progress.lost {
+        if progress.legs_lost {
             println!("          the program began again and lost its legs; `stop` begins anew");
         }
     }

@@ -413,7 +413,7 @@ impl HubLink {
 
     fn begin_download(&mut self, outputs: &mut Vec<HubsOutput>) {
         let capabilities = self.connection.capabilities.expect("connected");
-        match pybricks::download(self.program.blob, &capabilities) {
+        match pybricks::download_writes(self.program.blob, &capabilities) {
             Ok(chunks) => {
                 self.phase = LinkPhase::Downloading {
                     chunks,

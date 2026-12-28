@@ -70,7 +70,7 @@ pub struct PuppetConfig {
 }
 
 impl PuppetConfig {
-    pub fn with(mut self, port: Port, device: PuppetDevice) -> PuppetConfig {
+    pub fn with_device(mut self, port: Port, device: PuppetDevice) -> PuppetConfig {
         self.ports[port.index()] = Some(device);
         self
     }
@@ -119,7 +119,7 @@ pub enum PulseState {
 
 /// What a puppet hub is to do on one port.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PortDesired {
+pub enum PortDesiredState {
     /// A train motor that stands, or a pulse motor nobody has asked a state
     /// of, which the hub leaves alone.
     #[default]
@@ -132,12 +132,12 @@ pub enum PortDesired {
 
 /// A puppet hub's desired state: the state of everything on the hub.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PuppetDesired {
-    pub ports: [PortDesired; PORTS],
+pub struct PuppetDesiredState {
+    pub ports: [PortDesiredState; PORTS],
 }
 
-impl PuppetDesired {
-    pub fn with(mut self, port: Port, desired: PortDesired) -> PuppetDesired {
+impl PuppetDesiredState {
+    pub fn with_port(mut self, port: Port, desired: PortDesiredState) -> PuppetDesiredState {
         self.ports[port.index()] = desired;
         self
     }
@@ -146,10 +146,10 @@ impl PuppetDesired {
         self.ports
             .iter()
             .map(|desired| match *desired {
-                PortDesired::Nothing => 0,
-                PortDesired::Speed(duty) => duty.clamp(-100, 100) as u8,
-                PortDesired::Pulse(PulseState::A) => 1,
-                PortDesired::Pulse(PulseState::B) => 2,
+                PortDesiredState::Nothing => 0,
+                PortDesiredState::Speed(duty) => duty.clamp(-100, 100) as u8,
+                PortDesiredState::Pulse(PulseState::A) => 1,
+                PortDesiredState::Pulse(PulseState::B) => 2,
             })
             .collect()
     }
@@ -174,7 +174,7 @@ mod tests {
         let b = Port::from_letter('B').unwrap();
         let d = Port::from_letter('D').unwrap();
         let config = PuppetConfig::default()
-            .with(
+            .with_device(
                 b,
                 PuppetDevice::TrainMotor {
                     inverted: true,
@@ -182,7 +182,7 @@ mod tests {
                     deceleration: 90,
                 },
             )
-            .with(
+            .with_device(
                 d,
                 PuppetDevice::PulseMotor {
                     inverted: false,
@@ -204,19 +204,19 @@ mod tests {
             length: Duration::from_secs(10),
             strength: 250,
         };
-        let config = PuppetConfig::default().with(Port::new(0).unwrap(), device);
+        let config = PuppetConfig::default().with_device(Port::new(0).unwrap(), device);
         assert_eq!(config.encode()[..4], [2, 0, 255, 100]);
     }
 
     #[test]
     fn a_desired_state_encodes_a_byte_a_port() {
         let port = |i| Port::new(i).unwrap();
-        let desired = PuppetDesired::default()
-            .with(port(0), PortDesired::Speed(40))
-            .with(port(1), PortDesired::Speed(-40))
-            .with(port(2), PortDesired::Pulse(PulseState::A))
-            .with(port(3), PortDesired::Pulse(PulseState::B))
-            .with(port(4), PortDesired::Speed(-128));
+        let desired = PuppetDesiredState::default()
+            .with_port(port(0), PortDesiredState::Speed(40))
+            .with_port(port(1), PortDesiredState::Speed(-40))
+            .with_port(port(2), PortDesiredState::Pulse(PulseState::A))
+            .with_port(port(3), PortDesiredState::Pulse(PulseState::B))
+            .with_port(port(4), PortDesiredState::Speed(-128));
         assert_eq!(desired.encode(), [40, 216, 1, 2, 156, 0]);
     }
 }

@@ -62,7 +62,7 @@ impl HubsHost {
                     if let TransportRequest::Connect { hub } = &request {
                         self.held.insert(hub.clone());
                     }
-                    self.transport.request(request)
+                    self.transport.send_request(request)
                 }
                 HubsOutput::Downloaded { hub } => {
                     if let Err(error) = self.record.insert(&hub) {

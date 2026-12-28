@@ -83,12 +83,12 @@ impl StatusFlags {
     pub const SHUTDOWN: u32 = 1 << 7;
     pub const SHUTDOWN_REQUESTED: u32 = 1 << 8;
 
-    pub fn has(self, flag: u32) -> bool {
+    pub fn has_flag(self, flag: u32) -> bool {
         self.0 & flag != 0
     }
 
     pub fn program_running(self) -> bool {
-        self.has(Self::USER_PROGRAM_RUNNING)
+        self.has_flag(Self::USER_PROGRAM_RUNNING)
     }
 }
 
@@ -105,18 +105,18 @@ pub enum PybricksEvent {
     Other { kind: u8 },
 }
 
-/// A notification that is no event: empty, or shorter than its kind
-/// requires.
+/// Bytes from a hub that are not what they should be: a notification that is
+/// no event, capabilities that are too short, or a version that is no version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MalformedEvent;
+pub struct MalformedPybricksData;
 
 impl PybricksEvent {
-    pub fn decode(bytes: &[u8]) -> Result<PybricksEvent, MalformedEvent> {
-        let (&kind, body) = bytes.split_first().ok_or(MalformedEvent)?;
+    pub fn decode(bytes: &[u8]) -> Result<PybricksEvent, MalformedPybricksData> {
+        let (&kind, body) = bytes.split_first().ok_or(MalformedPybricksData)?;
         Ok(match kind {
             EVT_STATUS_REPORT => {
                 // Later profiles append the running program's id and slot.
-                let flags = body.first_chunk::<4>().ok_or(MalformedEvent)?;
+                let flags = body.first_chunk::<4>().ok_or(MalformedPybricksData)?;
                 PybricksEvent::Status {
                     flags: StatusFlags(u32::from_le_bytes(*flags)),
                 }
@@ -142,9 +142,9 @@ impl HubCapabilities {
     /// The hub takes programs in the multi-file format of bytecode version 6.
     pub const FLAG_MULTI_MPY_V6: u32 = 1 << 1;
 
-    pub fn decode(bytes: &[u8]) -> Result<HubCapabilities, MalformedEvent> {
+    pub fn decode(bytes: &[u8]) -> Result<HubCapabilities, MalformedPybricksData> {
         // Later profiles append the number of program slots.
-        let bytes = bytes.first_chunk::<10>().ok_or(MalformedEvent)?;
+        let bytes = bytes.first_chunk::<10>().ok_or(MalformedPybricksData)?;
         Ok(HubCapabilities {
             max_write_size: u16::from_le_bytes([bytes[0], bytes[1]]),
             flags: u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]),
@@ -179,20 +179,20 @@ impl ProfileVersion {
     };
 
     /// Decodes a software revision string such as `1.7.0`.
-    pub fn decode(bytes: &[u8]) -> Result<ProfileVersion, MalformedEvent> {
-        let text = core::str::from_utf8(bytes).map_err(|_| MalformedEvent)?;
+    pub fn decode(bytes: &[u8]) -> Result<ProfileVersion, MalformedPybricksData> {
+        let text = core::str::from_utf8(bytes).map_err(|_| MalformedPybricksData)?;
         let mut parts = text
             .trim_end_matches('\0')
             .split('.')
-            .map(|part| part.parse::<u16>().map_err(|_| MalformedEvent));
+            .map(|part| part.parse::<u16>().map_err(|_| MalformedPybricksData));
         let version = ProfileVersion {
-            major: parts.next().ok_or(MalformedEvent)??,
-            minor: parts.next().ok_or(MalformedEvent)??,
-            patch: parts.next().ok_or(MalformedEvent)??,
+            major: parts.next().ok_or(MalformedPybricksData)??,
+            minor: parts.next().ok_or(MalformedPybricksData)??,
+            patch: parts.next().ok_or(MalformedPybricksData)??,
         };
         match parts.next() {
             None => Ok(version),
-            Some(_) => Err(MalformedEvent),
+            Some(_) => Err(MalformedPybricksData),
         }
     }
 
@@ -205,7 +205,10 @@ impl ProfileVersion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DownloadError {
     /// The program has more bytes than the hub takes.
-    TooLarge { size: usize, max: u32 },
+    TooLarge {
+        program_size: usize,
+        max_program_size: u32,
+    },
     /// The hub's writes are too short to carry any of the program.
     WriteTooSmall,
 }
@@ -213,23 +216,26 @@ pub enum DownloadError {
 /// The writes that download `program` to a hub, in order: the program the
 /// hub holds is invalidated, the new one is written piece by piece, and its
 /// size is declared last, so a download cut short leaves no program.
-pub fn download(
+pub fn download_writes(
     program: &[u8],
     capabilities: &HubCapabilities,
 ) -> Result<Vec<Vec<u8>>, DownloadError> {
     if program.len() > capabilities.max_program_size as usize {
         return Err(DownloadError::TooLarge {
-            size: program.len(),
-            max: capabilities.max_program_size,
+            program_size: program.len(),
+            max_program_size: capabilities.max_program_size,
         });
     }
-    let piece = (capabilities.max_write_size as usize).saturating_sub(WRITE_USER_RAM_HEADER);
-    if piece == 0 {
+    let chunk_size = (capabilities.max_write_size as usize).saturating_sub(WRITE_USER_RAM_HEADER);
+    if chunk_size == 0 {
         return Err(DownloadError::WriteTooSmall);
     }
     let mut writes = vec![command::write_user_program_meta(0)];
-    for (i, data) in program.chunks(piece).enumerate() {
-        writes.push(command::write_user_ram((i * piece) as u32, data));
+    for (chunk_index, chunk) in program.chunks(chunk_size).enumerate() {
+        writes.push(command::write_user_ram(
+            (chunk_index * chunk_size) as u32,
+            chunk,
+        ));
     }
     writes.push(command::write_user_program_meta(program.len() as u32));
     Ok(writes)
@@ -274,7 +280,10 @@ mod tests {
         assert_eq!(old.flags, 6900);
         assert_eq!(old.max_program_size, 271);
 
-        assert_eq!(HubCapabilities::decode(&[164, 1, 244]), Err(MalformedEvent));
+        assert_eq!(
+            HubCapabilities::decode(&[164, 1, 244]),
+            Err(MalformedPybricksData)
+        );
     }
 
     #[test]
@@ -312,8 +321,11 @@ mod tests {
             PybricksEvent::decode(&[200]),
             Ok(PybricksEvent::Other { kind: 200 })
         );
-        assert_eq!(PybricksEvent::decode(&[]), Err(MalformedEvent));
-        assert_eq!(PybricksEvent::decode(&[0, 1, 2]), Err(MalformedEvent));
+        assert_eq!(PybricksEvent::decode(&[]), Err(MalformedPybricksData));
+        assert_eq!(
+            PybricksEvent::decode(&[0, 1, 2]),
+            Err(MalformedPybricksData)
+        );
     }
 
     #[test]
@@ -325,17 +337,23 @@ mod tests {
         assert!(!ProfileVersion::decode(b"1.3.0").unwrap().has_app_data());
         assert!(ProfileVersion::decode(b"1.10.0").unwrap() > v);
         assert_eq!(ProfileVersion::decode(b"1.7.0\0"), Ok(v));
-        assert_eq!(ProfileVersion::decode(b"1.7"), Err(MalformedEvent));
-        assert_eq!(ProfileVersion::decode(b"1.7.0.1"), Err(MalformedEvent));
-        assert_eq!(ProfileVersion::decode(b"v1.7.0"), Err(MalformedEvent));
-        assert_eq!(ProfileVersion::decode(&[0xff]), Err(MalformedEvent));
+        assert_eq!(ProfileVersion::decode(b"1.7"), Err(MalformedPybricksData));
+        assert_eq!(
+            ProfileVersion::decode(b"1.7.0.1"),
+            Err(MalformedPybricksData)
+        );
+        assert_eq!(
+            ProfileVersion::decode(b"v1.7.0"),
+            Err(MalformedPybricksData)
+        );
+        assert_eq!(ProfileVersion::decode(&[0xff]), Err(MalformedPybricksData));
     }
 
     #[test]
     fn a_download_invalidates_writes_every_byte_once_and_declares_the_size() {
         let caps = city_hub();
         let program: Vec<u8> = (0..400u32).map(|i| i as u8).collect();
-        let writes = download(&program, &caps).unwrap();
+        let writes = download_writes(&program, &caps).unwrap();
 
         assert_eq!(
             writes.first().unwrap(),
@@ -363,17 +381,20 @@ mod tests {
     fn a_download_is_refused_when_it_cannot_fit() {
         let caps = city_hub();
         assert_eq!(
-            download(&vec![0; 16233], &caps),
+            download_writes(&vec![0; 16233], &caps),
             Err(DownloadError::TooLarge {
-                size: 16233,
-                max: 16232
+                program_size: 16233,
+                max_program_size: 16232,
             })
         );
-        assert!(download(&vec![0; 16232], &caps).is_ok());
+        assert!(download_writes(&vec![0; 16232], &caps).is_ok());
         let tiny = HubCapabilities {
             max_write_size: 5,
             ..caps
         };
-        assert_eq!(download(&[1], &tiny), Err(DownloadError::WriteTooSmall));
+        assert_eq!(
+            download_writes(&[1], &tiny),
+            Err(DownloadError::WriteTooSmall)
+        );
     }
 }

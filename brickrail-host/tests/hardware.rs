@@ -51,13 +51,13 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     let (transport, mut events) = BleTransport::start().await.unwrap();
     let secs = Duration::from_secs;
 
-    transport.request(TransportRequest::Find { hub: hub.clone() });
+    transport.send_request(TransportRequest::Find { hub: hub.clone() });
     expect(&mut events, "Found", secs(20), |e| {
         matches!(e, TransportEvent::Found { .. }).then_some(())
     })
     .await;
 
-    transport.request(TransportRequest::Connect { hub: hub.clone() });
+    transport.send_request(TransportRequest::Connect { hub: hub.clone() });
     let info = expect(&mut events, "Connected", secs(25), |e| match e {
         TransportEvent::Connected { info, .. } => Some(info),
         TransportEvent::Disconnected { .. } => panic!("connecting failed"),
@@ -82,7 +82,7 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     .await;
 
     // Stopping a program is harmless when none runs.
-    transport.request(TransportRequest::Write {
+    transport.send_request(TransportRequest::Write {
         hub: hub.clone(),
         bytes: command::stop_user_program(),
     });
@@ -94,14 +94,14 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     .await;
 
     // The radio takes its time to let go, and says so only when it has.
-    transport.request(TransportRequest::Disconnect { hub: hub.clone() });
+    transport.send_request(TransportRequest::Disconnect { hub: hub.clone() });
     expect(&mut events, "Disconnected", secs(8), |e| {
         matches!(e, TransportEvent::Disconnected { .. }).then_some(())
     })
     .await;
 
     // A write to a hub that is not connected is refused, not lost.
-    transport.request(TransportRequest::Write {
+    transport.send_request(TransportRequest::Write {
         hub: hub.clone(),
         bytes: command::stop_user_program(),
     });
@@ -111,12 +111,12 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     .await;
 
     // With no program running the hub advertises again.
-    transport.request(TransportRequest::Find { hub: hub.clone() });
+    transport.send_request(TransportRequest::Find { hub: hub.clone() });
     expect(&mut events, "Found again", secs(20), |e| {
         matches!(e, TransportEvent::Found { .. }).then_some(())
     })
     .await;
-    transport.request(TransportRequest::StopFinding { hub });
+    transport.send_request(TransportRequest::StopFinding { hub });
 }
 
 /// Runs the host until the hub is in `state`, and returns the states it went
@@ -226,7 +226,7 @@ async fn reported(
 }
 
 fn send(host: &mut HubsHost, hub: &str, window: &LegWindow) {
-    host.set_desired_state(hub, window.desired()).unwrap();
+    host.set_desired_state(hub, window.desired_state()).unwrap();
 }
 
 /// The pilot hub program on a hub, with no motor configured, so nothing can
@@ -254,8 +254,8 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
         report,
         PilotReport {
             epoch: 0,
-            accepted: 0,
-            markers: 0,
+            accepted_legs: 0,
+            passed_markers: 0,
             fault: Some(PilotFault::NoSensor)
         }
     );
@@ -263,12 +263,12 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
     // A new epoch is taken, and no epoch clears a missing sensor. A leg is
     // not accepted while the fault stands.
     let mut window = LegWindow::new();
-    window.stop();
-    window.push(&standing_leg());
+    window.begin_new_epoch();
+    window.push_leg(&standing_leg());
     send(&mut host, &hub, &window);
     let report = reported(&mut host, &hub, "epoch 1", secs(3), |r| r.epoch == 1).await;
     assert_eq!(report.fault, Some(PilotFault::NoSensor));
-    assert_eq!(report.accepted, 0);
+    assert_eq!(report.accepted_legs, 0);
 
     let Ok(sensor) = std::env::var("BRICKRAIL_SENSOR_PORT") else {
         println!("no BRICKRAIL_SENSOR_PORT: the checks that need a sensor are left out");
@@ -285,44 +285,44 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
 
     // The sensor is set up in place: the hub stays ready, and the next
     // epoch clears the fault.
-    let config = PilotConfig::default().with(port, PilotDevice::Sensor);
+    let config = PilotConfig::default().with_device(port, PilotDevice::Sensor);
     host.set_hub(&hub, &PILOT_HUB, config.encode()).unwrap();
     let mut window = LegWindow::new();
-    window.stop();
-    window.stop();
+    window.begin_new_epoch();
+    window.begin_new_epoch();
     send(&mut host, &hub, &window);
     let report = reported(&mut host, &hub, "epoch 2", secs(5), |r| r.epoch == 2).await;
     assert_eq!(report.fault, None, "is a colour sensor on port {sensor}?");
     assert_eq!(host.hubs().hub_state(&hub), Some((Ready, None)));
 
     // A leg with no marker to pass is accepted and done at once.
-    window.push(&standing_leg());
+    window.push_leg(&standing_leg());
     send(&mut host, &hub, &window);
     let report = reported(&mut host, &hub, "a leg accepted", secs(3), |r| {
-        r.accepted == 1
+        r.accepted_legs == 1
     })
     .await;
-    let progress = window.report(host.hubs().latest_report(&hub).unwrap());
-    assert_eq!((progress.hits, progress.fault), (0, None));
-    assert_eq!(window.waiting(), 0);
-    assert_eq!(report.markers, 0);
+    let progress = window.take_report(host.hubs().latest_report(&hub).unwrap());
+    assert_eq!((progress.marker_hits, progress.fault), (0, None));
+    assert_eq!(window.unaccepted_leg_count(), 0);
+    assert_eq!(report.passed_markers, 0);
 
     // Legs written together are accepted in turn, and wait for markers.
     for _ in 0..3 {
-        window.push(&leg_past_two_markers());
+        window.push_leg(&leg_past_two_markers());
     }
     send(&mut host, &hub, &window);
     reported(&mut host, &hub, "four legs accepted", secs(3), |r| {
-        r.accepted == 4
+        r.accepted_legs == 4
     })
     .await;
 
     // The next epoch begins the counts again.
-    window.stop();
+    window.begin_new_epoch();
     send(&mut host, &hub, &window);
     let report = reported(&mut host, &hub, "epoch 3", secs(3), |r| r.epoch == 3).await;
     assert_eq!(
-        (report.accepted, report.markers, report.fault),
+        (report.accepted_legs, report.passed_markers, report.fault),
         (0, 0, None)
     );
 
