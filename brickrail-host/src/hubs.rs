@@ -102,9 +102,9 @@ impl HubsHost {
     pub async fn next(&mut self) -> Vec<Output> {
         let wake = async {
             match self.wake_at {
-                Some(at) => {
-                    let at = self.began + std::time::Duration::from_millis(at.as_millis());
-                    tokio::time::sleep_until(at.into()).await
+                Some(wake) => {
+                    let wake = self.began + std::time::Duration::from_millis(wake.as_millis());
+                    tokio::time::sleep_until(wake.into()).await
                 }
                 None => std::future::pending().await,
             }

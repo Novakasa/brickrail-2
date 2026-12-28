@@ -7,10 +7,11 @@
 //! program it was sent. Its program ends when the beat stands still or its
 //! host is gone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::hubs::link::{self, Status};
-use crate::hubs::programs::{PUPPET, Program};
+use crate::hubs::programs::{PILOT_HUB, PUPPET_HUB, Program};
+use crate::hubs::puppet;
 use crate::hubs::pybricks::StatusFlags;
 use crate::hubs::transport::{HubInfo, TransportEvent, TransportRequest};
 use crate::hubs::{Failure, HubCommand, HubState, Hubs, Input, Outcome, Output};
@@ -45,8 +46,10 @@ pub fn program_of_build(build: u32) -> Vec<u8> {
 
 /// What a fake hub makes of the program it holds.
 fn build_of(blob: &[u8]) -> Option<u32> {
-    if blob == PUPPET.blob {
-        return Some(PUPPET.build);
+    for program in [&PUPPET_HUB, &PILOT_HUB] {
+        if blob == program.blob {
+            return Some(program.build);
+        }
     }
     let build = blob.strip_prefix(b"fake")?;
     Some(u32::from_le_bytes(build.try_into().ok()?))
@@ -63,6 +66,13 @@ struct Running {
     beat_seen: Time,
     config: u32,
     status_at: Time,
+    /// As the puppet program keeps them: what is on each port, and the state
+    /// each pulse motor was last pulsed to.
+    kinds: [u8; puppet::PORTS],
+    pulsed: [u8; puppet::PORTS],
+    /// As the pilot hub program keeps its epoch and its leg queue.
+    epoch: u8,
+    legs: Legs,
 }
 
 /// A hub as the tests see it and set it up.
@@ -84,6 +94,12 @@ pub struct FakeHub {
     pub last_end: u8,
     /// How many beats the running program saw change.
     pub beats: u32,
+    /// The duty each port's train motor is to reach, in percent, as the
+    /// hub's program set it. A fake hub's motors reach it at once.
+    pub duty: [i8; puppet::PORTS],
+    /// Every pulse a puppet hub's program gave: the port's index and the
+    /// signed strength.
+    pub pulses: Vec<(usize, i8)>,
     powered: bool,
     in_range: bool,
     connected: bool,
@@ -104,6 +120,8 @@ impl Default for FakeHub {
             starts: 0,
             last_end: 0,
             beats: 0,
+            duty: [0; puppet::PORTS],
+            pulses: vec![],
             powered: true,
             in_range: true,
             connected: false,
@@ -149,6 +167,81 @@ impl FakeHub {
         (running.config != 0).then(|| &running.buffer[link::CONFIG_OFFSET as usize + 4..])
     }
 
+    /// What `puppet_hub.py` does with its configuration and desired state.
+    fn run_puppet(&mut self) {
+        let running = self.running.as_mut().expect("a running program");
+        let config = &running.buffer[link::CONFIG_OFFSET as usize + 4..];
+        for port in 0..puppet::PORTS {
+            let [kind, flags, _, strength] = config[4 * port..4 * port + 4] else {
+                unreachable!()
+            };
+            if kind != running.kinds[port] {
+                running.kinds[port] = kind;
+                running.pulsed[port] = 0;
+                self.duty[port] = 0;
+            }
+            let sign: i8 = if flags & 1 != 0 { -1 } else { 1 };
+            let value = running.buffer[1 + port];
+            match kind {
+                1 => self.duty[port] = sign * value as i8,
+                2 if (value == 1 || value == 2) && value != running.pulsed[port] => {
+                    running.pulsed[port] = value;
+                    let direction = if value == 1 { 1 } else { -1 };
+                    self.pulses.push((port, sign * direction * strength as i8));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// What `pilot_hub.py` does with its configuration and desired state, and
+    /// with a marker its sensor has passed, when there is one.
+    fn run_pilot(&mut self, now: Time) {
+        self.pilot_does(now, None);
+    }
+
+    fn pilot_does(&mut self, now: Time, passed: Option<u8>) {
+        let Some(running) = self.running.as_mut() else {
+            return;
+        };
+        if running.build != Some(PILOT_HUB.build) || running.config == 0 {
+            return;
+        }
+        let config = &running.buffer[link::CONFIG_OFFSET as usize + 4..];
+        let kinds: Vec<u8> = (0..puppet::PORTS).map(|port| config[4 * port]).collect();
+        let speeds = &config[4 * puppet::PORTS..4 * puppet::PORTS + 3];
+        let before = running.pilot_report();
+        running.legs.broken = if kinds.contains(&3) { 0 } else { 2 };
+        if running.legs.fault == 0 {
+            running.legs.fault = running.legs.broken;
+        }
+        if running.buffer[1] != running.epoch {
+            running.epoch = running.buffer[1];
+            running.legs.reset();
+        }
+        running
+            .legs
+            .take_leg_window(&running.buffer[2..link::DESIRED_SIZE]);
+        if let Some(colour) = passed {
+            running.legs.passed(colour);
+        }
+        let duty = match running.legs.speed() {
+            None => 0,
+            Some((speed, backward)) => {
+                let duty = speeds[speed as usize] as i8;
+                if backward { -duty } else { duty }
+            }
+        };
+        for port in 0..puppet::PORTS {
+            let sign = if config[4 * port + 1] & 1 != 0 { -1 } else { 1 };
+            self.duty[port] = if kinds[port] == 1 { sign * duty } else { 0 };
+        }
+        if running.pilot_report() != before {
+            // A status follows every change.
+            running.status_at = running.status_at.min(now);
+        }
+    }
+
     fn info(&self) -> HubInfo {
         let mut capabilities = self.max_write_size.to_le_bytes().to_vec();
         capabilities.extend_from_slice(&0b10u32.to_le_bytes());
@@ -182,12 +275,18 @@ impl FakeHub {
             beat_seen: now,
             config: 0,
             status_at: now + BOOT_TAKES,
+            kinds: [0; puppet::PORTS],
+            pulsed: [0; puppet::PORTS],
+            epoch: 0,
+            legs: Legs::default(),
         });
         self.last_end = 0;
     }
 
     fn end_program(&mut self, now: Time, reason: u8) {
         if self.running.take().is_some() {
+            // A program that ends stops its motors.
+            self.duty = [0; puppet::PORTS];
             self.last_end = reason;
             self.advertising_since = now;
         }
@@ -212,9 +311,20 @@ impl FakeHub {
             start: running.start,
             ended: running.ended_before,
             config: running.config,
-            report: vec![],
+            report: if running.build == Some(PILOT_HUB.build) {
+                running.pilot_report()
+            } else {
+                vec![]
+            },
         };
         Some([&[2u8][..], &status.encode()].concat())
+    }
+}
+
+impl Running {
+    /// The pilot hub program's report: its epoch, then its leg queue's.
+    fn pilot_report(&self) -> Vec<u8> {
+        [&[self.epoch][..], &self.legs.report()].concat()
     }
 }
 
@@ -252,8 +362,8 @@ impl FakeAir {
         self.hubs.get_mut(name).expect("a fake hub of that name")
     }
 
-    fn schedule(&mut self, at: Time, pending: Pending) {
-        self.pending.push((at, pending));
+    fn schedule(&mut self, time: Time, pending: Pending) {
+        self.pending.push((time, pending));
     }
 
     fn notify(&mut self, now: Time, name: &str, bytes: Vec<u8>) {
@@ -273,6 +383,7 @@ impl FakeAir {
         let hub = self.hub_mut(name);
         hub.powered = false;
         hub.running = None;
+        hub.duty = [0; puppet::PORTS];
         if std::mem::take(&mut hub.connected) {
             let hub = name.to_string();
             self.schedule(now, Pending::Event(TransportEvent::Disconnected { hub }));
@@ -305,6 +416,12 @@ impl FakeAir {
         let hub = self.hub_mut(name);
         hub.end_program(now, 0);
         hub.start_program(now);
+    }
+
+    /// The sensor of a pilot hub passes a marker of this colour, by its
+    /// code in the pilot hub protocol.
+    pub fn pass_marker(&mut self, now: Time, name: &str, colour: u8) {
+        self.hub_mut(name).pilot_does(now, Some(colour));
     }
 
     /// The hub's program prints.
@@ -352,7 +469,7 @@ impl FakeAir {
             (hub.advertises() && hub.heard()).then_some(hub.advertising_since + FOUND_AFTER)
         });
         let programs = self.hubs.values().filter_map(FakeHub::next_at);
-        let pending = self.pending.iter().map(|(at, _)| *at);
+        let pending = self.pending.iter().map(|(time, _)| *time);
         found.chain(programs).chain(pending).min()
     }
 
@@ -365,7 +482,7 @@ impl FakeAir {
         let due: Vec<String> = self
             .hubs
             .iter()
-            .filter(|(_, hub)| hub.next_at().is_some_and(|at| at <= now))
+            .filter(|(_, hub)| hub.next_at().is_some_and(|time| time <= now))
             .map(|(name, _)| name.clone())
             .collect();
         for name in due {
@@ -388,7 +505,7 @@ impl FakeAir {
         }
 
         // What a step schedules for this same instant is delivered in it.
-        while let Some(index) = self.pending.iter().position(|(at, _)| *at <= now) {
+        while let Some(index) = self.pending.iter().position(|(time, _)| *time <= now) {
             match self.pending.remove(index).1 {
                 Pending::Event(event) => events.push(event),
                 Pending::Connect(name) => events.push(self.connect(now, name)),
@@ -494,12 +611,19 @@ impl FakeAir {
             running.beat_seen = now;
             hub.beats += 1;
         }
-        let at = link::CONFIG_OFFSET as usize;
-        let digest = u32::from_le_bytes(running.buffer[at..at + 4].try_into().unwrap());
+        let offset = link::CONFIG_OFFSET as usize;
+        let digest = u32::from_le_bytes(running.buffer[offset..offset + 4].try_into().unwrap());
         if digest != running.config && !ignores_config {
             running.config = digest;
             // A status follows every change.
             running.status_at = now;
+        }
+        if running.config != 0 {
+            if running.build == Some(PUPPET_HUB.build) {
+                hub.run_puppet();
+            } else if running.build == Some(PILOT_HUB.build) {
+                hub.run_pilot(now);
+            }
         }
         true
     }
@@ -553,7 +677,7 @@ impl HubsHarness {
     pub fn with_hub(name: &str, hub: FakeHub) -> HubsHarness {
         let mut harness = HubsHarness::new();
         harness.air.add(name, hub);
-        let outcome = harness.hubs.set_hub(harness.now, name, &PUPPET, vec![]);
+        let outcome = harness.hubs.set_hub(harness.now, name, &PUPPET_HUB, vec![]);
         harness.take(outcome);
         harness
     }
@@ -611,7 +735,7 @@ impl HubsHarness {
             assert!(steps < 1_000_000, "time does not pass at {:?}", self.now);
             self.now = self.now.max(next);
             let events = self.air.advance(self.now);
-            let woken = self.wake_at.is_some_and(|at| at <= self.now);
+            let woken = self.wake_at.is_some_and(|time| time <= self.now);
             if events.is_empty() && woken {
                 self.input(Input::Advance);
             }
@@ -667,5 +791,98 @@ impl HubsHarness {
                 _ => None,
             })
             .collect()
+    }
+}
+
+/// The pilot hub program's leg queue, as `legs.py` has it.
+#[derive(Clone, Debug, Default)]
+struct Legs {
+    broken: u8,
+    /// Each leg is whether it faces backward and its markers.
+    queue: VecDeque<(bool, Vec<u8>)>,
+    index: usize,
+    accepted: u16,
+    markers: u16,
+    fault: u8,
+}
+
+impl Legs {
+    fn reset(&mut self) {
+        *self = Legs {
+            broken: self.broken,
+            fault: self.broken,
+            ..Legs::default()
+        };
+    }
+
+    fn take_leg_window(&mut self, data: &[u8]) {
+        let mut sequence = u16::from_le_bytes([data[0], data[1]]);
+        let mut offset = 3;
+        for _ in 0..data[2] {
+            let Some(&head) = data.get(offset) else { break };
+            let end = offset + 1 + (head & 0x7f) as usize;
+            let Some(markers) = data.get(offset + 1..end) else {
+                break;
+            };
+            if sequence == self.accepted && self.fault == 0 {
+                self.queue.push_back((head >> 7 != 0, markers.to_vec()));
+                self.accepted = self.accepted.wrapping_add(1);
+            }
+            sequence = sequence.wrapping_add(1);
+            offset = end;
+        }
+        self.settle();
+    }
+
+    fn settle(&mut self) {
+        while self
+            .queue
+            .front()
+            .is_some_and(|(_, markers)| markers.len() <= self.index + 1)
+        {
+            self.queue.pop_front();
+            self.index = 0;
+        }
+    }
+
+    fn passed(&mut self, colour: u8) {
+        if self.fault != 0 {
+            return;
+        }
+        let expected = self
+            .queue
+            .front()
+            .map(|(_, markers)| markers[self.index + 1] & 0x0f);
+        match expected {
+            Some(expected) if expected == 0 || expected == colour => {
+                self.index += 1;
+                self.markers = self.markers.wrapping_add(1);
+                self.settle();
+            }
+            _ => self.fault = 1,
+        }
+    }
+
+    /// The speed, by its code, and whether the train drives backward.
+    fn speed(&self) -> Option<(u8, bool)> {
+        if self.fault != 0 {
+            return None;
+        }
+        let (backward, markers) = self.queue.front()?;
+        let remaining = markers.len() - 1 - self.index;
+        let stands = self.queue.get(1).is_none_or(|(next, _)| next != backward);
+        let speed = if stands && remaining <= 1 {
+            0
+        } else {
+            markers[self.index] >> 4
+        };
+        Some((speed, *backward))
+    }
+
+    fn report(&self) -> Vec<u8> {
+        let mut report = self.accepted.to_le_bytes().to_vec();
+        report.extend_from_slice(&self.markers.to_le_bytes());
+        report.push(self.fault);
+        report
     }
 }

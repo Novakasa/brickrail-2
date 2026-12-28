@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::time::Time;
 
 pub mod link;
+pub mod pilot;
 pub mod programs;
+pub mod puppet;
 pub mod pybricks;
 pub mod transport;
 

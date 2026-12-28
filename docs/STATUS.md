@@ -42,7 +42,7 @@ Full rules: the `driftless:conventions` skill.
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
 | Host library and daemon | deferred | 2026-11-24 | Routing, timers, WebSocket, file I/O and UI serving over the core. | [architecture](design/architecture.md) |
-| Hubs | active | 2026-12-27 | The hubs component brings a City hub from disconnected to ready over btleplug and keeps it there by the hub protocol, under boundary tests on a fake hub and checks on a real one; its puppet program drives nothing yet, which comes next. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
+| Hubs | active | 2026-12-27 | The hubs component brings a City hub from disconnected to ready over btleplug and keeps it there by the hub protocol, under boundary tests on a fake hub and checks on a real one; a puppet hub runs a train motor on a real hub, with pulse motors tried on the fake hub only; the pilot hub program drove a train past a red and a blue marker on a real hub once, from legs typed into `hubctl drive`. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
 | Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
 | Web UI | active | 2026-12-17 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-18 | Exposes the session, the mirrors with their views and the interaction, with JSON across and TypeScript declarations derived from the core's types. | [architecture](design/architecture.md) |
@@ -167,3 +167,12 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-27 | The hub link writes the beat every 300 ms, calls a status overdue after 1.5 s, and gives a program 5 s to report after its start and 3 s to show its configuration; none of these is measured on a hub | Hubs |
 | 2026-12-27 | A hub program ends on the first status it cannot send, as well as on a silent beat; whether a status can fail to send while the host is still there is untried | Hubs |
 | 2026-12-27 | The hubs component is told its hubs, their programs and configurations by hand until the layout holds hubs and bindings | Hubs |
+| 2026-12-27 | A puppet hub that finds no motor on a configured port prints it and goes on as ready; whether that should keep the hub from being ready is open | Hubs |
+| 2026-12-27 | Marker recognition is the earlier project's chroma threshold with a hue window per colour and the colour of the strongest sample; the threshold of 3500, the window of 30 degrees and the hues are assumed, and are to be checked against captures from the Color & Distance Sensor and the SPIKE color sensor | Hubs |
+| 2026-12-27 | Pybricks' own nearest-colour match on an HSL cone as a later replacement for the hue window | Hubs |
+| 2026-12-27 | A single sample counts as a marker and a single weak sample splits one in two; whether a least count of samples is needed is for the captures to show | Hubs |
+| 2026-12-27 | White, black and cyan markers have no recognition: white and black have no hue, and cyan's hue is a guess | Hubs |
+| 2026-12-27 | A pilot hub keeps every leg it accepts; how many fit in a City hub's memory is unmeasured | Hubs |
+| 2026-12-28 | The hub programs are tested under CPython: their plain logic directly, and each program's hooks against a stand-in for `pybricks`; the hub link, the sensor task and the fake hub's copy of the leg queue are not, and the copy is held to the original only by shared byte strings | Hubs |
+| 2026-12-27 | A capture holds the 48 samples around a marker; a capture of a surface with no marker on it, such as grass, has no command yet | Hubs |
+| 2026-12-27 | A puppet hub starts a ramp about 0.3 s after the pilot hub of its train; whether that shows on a train with two hubs is untried | Hubs |

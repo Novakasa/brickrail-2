@@ -10,8 +10,12 @@ web-install:
     test -d web/node_modules || npm --prefix web install
 
 # Run every test that needs no hardware.
-test:
+test: test-hub-programs
     cargo test --workspace
+
+# Run the tests of the hub programs' plain logic, off the hub.
+test-hub-programs:
+    cd brickrail-core/hub-programs && uv run python -m unittest discover -s tests
 
 # Run the checks that need a powered Pybricks hub running no program, named by its Bluetooth name.
 test-hw hub:

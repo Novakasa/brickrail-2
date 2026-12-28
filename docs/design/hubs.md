@@ -19,7 +19,7 @@ It has two sides. Toward the [session](architecture.md#the-session) it speaks
 of trains and [accessories](layout.md#hubs-and-what-they-drive). In come
 driver instructions and the states that accessories are to be in. Out go
 [marker hits](drivers.md#interface),
-[faults](drivers.md#sensor-hub-protocol) and [lost](#hardware-state) hubs.
+[faults](drivers.md#pilot-hub-protocol) and [lost](#hardware-state) hubs.
 Its [hub drivers](drivers.md#hub-driver) turn a train or an accessory into a
 hub and a port, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout.
@@ -57,7 +57,7 @@ user's action, and a connection can outlast control mode.
 A **hub program** is the program a hub runs. What is bound to the hub selects
 it, and there are two.
 
-A **sensor hub** is a hub that carries a train's sensor. Its program drives
+A **pilot hub** is a hub that carries a train's sensor. Its program drives
 that train by itself, as the hub's half of the train's
 [hub driver](drivers.md#hub-driver), and its protocol is described there.
 
@@ -130,8 +130,8 @@ host to the hub, and the **report**, from the hub to the host.
 
 What the desired state and the report hold is the hub program's own protocol,
 which the hub protocol carries. For a puppet hub it is the
-[puppet hub protocol](#puppet-hub-protocol) below. For a sensor hub it is the
-[sensor hub protocol](drivers.md#sensor-hub-protocol), described with the
+[puppet hub protocol](#puppet-hub-protocol) below. For a pilot hub it is the
+[pilot hub protocol](drivers.md#pilot-hub-protocol), described with the
 train driver.
 
 In both directions the protocol carries absolute state and no events. The

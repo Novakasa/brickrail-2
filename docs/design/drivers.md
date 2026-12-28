@@ -69,7 +69,7 @@ Each marker in a leg carries a speed name: Slow, Cruise or Fast. The hub
 holds the train's speed configuration, which turns the name into motor
 behavior.
 
-On a [fault](#sensor-hub-protocol), such as an unexpected marker, the hub
+On a [fault](#pilot-hub-protocol), such as an unexpected marker, the hub
 stops its train. The fault goes to the session, not to the simulation, and
 the outcome is an [emergency stop](train-simulation.md#emergency-stop). A hub
 that has lost its host stops its train on its own.
@@ -79,28 +79,28 @@ The simulation names a train; the hub driver knows, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout, which hubs and
 ports that is. What it exchanges with a hub travels by the
 [hub protocol](hubs.md#the-hub-protocol), which carries the
-[sensor hub protocol](#sensor-hub-protocol) below.
+[pilot hub protocol](#pilot-hub-protocol) below.
 
 ### A train's hubs
 
 The hub that carries the train's sensor is its
-[sensor hub](hubs.md#hub-programs). The sensor hub's program runs the
+[pilot hub](hubs.md#hub-programs). The pilot hub's program runs the
 [driver behavior](#driver-behavior) itself: it has a
 [leg queue](train-simulation.md#leg-queue), reads the sensor, drives its own
 motors, and decides when to slow and when to stop.
 
-A train's remaining motors, those not on its sensor hub, are on
+A train's remaining motors, those not on its pilot hub, are on
 [puppet hubs](hubs.md#puppet-hub-protocol), which only run a motor at the
 speed they are told. The hub driver computes that speed. Its inputs are the
-legs it sent to the sensor hub and the count of markers the sensor hub
+legs it sent to the pilot hub and the count of markers the pilot hub
 reports as passed. To these it applies the driver's speed rule (code:
 `target_speed` in `driver.rs`), described under
 [Marker Speed](train-simulation.md#marker-speed).
 
-### Sensor hub protocol
+### Pilot hub protocol
 
-The sensor hub protocol is what the
-[hub protocol](hubs.md#the-hub-protocol) carries for a sensor hub. Its desired
+The pilot hub protocol is what the
+[hub protocol](hubs.md#the-hub-protocol) carries for a pilot hub. Its desired
 state holds two fields:
 
 - The **epoch** is a counter the host increments to stop the train.
@@ -115,8 +115,8 @@ Its report holds:
   an epoch starts;
 - a fault, if there is one.
 
-A **fault** is what a sensor hub raises when it meets something it should
-not have, such as an unexpected marker. Only a sensor hub can raise one.
+A **fault** is what a pilot hub raises when it meets something it should
+not have, such as an unexpected marker. Only a pilot hub can raise one.
 
 The hub behaves as follows:
 
@@ -144,7 +144,7 @@ second time.
 
 ### Stopping
 
-When control mode ends, the host increments the epoch on every sensor hub and
+When control mode ends, the host increments the epoch on every pilot hub and
 sets the train motor speeds on every puppet hub to stop. Afterwards the hubs
 are still connected and ready, and the pulse motors are as they were.
 

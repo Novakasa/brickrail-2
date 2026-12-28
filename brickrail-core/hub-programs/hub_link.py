@@ -34,9 +34,20 @@ NO_CONFIG = bytes(4)
 def run(program):
     """Runs a hub program until its host goes silent.
 
-    `program` has `configure(bytes)`, `desired(bytes)`, `report()`, which
-    returns bytes, `stop()`, which stops every motor, and `changed`, which it
-    sets when its report changed.
+    `program` has:
+
+    - `config_matches_devices(config)`: whether this configuration has on
+      every port the kind of device that is set up there;
+    - `set_up_devices(config)`: sets up the devices of a configuration. Pybricks
+      allows that only while no tasks run, so it is called between them;
+    - `configure(config)`: takes a configuration that matches the devices;
+    - `on_desired_state(bytes)`: takes the desired state;
+    - `on_tick(ms)`: called every few milliseconds, and must not block;
+    - `tasks()`: returns the tasks the program runs beside the beat watch,
+      such as one that waits for a sensor;
+    - `report()`: returns the report, as bytes;
+    - `stop_motors()`: stops every motor;
+    - `report_changed`: set by the program when its report changed.
     """
     hub = ThisHub()
     clock = StopWatch()
@@ -47,51 +58,92 @@ def run(program):
     header = BUILD + bytes([start, stored[1]])
     hub.system.storage(0, write=bytes([start, END_UNKNOWN]))
 
-    state = {"digest": NO_CONFIG, "end": END_UNKNOWN}
+    state = {
+        "digest": NO_CONFIG,
+        "end": None,
+        "beat": app.get_bytes(DESIRED, 0),
+        "seen": clock.time(),
+        "desired": None,
+    }
 
-    async def watch():
+    def status():
+        return header + state["digest"] + program.report()
+
+    def beat_is_silent(now):
+        # Also hands the program the desired state when the beat brings one.
+        value = app.get_bytes(DESIRED, 0)
+        if value != state["beat"]:
+            state["beat"] = value
+            state["seen"] = now
+            latest = app.get_bytes(DESIRED)[1:]
+            if latest != state["desired"]:
+                state["desired"] = latest
+                program.on_desired_state(latest)
+            return False
+        return now - state["seen"] > BEAT_TIMEOUT
+
+    def set_up():
+        # Runs while no tasks do. No motor runs here, so a status that
+        # blocks on a dying connection only delays the end of the program.
+        sent = None
+        while True:
+            now = clock.time()
+            if beat_is_silent(now):
+                return END_BEAT_SILENT
+            digest = app.get_bytes(CONFIG_DIGEST)
+            if digest != NO_CONFIG and digest != state["digest"]:
+                program.set_up_devices(app.get_bytes(CONFIG))
+                state["digest"] = digest
+                return None
+            if sent is None or now - sent >= STATUS_INTERVAL:
+                try:
+                    app.write_bytes(status())
+                except Exception:
+                    return END_HOST_GONE
+                sent = now
+            wait(10)
+
+    async def watch_beat():
         # Nothing here may block: this is what ends a program without a host.
-        beat = app.get_bytes(DESIRED, 0)
-        desired = None
-        seen = clock.time()
         passes = 0
         while True:
             now = clock.time()
-            value = app.get_bytes(DESIRED, 0)
-            if value != beat:
-                beat = value
-                seen = now
-                latest = app.get_bytes(DESIRED)[1:]
-                if latest != desired:
-                    desired = latest
-                    program.desired(desired)
-            elif now - seen > BEAT_TIMEOUT:
+            if beat_is_silent(now):
                 state["end"] = END_BEAT_SILENT
                 return
+            program.on_tick(now)
             passes += 1
             if passes % 10 == 0:
                 digest = app.get_bytes(CONFIG_DIGEST)
                 if digest != state["digest"]:
-                    program.configure(app.get_bytes(CONFIG))
+                    config = app.get_bytes(CONFIG)
+                    if not program.config_matches_devices(config):
+                        # Back to setting up, with the tasks ended.
+                        return
+                    program.configure(config)
                     state["digest"] = digest
-                    program.changed = True
+                    program.report_changed = True
             await wait(10)
 
-    async def send():
+    async def send_status():
         while True:
-            program.changed = False
+            program.report_changed = False
             try:
-                await app.write_bytes(header + state["digest"] + program.report())
+                await app.write_bytes(status())
             except Exception:
                 state["end"] = END_HOST_GONE
                 return
             sent = clock.time()
-            while not program.changed and clock.time() - sent < STATUS_INTERVAL:
+            while not program.report_changed and clock.time() - sent < STATUS_INTERVAL:
                 await wait(10)
 
     try:
-        run_task(multitask(watch(), send(), race=True))
+        while state["end"] is None:
+            state["end"] = set_up()
+            if state["end"] is None:
+                run_task(multitask(watch_beat(), send_status(), *program.tasks(), race=True))
+                program.stop_motors()
     finally:
-        program.stop()
-        hub.system.storage(1, write=bytes([state["end"]]))
+        program.stop_motors()
+        hub.system.storage(1, write=bytes([state["end"] or END_UNKNOWN]))
     raise SystemExit

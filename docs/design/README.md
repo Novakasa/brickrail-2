@@ -31,7 +31,7 @@ rewrite, never append. Spec: `driftless:design`.
   emergency stop. ([train-simulation.md](train-simulation.md))
 - **Train drivers** — carry out the simulation's legs on a train: the driver
   interface and behavior, the virtual driver, and the hub driver with what it
-  tells a train's sensor hub and puppet hubs. ([drivers.md](drivers.md))
+  tells a train's pilot hub and puppet hubs. ([drivers.md](drivers.md))
 - **Hubs** — reaching the hardware: the hubs component and its transport,
   hub programs, hardware state and when a hub is ready, the protocol between
   host and hub, which is state that both sides repeat, and the puppet hubs

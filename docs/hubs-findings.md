@@ -162,6 +162,67 @@ in `brickrail-host/tests/hardware.rs`.
 - When the host's process ends, the connection ends at once, and the program
   ends by the status it cannot send.
 
+## Devices and tasks
+
+Seen on 2026-12-27 on the same City hub.
+
+- Pybricks refuses to create a device, such as `DCMotor(Port.A)`, while
+  tasks run: `RuntimeError: This can only be called before multitasking
+  starts`. The configuration arrives after the program has started, so a
+  hub program sets its devices up in a plain loop and then runs its tasks.
+- When `run_task` has returned, devices can be created again. A
+  configuration that needs other devices makes the program end its tasks,
+  set up and run them again; the hub stays ready through it.
+- A train motor on a puppet hub follows a speed typed at the host in under
+  0.2 s, judged by eye.
+- A program started over another build is stopped with the stop command and
+  prints `The program was stopped (SystemExit).`; the download follows
+  0.1 s after the start.
+
+## The sensor on a train
+
+One run of the pilot hub program on a City hub with the Color & Distance
+Sensor (88007), over a loop with a red and a blue marker, captured on
+2026-12-27 with `hubctl drive --capture`. One pass of each marker, so the
+numbers show the order of things and no spread.
+
+- Reading the sensor in a task of its own works: `await sensor.hsv()` beside
+  the beat watch and the status task.
+- A sample arrives every 3 to 4 ms, with single gaps of 5 to 7 ms: about 300
+  a second.
+- Plain track read saturation 13 to 38 and value 13 to 32, a chroma of 1200
+  at most, with hues from 130 to 220 that mean nothing.
+- The red marker read hue 0 to 13, saturation 66 to 81 and value 64 to 76: a
+  chroma of 4200 to 6100 over 23 samples, about 75 ms at the speed driven.
+- The blue marker read hue 210 to 221, saturation 76 to 81 and value 66 to
+  70: a chroma of about 5300.
+- At a marker's edge one or two samples fall between: chroma 1700 to 3000,
+  with a hue up to 20 degrees off the marker's.
+- The threshold of 3500 sits between track and marker with room on both
+  sides, and both colours are well within 30 degrees of the hues assumed
+  for them, red 359 and blue 219.
+
+The same loop and legs with the SPIKE color sensor on a second hub, and
+the Color & Distance Sensor again, one pass of each marker:
+
+- The program takes the SPIKE sensor unchanged: it is found when the Color &
+  Distance Sensor is not, and read the same way.
+- The SPIKE sensor gives a new reading about every 10 ms: the task still
+  samples every 3 ms and reads each value three or four times. A red marker
+  that gave the Color & Distance Sensor 23 readings gave it about eight.
+- Its readings are steadier and further apart. Track read a chroma of 420
+  at most; red read hue 356 without change, at a chroma of about 8200; blue
+  read hue 216, at about 7000. The Color & Distance Sensor's hue wanders
+  over some 12 degrees on the same marker.
+- The SPIKE sensor sits closer to the track than the Color & Distance
+  Sensor, as its mounting on a train requires. Part of the difference may
+  come from that distance and not from the sensor, and it is the difference
+  a train has either way.
+- The second Color & Distance Sensor run agrees with the first.
+- One threshold serves both sensors: anything from 1500 to 3500 is above
+  either one's track and below either one's markers. The hues agree to
+  within 15 degrees.
+
 ## Broadcast, ideas
 
 Why the relay hub in brickrail-rs was probably late: host to relay by

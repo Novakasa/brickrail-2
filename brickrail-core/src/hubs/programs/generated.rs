@@ -2,10 +2,16 @@
 
 use super::Program;
 
-pub const SOURCES_DIGEST: u64 = 0x614ed5bb4e3f9196;
+pub const SOURCES_DIGEST: u64 = 0xe13069c8f003630c;
 
-pub const PUPPET: Program = Program {
-    name: "puppet",
-    blob: include_bytes!("../../../hub-programs/build/puppet.mpy"),
-    build: 0x96cc7a7a,
+pub const PUPPET_HUB: Program = Program {
+    name: "puppet_hub",
+    blob: include_bytes!("../../../hub-programs/build/puppet_hub.mpy"),
+    build: 0x2eebdf1d,
+};
+
+pub const PILOT_HUB: Program = Program {
+    name: "pilot_hub",
+    blob: include_bytes!("../../../hub-programs/build/pilot_hub.mpy"),
+    build: 0xd69ca793,
 };

@@ -2,7 +2,7 @@
 //! hub through on the way to ready, and what it makes of a hub that fails.
 
 use brickrail_core::hubs::link::{BEAT_INTERVAL, STATUS_OVERDUE};
-use brickrail_core::hubs::programs::PUPPET;
+use brickrail_core::hubs::programs::PUPPET_HUB;
 use brickrail_core::hubs::transport::TransportRequest;
 use brickrail_core::hubs::{Failure, HubState, Output};
 use brickrail_core::testing::hubs::{
@@ -51,7 +51,7 @@ fn a_new_hub_is_downloaded_to_started_configured_and_ready() {
         [Connecting, Downloading, Starting, Configuring, Ready]
     );
     assert_eq!(h.failure(HUB), None);
-    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET_HUB.blob));
     assert!(h.downloaded.contains(HUB));
     assert_eq!(h.air.hub(HUB).config(), Some(&[0u8; 148][..]));
 }
@@ -75,7 +75,7 @@ fn a_hub_downloaded_to_before_is_only_started() {
 fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
     // The hub holds the current program, but nothing records who put it
     // there.
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::holding(&PUPPET));
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::holding(&PUPPET_HUB));
     h.connect(HUB);
     h.run_until(HUB, Ready, secs(10));
 
@@ -89,7 +89,7 @@ fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
 #[test]
 fn a_hub_holding_another_build_is_downloaded_to_again() {
     let mut hub = FakeHub::default();
-    hub.stored = Some(program_of_build(PUPPET.build ^ 1));
+    hub.stored = Some(program_of_build(PUPPET_HUB.build ^ 1));
     let mut h = HubsHarness::with_hub(HUB, hub);
     h.downloaded.insert(HUB.to_string());
 
@@ -107,7 +107,7 @@ fn a_hub_holding_another_build_is_downloaded_to_again() {
             Ready
         ]
     );
-    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET_HUB.blob));
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn a_recorded_hub_that_holds_no_program_is_downloaded_to_again() {
     h.connect(HUB);
     h.run_until(HUB, Ready, secs(15));
 
-    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET_HUB.blob));
 }
 
 #[test]
@@ -222,7 +222,7 @@ fn a_download_cut_short_leaves_no_program_and_is_done_over() {
         "a failure stands until the next connect"
     );
     h.run_until(HUB, Ready, secs(10));
-    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET.blob));
+    assert_eq!(h.air.hub(HUB).stored.as_deref(), Some(PUPPET_HUB.blob));
 }
 
 #[test]
@@ -345,7 +345,7 @@ fn a_configuration_changed_while_ready_is_sent_in_place() {
     let mut h = ready();
     h.outputs.clear();
 
-    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET, vec![1, 2, 3]);
+    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET_HUB, vec![1, 2, 3]);
     h.take(outcome);
     h.run_for(secs(1));
 
@@ -376,7 +376,7 @@ fn a_ready_hub_that_stops_showing_a_new_configuration_goes_back_to_configuring()
     h.air.hub_mut(HUB).ignores_config = true;
     h.outputs.clear();
 
-    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET, vec![9]);
+    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET_HUB, vec![9]);
     h.take(outcome);
     h.run_for(STATUS_OVERDUE - ms(100));
     assert_eq!(h.state(HUB), Ready, "it has as long as a status has");
@@ -432,7 +432,7 @@ fn what_the_program_prints_is_logged_line_by_line() {
 fn hubs_are_brought_up_side_by_side() {
     let mut h = HubsHarness::with_hub("a", FakeHub::default());
     h.air.add("b", FakeHub::default());
-    let outcome = h.hubs.set_hub(h.now, "b", &PUPPET, vec![5]);
+    let outcome = h.hubs.set_hub(h.now, "b", &PUPPET_HUB, vec![5]);
     h.take(outcome);
 
     h.connect("a");

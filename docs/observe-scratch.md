@@ -6,9 +6,9 @@ broadcast are in the [hubs findings](hubs-findings.md#broadcast-ideas).
 
 ## Why
 
-A host has few connections, and sensor hubs need them: they report marker
+A host has few connections, and pilot hubs need them: they report marker
 hits. A puppet hub only takes state, so it can listen to a broadcast and
-leave the connections to the sensor hubs.
+leave the connections to the pilot hubs.
 
 ## Settled in conversation
 
@@ -120,7 +120,7 @@ Needs no new hardware.
 Setup: one Pybricks hub broadcasts a counter that it increments at a fixed
 rate. A second hub observes it and logs the gap between the values it sees.
 Repeat with other train hubs connected to the host and exchanging AppData at
-the rate the sensor hub protocol uses.
+the rate the pilot hub protocol uses.
 
 Questions:
 
@@ -161,5 +161,5 @@ observing hub.
 
 ## Not looked at
 
-- A sensor hub that observes. It would report marker hits by broadcast.
+- A pilot hub that observes. It would report marker hits by broadcast.
 - A Pybricks hub as the broadcaster, beyond its use in spike 1.

@@ -3,10 +3,16 @@
 
 use std::time::Duration;
 
-use brickrail_core::hubs::programs::PUPPET;
+use brickrail_core::driver::{DriverLeg, DriverMarker};
+use brickrail_core::hubs::pilot::{self, LegWindow, MAX_MARKERS, PilotConfig, Recognition, Speeds};
+use brickrail_core::hubs::programs::{PILOT_HUB, PUPPET_HUB, Program};
+use brickrail_core::hubs::puppet::{
+    Desired, Device, Port, PulseState, PuppetConfig, PuppetDesired,
+};
 use brickrail_core::hubs::pybricks::{Capabilities, Event, ProfileVersion};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
 use brickrail_core::hubs::{HubState, Output};
+use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
 use brickrail_host::ble::{self, BleTransport};
 use brickrail_host::hubs::HubsHost;
 use brickrail_host::record::DownloadRecord;
@@ -43,6 +49,88 @@ enum Command {
         #[arg(long)]
         download: bool,
     },
+    /// Drive a puppet hub by hand. Each line typed sets one port: `A 50` runs
+    /// the train motor on A at 50 percent, `A -50` backward, `C a` and `C b`
+    /// set the pulse motor on C, `stop` stops every train motor. Ctrl-d or
+    /// ctrl-c disconnects.
+    Puppet {
+        /// The hub's Bluetooth name.
+        hub: String,
+        /// A port with a train motor, such as `A`.
+        #[arg(long = "train", value_name = "PORT")]
+        trains: Vec<String>,
+        /// A port with a pulse motor, such as `C`, or `C:300:80` for pulses
+        /// of 300 ms at 80 percent, which is what is assumed otherwise.
+        #[arg(long = "pulse", value_name = "PORT[:MS[:PERCENT]]")]
+        pulses: Vec<String>,
+        /// A port whose motor turns the other way.
+        #[arg(long = "invert", value_name = "PORT")]
+        inverted: Vec<String>,
+        /// How fast a train motor's duty rises, in percent per second; 0
+        /// for at once.
+        #[arg(long, default_value_t = 0)]
+        acceleration: u8,
+        /// How fast a train motor's duty falls, in percent per second; 0
+        /// for at once.
+        #[arg(long, default_value_t = 0)]
+        deceleration: u8,
+        /// Download the program even if the record has the hub.
+        #[arg(long)]
+        download: bool,
+    },
+    /// Drive a train on a pilot hub by hand. Each line typed is a leg:
+    /// `f` or `b` for its facing, then its markers, each a speed (s, c, f)
+    /// and a colour (r, y, g, b, c, or - for any), the first being the one
+    /// the train stands at. `f c- fr sb` drives forward at cruise, fast
+    /// past red and slow past blue, where it stops. `c-*20` is twenty of a
+    /// marker. `stop` stops the train and clears a fault. Ctrl-d or ctrl-c
+    /// disconnects.
+    Drive {
+        /// The hub's Bluetooth name.
+        hub: String,
+        /// The port with the sensor.
+        #[arg(long, value_name = "PORT")]
+        sensor: Option<String>,
+        /// A port with a train motor, such as `A`.
+        #[arg(long = "motor", value_name = "PORT")]
+        motors: Vec<String>,
+        /// A port whose motor turns the other way.
+        #[arg(long = "invert", value_name = "PORT")]
+        inverted: Vec<String>,
+        /// The duty of slow, in percent.
+        #[arg(long, default_value_t = Speeds::default().slow)]
+        slow: u8,
+        /// The duty of cruise, in percent.
+        #[arg(long, default_value_t = Speeds::default().cruise)]
+        cruise: u8,
+        /// The duty of fast, in percent.
+        #[arg(long, default_value_t = Speeds::default().fast)]
+        fast: u8,
+        /// How fast the duty rises, in percent per second; 0 for at once.
+        #[arg(long, default_value_t = Speeds::default().acceleration)]
+        acceleration: u8,
+        /// How fast the duty falls, in percent per second; 0 for at once.
+        #[arg(long, default_value_t = Speeds::default().deceleration)]
+        deceleration: u8,
+        /// The marker colours on the track, such as `red,blue`.
+        #[arg(long, value_delimiter = ',', default_value = "red,yellow,green,blue")]
+        colors: Vec<String>,
+        /// The chroma, saturation times value of 10000, from which a sample
+        /// shows a marker.
+        #[arg(long, default_value_t = Recognition::default().chroma_threshold)]
+        chroma: u16,
+        /// How far a sample's hue may be from a colour's, in degrees.
+        #[arg(long, default_value_t = Recognition::default().hue_window)]
+        hue_window: u8,
+        /// Keep the samples around every marker the hub passes in this
+        /// file, a line for each four: the time, then for each sample the
+        /// ms since the one before, hue, saturation and value.
+        #[arg(long, value_name = "FILE")]
+        capture: Option<std::path::PathBuf>,
+        /// Download the program even if the record has the hub.
+        #[arg(long)]
+        download: bool,
+    },
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -56,7 +144,86 @@ async fn main() -> Result<(), Failure> {
     match Cli::parse().command {
         Command::Scan { seconds } => scan(seconds).await,
         Command::Info { hub, seconds } => info(hub, seconds).await,
-        Command::Connect { hub, download } => connect(hub, download).await,
+        Command::Connect { hub, download } => {
+            let bench = PuppetBench {
+                config: PuppetConfig::default(),
+                desired: PuppetDesired::default(),
+            };
+            keep(hub, download, bench, false, None).await
+        }
+        Command::Puppet {
+            hub,
+            trains,
+            pulses,
+            inverted,
+            acceleration,
+            deceleration,
+            download,
+        } => {
+            let config = puppet_config(&trains, &pulses, &inverted, acceleration, deceleration)?;
+            let bench = PuppetBench {
+                config,
+                desired: PuppetDesired::default(),
+            };
+            keep(hub, download, bench, true, None).await
+        }
+        Command::Drive {
+            hub,
+            sensor,
+            motors,
+            inverted,
+            slow,
+            cruise,
+            fast,
+            acceleration,
+            deceleration,
+            colors,
+            chroma,
+            hue_window,
+            capture,
+            download,
+        } => {
+            let inverted: Vec<Port> = inverted.iter().map(|p| port(p)).collect::<Result<_, _>>()?;
+            let mut recognition = Recognition {
+                chroma_threshold: chroma,
+                hue_window,
+                colors: vec![],
+            };
+            for name in &colors {
+                let color = color(name)?;
+                if pilot::assumed_hue(color).is_none() {
+                    return Err(format!("{name} cannot be told by its hue").into());
+                }
+                recognition = recognition.with(color);
+            }
+            let mut config = PilotConfig {
+                speeds: Speeds {
+                    slow,
+                    cruise,
+                    fast,
+                    acceleration,
+                    deceleration,
+                },
+                recognition,
+                capture: capture.is_some(),
+                ..PilotConfig::default()
+            };
+            if let Some(sensor) = sensor {
+                config = config.with(port(&sensor)?, pilot::Device::Sensor);
+            }
+            for motor in &motors {
+                let port = port(motor)?;
+                let inverted = inverted.contains(&port);
+                config = config.with(port, pilot::Device::TrainMotor { inverted });
+            }
+            let captured = capture.map(std::fs::File::create).transpose()?;
+            let bench = PilotBench {
+                config,
+                window: LegWindow::new(),
+                markers: 0,
+            };
+            keep(hub, download, bench, true, captured).await
+        }
     }
 }
 
@@ -80,7 +247,7 @@ async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
     loop {
         let deadline = async {
             match listen_until {
-                Some(at) => tokio::time::sleep_until(at).await,
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
                 None => std::future::pending().await,
             }
         };
@@ -174,8 +341,232 @@ fn record_path() -> std::path::PathBuf {
     state.join("brickrail/hubctl-downloaded-hubs")
 }
 
-fn show(host: &HubsHost, outputs: Vec<Output>) {
-    let at = host.now().as_millis() as f32 / 1000.0;
+fn port(text: &str) -> Result<Port, Failure> {
+    let mut letters = text.chars();
+    match (letters.next().and_then(Port::from_letter), letters.next()) {
+        (Some(port), None) => Ok(port),
+        _ => Err(format!("{text:?} is no port; ports are A to F").into()),
+    }
+}
+
+fn puppet_config(
+    trains: &[String],
+    pulses: &[String],
+    inverted: &[String],
+    acceleration: u8,
+    deceleration: u8,
+) -> Result<PuppetConfig, Failure> {
+    let inverted: Vec<Port> = inverted.iter().map(|p| port(p)).collect::<Result<_, _>>()?;
+    let mut config = PuppetConfig::default();
+    for train in trains {
+        let port = port(train)?;
+        let inverted = inverted.contains(&port);
+        let device = Device::TrainMotor {
+            inverted,
+            acceleration,
+            deceleration,
+        };
+        config = config.with(port, device);
+    }
+    for pulse in pulses {
+        let mut fields = pulse.split(':');
+        let port = port(fields.next().unwrap_or_default())?;
+        let length = fields.next().map(str::parse).transpose()?.unwrap_or(300);
+        let strength = fields.next().map(str::parse).transpose()?.unwrap_or(80);
+        let device = Device::PulseMotor {
+            inverted: inverted.contains(&port),
+            length: Duration::from_millis(length),
+            strength,
+        };
+        config = config.with(port, device);
+    }
+    Ok(config)
+}
+
+/// What hubctl keeps a hub ready as, and what typed lines and the hub's
+/// reports do to its desired state.
+trait Bench {
+    fn program(&self) -> &'static Program;
+    fn config(&self) -> Vec<u8>;
+    fn desired(&self) -> Vec<u8>;
+    /// Takes a typed line.
+    fn typed(&mut self, line: &str) -> Result<(), Failure>;
+    /// Takes the hub's report, and says what is new in it.
+    fn report(&mut self, _report: &[u8]) {}
+}
+
+struct PuppetBench {
+    config: PuppetConfig,
+    desired: PuppetDesired,
+}
+
+impl Bench for PuppetBench {
+    fn program(&self) -> &'static Program {
+        &PUPPET_HUB
+    }
+
+    fn config(&self) -> Vec<u8> {
+        self.config.encode()
+    }
+
+    fn desired(&self) -> Vec<u8> {
+        self.desired.encode()
+    }
+
+    fn typed(&mut self, line: &str) -> Result<(), Failure> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words[..] {
+            [] => {}
+            ["stop"] => {
+                for slot in &mut self.desired.ports {
+                    if matches!(slot, Desired::Speed(_)) {
+                        *slot = Desired::Nothing;
+                    }
+                }
+            }
+            [letter, value] => {
+                let port = port(letter)?;
+                let wanted = match (self.config.ports[port.index()], value) {
+                    (Some(Device::TrainMotor { .. }), duty) => Desired::Speed(duty.parse()?),
+                    (Some(Device::PulseMotor { .. }), "a" | "A") => Desired::Pulse(PulseState::A),
+                    (Some(Device::PulseMotor { .. }), "b" | "B") => Desired::Pulse(PulseState::B),
+                    (Some(Device::PulseMotor { .. }), _) => {
+                        return Err("a pulse motor takes a or b".into());
+                    }
+                    (None, _) => {
+                        return Err(format!("nothing is configured on {}", port.letter()).into());
+                    }
+                };
+                self.desired = self.desired.with(port, wanted);
+            }
+            _ => {
+                return Err("type a port and a value, such as `A 50` or `C a`, or `stop`".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+struct PilotBench {
+    config: PilotConfig,
+    window: LegWindow,
+    markers: u32,
+}
+
+impl Bench for PilotBench {
+    fn program(&self) -> &'static Program {
+        &PILOT_HUB
+    }
+
+    fn config(&self) -> Vec<u8> {
+        self.config.encode()
+    }
+
+    fn desired(&self) -> Vec<u8> {
+        self.window.desired()
+    }
+
+    fn typed(&mut self, line: &str) -> Result<(), Failure> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words[..] {
+            [] => {}
+            ["stop"] => {
+                self.window.stop();
+                self.markers = 0;
+                println!("epoch {}", self.window.epoch());
+            }
+            [facing @ ("f" | "b"), ref markers @ ..] => {
+                let facing = if facing == "f" {
+                    Facing::Forward
+                } else {
+                    Facing::Backward
+                };
+                let mut leg = DriverLeg {
+                    facing,
+                    markers: vec![],
+                };
+                for word in markers {
+                    let (marker, times) = match word.split_once('*') {
+                        Some((marker, times)) => (marker, times.parse()?),
+                        None => (*word, 1),
+                    };
+                    leg.markers
+                        .extend(std::iter::repeat_n(typed_marker(marker)?, times));
+                }
+                if leg.markers.len() > MAX_MARKERS {
+                    return Err(format!("a leg holds {MAX_MARKERS} markers at most").into());
+                }
+                self.window.push(&leg);
+            }
+            _ => return Err(LEG_HELP.into()),
+        }
+        Ok(())
+    }
+
+    fn report(&mut self, report: &[u8]) {
+        let waiting = self.window.waiting();
+        let progress = self.window.report(report);
+        if self.window.waiting() < waiting {
+            println!("          leg accepted, {} waiting", self.window.waiting());
+        }
+        for _ in 0..progress.hits {
+            self.markers += 1;
+            println!("          marker {} passed", self.markers);
+        }
+        if let Some(fault) = progress.fault {
+            println!("          fault: {fault:?}; `stop` clears it");
+        }
+        if progress.lost {
+            println!("          the program began again and lost its legs; `stop` begins anew");
+        }
+    }
+}
+
+const LEG_HELP: &str = "type a leg: `f` or `b` for its facing, then its markers, each a speed \
+    (s, c, f) and a colour (r, y, g, b, c, w, k, or - for any), the first being the one the \
+    train stands at. `f c- fr sb` drives forward at cruise, fast past red and slow past blue. \
+    `c-*20` is twenty of a marker. `stop` stops the train and clears a fault.";
+
+fn typed_marker(word: &str) -> Result<DriverMarker, Failure> {
+    let mut letters = word.chars();
+    let speed = match letters.next() {
+        Some('s') => TrainSpeed::Slow,
+        Some('c') => TrainSpeed::Cruise,
+        Some('f') => TrainSpeed::Fast,
+        _ => return Err(LEG_HELP.into()),
+    };
+    let color = match (letters.next(), letters.next()) {
+        (Some('-'), None) => MarkerColor::None,
+        (Some(letter), None) => color(&letter.to_string())?,
+        _ => return Err(LEG_HELP.into()),
+    };
+    Ok(DriverMarker {
+        color,
+        speed,
+        position: 0.0,
+    })
+}
+
+/// A marker colour by its name or its letter.
+fn color(text: &str) -> Result<MarkerColor, Failure> {
+    Ok(match text {
+        "r" | "red" => MarkerColor::Red,
+        "y" | "yellow" => MarkerColor::Yellow,
+        "g" | "green" => MarkerColor::Green,
+        "b" | "blue" => MarkerColor::Blue,
+        "c" | "cyan" => MarkerColor::Cyan,
+        "w" | "white" => MarkerColor::White,
+        "k" | "black" => MarkerColor::Black,
+        _ => return Err(format!("{text:?} is no marker colour").into()),
+    })
+}
+
+/// Where the lines a capturing hub prints go, when they are kept.
+type Captured = Option<std::fs::File>;
+
+fn show(host: &HubsHost, outputs: Vec<Output>, captured: &mut Captured) {
+    use std::io::Write;
+    let seconds = host.now().as_millis() as f32 / 1000.0;
     for output in outputs {
         match output {
             Output::State {
@@ -183,51 +574,101 @@ fn show(host: &HubsHost, outputs: Vec<Output>) {
                 failure: Some(failure),
                 ..
             } => {
-                println!("{at:8.2}  {state:?}: {failure:?}")
+                println!("{seconds:8.2}  {state:?}: {failure:?}")
             }
-            Output::State { state, .. } => println!("{at:8.2}  {state:?}"),
-            Output::Log { line, .. } => println!("{at:8.2}  | {line}"),
+            Output::State { state, .. } => println!("{seconds:8.2}  {state:?}"),
+            Output::Log { line, .. } => match (line.strip_prefix('~'), captured.as_mut()) {
+                (Some(sample), Some(file)) => {
+                    if let Err(error) = writeln!(file, "{seconds:.2}{sample}") {
+                        println!("the capture could not be written: {error}");
+                    }
+                }
+                _ => println!("{seconds:8.2}  | {line}"),
+            },
             Output::Transport(_) | Output::Downloaded { .. } => {}
         }
     }
 }
 
-async fn connect(hub: String, download: bool) -> Result<(), Failure> {
+/// Brings a hub to ready as what `bench` makes of it and keeps it there,
+/// showing its states and what its program prints. With `typing`, lines
+/// from standard input go to the bench.
+async fn keep(
+    hub: String,
+    download: bool,
+    mut bench: impl Bench,
+    typing: bool,
+    mut captured: Captured,
+) -> Result<(), Failure> {
+    let rejected = |rejection| format!("{rejection:?}");
     let mut record = DownloadRecord::open(record_path())?;
     if download {
         record.remove(&hub)?;
     }
     let mut host = HubsHost::start(record).await?;
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET, vec![]))
-        .map_err(|rejection| format!("{rejection:?}"))?;
+    let program = bench.program();
+    host.apply(|hubs, now| hubs.set_hub(now, &hub, program, bench.config()))
+        .map_err(rejected)?;
     println!(
         "program {} build {:08x}; ctrl-c disconnects",
-        PUPPET.name, PUPPET.build
+        program.name, program.build
     );
-    let outputs = host
-        .connect(&hub)
-        .map_err(|rejection| format!("{rejection:?}"))?;
-    show(&host, outputs);
+    let outputs = host.connect(&hub).map_err(rejected)?;
+    show(&host, outputs, &mut captured);
 
+    // Typed lines come from a thread of their own: a read of the terminal
+    // cannot be interrupted, and must not keep the process from ending.
+    let (typed_lines, mut lines) = tokio::sync::mpsc::unbounded_channel();
+    if typing {
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if typed_lines.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    let mut desired = vec![];
     let mut connected = false;
     loop {
         tokio::select! {
-            outputs = host.next() => show(&host, outputs),
+            outputs = host.next() => show(&host, outputs, &mut captured),
+            line = lines.recv(), if typing => {
+                let Some(line) = line else { break };
+                if let Err(error) = bench.typed(&line) {
+                    println!("{error}");
+                }
+            }
             _ = tokio::signal::ctrl_c() => break,
         }
         let state = host.hubs().state(&hub).map(|(state, _)| state);
+        if state == Some(HubState::Ready)
+            && let Some(report) = host.hubs().report(&hub)
+        {
+            let report = report.to_vec();
+            bench.report(&report);
+        }
+        if bench.desired() != desired {
+            desired = bench.desired();
+            let outputs = host
+                .apply(|hubs, now| hubs.set_desired(now, &hub, desired.clone()))
+                .map_err(rejected)?;
+            show(&host, outputs, &mut captured);
+        }
         connected |= state != Some(HubState::Disconnected);
         if connected && state == Some(HubState::Disconnected) {
-            let outputs = host.released(RELEASE_WITHIN).await;
-            show(&host, outputs);
-            return Ok(());
+            break;
         }
     }
-    let outputs = host
-        .disconnect(&hub)
-        .map_err(|rejection| format!("{rejection:?}"))?;
-    show(&host, outputs);
-    let outputs = host.released(RELEASE_WITHIN).await;
-    show(&host, outputs);
-    Ok(())
+    let outputs = host.disconnect(&hub).map_err(rejected)?;
+    show(&host, outputs, &mut captured);
+    // The radio lets go before the process ends; a second ctrl-c does not
+    // wait for it.
+    println!("letting go of the hub");
+    tokio::select! {
+        outputs = host.released(RELEASE_WITHIN) => show(&host, outputs, &mut captured),
+        _ = tokio::signal::ctrl_c() => {}
+    }
+    // Not by returning: the thread reading the terminal would hold it up.
+    std::process::exit(0)
 }

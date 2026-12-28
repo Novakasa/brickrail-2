@@ -1,0 +1,487 @@
+//! The pilot hub protocol: what the hub protocol carries for a pilot hub.
+//! Its configuration says what is on each port, what the speed names mean
+//! and how the sensor recognizes a marker; its desired state is an epoch
+//! and a window of legs; its report counts the legs accepted and the
+//! markers passed. See "Pilot hub protocol" in `docs/design/drivers.md`.
+//!
+//! The byte layouts here are also in the pilot hub program,
+//! `brickrail-core/hub-programs/pilot_hub.py` and `legs.py`. Change both
+//! together.
+
+use std::collections::VecDeque;
+
+use serde::{Deserialize, Serialize};
+
+use crate::driver::DriverLeg;
+use crate::hubs::link::DESIRED_SIZE;
+use crate::hubs::puppet::{PORTS, Port};
+use crate::primitives::{Facing, MarkerColor, TrainSpeed};
+
+const KIND_TRAIN_MOTOR: u8 = 1;
+const KIND_SENSOR: u8 = 3;
+const FLAG_INVERTED: u8 = 1;
+const FLAG_CAPTURE: u8 = 1;
+
+/// The most markers a leg can have on the hub.
+pub const MAX_MARKERS: usize = 127;
+
+/// What a pilot hub has on a port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Device {
+    TrainMotor { inverted: bool },
+    Sensor,
+}
+
+/// What the speed names mean on a train's motors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Speeds {
+    /// The duty of each speed, in percent.
+    pub slow: u8,
+    pub cruise: u8,
+    pub fast: u8,
+    /// How fast the duty rises and falls, in percent per second. Zero takes
+    /// a change at once.
+    pub acceleration: u8,
+    pub deceleration: u8,
+}
+
+impl Default for Speeds {
+    fn default() -> Self {
+        Speeds {
+            slow: 40,
+            cruise: 70,
+            fast: 100,
+            acceleration: 40,
+            deceleration: 90,
+        }
+    }
+}
+
+impl Speeds {
+    pub fn of(&self, speed: TrainSpeed) -> u8 {
+        match speed {
+            TrainSpeed::Slow => self.slow,
+            TrainSpeed::Cruise => self.cruise,
+            TrainSpeed::Fast => self.fast,
+        }
+    }
+}
+
+/// How the sensor recognizes a marker: a sample shows one when its chroma,
+/// saturation times value, reaches the threshold and its hue is within the
+/// window of a colour's hue.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recognition {
+    /// Of 10000.
+    pub chroma_threshold: u16,
+    /// In degrees to either side.
+    pub hue_window: u8,
+    /// The colours the layout uses, each with its hue in degrees.
+    pub colors: Vec<(MarkerColor, u16)>,
+}
+
+impl Default for Recognition {
+    fn default() -> Self {
+        Recognition {
+            chroma_threshold: 3500,
+            hue_window: 30,
+            colors: vec![],
+        }
+    }
+}
+
+impl Recognition {
+    /// Adds a colour with the hue assumed for it. A colour that hue cannot
+    /// tell, such as white, is left out.
+    pub fn with(mut self, color: MarkerColor) -> Recognition {
+        if let Some(hue) = assumed_hue(color) {
+            self.colors.retain(|(known, _)| *known != color);
+            self.colors.push((color, hue));
+        }
+        self
+    }
+}
+
+/// The hue a marker colour is taken to have until it is measured.
+pub fn assumed_hue(color: MarkerColor) -> Option<u16> {
+    match color {
+        MarkerColor::Red => Some(359),
+        MarkerColor::Yellow => Some(51),
+        MarkerColor::Green => Some(133),
+        MarkerColor::Blue => Some(219),
+        MarkerColor::Cyan => Some(180),
+        MarkerColor::None | MarkerColor::White | MarkerColor::Black => None,
+    }
+}
+
+fn color_code(color: MarkerColor) -> u8 {
+    match color {
+        MarkerColor::None => 0,
+        MarkerColor::Red => 1,
+        MarkerColor::Yellow => 2,
+        MarkerColor::Green => 3,
+        MarkerColor::Blue => 4,
+        MarkerColor::Cyan => 5,
+        MarkerColor::White => 6,
+        MarkerColor::Black => 7,
+    }
+}
+
+fn speed_code(speed: TrainSpeed) -> u8 {
+    match speed {
+        TrainSpeed::Slow => 0,
+        TrainSpeed::Cruise => 1,
+        TrainSpeed::Fast => 2,
+    }
+}
+
+/// A pilot hub's configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PilotConfig {
+    pub ports: [Option<Device>; PORTS],
+    pub speeds: Speeds,
+    pub recognition: Recognition,
+    /// Whether the hub prints the samples around every marker it passes.
+    pub capture: bool,
+}
+
+impl PilotConfig {
+    pub fn with(mut self, port: Port, device: Device) -> PilotConfig {
+        self.ports[port.index()] = Some(device);
+        self
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = vec![];
+        for device in &self.ports {
+            bytes.extend_from_slice(&match *device {
+                None => [0; 4],
+                Some(Device::TrainMotor { inverted }) => {
+                    [KIND_TRAIN_MOTOR, u8::from(inverted) * FLAG_INVERTED, 0, 0]
+                }
+                Some(Device::Sensor) => [KIND_SENSOR, 0, 0, 0],
+            });
+        }
+        let speeds = &self.speeds;
+        bytes.extend_from_slice(&[
+            speeds.slow.min(100),
+            speeds.cruise.min(100),
+            speeds.fast.min(100),
+            speeds.acceleration,
+            speeds.deceleration,
+            u8::from(self.capture) * FLAG_CAPTURE,
+        ]);
+        let recognition = &self.recognition;
+        bytes.extend_from_slice(&recognition.chroma_threshold.to_le_bytes());
+        bytes.push(recognition.hue_window);
+        bytes.push(recognition.colors.len() as u8);
+        for (color, hue) in &recognition.colors {
+            bytes.push(color_code(*color));
+            bytes.extend_from_slice(&hue.to_le_bytes());
+        }
+        bytes
+    }
+}
+
+/// A leg as the hub takes it: its count of markers, with the top bit set for
+/// facing backward, and a byte for each marker.
+pub fn encode_leg(leg: &DriverLeg) -> Vec<u8> {
+    let markers = &leg.markers[..leg.markers.len().min(MAX_MARKERS)];
+    let backward = u8::from(leg.facing == Facing::Backward);
+    let mut bytes = vec![markers.len() as u8 | backward << 7];
+    bytes.extend(
+        markers
+            .iter()
+            .map(|marker| speed_code(marker.speed) << 4 | color_code(marker.color)),
+    );
+    bytes
+}
+
+/// What a pilot hub raises when it meets something it should not have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Fault {
+    /// A marker of another colour than the next one's, or a marker with no
+    /// leg to drive.
+    UnexpectedMarker,
+    /// The hub found no sensor on the port it was told.
+    NoSensor,
+    /// A fault this build of the core has no name for.
+    Other(u8),
+}
+
+/// A pilot hub's report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub epoch: u8,
+    pub accepted: u16,
+    pub markers: u16,
+    pub fault: Option<Fault>,
+}
+
+impl Report {
+    pub fn decode(bytes: &[u8]) -> Option<Report> {
+        let &[epoch, a0, a1, m0, m1, fault, ..] = bytes else {
+            return None;
+        };
+        Some(Report {
+            epoch,
+            accepted: u16::from_le_bytes([a0, a1]),
+            markers: u16::from_le_bytes([m0, m1]),
+            fault: match fault {
+                0 => None,
+                1 => Some(Fault::UnexpectedMarker),
+                2 => Some(Fault::NoSensor),
+                other => Some(Fault::Other(other)),
+            },
+        })
+    }
+}
+
+/// What a report showed that the one before it did not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// How many more markers the train has passed.
+    pub hits: u16,
+    /// The fault, when the hub has just raised it.
+    pub fault: Option<Fault>,
+    /// The hub's program began again and has lost its legs.
+    pub lost: bool,
+}
+
+/// The host's half of the pilot hub protocol for one train: the epoch, the
+/// legs the hub has not yet reported as accepted, and what the hub has
+/// reported so far.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LegWindow {
+    epoch: u8,
+    /// The legs the hub has reported as accepted in this epoch, which is
+    /// also the sequence number of the window's first leg.
+    accepted: u16,
+    markers: u16,
+    legs: VecDeque<Vec<u8>>,
+    fault: Option<Fault>,
+    lost: bool,
+}
+
+impl LegWindow {
+    pub fn new() -> LegWindow {
+        LegWindow::default()
+    }
+
+    /// Adds a committed leg. A leg is sent once: after the hub lost its
+    /// legs, nothing is added until the next epoch.
+    pub fn push(&mut self, leg: &DriverLeg) {
+        if !self.lost {
+            self.legs.push_back(encode_leg(leg));
+        }
+    }
+
+    /// Stops the train: a new epoch, with no legs.
+    pub fn stop(&mut self) {
+        *self = LegWindow {
+            epoch: self.epoch.wrapping_add(1),
+            ..LegWindow::default()
+        };
+    }
+
+    pub fn epoch(&self) -> u8 {
+        self.epoch
+    }
+
+    /// The legs not yet reported as accepted.
+    pub fn waiting(&self) -> usize {
+        self.legs.len()
+    }
+
+    pub fn fault(&self) -> Option<Fault> {
+        self.fault
+    }
+
+    /// The desired state: the epoch and as many of the window's legs as one
+    /// write holds, the earliest first.
+    pub fn desired(&self) -> Vec<u8> {
+        let mut bytes = vec![self.epoch];
+        bytes.extend_from_slice(&self.accepted.to_le_bytes());
+        bytes.push(0);
+        for leg in &self.legs {
+            if bytes.len() + leg.len() > DESIRED_SIZE - 1 || bytes[3] == u8::MAX {
+                break;
+            }
+            bytes.extend_from_slice(leg);
+            bytes[3] += 1;
+        }
+        bytes
+    }
+
+    /// Takes the hub's report and returns what is new in it. A report of
+    /// another epoch shows nothing.
+    pub fn report(&mut self, bytes: &[u8]) -> Progress {
+        let mut progress = Progress::default();
+        let Some(report) = Report::decode(bytes) else {
+            return progress;
+        };
+        if report.epoch != self.epoch || self.lost {
+            return progress;
+        }
+        let accepted = report.accepted.wrapping_sub(self.accepted);
+        let hits = report.markers.wrapping_sub(self.markers);
+        if accepted as usize > self.legs.len() || hits > u16::MAX / 2 {
+            // The counts fell back: the program began again.
+            self.lost = true;
+            self.legs.clear();
+            progress.lost = true;
+            return progress;
+        }
+        self.legs.drain(..accepted as usize);
+        self.accepted = report.accepted;
+        self.markers = report.markers;
+        progress.hits = hits;
+        if report.fault != self.fault {
+            self.fault = report.fault;
+            progress.fault = report.fault;
+        }
+        progress
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::driver::DriverMarker;
+
+    fn marker(color: MarkerColor, speed: TrainSpeed) -> DriverMarker {
+        DriverMarker {
+            color,
+            speed,
+            position: 0.0,
+        }
+    }
+
+    fn forward() -> DriverLeg {
+        DriverLeg {
+            facing: Facing::Forward,
+            markers: vec![
+                marker(MarkerColor::None, TrainSpeed::Cruise),
+                marker(MarkerColor::Red, TrainSpeed::Cruise),
+                marker(MarkerColor::Blue, TrainSpeed::Slow),
+            ],
+        }
+    }
+
+    fn backward() -> DriverLeg {
+        DriverLeg {
+            facing: Facing::Backward,
+            markers: vec![
+                marker(MarkerColor::Blue, TrainSpeed::Slow),
+                marker(MarkerColor::Blue, TrainSpeed::Fast),
+            ],
+        }
+    }
+
+    // The same bytes are in `hub-programs/tests/test_logic.py`, which checks
+    // that the hub's leg queue reads and writes exactly them.
+    const GOLDEN_DESIRED: [u8; 11] = [3, 0, 0, 2, 3, 0x10, 0x11, 0x04, 0x82, 0x04, 0x24];
+    const GOLDEN_REPORT: [u8; 6] = [3, 1, 0, 2, 0, 1];
+
+    fn at_epoch(epoch: u8) -> LegWindow {
+        let mut window = LegWindow::new();
+        for _ in 0..epoch {
+            window.stop();
+        }
+        window
+    }
+
+    #[test]
+    fn the_desired_state_is_the_golden_one() {
+        let mut window = at_epoch(3);
+        window.push(&forward());
+        window.push(&backward());
+        assert_eq!(window.desired(), GOLDEN_DESIRED);
+    }
+
+    #[test]
+    fn the_golden_report_is_read() {
+        assert_eq!(
+            Report::decode(&GOLDEN_REPORT),
+            Some(Report {
+                epoch: 3,
+                accepted: 1,
+                markers: 2,
+                fault: Some(Fault::UnexpectedMarker),
+            })
+        );
+        assert_eq!(Report::decode(&GOLDEN_REPORT[..5]), None);
+    }
+
+    #[test]
+    fn accepted_legs_leave_the_window_and_markers_count_as_hits() {
+        let mut window = at_epoch(3);
+        window.push(&forward());
+        window.push(&backward());
+        let progress = window.report(&GOLDEN_REPORT);
+        assert_eq!(
+            progress,
+            Progress {
+                hits: 2,
+                fault: Some(Fault::UnexpectedMarker),
+                lost: false,
+            }
+        );
+        assert_eq!(window.desired(), [3, 1, 0, 1, 0x82, 0x04, 0x24]);
+        // The same report again shows nothing new.
+        assert_eq!(window.report(&GOLDEN_REPORT), Progress::default());
+    }
+
+    #[test]
+    fn a_report_of_another_epoch_shows_nothing() {
+        let mut window = at_epoch(4);
+        window.push(&forward());
+        assert_eq!(window.report(&GOLDEN_REPORT), Progress::default());
+        assert_eq!(window.waiting(), 1);
+    }
+
+    #[test]
+    fn counts_that_fall_back_mean_the_legs_are_lost() {
+        let mut window = at_epoch(3);
+        window.push(&forward());
+        window.report(&GOLDEN_REPORT);
+        let progress = window.report(&[3, 0, 0, 0, 0, 0]);
+        assert!(progress.lost);
+        window.push(&forward());
+        assert_eq!(window.waiting(), 0, "legs are never sent a second time");
+        window.stop();
+        window.push(&forward());
+        assert_eq!(window.desired()[..4], [4, 0, 0, 1]);
+    }
+
+    #[test]
+    fn a_window_too_long_for_one_write_sends_its_earliest_legs() {
+        let mut window = LegWindow::new();
+        for _ in 0..100 {
+            window.push(&forward());
+        }
+        let desired = window.desired();
+        assert!(desired.len() < DESIRED_SIZE);
+        assert_eq!(desired[3], 36, "four bytes a leg after four of header");
+    }
+
+    #[test]
+    fn a_configuration_encodes_ports_speeds_and_recognition() {
+        let config = PilotConfig {
+            capture: true,
+            recognition: Recognition::default()
+                .with(MarkerColor::Red)
+                .with(MarkerColor::White)
+                .with(MarkerColor::Blue),
+            ..PilotConfig::default()
+        }
+        .with(Port::new(0).unwrap(), Device::TrainMotor { inverted: true })
+        .with(Port::new(1).unwrap(), Device::Sensor);
+        let mut expected = vec![0u8; 24];
+        expected[..8].copy_from_slice(&[1, 1, 0, 0, 3, 0, 0, 0]);
+        expected.extend_from_slice(&[40, 70, 100, 40, 90, 1]);
+        expected.extend_from_slice(&[0xac, 0x0d, 30, 2]);
+        expected.extend_from_slice(&[1, 0x67, 0x01, 4, 219, 0]);
+        assert_eq!(config.encode(), expected);
+    }
+}

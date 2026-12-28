@@ -1,0 +1,195 @@
+//! Boundary tests of the puppet hub protocol against a fake hub: what a
+//! puppet hub does with the configuration and desired state it is sent.
+
+use brickrail_core::hubs::HubState::*;
+use brickrail_core::hubs::programs::PUPPET_HUB;
+use brickrail_core::hubs::puppet::{
+    Desired, Device, Port, PulseState, PuppetConfig, PuppetDesired,
+};
+use brickrail_core::testing::hubs::{FakeHub, HubsHarness};
+use brickrail_core::time::Duration;
+
+const HUB: &str = "switch hub";
+
+fn ms(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+fn secs(secs: u64) -> Duration {
+    Duration::from_secs(secs)
+}
+
+fn port(letter: char) -> Port {
+    Port::from_letter(letter).unwrap()
+}
+
+/// A train motor that takes a speed at once.
+fn train_motor(inverted: bool) -> Device {
+    Device::TrainMotor {
+        inverted,
+        acceleration: 0,
+        deceleration: 0,
+    }
+}
+
+fn pulse_motor() -> Device {
+    Device::PulseMotor {
+        inverted: false,
+        length: ms(300),
+        strength: 80,
+    }
+}
+
+/// A ready puppet hub with a train motor on A, an inverted one on B and
+/// pulse motors on C and D.
+fn ready() -> HubsHarness {
+    let config = PuppetConfig::default()
+        .with(port('A'), train_motor(false))
+        .with(port('B'), train_motor(true))
+        .with(port('C'), pulse_motor())
+        .with(port('D'), pulse_motor());
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    configure(&mut h, config);
+    h.connect(HUB);
+    h.run_until(HUB, Ready, secs(10));
+    h
+}
+
+fn configure(h: &mut HubsHarness, config: PuppetConfig) {
+    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET_HUB, config.encode());
+    h.take(outcome);
+}
+
+fn set(h: &mut HubsHarness, desired: PuppetDesired) {
+    let outcome = h.hubs.set_desired(h.now, HUB, desired.encode());
+    h.take(outcome);
+    h.run_for(ms(300));
+}
+
+#[test]
+fn a_train_motor_runs_at_the_speed_it_is_given() {
+    let mut h = ready();
+    assert_eq!(h.air.hub(HUB).duty, [0; 6]);
+
+    let desired = PuppetDesired::default()
+        .with(port('A'), Desired::Speed(60))
+        .with(port('B'), Desired::Speed(60));
+    set(&mut h, desired);
+    assert_eq!(h.air.hub(HUB).duty[..2], [60, -60], "B is inverted");
+
+    set(&mut h, desired.with(port('A'), Desired::Speed(-30)));
+    assert_eq!(h.air.hub(HUB).duty[..2], [-30, -60]);
+
+    set(&mut h, PuppetDesired::default());
+    assert_eq!(h.air.hub(HUB).duty, [0; 6]);
+    assert!(h.air.hub(HUB).pulses.is_empty());
+}
+
+#[test]
+fn a_pulse_motor_is_pulsed_when_its_state_changes_and_not_otherwise() {
+    let mut h = ready();
+    let c = port('C').index();
+
+    let a = PuppetDesired::default().with(port('C'), Desired::Pulse(PulseState::A));
+    set(&mut h, a);
+    assert_eq!(h.air.hub(HUB).pulses, [(c, 80)]);
+
+    // The same state, written with every beat, pulses nothing.
+    h.run_for(secs(10));
+    assert_eq!(h.air.hub(HUB).pulses, [(c, 80)]);
+
+    set(&mut h, a.with(port('C'), Desired::Pulse(PulseState::B)));
+    set(&mut h, a);
+    assert_eq!(h.air.hub(HUB).pulses, [(c, 80), (c, -80), (c, 80)]);
+}
+
+#[test]
+fn a_pulse_motor_nobody_asked_a_state_of_is_left_alone() {
+    let mut h = ready();
+    set(
+        &mut h,
+        PuppetDesired::default().with(port('D'), Desired::Pulse(PulseState::B)),
+    );
+    h.run_for(secs(5));
+    assert_eq!(h.air.hub(HUB).pulses, [(port('D').index(), -80)]);
+}
+
+#[test]
+fn a_program_that_restarted_pulses_every_motor_it_has_a_state_for() {
+    let mut h = ready();
+    let desired = PuppetDesired::default()
+        .with(port('A'), Desired::Speed(50))
+        .with(port('C'), Desired::Pulse(PulseState::A))
+        .with(port('D'), Desired::Pulse(PulseState::B));
+    set(&mut h, desired);
+    h.air.hub_mut(HUB).pulses.clear();
+
+    h.air.restart_program(h.now, HUB);
+    assert_eq!(h.air.hub(HUB).duty[0], 0);
+    h.run_for(secs(2));
+
+    assert_eq!(h.state(HUB), Ready);
+    assert_eq!(h.air.hub(HUB).pulses, [(2, 80), (3, -80)]);
+    assert_eq!(h.air.hub(HUB).duty[0], 50);
+}
+
+#[test]
+fn nothing_moves_before_the_hub_has_its_configuration() {
+    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let config = PuppetConfig::default().with(port('A'), train_motor(false));
+    configure(&mut h, config);
+    let outcome = h.hubs.set_desired(
+        h.now,
+        HUB,
+        PuppetDesired::default()
+            .with(port('A'), Desired::Speed(70))
+            .encode(),
+    );
+    h.take(outcome);
+
+    h.connect(HUB);
+    h.run_until(HUB, Configuring, secs(10));
+    assert_eq!(h.air.hub(HUB).duty[0], 0);
+    h.run_until(HUB, Ready, secs(5));
+    assert_eq!(h.air.hub(HUB).duty[0], 70);
+}
+
+#[test]
+fn a_puppet_hub_that_loses_its_host_stops_its_motors() {
+    let mut h = ready();
+    set(
+        &mut h,
+        PuppetDesired::default().with(port('A'), Desired::Speed(90)),
+    );
+    assert_eq!(h.air.hub(HUB).duty[0], 90);
+
+    h.air.out_of_range(h.now, HUB);
+    // The last beat it heard is at most one beat interval old.
+    h.run_for(ms(1100));
+    assert_eq!(
+        h.air.hub(HUB).duty[0],
+        90,
+        "the beat is not yet silent for too long"
+    );
+    h.run_for(ms(700));
+    assert_eq!(h.air.hub(HUB).duty[0], 0);
+    assert!(!h.air.hub(HUB).is_running());
+}
+
+#[test]
+fn a_part_moved_to_another_port_is_taken_in_place() {
+    let mut h = ready();
+    set(
+        &mut h,
+        PuppetDesired::default().with(port('A'), Desired::Speed(40)),
+    );
+
+    // The motor on A is now a pulse motor: its speed is no pulse.
+    let config = PuppetConfig::default().with(port('A'), pulse_motor());
+    configure(&mut h, config);
+    h.run_for(secs(1));
+
+    assert_eq!(h.state(HUB), Ready);
+    assert_eq!(h.air.hub(HUB).duty[0], 0);
+    assert!(h.air.hub(HUB).pulses.is_empty());
+}

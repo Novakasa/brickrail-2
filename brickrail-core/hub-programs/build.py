@@ -14,7 +14,7 @@ from pybricksdev.compile import compile_multi_file
 HERE = Path(__file__).parent
 OUT = HERE / "build"
 GENERATED = HERE.parent / "src" / "hubs" / "programs" / "generated.rs"
-PROGRAMS = ["puppet"]
+PROGRAMS = ["puppet_hub", "pilot_hub"]
 MPY_ABI = 6
 
 

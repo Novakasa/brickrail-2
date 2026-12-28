@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use brickrail_core::hubs::programs::PUPPET;
+use brickrail_core::hubs::programs::PUPPET_HUB;
 use brickrail_core::hubs::pybricks::{Capabilities, Event, ProfileVersion, command};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
 use brickrail_core::hubs::{HubState, Output};
@@ -151,7 +151,7 @@ async fn a_hub_is_downloaded_to_once_kept_ready_and_freed() {
     let mut host = HubsHost::start(DownloadRecord::open(record.clone()).unwrap())
         .await
         .unwrap();
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET, vec![]))
+    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET_HUB, vec![]))
         .unwrap();
 
     // Nothing records a download, so the program is downloaded.
@@ -175,7 +175,7 @@ async fn a_hub_is_downloaded_to_once_kept_ready_and_freed() {
     assert_eq!(states, [Starting, Configuring, Ready]);
 
     // A changed configuration is taken in place.
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET, vec![1, 2, 3]))
+    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET_HUB, vec![1, 2, 3]))
         .unwrap();
     let kept = tokio::time::timeout(secs(4), until(&mut host, &hub, Configuring, secs(60))).await;
     assert!(

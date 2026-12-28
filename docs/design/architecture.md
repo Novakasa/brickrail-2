@@ -205,7 +205,7 @@ state belongs to no run. The host holds both and relays between them. The
 session asks two things of the hubs component: the driver instructions of
 the trains that hardware drives, and the state each bound accessory is to be
 in. The hubs component reports three: marker hits,
-[faults](drivers.md#sensor-hub-protocol) and that hardware was
+[faults](drivers.md#pilot-hub-protocol) and that hardware was
 [lost](hubs.md#hardware-state). All of this names trains and accessories; a
 hub, a port or a protocol is never named to the session. In a real run a
 fault or lost hardware leads to an
