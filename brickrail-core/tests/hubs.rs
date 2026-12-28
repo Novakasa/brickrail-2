@@ -4,9 +4,9 @@
 use brickrail_core::hubs::link::{BEAT_INTERVAL, STATUS_OVERDUE};
 use brickrail_core::hubs::programs::PUPPET_HUB;
 use brickrail_core::hubs::transport::TransportRequest;
-use brickrail_core::hubs::{Failure, HubState, Output};
+use brickrail_core::hubs::{HubFailure, HubState, HubsOutput};
 use brickrail_core::testing::hubs::{
-    END_BEAT_SILENT, END_HOST_GONE, FakeHub, HubsHarness, program_of_build,
+    END_BEAT_SILENT, END_HOST_GONE, FakeHub, HubsHarness, program_with_build_digest,
 };
 use brickrail_core::time::Duration;
 
@@ -89,7 +89,7 @@ fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
 #[test]
 fn a_hub_holding_another_build_is_downloaded_to_again() {
     let mut hub = FakeHub::default();
-    hub.stored = Some(program_of_build(PUPPET_HUB.build ^ 1));
+    hub.stored = Some(program_with_build_digest(PUPPET_HUB.build_digest ^ 1));
     let mut h = HubsHarness::with_hub(HUB, hub);
     h.downloaded.insert(HUB.to_string());
 
@@ -153,7 +153,7 @@ fn a_program_that_reports_nothing_after_its_download_has_failed() {
     h.connect(HUB);
     h.run_until(HUB, Disconnected, secs(15));
 
-    assert_eq!(h.failure(HUB), Some(Failure::ProgramFailed));
+    assert_eq!(h.failure(HUB), Some(HubFailure::ProgramFailed));
     assert_eq!(
         h.states(HUB),
         [Connecting, Downloading, Starting, Disconnected]
@@ -170,7 +170,7 @@ fn a_firmware_without_app_data_is_a_failure() {
     h.connect(HUB);
     h.run_until(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.failure(HUB), Some(Failure::FirmwareTooOld));
+    assert_eq!(h.failure(HUB), Some(HubFailure::FirmwareTooOld));
     assert_eq!(h.air.hub(HUB).stored, None);
     assert!(!h.air.hub(HUB).is_connected());
 }
@@ -184,7 +184,7 @@ fn a_hub_with_writes_too_short_for_the_protocol_is_unfit() {
     h.connect(HUB);
     h.run_until(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.failure(HUB), Some(Failure::HubUnfit));
+    assert_eq!(h.failure(HUB), Some(HubFailure::HubUnfit));
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn a_refused_download_is_a_failure() {
     h.connect(HUB);
     h.run_until(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.failure(HUB), Some(Failure::DownloadRefused));
+    assert_eq!(h.failure(HUB), Some(HubFailure::DownloadRefused));
     assert!(!h.downloaded.contains(HUB));
 }
 
@@ -210,7 +210,7 @@ fn a_download_cut_short_leaves_no_program_and_is_done_over() {
     h.run_for(ms(100));
 
     assert_eq!(h.state(HUB), Disconnected);
-    assert_eq!(h.failure(HUB), Some(Failure::ConnectionLost));
+    assert_eq!(h.failure(HUB), Some(HubFailure::ConnectionLost));
     assert_eq!(h.air.hub(HUB).stored, None);
     assert!(!h.downloaded.contains(HUB));
 
@@ -237,7 +237,7 @@ fn the_beat_keeps_a_ready_hub_alive() {
     assert!(
         h.outputs
             .iter()
-            .all(|(_, o)| matches!(o, Output::Transport(_)))
+            .all(|(_, o)| matches!(o, HubsOutput::Transport(_)))
     );
     assert_eq!(h.air.hub(HUB).starts, 1);
     // Several times a second, and never faster than a write is answered.
@@ -258,7 +258,7 @@ fn a_hub_carried_out_of_range_is_lost_and_its_program_ends() {
 
     h.run_until(HUB, Disconnected, secs(3));
 
-    assert_eq!(h.failure(HUB), Some(Failure::StatusOverdue));
+    assert_eq!(h.failure(HUB), Some(HubFailure::StatusOverdue));
     let took = h.now.since(gone);
     assert!(
         took >= STATUS_OVERDUE - ms(200) && took <= STATUS_OVERDUE + ms(50),
@@ -284,7 +284,7 @@ fn a_hub_switched_off_is_lost() {
     h.run_for(ms(50));
 
     assert_eq!(h.state(HUB), Disconnected);
-    assert_eq!(h.failure(HUB), Some(Failure::ConnectionLost));
+    assert_eq!(h.failure(HUB), Some(HubFailure::ConnectionLost));
 
     // It stays disconnected: a hub is connected again only when the user
     // asks.
@@ -302,7 +302,7 @@ fn a_program_that_ends_while_connected_is_a_failure() {
     h.air.hub_mut(HUB).refuses_writes = true;
     h.run_until(HUB, Disconnected, secs(3));
 
-    assert_eq!(h.failure(HUB), Some(Failure::ProgramEnded));
+    assert_eq!(h.failure(HUB), Some(HubFailure::ProgramEnded));
     assert_eq!(h.air.hub(HUB).last_end, END_BEAT_SILENT);
 }
 
@@ -363,7 +363,7 @@ fn a_hub_that_never_shows_its_configuration_is_a_failure() {
     h.connect(HUB);
     h.run_until(HUB, Disconnected, secs(15));
 
-    assert_eq!(h.failure(HUB), Some(Failure::ConfigurationNotTaken));
+    assert_eq!(h.failure(HUB), Some(HubFailure::ConfigurationNotTaken));
     assert_eq!(
         h.states(HUB),
         [Connecting, Downloading, Starting, Configuring, Disconnected]
@@ -404,7 +404,7 @@ fn the_desired_state_reaches_the_hub_at_once_and_stays() {
     let mut h = ready();
     h.run_for(ms(50));
 
-    let outcome = h.hubs.set_desired(h.now, HUB, vec![7, 8, 9]);
+    let outcome = h.hubs.set_desired_state(h.now, HUB, vec![7, 8, 9]);
     h.take(outcome);
     // One write, not the wait for the next beat.
     h.run_for(ms(250));
@@ -453,7 +453,7 @@ fn a_removed_hub_is_let_go() {
     h.take(outcome);
     h.run_for(secs(1));
 
-    assert_eq!(h.hubs.state(HUB), None);
+    assert_eq!(h.hubs.hub_state(HUB), None);
     assert!(!h.air.hub(HUB).is_connected());
     assert_eq!(h.states(HUB).last(), Some(&Disconnected));
 }

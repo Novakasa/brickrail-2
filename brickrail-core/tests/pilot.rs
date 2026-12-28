@@ -4,7 +4,9 @@
 
 use brickrail_core::driver::{DriverLeg, DriverMarker};
 use brickrail_core::hubs::HubState::*;
-use brickrail_core::hubs::pilot::{Device, Fault, LegWindow, PilotConfig, Progress, Recognition};
+use brickrail_core::hubs::pilot::{
+    LegWindow, MarkerRecognition, PilotConfig, PilotDevice, PilotFault, PilotProgress,
+};
 use brickrail_core::hubs::programs::PILOT_HUB;
 use brickrail_core::hubs::puppet::Port;
 use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
@@ -34,13 +36,13 @@ fn port(letter: char) -> Port {
 
 fn config() -> PilotConfig {
     PilotConfig {
-        recognition: Recognition::default()
+        recognition: MarkerRecognition::default()
             .with(MarkerColor::Red)
             .with(MarkerColor::Blue),
         ..PilotConfig::default()
     }
-    .with(port('A'), Device::TrainMotor { inverted: false })
-    .with(port('B'), Device::Sensor)
+    .with(port('A'), PilotDevice::TrainMotor { inverted: false })
+    .with(port('B'), PilotDevice::Sensor)
 }
 
 /// A train on a ready pilot hub, with the host's leg window for it.
@@ -69,23 +71,23 @@ impl Train {
 
     /// Sends the window, lets the hub act on it, and returns what its
     /// report shows that is new.
-    fn exchange(&mut self) -> Progress {
+    fn exchange(&mut self) -> PilotProgress {
         let outcome = self
             .h
             .hubs
-            .set_desired(self.h.now, HUB, self.window.desired());
+            .set_desired_state(self.h.now, HUB, self.window.desired());
         self.h.take(outcome);
         self.h.run_for(ms(700));
-        let report = self.h.hubs.report(HUB).expect("a report").to_vec();
+        let report = self.h.hubs.latest_report(HUB).expect("a report").to_vec();
         self.window.report(&report)
     }
 
-    fn push(&mut self, leg: &DriverLeg) -> Progress {
+    fn push(&mut self, leg: &DriverLeg) -> PilotProgress {
         self.window.push(leg);
         self.exchange()
     }
 
-    fn pass(&mut self, colour: u8) -> Progress {
+    fn pass(&mut self, colour: u8) -> PilotProgress {
         self.h.air.pass_marker(self.h.now, HUB, colour);
         self.exchange()
     }
@@ -119,10 +121,10 @@ fn through() -> DriverLeg {
     )
 }
 
-fn hits(hits: u16) -> Progress {
-    Progress {
+fn hits(hits: u16) -> PilotProgress {
+    PilotProgress {
         hits,
-        ..Progress::default()
+        ..PilotProgress::default()
     }
 }
 
@@ -177,7 +179,7 @@ fn a_train_turns_around_for_a_leg_of_the_other_facing() {
 
 #[test]
 fn an_inverted_motor_turns_the_other_way() {
-    let config = config().with(port('C'), Device::TrainMotor { inverted: true });
+    let config = config().with(port('C'), PilotDevice::TrainMotor { inverted: true });
     let mut t = Train::with(config);
     t.push(&through());
     assert_eq!(t.h.air.hub(HUB).duty[..3], [CRUISE, 0, -CRUISE]);
@@ -200,13 +202,13 @@ fn an_unexpected_marker_is_a_fault_that_stops_the_train_until_the_next_epoch() {
     t.push(&through());
 
     let progress = t.pass(BLUE);
-    assert_eq!(progress.fault, Some(Fault::UnexpectedMarker));
+    assert_eq!(progress.fault, Some(PilotFault::UnexpectedMarker));
     assert_eq!(progress.hits, 0);
     assert_eq!(t.duty(), 0);
     assert_eq!(t.h.state(HUB), Ready, "the program goes on running");
 
     // The fault stays, and no leg is accepted.
-    assert_eq!(t.push(&through()), Progress::default());
+    assert_eq!(t.push(&through()), PilotProgress::default());
     assert_eq!(t.window.waiting(), 1);
     assert_eq!(t.duty(), 0);
 
@@ -219,7 +221,7 @@ fn an_unexpected_marker_is_a_fault_that_stops_the_train_until_the_next_epoch() {
 #[test]
 fn a_marker_passed_with_no_leg_is_a_fault() {
     let mut t = Train::ready();
-    assert_eq!(t.pass(RED).fault, Some(Fault::UnexpectedMarker));
+    assert_eq!(t.pass(RED).fault, Some(PilotFault::UnexpectedMarker));
 }
 
 #[test]
@@ -231,7 +233,7 @@ fn a_new_epoch_stops_the_train_and_empties_its_queue() {
     assert_eq!(t.duty(), FAST);
 
     t.window.stop();
-    assert_eq!(t.exchange(), Progress::default());
+    assert_eq!(t.exchange(), PilotProgress::default());
     assert_eq!(t.duty(), 0);
 
     // Its counts begin again.
@@ -241,14 +243,15 @@ fn a_new_epoch_stops_the_train_and_empties_its_queue() {
 
 #[test]
 fn a_hub_with_no_sensor_reports_a_fault_and_drives_nothing() {
-    let config = PilotConfig::default().with(port('A'), Device::TrainMotor { inverted: false });
+    let config =
+        PilotConfig::default().with(port('A'), PilotDevice::TrainMotor { inverted: false });
     let mut t = Train::with(config);
-    assert_eq!(t.push(&through()).fault, Some(Fault::NoSensor));
+    assert_eq!(t.push(&through()).fault, Some(PilotFault::NoSensor));
     assert_eq!(t.duty(), 0);
     t.window.stop();
     assert_eq!(
         t.exchange().fault,
-        Some(Fault::NoSensor),
+        Some(PilotFault::NoSensor),
         "no epoch clears it"
     );
 }
@@ -268,7 +271,7 @@ fn a_program_that_began_again_has_lost_its_legs() {
     assert_eq!(t.duty(), 0);
 
     // Legs are never sent a second time, and none are added.
-    assert_eq!(t.push(&through()), Progress::default());
+    assert_eq!(t.push(&through()), PilotProgress::default());
     assert_eq!(t.duty(), 0);
 
     t.window.stop();

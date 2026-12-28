@@ -27,14 +27,14 @@ pub const MAX_MARKERS: usize = 127;
 
 /// What a pilot hub has on a port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Device {
+pub enum PilotDevice {
     TrainMotor { inverted: bool },
     Sensor,
 }
 
 /// What the speed names mean on a train's motors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Speeds {
+pub struct PilotSpeeds {
     /// The duty of each speed, in percent.
     pub slow: u8,
     pub cruise: u8,
@@ -45,9 +45,9 @@ pub struct Speeds {
     pub deceleration: u8,
 }
 
-impl Default for Speeds {
+impl Default for PilotSpeeds {
     fn default() -> Self {
-        Speeds {
+        PilotSpeeds {
             slow: 40,
             cruise: 70,
             fast: 100,
@@ -57,7 +57,7 @@ impl Default for Speeds {
     }
 }
 
-impl Speeds {
+impl PilotSpeeds {
     pub fn of(&self, speed: TrainSpeed) -> u8 {
         match speed {
             TrainSpeed::Slow => self.slow,
@@ -71,7 +71,7 @@ impl Speeds {
 /// saturation times value, reaches the threshold and its hue is within the
 /// window of a colour's hue.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Recognition {
+pub struct MarkerRecognition {
     /// Of 10000.
     pub chroma_threshold: u16,
     /// In degrees to either side.
@@ -80,9 +80,9 @@ pub struct Recognition {
     pub colors: Vec<(MarkerColor, u16)>,
 }
 
-impl Default for Recognition {
+impl Default for MarkerRecognition {
     fn default() -> Self {
-        Recognition {
+        MarkerRecognition {
             chroma_threshold: 3500,
             hue_window: 30,
             colors: vec![],
@@ -90,10 +90,10 @@ impl Default for Recognition {
     }
 }
 
-impl Recognition {
+impl MarkerRecognition {
     /// Adds a colour with the hue assumed for it. A colour that hue cannot
     /// tell, such as white, is left out.
-    pub fn with(mut self, color: MarkerColor) -> Recognition {
+    pub fn with(mut self, color: MarkerColor) -> MarkerRecognition {
         if let Some(hue) = assumed_hue(color) {
             self.colors.retain(|(known, _)| *known != color);
             self.colors.push((color, hue));
@@ -138,15 +138,15 @@ fn speed_code(speed: TrainSpeed) -> u8 {
 /// A pilot hub's configuration.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PilotConfig {
-    pub ports: [Option<Device>; PORTS],
-    pub speeds: Speeds,
-    pub recognition: Recognition,
+    pub ports: [Option<PilotDevice>; PORTS],
+    pub speeds: PilotSpeeds,
+    pub recognition: MarkerRecognition,
     /// Whether the hub prints the samples around every marker it passes.
     pub capture: bool,
 }
 
 impl PilotConfig {
-    pub fn with(mut self, port: Port, device: Device) -> PilotConfig {
+    pub fn with(mut self, port: Port, device: PilotDevice) -> PilotConfig {
         self.ports[port.index()] = Some(device);
         self
     }
@@ -156,10 +156,10 @@ impl PilotConfig {
         for device in &self.ports {
             bytes.extend_from_slice(&match *device {
                 None => [0; 4],
-                Some(Device::TrainMotor { inverted }) => {
+                Some(PilotDevice::TrainMotor { inverted }) => {
                     [KIND_TRAIN_MOTOR, u8::from(inverted) * FLAG_INVERTED, 0, 0]
                 }
-                Some(Device::Sensor) => [KIND_SENSOR, 0, 0, 0],
+                Some(PilotDevice::Sensor) => [KIND_SENSOR, 0, 0, 0],
             });
         }
         let speeds = &self.speeds;
@@ -199,7 +199,7 @@ pub fn encode_leg(leg: &DriverLeg) -> Vec<u8> {
 
 /// What a pilot hub raises when it meets something it should not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Fault {
+pub enum PilotFault {
     /// A marker of another colour than the next one's, or a marker with no
     /// leg to drive.
     UnexpectedMarker,
@@ -211,27 +211,27 @@ pub enum Fault {
 
 /// A pilot hub's report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Report {
+pub struct PilotReport {
     pub epoch: u8,
     pub accepted: u16,
     pub markers: u16,
-    pub fault: Option<Fault>,
+    pub fault: Option<PilotFault>,
 }
 
-impl Report {
-    pub fn decode(bytes: &[u8]) -> Option<Report> {
+impl PilotReport {
+    pub fn decode(bytes: &[u8]) -> Option<PilotReport> {
         let &[epoch, a0, a1, m0, m1, fault, ..] = bytes else {
             return None;
         };
-        Some(Report {
+        Some(PilotReport {
             epoch,
             accepted: u16::from_le_bytes([a0, a1]),
             markers: u16::from_le_bytes([m0, m1]),
             fault: match fault {
                 0 => None,
-                1 => Some(Fault::UnexpectedMarker),
-                2 => Some(Fault::NoSensor),
-                other => Some(Fault::Other(other)),
+                1 => Some(PilotFault::UnexpectedMarker),
+                2 => Some(PilotFault::NoSensor),
+                other => Some(PilotFault::Other(other)),
             },
         })
     }
@@ -239,11 +239,11 @@ impl Report {
 
 /// What a report showed that the one before it did not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Progress {
+pub struct PilotProgress {
     /// How many more markers the train has passed.
     pub hits: u16,
     /// The fault, when the hub has just raised it.
-    pub fault: Option<Fault>,
+    pub fault: Option<PilotFault>,
     /// The hub's program began again and has lost its legs.
     pub lost: bool,
 }
@@ -259,7 +259,7 @@ pub struct LegWindow {
     accepted: u16,
     markers: u16,
     legs: VecDeque<Vec<u8>>,
-    fault: Option<Fault>,
+    fault: Option<PilotFault>,
     lost: bool,
 }
 
@@ -293,7 +293,7 @@ impl LegWindow {
         self.legs.len()
     }
 
-    pub fn fault(&self) -> Option<Fault> {
+    pub fn fault(&self) -> Option<PilotFault> {
         self.fault
     }
 
@@ -315,9 +315,9 @@ impl LegWindow {
 
     /// Takes the hub's report and returns what is new in it. A report of
     /// another epoch shows nothing.
-    pub fn report(&mut self, bytes: &[u8]) -> Progress {
-        let mut progress = Progress::default();
-        let Some(report) = Report::decode(bytes) else {
+    pub fn report(&mut self, bytes: &[u8]) -> PilotProgress {
+        let mut progress = PilotProgress::default();
+        let Some(report) = PilotReport::decode(bytes) else {
             return progress;
         };
         if report.epoch != self.epoch || self.lost {
@@ -402,15 +402,15 @@ mod tests {
     #[test]
     fn the_golden_report_is_read() {
         assert_eq!(
-            Report::decode(&GOLDEN_REPORT),
-            Some(Report {
+            PilotReport::decode(&GOLDEN_REPORT),
+            Some(PilotReport {
                 epoch: 3,
                 accepted: 1,
                 markers: 2,
-                fault: Some(Fault::UnexpectedMarker),
+                fault: Some(PilotFault::UnexpectedMarker),
             })
         );
-        assert_eq!(Report::decode(&GOLDEN_REPORT[..5]), None);
+        assert_eq!(PilotReport::decode(&GOLDEN_REPORT[..5]), None);
     }
 
     #[test]
@@ -421,22 +421,22 @@ mod tests {
         let progress = window.report(&GOLDEN_REPORT);
         assert_eq!(
             progress,
-            Progress {
+            PilotProgress {
                 hits: 2,
-                fault: Some(Fault::UnexpectedMarker),
+                fault: Some(PilotFault::UnexpectedMarker),
                 lost: false,
             }
         );
         assert_eq!(window.desired(), [3, 1, 0, 1, 0x82, 0x04, 0x24]);
         // The same report again shows nothing new.
-        assert_eq!(window.report(&GOLDEN_REPORT), Progress::default());
+        assert_eq!(window.report(&GOLDEN_REPORT), PilotProgress::default());
     }
 
     #[test]
     fn a_report_of_another_epoch_shows_nothing() {
         let mut window = at_epoch(4);
         window.push(&forward());
-        assert_eq!(window.report(&GOLDEN_REPORT), Progress::default());
+        assert_eq!(window.report(&GOLDEN_REPORT), PilotProgress::default());
         assert_eq!(window.waiting(), 1);
     }
 
@@ -469,14 +469,17 @@ mod tests {
     fn a_configuration_encodes_ports_speeds_and_recognition() {
         let config = PilotConfig {
             capture: true,
-            recognition: Recognition::default()
+            recognition: MarkerRecognition::default()
                 .with(MarkerColor::Red)
                 .with(MarkerColor::White)
                 .with(MarkerColor::Blue),
             ..PilotConfig::default()
         }
-        .with(Port::new(0).unwrap(), Device::TrainMotor { inverted: true })
-        .with(Port::new(1).unwrap(), Device::Sensor);
+        .with(
+            Port::new(0).unwrap(),
+            PilotDevice::TrainMotor { inverted: true },
+        )
+        .with(Port::new(1).unwrap(), PilotDevice::Sensor);
         let mut expected = vec![0u8; 24];
         expected[..8].copy_from_slice(&[1, 1, 0, 0, 3, 0, 0, 0]);
         expected.extend_from_slice(&[40, 70, 100, 40, 90, 1]);

@@ -94,7 +94,7 @@ impl StatusFlags {
 
 /// An event, decoded from one notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Event {
+pub enum PybricksEvent {
     /// The firmware's own status, sent on change and repeatedly.
     Status { flags: StatusFlags },
     /// What the program printed, in pieces that follow no line boundary.
@@ -108,29 +108,29 @@ pub enum Event {
 /// A notification that is no event: empty, or shorter than its kind
 /// requires.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Malformed;
+pub struct MalformedEvent;
 
-impl Event {
-    pub fn decode(bytes: &[u8]) -> Result<Event, Malformed> {
-        let (&kind, body) = bytes.split_first().ok_or(Malformed)?;
+impl PybricksEvent {
+    pub fn decode(bytes: &[u8]) -> Result<PybricksEvent, MalformedEvent> {
+        let (&kind, body) = bytes.split_first().ok_or(MalformedEvent)?;
         Ok(match kind {
             EVT_STATUS_REPORT => {
                 // Later profiles append the running program's id and slot.
-                let flags = body.first_chunk::<4>().ok_or(Malformed)?;
-                Event::Status {
+                let flags = body.first_chunk::<4>().ok_or(MalformedEvent)?;
+                PybricksEvent::Status {
                     flags: StatusFlags(u32::from_le_bytes(*flags)),
                 }
             }
-            EVT_WRITE_STDOUT => Event::Stdout(body.to_vec()),
-            EVT_WRITE_APP_DATA => Event::AppData(body.to_vec()),
-            kind => Event::Other { kind },
+            EVT_WRITE_STDOUT => PybricksEvent::Stdout(body.to_vec()),
+            EVT_WRITE_APP_DATA => PybricksEvent::AppData(body.to_vec()),
+            kind => PybricksEvent::Other { kind },
         })
     }
 }
 
 /// What a hub declares in its capabilities characteristic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Capabilities {
+pub struct HubCapabilities {
     /// The most bytes one write may hold, command byte included.
     pub max_write_size: u16,
     pub flags: u32,
@@ -138,14 +138,14 @@ pub struct Capabilities {
     pub max_program_size: u32,
 }
 
-impl Capabilities {
+impl HubCapabilities {
     /// The hub takes programs in the multi-file format of bytecode version 6.
     pub const FLAG_MULTI_MPY_V6: u32 = 1 << 1;
 
-    pub fn decode(bytes: &[u8]) -> Result<Capabilities, Malformed> {
+    pub fn decode(bytes: &[u8]) -> Result<HubCapabilities, MalformedEvent> {
         // Later profiles append the number of program slots.
-        let bytes = bytes.first_chunk::<10>().ok_or(Malformed)?;
-        Ok(Capabilities {
+        let bytes = bytes.first_chunk::<10>().ok_or(MalformedEvent)?;
+        Ok(HubCapabilities {
             max_write_size: u16::from_le_bytes([bytes[0], bytes[1]]),
             flags: u32::from_le_bytes([bytes[2], bytes[3], bytes[4], bytes[5]]),
             max_program_size: u32::from_le_bytes([bytes[6], bytes[7], bytes[8], bytes[9]]),
@@ -179,20 +179,20 @@ impl ProfileVersion {
     };
 
     /// Decodes a software revision string such as `1.7.0`.
-    pub fn decode(bytes: &[u8]) -> Result<ProfileVersion, Malformed> {
-        let text = core::str::from_utf8(bytes).map_err(|_| Malformed)?;
+    pub fn decode(bytes: &[u8]) -> Result<ProfileVersion, MalformedEvent> {
+        let text = core::str::from_utf8(bytes).map_err(|_| MalformedEvent)?;
         let mut parts = text
             .trim_end_matches('\0')
             .split('.')
-            .map(|part| part.parse::<u16>().map_err(|_| Malformed));
+            .map(|part| part.parse::<u16>().map_err(|_| MalformedEvent));
         let version = ProfileVersion {
-            major: parts.next().ok_or(Malformed)??,
-            minor: parts.next().ok_or(Malformed)??,
-            patch: parts.next().ok_or(Malformed)??,
+            major: parts.next().ok_or(MalformedEvent)??,
+            minor: parts.next().ok_or(MalformedEvent)??,
+            patch: parts.next().ok_or(MalformedEvent)??,
         };
         match parts.next() {
             None => Ok(version),
-            Some(_) => Err(Malformed),
+            Some(_) => Err(MalformedEvent),
         }
     }
 
@@ -215,7 +215,7 @@ pub enum DownloadError {
 /// size is declared last, so a download cut short leaves no program.
 pub fn download(
     program: &[u8],
-    capabilities: &Capabilities,
+    capabilities: &HubCapabilities,
 ) -> Result<Vec<Vec<u8>>, DownloadError> {
     if program.len() > capabilities.max_program_size as usize {
         return Err(DownloadError::TooLarge {
@@ -240,13 +240,13 @@ mod tests {
     use super::*;
 
     /// A City hub on firmware 4.1.3: writes of 155, a program limit of 16232.
-    fn city_hub() -> Capabilities {
+    fn city_hub() -> HubCapabilities {
         let mut bytes = vec![];
         bytes.extend_from_slice(&155u16.to_le_bytes());
         bytes.extend_from_slice(&0b10u32.to_le_bytes());
         bytes.extend_from_slice(&16232u32.to_le_bytes());
         bytes.push(1);
-        Capabilities::decode(&bytes).unwrap()
+        HubCapabilities::decode(&bytes).unwrap()
     }
 
     #[test]
@@ -269,36 +269,51 @@ mod tests {
         assert!(caps.takes_multi_mpy_v6());
         assert_eq!(caps.max_app_data_write(), 152);
 
-        let old = Capabilities::decode(&[164, 1, 244, 26, 0, 0, 15, 1, 0, 0]).unwrap();
+        let old = HubCapabilities::decode(&[164, 1, 244, 26, 0, 0, 15, 1, 0, 0]).unwrap();
         assert_eq!(old.max_write_size, 420);
         assert_eq!(old.flags, 6900);
         assert_eq!(old.max_program_size, 271);
 
-        assert_eq!(Capabilities::decode(&[164, 1, 244]), Err(Malformed));
+        assert_eq!(HubCapabilities::decode(&[164, 1, 244]), Err(MalformedEvent));
     }
 
     #[test]
     fn events_decode() {
         // Running, on a profile that appends program id and slot.
         assert_eq!(
-            Event::decode(&[0, 0x40, 0x02, 0, 0, 0, 0]),
-            Ok(Event::Status {
+            PybricksEvent::decode(&[0, 0x40, 0x02, 0, 0, 0, 0]),
+            Ok(PybricksEvent::Status {
                 flags: StatusFlags(0x240)
             })
         );
         assert!(StatusFlags(0x240).program_running());
         assert!(!StatusFlags(0x208).program_running());
-        assert_eq!(Event::decode(b"\x01hi"), Ok(Event::Stdout(b"hi".to_vec())));
-        assert_eq!(Event::decode(&[2, 7, 8]), Ok(Event::AppData(vec![7, 8])));
-        assert_eq!(Event::decode(&[2]), Ok(Event::AppData(vec![])));
+        assert_eq!(
+            PybricksEvent::decode(b"\x01hi"),
+            Ok(PybricksEvent::Stdout(b"hi".to_vec()))
+        );
+        assert_eq!(
+            PybricksEvent::decode(&[2, 7, 8]),
+            Ok(PybricksEvent::AppData(vec![7, 8]))
+        );
+        assert_eq!(
+            PybricksEvent::decode(&[2]),
+            Ok(PybricksEvent::AppData(vec![]))
+        );
     }
 
     #[test]
     fn unknown_and_short_events_do_not_panic() {
-        assert_eq!(Event::decode(&[3, 1, 2, 3]), Ok(Event::Other { kind: 3 }));
-        assert_eq!(Event::decode(&[200]), Ok(Event::Other { kind: 200 }));
-        assert_eq!(Event::decode(&[]), Err(Malformed));
-        assert_eq!(Event::decode(&[0, 1, 2]), Err(Malformed));
+        assert_eq!(
+            PybricksEvent::decode(&[3, 1, 2, 3]),
+            Ok(PybricksEvent::Other { kind: 3 })
+        );
+        assert_eq!(
+            PybricksEvent::decode(&[200]),
+            Ok(PybricksEvent::Other { kind: 200 })
+        );
+        assert_eq!(PybricksEvent::decode(&[]), Err(MalformedEvent));
+        assert_eq!(PybricksEvent::decode(&[0, 1, 2]), Err(MalformedEvent));
     }
 
     #[test]
@@ -310,10 +325,10 @@ mod tests {
         assert!(!ProfileVersion::decode(b"1.3.0").unwrap().has_app_data());
         assert!(ProfileVersion::decode(b"1.10.0").unwrap() > v);
         assert_eq!(ProfileVersion::decode(b"1.7.0\0"), Ok(v));
-        assert_eq!(ProfileVersion::decode(b"1.7"), Err(Malformed));
-        assert_eq!(ProfileVersion::decode(b"1.7.0.1"), Err(Malformed));
-        assert_eq!(ProfileVersion::decode(b"v1.7.0"), Err(Malformed));
-        assert_eq!(ProfileVersion::decode(&[0xff]), Err(Malformed));
+        assert_eq!(ProfileVersion::decode(b"1.7"), Err(MalformedEvent));
+        assert_eq!(ProfileVersion::decode(b"1.7.0.1"), Err(MalformedEvent));
+        assert_eq!(ProfileVersion::decode(b"v1.7.0"), Err(MalformedEvent));
+        assert_eq!(ProfileVersion::decode(&[0xff]), Err(MalformedEvent));
     }
 
     #[test]
@@ -355,7 +370,7 @@ mod tests {
             })
         );
         assert!(download(&vec![0; 16232], &caps).is_ok());
-        let tiny = Capabilities {
+        let tiny = HubCapabilities {
             max_write_size: 5,
             ..caps
         };

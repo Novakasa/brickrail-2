@@ -2,9 +2,10 @@
 
     just hub-programs
 
-A program's build is a digest of its compiled form with the build inside it
-set to zero. The compiled programs are checked in, so building the core needs
-none of this; a test in the core fails when they are older than the sources.
+A program's build digest is the digest of its compiled form with the digest
+inside it set to zero. The compiled programs are checked in, so building the
+core needs none of this; a test in the core fails when they are older than the
+sources.
 """
 import asyncio
 from pathlib import Path
@@ -41,8 +42,8 @@ def sources_digest() -> int:
     return fnv1a(data, 64)
 
 
-async def compile_with_build(name: str, build: int) -> bytes:
-    (HERE / "_build.py").write_text(f"BUILD = {build.to_bytes(4, 'little')!r}\n")
+async def compile_with_build_digest(name: str, build_digest: int) -> bytes:
+    (HERE / "_build.py").write_text(f"BUILD = {build_digest.to_bytes(4, 'little')!r}\n")
     return await compile_multi_file(str(HERE / f"{name}.py"), MPY_ABI)
 
 
@@ -51,24 +52,24 @@ async def main():
     lines = [
         "//! Written by hub-programs/build.py (`just hub-programs`). Do not edit.",
         "",
-        "use super::Program;",
+        "use super::HubProgram;",
         "",
         f"pub const SOURCES_DIGEST: u64 = {sources_digest():#018x};",
     ]
     try:
         for name in PROGRAMS:
-            build = fnv1a(await compile_with_build(name, 0), 32)
-            blob = await compile_with_build(name, build)
+            build_digest = fnv1a(await compile_with_build_digest(name, 0), 32)
+            blob = await compile_with_build_digest(name, build_digest)
             (OUT / f"{name}.mpy").write_bytes(blob)
             lines += [
                 "",
-                f"pub const {name.upper()}: Program = Program {{",
+                f"pub const {name.upper()}: HubProgram = HubProgram {{",
                 f'    name: "{name}",',
                 f'    blob: include_bytes!("../../../hub-programs/build/{name}.mpy"),',
-                f"    build: {build:#010x},",
+                f"    build_digest: {build_digest:#010x},",
                 "};",
             ]
-            print(f"{name}: {len(blob)} bytes, build {build:08x}")
+            print(f"{name}: {len(blob)} bytes, build digest {build_digest:08x}")
     finally:
         (HERE / "_build.py").unlink(missing_ok=True)
     GENERATED.parent.mkdir(parents=True, exist_ok=True)

@@ -154,7 +154,7 @@ async fn name_of(adapter: &Adapter, id: &PeripheralId) -> Option<String> {
 }
 
 /// A hub that is being connected to or is connected.
-struct Link {
+struct BleLink {
     id: PeripheralId,
     peripheral: Peripheral,
     /// The writer task's queue, once connected.
@@ -162,16 +162,16 @@ struct Link {
     tasks: Vec<AbortHandle>,
 }
 
-struct Connection {
+struct BleConnection {
     info: HubInfo,
     command: Characteristic,
     notifications: Notifications,
 }
 
-enum Internal {
+enum ActorMessage {
     ConnectDone {
         hub: String,
-        result: Result<Connection, Error>,
+        result: Result<BleConnection, Error>,
     },
     /// The radio let go of the hub, or ran out of time to.
     Released { hub: String, release: u64 },
@@ -180,14 +180,14 @@ enum Internal {
 struct Actor {
     adapter: Adapter,
     events: UnboundedSender<TransportEvent>,
-    internal: UnboundedSender<Internal>,
+    internal: UnboundedSender<ActorMessage>,
     /// The hubs being looked for.
     wanted: HashSet<String>,
     scanning: bool,
     stale: HashSet<PeripheralId>,
     /// Hubs found and not yet connected to.
     found: HashMap<String, Peripheral>,
-    links: HashMap<String, Link>,
+    links: HashMap<String, BleLink>,
     /// The hubs the radio is letting go of, each with the number of its
     /// release. `Disconnected` is emitted when the radio is done, since a
     /// connect made before that fails.
@@ -200,7 +200,7 @@ impl Actor {
     async fn run(
         mut self,
         mut requests: UnboundedReceiver<TransportRequest>,
-        mut internal: UnboundedReceiver<Internal>,
+        mut internal: UnboundedReceiver<ActorMessage>,
         mut central: Pin<Box<dyn Stream<Item = CentralEvent> + Send>>,
     ) {
         let mut retry = tokio::time::interval(SCAN_RETRY);
@@ -232,7 +232,7 @@ impl Actor {
 
     /// Ends a link's tasks and lets go of its hub. `Disconnected` follows
     /// when the radio has let go.
-    fn release(&mut self, hub: String, link: Link) {
+    fn release(&mut self, hub: String, link: BleLink) {
         log::debug!("{hub}: letting go");
         for task in &link.tasks {
             task.abort();
@@ -248,7 +248,7 @@ impl Actor {
                 Ok(Err(error)) => log::debug!("{hub}: letting go failed: {error}"),
                 Err(_) => log::warn!("{hub}: the radio did not let go in time"),
             }
-            let _ = internal.send(Internal::Released { hub, release });
+            let _ = internal.send(ActorMessage::Released { hub, release });
         });
     }
 
@@ -298,10 +298,10 @@ impl Actor {
             let peripheral = peripheral.clone();
             async move {
                 let result = open(&peripheral).await;
-                let _ = internal.send(Internal::ConnectDone { hub, result });
+                let _ = internal.send(ActorMessage::ConnectDone { hub, result });
             }
         });
-        let link = Link {
+        let link = BleLink {
             id: peripheral.id(),
             peripheral,
             writes: None,
@@ -316,9 +316,9 @@ impl Actor {
         }
     }
 
-    fn handle_internal(&mut self, message: Internal) {
+    fn handle_internal(&mut self, message: ActorMessage) {
         match message {
-            Internal::ConnectDone { hub, result } => {
+            ActorMessage::ConnectDone { hub, result } => {
                 // A link that ended meanwhile has been answered already.
                 let Some(link) = self.links.get_mut(&hub) else {
                     return;
@@ -353,7 +353,7 @@ impl Actor {
                     }
                 }
             }
-            Internal::Released { hub, release } => {
+            ActorMessage::Released { hub, release } => {
                 if self.releasing.get(&hub) == Some(&release) {
                     self.releasing.remove(&hub);
                     self.emit(TransportEvent::Disconnected { hub });
@@ -422,7 +422,7 @@ impl Actor {
 }
 
 /// Connects, reads what the hub says of itself and subscribes to its events.
-async fn open(peripheral: &Peripheral) -> Result<Connection, Error> {
+async fn open(peripheral: &Peripheral) -> Result<BleConnection, Error> {
     peripheral
         .connect_with_timeout(CONNECT_STEP_TIMEOUT)
         .await?;
@@ -446,7 +446,7 @@ async fn open(peripheral: &Peripheral) -> Result<Connection, Error> {
     // The stream first, so no event after subscribing is missed.
     let notifications = peripheral.notifications().await?;
     peripheral.subscribe(&command).await?;
-    Ok(Connection {
+    Ok(BleConnection {
         info,
         command,
         notifications,

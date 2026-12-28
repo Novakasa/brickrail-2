@@ -4,14 +4,14 @@
 //!
 //! The numbers and byte layouts here are also in the hub programs, in
 //! `brickrail-core/hub-programs/hub_link.py`. Change both together. A host
-//! only ever speaks to a program of its own build, so they may change with
-//! any build, all but the place of the build in a status.
+//! only ever speaks to the program it carries, so they may change with
+//! any build of the core, all but the place of the build digest in a status.
 
 use serde::{Deserialize, Serialize};
 
-use super::Output;
-use super::programs::{Program, fnv1a32};
-use super::pybricks::{self, Capabilities, Event, ProfileVersion, command};
+use super::HubsOutput;
+use super::programs::{HubProgram, fnv1a32};
+use super::pybricks::{self, HubCapabilities, ProfileVersion, PybricksEvent, command};
 use super::transport::{HubInfo, TransportEvent, TransportRequest};
 use crate::time::{Duration, Time};
 
@@ -54,7 +54,7 @@ pub enum HubState {
 /// Why a hub became disconnected without the user asking for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Failure {
+pub enum HubFailure {
     /// The hub's firmware has no AppData.
     FirmwareTooOld,
     /// The hub cannot take the program or the protocol's writes.
@@ -62,7 +62,7 @@ pub enum Failure {
     /// The hub refused part of the program.
     DownloadRefused,
     /// The program was downloaded and started, and reported nothing or
-    /// another build.
+    /// another build digest.
     ProgramFailed,
     /// The hub never showed the configuration it was sent.
     ConfigurationNotTaken,
@@ -79,36 +79,38 @@ pub enum Failure {
 /// What a hub program sends: who it is, what configuration it has, and its
 /// report.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Status {
-    pub build: u32,
+pub struct ProgramStatus {
+    /// The build digest of the program that sent it.
+    pub build_digest: u32,
     /// The id of the current program start.
-    pub start: u8,
+    pub start_id: u8,
     /// Why the program ended the time before; zero when it did not say.
-    pub ended: u8,
+    pub previous_end_reason: u8,
     /// The digest of the configuration the program has; zero for none.
-    pub config: u32,
+    pub config_digest: u32,
+    /// What the program reports of its own work, as its protocol encodes it.
     pub report: Vec<u8>,
 }
 
-impl Status {
+impl ProgramStatus {
     /// `None` for what is no status, such as the message the firmware sends
     /// when a program opens its buffer.
-    pub fn decode(bytes: &[u8]) -> Option<Status> {
+    pub fn decode(bytes: &[u8]) -> Option<ProgramStatus> {
         let (header, report) = bytes.split_first_chunk::<STATUS_HEADER>()?;
-        Some(Status {
-            build: u32::from_le_bytes([header[0], header[1], header[2], header[3]]),
-            start: header[4],
-            ended: header[5],
-            config: u32::from_le_bytes([header[6], header[7], header[8], header[9]]),
+        Some(ProgramStatus {
+            build_digest: u32::from_le_bytes([header[0], header[1], header[2], header[3]]),
+            start_id: header[4],
+            previous_end_reason: header[5],
+            config_digest: u32::from_le_bytes([header[6], header[7], header[8], header[9]]),
             report: report.to_vec(),
         })
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = self.build.to_le_bytes().to_vec();
-        bytes.push(self.start);
-        bytes.push(self.ended);
-        bytes.extend_from_slice(&self.config.to_le_bytes());
+        let mut bytes = self.build_digest.to_le_bytes().to_vec();
+        bytes.push(self.start_id);
+        bytes.push(self.previous_end_reason);
+        bytes.extend_from_slice(&self.config_digest.to_le_bytes());
         bytes.extend_from_slice(&self.report);
         bytes
     }
@@ -135,7 +137,7 @@ pub fn desired_write(beat: u8, desired: &[u8]) -> Vec<u8> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Write {
+enum LinkWrite {
     Stop,
     Download,
     Start,
@@ -144,107 +146,128 @@ enum Write {
 }
 
 #[derive(Debug)]
-enum Phase {
+enum LinkPhase {
     Disconnected,
-    Finding,
-    Connecting,
-    /// Ending a program that is not the current build, to download over it.
+    /// Waiting for the transport to find the hub by its name.
+    /// `download_recorded` is the host's record of whether this hub was
+    /// downloaded to.
+    LookingForHub {
+        download_recorded: bool,
+    },
+    Connecting {
+        download_recorded: bool,
+    },
+    /// Ending a program whose build digest is not the current one, to download
+    /// over it.
     Stopping {
-        asked: bool,
-        since: Time,
+        stop_sent: bool,
+        timeout_from: Time,
     },
     Downloading {
-        writes: Vec<Vec<u8>>,
-        next: usize,
+        chunks: Vec<Vec<u8>>,
+        next_chunk: usize,
     },
-    /// `asked` once the hub took the start command; `since` then.
+    /// `start_taken` once the hub took the start command, which restarts
+    /// the timeout.
     Starting {
-        asked: bool,
-        since: Time,
+        start_taken: bool,
+        timeout_from: Time,
     },
     Configuring {
-        since: Time,
+        timeout_from: Time,
     },
     Ready,
 }
 
 /// What is known of one connection. New with every connect.
 #[derive(Debug, Default)]
-struct Connection {
-    /// The host's record has this hub as downloaded to.
-    recorded: bool,
+struct LinkConnection {
     /// The program was downloaded on this connection.
-    downloaded: bool,
-    capabilities: Option<Capabilities>,
+    downloaded_on_this_connection: bool,
+    capabilities: Option<HubCapabilities>,
     /// The write the hub has not answered yet, and when it was sent.
-    in_flight: Option<(Write, Time)>,
-    beat: u8,
-    beat_due: Time,
-    config_dirty: bool,
-    desired_dirty: bool,
+    unanswered_write: Option<(LinkWrite, Time)>,
+    beat: BeatState,
+    config_write: ConfigWriteState,
+    /// The latest status with the current build digest, and when it arrived.
+    latest_status: Option<(Time, ProgramStatus)>,
+    /// Whether the firmware last reported a program as running.
+    program_running: Option<bool>,
+    /// What the program printed since its last whole line.
+    unfinished_stdout_line: Vec<u8>,
+}
+
+/// The beat, and whether the desired state it carries is still to be written.
+#[derive(Debug, Default)]
+struct BeatState {
+    counter: u8,
+    next_due: Time,
+    desired_state_unwritten: bool,
+}
+
+/// How far the configuration is toward being written.
+#[derive(Debug, Default)]
+struct ConfigWriteState {
+    unwritten: bool,
     /// Until when a ready hub may go on showing the configuration that was
     /// replaced in place.
-    config_grace: Option<Time>,
-    last_status: Option<Time>,
-    /// Whether the firmware last reported a program as running.
-    running: Option<bool>,
-    start: Option<u8>,
-    report: Vec<u8>,
-    stdout: Vec<u8>,
+    old_config_allowed_until: Option<Time>,
 }
 
 #[derive(Debug)]
-pub struct Link {
-    hub: String,
-    program: &'static Program,
+pub struct HubLink {
+    hub_name: String,
+    program: &'static HubProgram,
     config: Vec<u8>,
-    desired: Vec<u8>,
-    phase: Phase,
-    failure: Option<Failure>,
-    connection: Connection,
+    desired_state: Vec<u8>,
+    phase: LinkPhase,
+    failure: Option<HubFailure>,
+    connection: LinkConnection,
 }
 
-impl Link {
-    pub fn new(hub: String, program: &'static Program, config: Vec<u8>) -> Link {
+impl HubLink {
+    pub fn new(hub_name: String, program: &'static HubProgram, config: Vec<u8>) -> HubLink {
         assert!(config.len() <= CONFIG_SIZE, "configuration too long");
-        Link {
-            hub,
+        HubLink {
+            hub_name,
             program,
             config,
-            desired: vec![],
-            phase: Phase::Disconnected,
+            desired_state: vec![],
+            phase: LinkPhase::Disconnected,
             failure: None,
-            connection: Connection::default(),
+            connection: LinkConnection::default(),
         }
     }
 
-    pub fn state(&self) -> HubState {
+    pub fn hub_state(&self) -> HubState {
         match self.phase {
-            Phase::Disconnected => HubState::Disconnected,
-            Phase::Finding | Phase::Connecting => HubState::Connecting,
-            Phase::Stopping { .. } | Phase::Downloading { .. } => HubState::Downloading,
-            Phase::Starting { .. } => HubState::Starting,
-            Phase::Configuring { .. } => HubState::Configuring,
-            Phase::Ready => HubState::Ready,
+            LinkPhase::Disconnected => HubState::Disconnected,
+            LinkPhase::LookingForHub { .. } | LinkPhase::Connecting { .. } => HubState::Connecting,
+            LinkPhase::Stopping { .. } | LinkPhase::Downloading { .. } => HubState::Downloading,
+            LinkPhase::Starting { .. } => HubState::Starting,
+            LinkPhase::Configuring { .. } => HubState::Configuring,
+            LinkPhase::Ready => HubState::Ready,
         }
     }
 
-    pub fn failure(&self) -> Option<Failure> {
+    pub fn failure(&self) -> Option<HubFailure> {
         self.failure
     }
 
-    pub fn program(&self) -> &'static Program {
+    pub fn program(&self) -> &'static HubProgram {
         self.program
     }
 
     /// The report of the latest status, while the hub is ready.
-    pub fn report(&self) -> Option<&[u8]> {
-        matches!(self.phase, Phase::Ready).then_some(&self.connection.report[..])
+    pub fn latest_report(&self) -> Option<&[u8]> {
+        let (_, status) = self.connection.latest_status.as_ref()?;
+        matches!(self.phase, LinkPhase::Ready).then_some(&status.report[..])
     }
 
     /// The id of the program start the hub is on, once it has said.
-    pub fn start(&self) -> Option<u8> {
-        self.connection.start
+    pub fn start_id(&self) -> Option<u8> {
+        let (_, status) = self.connection.latest_status.as_ref()?;
+        Some(status.start_id)
     }
 
     /// Sets what the hub is to be configured with. A hub that has another
@@ -253,8 +276,8 @@ impl Link {
         assert!(config.len() <= CONFIG_SIZE, "configuration too long");
         if config != self.config {
             self.config = config;
-            if matches!(self.phase, Phase::Configuring { .. } | Phase::Ready) {
-                self.connection.config_dirty = true;
+            if matches!(self.phase, LinkPhase::Configuring { .. } | LinkPhase::Ready) {
+                self.connection.config_write.unwritten = true;
             }
         }
     }
@@ -262,350 +285,434 @@ impl Link {
     /// Sets the desired state, which is written with the next beat. It says
     /// its own length: a shorter one leaves the end of a longer one in the
     /// hub's buffer.
-    pub fn set_desired(&mut self, desired: Vec<u8>) {
-        assert!(desired.len() < DESIRED_SIZE, "desired state too long");
-        if desired != self.desired {
-            self.desired = desired;
-            self.connection.desired_dirty = true;
+    pub fn set_desired_state(&mut self, desired_state: Vec<u8>) {
+        assert!(desired_state.len() < DESIRED_SIZE, "desired state too long");
+        if desired_state != self.desired_state {
+            self.desired_state = desired_state;
+            self.connection.beat.desired_state_unwritten = true;
         }
     }
 
-    /// The user asks for the hub. `recorded` is the host's record of whether
-    /// this hub was downloaded to.
-    pub fn connect(&mut self, recorded: bool, out: &mut Vec<Output>) {
-        if !matches!(self.phase, Phase::Disconnected) {
+    /// The user asks for the hub. `download_recorded` is the host's record of
+    /// whether this hub was downloaded to.
+    pub fn connect(&mut self, download_recorded: bool, outputs: &mut Vec<HubsOutput>) {
+        if !matches!(self.phase, LinkPhase::Disconnected) {
             return;
         }
         self.failure = None;
-        self.connection = Connection {
-            recorded,
-            ..Connection::default()
-        };
-        self.phase = Phase::Finding;
-        self.request(
+        self.connection = LinkConnection::default();
+        self.phase = LinkPhase::LookingForHub { download_recorded };
+        self.push_transport_request(
             TransportRequest::Find {
-                hub: self.hub.clone(),
+                hub: self.hub_name.clone(),
             },
-            out,
+            outputs,
         );
     }
 
     /// The user lets the hub go.
-    pub fn disconnect(&mut self, out: &mut Vec<Output>) {
-        self.release(out);
+    pub fn disconnect(&mut self, outputs: &mut Vec<HubsOutput>) {
+        self.release_hub(outputs);
         self.failure = None;
     }
 
-    fn fail(&mut self, failure: Failure, out: &mut Vec<Output>) {
-        self.release(out);
+    fn disconnect_with_failure(&mut self, failure: HubFailure, outputs: &mut Vec<HubsOutput>) {
+        self.release_hub(outputs);
         self.failure = Some(failure);
     }
 
-    fn release(&mut self, out: &mut Vec<Output>) {
-        let hub = self.hub.clone();
+    fn release_hub(&mut self, outputs: &mut Vec<HubsOutput>) {
+        let hub = self.hub_name.clone();
         match self.phase {
-            Phase::Disconnected => {}
-            Phase::Finding => self.request(TransportRequest::StopFinding { hub }, out),
-            _ => self.request(TransportRequest::Disconnect { hub }, out),
+            LinkPhase::Disconnected => {}
+            LinkPhase::LookingForHub { .. } => {
+                self.push_transport_request(TransportRequest::StopFinding { hub }, outputs)
+            }
+            _ => self.push_transport_request(TransportRequest::Disconnect { hub }, outputs),
         }
-        self.phase = Phase::Disconnected;
-        self.connection.in_flight = None;
+        self.phase = LinkPhase::Disconnected;
+        self.connection.unanswered_write = None;
     }
 
-    fn request(&self, request: TransportRequest, out: &mut Vec<Output>) {
-        out.push(Output::Transport(request));
+    fn push_transport_request(&self, request: TransportRequest, outputs: &mut Vec<HubsOutput>) {
+        outputs.push(HubsOutput::Transport(request));
     }
 
-    fn log(&self, line: String, out: &mut Vec<Output>) {
-        out.push(Output::Log {
-            hub: self.hub.clone(),
+    fn push_log_line(&self, line: String, outputs: &mut Vec<HubsOutput>) {
+        outputs.push(HubsOutput::Log {
+            hub: self.hub_name.clone(),
             line,
         });
     }
 
-    /// Takes what the transport reports of this hub. `settle` follows.
-    pub fn transport(&mut self, now: Time, event: TransportEvent, out: &mut Vec<Output>) {
+    /// Takes what the transport reports of this hub. `run_timeouts_and_writes` follows.
+    pub fn handle_transport_event(
+        &mut self,
+        now: Time,
+        event: TransportEvent,
+        outputs: &mut Vec<HubsOutput>,
+    ) {
         match event {
             TransportEvent::Found { hub } => {
-                if matches!(self.phase, Phase::Finding) {
-                    self.phase = Phase::Connecting;
-                    self.request(TransportRequest::Connect { hub }, out);
+                if let LinkPhase::LookingForHub { download_recorded } = self.phase {
+                    self.phase = LinkPhase::Connecting { download_recorded };
+                    self.push_transport_request(TransportRequest::Connect { hub }, outputs);
                 }
             }
             TransportEvent::Connected { info, .. } => {
-                if matches!(self.phase, Phase::Connecting) {
-                    self.connected(now, &info, out);
+                if let LinkPhase::Connecting { download_recorded } = self.phase {
+                    self.handle_connected(now, download_recorded, &info, outputs);
                 }
             }
-            TransportEvent::WriteTaken { .. } => self.write_taken(now, out),
-            TransportEvent::WriteRefused { .. } => self.write_refused(now, out),
-            TransportEvent::Notification { bytes, .. } => self.notification(now, &bytes, out),
+            TransportEvent::WriteTaken { .. } => self.handle_write_taken(now, outputs),
+            TransportEvent::WriteRefused { .. } => self.handle_write_refused(now, outputs),
+            TransportEvent::Notification { bytes, .. } => {
+                self.handle_notification(now, &bytes, outputs)
+            }
             TransportEvent::Disconnected { .. } => {
-                // While finding there is no connection to end: this answers
-                // an earlier request to let the hub go.
-                if !matches!(self.phase, Phase::Disconnected | Phase::Finding) {
-                    self.phase = Phase::Disconnected;
-                    self.connection.in_flight = None;
-                    self.failure = Some(Failure::ConnectionLost);
+                // While looking for the hub there is no connection to end:
+                // this answers an earlier request to let the hub go.
+                if !matches!(
+                    self.phase,
+                    LinkPhase::Disconnected | LinkPhase::LookingForHub { .. }
+                ) {
+                    self.phase = LinkPhase::Disconnected;
+                    self.connection.unanswered_write = None;
+                    self.failure = Some(HubFailure::ConnectionLost);
                 }
             }
         }
     }
 
-    fn connected(&mut self, now: Time, info: &HubInfo, out: &mut Vec<Output>) {
+    fn handle_connected(
+        &mut self,
+        now: Time,
+        download_recorded: bool,
+        info: &HubInfo,
+        outputs: &mut Vec<HubsOutput>,
+    ) {
         if !ProfileVersion::decode(&info.profile).is_ok_and(ProfileVersion::has_app_data) {
-            return self.fail(Failure::FirmwareTooOld, out);
+            return self.disconnect_with_failure(HubFailure::FirmwareTooOld, outputs);
         }
-        let fit = Capabilities::decode(&info.capabilities)
+        let fit = HubCapabilities::decode(&info.capabilities)
             .ok()
             .filter(|c| c.takes_multi_mpy_v6() && c.max_app_data_write() >= DESIRED_SIZE);
         let Some(capabilities) = fit else {
-            return self.fail(Failure::HubUnfit, out);
+            return self.disconnect_with_failure(HubFailure::HubUnfit, outputs);
         };
         self.connection.capabilities = Some(capabilities);
-        if self.connection.recorded {
-            self.phase = Phase::Starting {
-                asked: false,
-                since: now,
+        if download_recorded {
+            self.phase = LinkPhase::Starting {
+                start_taken: false,
+                timeout_from: now,
             };
         } else {
-            self.download(out);
+            self.begin_download(outputs);
         }
     }
 
-    fn download(&mut self, out: &mut Vec<Output>) {
+    fn begin_download(&mut self, outputs: &mut Vec<HubsOutput>) {
         let capabilities = self.connection.capabilities.expect("connected");
         match pybricks::download(self.program.blob, &capabilities) {
-            Ok(writes) => self.phase = Phase::Downloading { writes, next: 0 },
-            Err(_) => self.fail(Failure::HubUnfit, out),
+            Ok(chunks) => {
+                self.phase = LinkPhase::Downloading {
+                    chunks,
+                    next_chunk: 0,
+                }
+            }
+            Err(_) => self.disconnect_with_failure(HubFailure::HubUnfit, outputs),
         }
     }
 
-    /// The started program reported nothing, or is not the current build.
-    fn program_unusable(&mut self, now: Time, out: &mut Vec<Output>) {
-        if self.connection.downloaded {
-            self.fail(Failure::ProgramFailed, out);
+    /// The started program reported nothing, or another build digest.
+    fn handle_unusable_program(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+        if self.connection.downloaded_on_this_connection {
+            self.disconnect_with_failure(HubFailure::ProgramFailed, outputs);
         } else {
-            self.phase = Phase::Stopping {
-                asked: false,
-                since: now,
+            self.phase = LinkPhase::Stopping {
+                stop_sent: false,
+                timeout_from: now,
             };
         }
     }
 
-    fn write_taken(&mut self, now: Time, out: &mut Vec<Output>) {
-        let Some((write, _)) = self.connection.in_flight.take() else {
+    fn handle_write_taken(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+        let Some((write, _)) = self.connection.unanswered_write.take() else {
             return;
         };
         match (write, &mut self.phase) {
-            (Write::Download, Phase::Downloading { writes, next }) => {
-                *next += 1;
-                if *next == writes.len() {
-                    self.connection.downloaded = true;
-                    out.push(Output::Downloaded {
-                        hub: self.hub.clone(),
+            (LinkWrite::Download, LinkPhase::Downloading { chunks, next_chunk }) => {
+                *next_chunk += 1;
+                if *next_chunk == chunks.len() {
+                    self.connection.downloaded_on_this_connection = true;
+                    outputs.push(HubsOutput::Downloaded {
+                        hub: self.hub_name.clone(),
                     });
-                    self.phase = Phase::Starting {
-                        asked: false,
-                        since: now,
+                    self.phase = LinkPhase::Starting {
+                        start_taken: false,
+                        timeout_from: now,
                     };
                 }
             }
-            (Write::Start, Phase::Starting { asked, since }) => {
-                *asked = true;
-                *since = now;
-                self.connection.beat_due = now;
+            (
+                LinkWrite::Start,
+                LinkPhase::Starting {
+                    start_taken,
+                    timeout_from,
+                },
+            ) => {
+                *start_taken = true;
+                *timeout_from = now;
+                self.connection.beat.next_due = now;
             }
-            (Write::Stop, Phase::Stopping { since, .. }) => *since = now,
+            (LinkWrite::Stop, LinkPhase::Stopping { timeout_from, .. }) => *timeout_from = now,
             _ => {}
         }
     }
 
-    fn write_refused(&mut self, now: Time, out: &mut Vec<Output>) {
-        let Some((write, _)) = self.connection.in_flight.take() else {
+    fn handle_write_refused(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+        let Some((write, _)) = self.connection.unanswered_write.take() else {
             return;
         };
         match write {
-            Write::Download => self.fail(Failure::DownloadRefused, out),
+            LinkWrite::Download => {
+                self.disconnect_with_failure(HubFailure::DownloadRefused, outputs)
+            }
             // There is nothing to start.
-            Write::Start => self.program_unusable(now, out),
-            Write::Stop => self.fail(Failure::Unresponsive, out),
-            Write::Config => self.connection.config_dirty = true,
+            LinkWrite::Start => self.handle_unusable_program(now, outputs),
+            LinkWrite::Stop => self.disconnect_with_failure(HubFailure::Unresponsive, outputs),
+            LinkWrite::Config => self.connection.config_write.unwritten = true,
             // The beat is written again when it is next due. A hub that is
             // gone shows by its status.
-            Write::Beat => {}
+            LinkWrite::Beat => {}
         }
     }
 
-    fn notification(&mut self, now: Time, bytes: &[u8], out: &mut Vec<Output>) {
-        match Event::decode(bytes) {
-            Ok(Event::Status { flags }) => {
-                self.connection.running = Some(flags.program_running());
+    fn handle_notification(&mut self, now: Time, bytes: &[u8], outputs: &mut Vec<HubsOutput>) {
+        match PybricksEvent::decode(bytes) {
+            Ok(PybricksEvent::Status { flags }) => {
+                self.connection.program_running = Some(flags.program_running());
             }
-            Ok(Event::Stdout(text)) => {
-                self.connection.stdout.extend_from_slice(&text);
-                while let Some(end) = self.connection.stdout.iter().position(|&b| b == b'\n') {
-                    let line: Vec<u8> = self.connection.stdout.drain(..=end).collect();
+            Ok(PybricksEvent::Stdout(text)) => {
+                self.connection
+                    .unfinished_stdout_line
+                    .extend_from_slice(&text);
+                while let Some(end) = self
+                    .connection
+                    .unfinished_stdout_line
+                    .iter()
+                    .position(|&b| b == b'\n')
+                {
+                    let line: Vec<u8> = self
+                        .connection
+                        .unfinished_stdout_line
+                        .drain(..=end)
+                        .collect();
                     let line = String::from_utf8_lossy(&line).trim_end().to_string();
-                    self.log(line, out);
+                    self.push_log_line(line, outputs);
                 }
             }
-            Ok(Event::AppData(data)) => {
-                if let Some(status) = Status::decode(&data) {
-                    self.status(now, status, out);
+            Ok(PybricksEvent::AppData(data)) => {
+                if let Some(status) = ProgramStatus::decode(&data) {
+                    self.handle_program_status(now, status, outputs);
                 }
             }
-            Ok(Event::Other { .. }) | Err(_) => {}
+            Ok(PybricksEvent::Other { .. }) | Err(_) => {}
         }
     }
 
-    fn status(&mut self, now: Time, status: Status, out: &mut Vec<Output>) {
-        let current = status.build == self.program.build;
+    fn handle_program_status(
+        &mut self,
+        now: Time,
+        status: ProgramStatus,
+        outputs: &mut Vec<HubsOutput>,
+    ) {
+        let current = status.build_digest == self.program.build_digest;
         match self.phase {
-            Phase::Starting { .. } if current => {
-                if status.ended != 0 {
-                    self.log(
-                        format!("the program last ended with reason {}", status.ended),
-                        out,
+            LinkPhase::Starting { .. } if current => {
+                if status.previous_end_reason != 0 {
+                    self.push_log_line(
+                        format!(
+                            "the program last ended with reason {}",
+                            status.previous_end_reason
+                        ),
+                        outputs,
                     );
                 }
-                self.connection.config_dirty = true;
-                self.phase = Phase::Configuring { since: now };
+                self.connection.config_write.unwritten = true;
+                self.phase = LinkPhase::Configuring { timeout_from: now };
             }
-            Phase::Starting { .. } => return self.program_unusable(now, out),
-            Phase::Configuring { .. } | Phase::Ready if current => {}
-            Phase::Configuring { .. } | Phase::Ready => {
-                return self.fail(Failure::ProgramFailed, out);
+            LinkPhase::Starting { .. } => return self.handle_unusable_program(now, outputs),
+            LinkPhase::Configuring { .. } | LinkPhase::Ready if current => {}
+            LinkPhase::Configuring { .. } | LinkPhase::Ready => {
+                return self.disconnect_with_failure(HubFailure::ProgramFailed, outputs);
             }
             _ => return,
         }
+        let shown = status.config_digest == config_digest(&self.config);
         let connection = &mut self.connection;
-        connection.last_status = Some(now);
-        connection.start = Some(status.start);
-        connection.report = status.report;
+        connection.latest_status = Some((now, status));
 
-        let written =
-            !connection.config_dirty && !matches!(connection.in_flight, Some((Write::Config, _)));
-        let shown = status.config == config_digest(&self.config);
+        let written = !connection.config_write.unwritten
+            && !matches!(connection.unanswered_write, Some((LinkWrite::Config, _)));
         if written && shown {
-            connection.config_grace = None;
-            self.phase = Phase::Ready;
-        } else if matches!(self.phase, Phase::Ready) && written && connection.config_grace.is_none()
+            connection.config_write.old_config_allowed_until = None;
+            self.phase = LinkPhase::Ready;
+        } else if matches!(self.phase, LinkPhase::Ready)
+            && written
+            && connection.config_write.old_config_allowed_until.is_none()
         {
             // Not the expected configuration, and none is on its way: the
             // program lost it, as it does when it restarts.
-            connection.config_dirty = true;
-            self.phase = Phase::Configuring { since: now };
+            connection.config_write.unwritten = true;
+            self.phase = LinkPhase::Configuring { timeout_from: now };
         }
     }
 
     /// Acts on what time and the inputs so far have brought: gives up where
     /// something is overdue and writes what is due. Called after every
     /// input.
-    pub fn settle(&mut self, now: Time, out: &mut Vec<Output>) {
-        if let Some((_, sent)) = self.connection.in_flight
+    pub fn run_timeouts_and_writes(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+        if let Some((_, sent)) = self.connection.unanswered_write
             && now >= sent + WRITE_TIMEOUT
         {
-            return self.fail(Failure::Unresponsive, out);
+            return self.disconnect_with_failure(HubFailure::Unresponsive, outputs);
         }
         match self.phase {
-            Phase::Starting { asked: true, since } if now >= since + START_TIMEOUT => {
-                self.program_unusable(now, out);
+            LinkPhase::Starting {
+                start_taken: true,
+                timeout_from,
+            } if now >= timeout_from + START_TIMEOUT => {
+                self.handle_unusable_program(now, outputs);
             }
-            Phase::Stopping { asked: true, since } if self.connection.in_flight.is_none() => {
-                if self.connection.running == Some(false) || now >= since + STOP_TIMEOUT {
-                    self.download(out);
+            LinkPhase::Stopping {
+                stop_sent: true,
+                timeout_from,
+            } if self.connection.unanswered_write.is_none() => {
+                if self.connection.program_running == Some(false)
+                    || now >= timeout_from + STOP_TIMEOUT
+                {
+                    self.begin_download(outputs);
                 }
             }
-            Phase::Configuring { since } if now >= since + CONFIGURE_TIMEOUT => {
-                return self.fail(Failure::ConfigurationNotTaken, out);
+            LinkPhase::Configuring { timeout_from } if now >= timeout_from + CONFIGURE_TIMEOUT => {
+                return self.disconnect_with_failure(HubFailure::ConfigurationNotTaken, outputs);
             }
             _ => {}
         }
-        if matches!(self.phase, Phase::Configuring { .. } | Phase::Ready) {
-            if self.connection.running == Some(false) {
-                return self.fail(Failure::ProgramEnded, out);
+        if matches!(self.phase, LinkPhase::Configuring { .. } | LinkPhase::Ready) {
+            if self.connection.program_running == Some(false) {
+                return self.disconnect_with_failure(HubFailure::ProgramEnded, outputs);
             }
-            if let Some(last) = self.connection.last_status
+            if let Some((last, _)) = self.connection.latest_status
                 && now >= last + STATUS_OVERDUE
             {
-                return self.fail(Failure::StatusOverdue, out);
+                return self.disconnect_with_failure(HubFailure::StatusOverdue, outputs);
             }
         }
-        if matches!(self.phase, Phase::Ready)
+        if matches!(self.phase, LinkPhase::Ready)
             && self
                 .connection
-                .config_grace
+                .config_write
+                .old_config_allowed_until
                 .is_some_and(|until| now >= until)
         {
-            self.connection.config_grace = None;
-            self.connection.config_dirty = true;
-            self.phase = Phase::Configuring { since: now };
+            self.connection.config_write.old_config_allowed_until = None;
+            self.connection.config_write.unwritten = true;
+            self.phase = LinkPhase::Configuring { timeout_from: now };
         }
-        self.write(now, out);
+        self.send_next_write(now, outputs);
     }
 
     /// Sends the next write, if the hub has answered the one before.
-    fn write(&mut self, now: Time, out: &mut Vec<Output>) {
-        if self.connection.in_flight.is_some() {
+    fn send_next_write(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+        if self.connection.unanswered_write.is_some() {
             return;
         }
         let connection = &mut self.connection;
-        let beat_due = connection.desired_dirty || now >= connection.beat_due;
+        let beat_due = connection.beat.desired_state_unwritten || now >= connection.beat.next_due;
         let (write, bytes) = match &mut self.phase {
-            Phase::Stopping { asked, .. } if !*asked => {
-                *asked = true;
-                (Write::Stop, command::stop_user_program())
+            LinkPhase::Stopping { stop_sent, .. } if !*stop_sent => {
+                *stop_sent = true;
+                (LinkWrite::Stop, command::stop_user_program())
             }
-            Phase::Downloading { writes, next } => (Write::Download, writes[*next].clone()),
-            Phase::Starting { asked: false, .. } => (Write::Start, command::start_user_program()),
-            Phase::Configuring { .. } | Phase::Ready if connection.config_dirty => {
-                connection.config_dirty = false;
-                if matches!(self.phase, Phase::Ready) {
-                    connection.config_grace = Some(now + STATUS_OVERDUE);
+            LinkPhase::Downloading { chunks, next_chunk } => {
+                (LinkWrite::Download, chunks[*next_chunk].clone())
+            }
+            LinkPhase::Starting {
+                start_taken: false, ..
+            } => (LinkWrite::Start, command::start_user_program()),
+            LinkPhase::Configuring { .. } | LinkPhase::Ready
+                if connection.config_write.unwritten =>
+            {
+                connection.config_write.unwritten = false;
+                if matches!(self.phase, LinkPhase::Ready) {
+                    connection.config_write.old_config_allowed_until = Some(now + STATUS_OVERDUE);
                 }
-                (Write::Config, config_write(&self.config))
+                (LinkWrite::Config, config_write(&self.config))
             }
             // The beat starts with the program, which ends without it.
-            Phase::Starting { asked: true, .. } | Phase::Configuring { .. } | Phase::Ready
+            LinkPhase::Starting {
+                start_taken: true, ..
+            }
+            | LinkPhase::Configuring { .. }
+            | LinkPhase::Ready
                 if beat_due =>
             {
-                connection.beat = connection.beat.wrapping_add(1);
-                connection.desired_dirty = false;
-                connection.beat_due = now + BEAT_INTERVAL;
-                (Write::Beat, desired_write(connection.beat, &self.desired))
+                connection.beat.counter = connection.beat.counter.wrapping_add(1);
+                connection.beat.desired_state_unwritten = false;
+                connection.beat.next_due = now + BEAT_INTERVAL;
+                (
+                    LinkWrite::Beat,
+                    desired_write(connection.beat.counter, &self.desired_state),
+                )
             }
             _ => return,
         };
-        connection.in_flight = Some((write, now));
-        let hub = self.hub.clone();
-        self.request(TransportRequest::Write { hub, bytes }, out);
+        connection.unanswered_write = Some((write, now));
+        let hub = self.hub_name.clone();
+        self.push_transport_request(TransportRequest::Write { hub, bytes }, outputs);
     }
 
     /// When this link next has something to do without an input.
-    pub fn wake_at(&self) -> Option<Time> {
+    pub fn next_wake_time(&self) -> Option<Time> {
         let connection = &self.connection;
         let mut times = vec![];
-        match connection.in_flight {
+        match connection.unanswered_write {
             Some((_, sent)) => times.push(sent + WRITE_TIMEOUT),
             None => {
                 if matches!(
                     self.phase,
-                    Phase::Starting { asked: true, .. } | Phase::Configuring { .. } | Phase::Ready
+                    LinkPhase::Starting {
+                        start_taken: true,
+                        ..
+                    } | LinkPhase::Configuring { .. }
+                        | LinkPhase::Ready
                 ) {
-                    times.push(connection.beat_due);
+                    times.push(connection.beat.next_due);
                 }
             }
         }
         match self.phase {
-            Phase::Starting { asked: true, since } => times.push(since + START_TIMEOUT),
-            Phase::Stopping { asked: true, since } => times.push(since + STOP_TIMEOUT),
-            Phase::Configuring { since } => times.push(since + CONFIGURE_TIMEOUT),
+            LinkPhase::Starting {
+                start_taken: true,
+                timeout_from,
+            } => times.push(timeout_from + START_TIMEOUT),
+            LinkPhase::Stopping {
+                stop_sent: true,
+                timeout_from,
+            } => times.push(timeout_from + STOP_TIMEOUT),
+            LinkPhase::Configuring { timeout_from } => times.push(timeout_from + CONFIGURE_TIMEOUT),
             _ => {}
         }
-        if matches!(self.phase, Phase::Configuring { .. } | Phase::Ready) {
-            times.extend(connection.last_status.map(|last| last + STATUS_OVERDUE));
-            times.extend(connection.config_grace);
+        if matches!(self.phase, LinkPhase::Configuring { .. } | LinkPhase::Ready) {
+            times.extend(
+                connection
+                    .latest_status
+                    .as_ref()
+                    .map(|(last, _)| *last + STATUS_OVERDUE),
+            );
+            times.extend(connection.config_write.old_config_allowed_until);
         }
         times.into_iter().min()
     }

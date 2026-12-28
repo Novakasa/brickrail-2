@@ -4,7 +4,7 @@
 use brickrail_core::hubs::HubState::*;
 use brickrail_core::hubs::programs::PUPPET_HUB;
 use brickrail_core::hubs::puppet::{
-    Desired, Device, Port, PulseState, PuppetConfig, PuppetDesired,
+    Port, PortDesired, PulseState, PuppetConfig, PuppetDesired, PuppetDevice,
 };
 use brickrail_core::testing::hubs::{FakeHub, HubsHarness};
 use brickrail_core::time::Duration;
@@ -24,16 +24,16 @@ fn port(letter: char) -> Port {
 }
 
 /// A train motor that takes a speed at once.
-fn train_motor(inverted: bool) -> Device {
-    Device::TrainMotor {
+fn train_motor(inverted: bool) -> PuppetDevice {
+    PuppetDevice::TrainMotor {
         inverted,
         acceleration: 0,
         deceleration: 0,
     }
 }
 
-fn pulse_motor() -> Device {
-    Device::PulseMotor {
+fn pulse_motor() -> PuppetDevice {
+    PuppetDevice::PulseMotor {
         inverted: false,
         length: ms(300),
         strength: 80,
@@ -61,7 +61,7 @@ fn configure(h: &mut HubsHarness, config: PuppetConfig) {
 }
 
 fn set(h: &mut HubsHarness, desired: PuppetDesired) {
-    let outcome = h.hubs.set_desired(h.now, HUB, desired.encode());
+    let outcome = h.hubs.set_desired_state(h.now, HUB, desired.encode());
     h.take(outcome);
     h.run_for(ms(300));
 }
@@ -72,12 +72,12 @@ fn a_train_motor_runs_at_the_speed_it_is_given() {
     assert_eq!(h.air.hub(HUB).duty, [0; 6]);
 
     let desired = PuppetDesired::default()
-        .with(port('A'), Desired::Speed(60))
-        .with(port('B'), Desired::Speed(60));
+        .with(port('A'), PortDesired::Speed(60))
+        .with(port('B'), PortDesired::Speed(60));
     set(&mut h, desired);
     assert_eq!(h.air.hub(HUB).duty[..2], [60, -60], "B is inverted");
 
-    set(&mut h, desired.with(port('A'), Desired::Speed(-30)));
+    set(&mut h, desired.with(port('A'), PortDesired::Speed(-30)));
     assert_eq!(h.air.hub(HUB).duty[..2], [-30, -60]);
 
     set(&mut h, PuppetDesired::default());
@@ -90,7 +90,7 @@ fn a_pulse_motor_is_pulsed_when_its_state_changes_and_not_otherwise() {
     let mut h = ready();
     let c = port('C').index();
 
-    let a = PuppetDesired::default().with(port('C'), Desired::Pulse(PulseState::A));
+    let a = PuppetDesired::default().with(port('C'), PortDesired::Pulse(PulseState::A));
     set(&mut h, a);
     assert_eq!(h.air.hub(HUB).pulses, [(c, 80)]);
 
@@ -98,7 +98,7 @@ fn a_pulse_motor_is_pulsed_when_its_state_changes_and_not_otherwise() {
     h.run_for(secs(10));
     assert_eq!(h.air.hub(HUB).pulses, [(c, 80)]);
 
-    set(&mut h, a.with(port('C'), Desired::Pulse(PulseState::B)));
+    set(&mut h, a.with(port('C'), PortDesired::Pulse(PulseState::B)));
     set(&mut h, a);
     assert_eq!(h.air.hub(HUB).pulses, [(c, 80), (c, -80), (c, 80)]);
 }
@@ -108,7 +108,7 @@ fn a_pulse_motor_nobody_asked_a_state_of_is_left_alone() {
     let mut h = ready();
     set(
         &mut h,
-        PuppetDesired::default().with(port('D'), Desired::Pulse(PulseState::B)),
+        PuppetDesired::default().with(port('D'), PortDesired::Pulse(PulseState::B)),
     );
     h.run_for(secs(5));
     assert_eq!(h.air.hub(HUB).pulses, [(port('D').index(), -80)]);
@@ -118,9 +118,9 @@ fn a_pulse_motor_nobody_asked_a_state_of_is_left_alone() {
 fn a_program_that_restarted_pulses_every_motor_it_has_a_state_for() {
     let mut h = ready();
     let desired = PuppetDesired::default()
-        .with(port('A'), Desired::Speed(50))
-        .with(port('C'), Desired::Pulse(PulseState::A))
-        .with(port('D'), Desired::Pulse(PulseState::B));
+        .with(port('A'), PortDesired::Speed(50))
+        .with(port('C'), PortDesired::Pulse(PulseState::A))
+        .with(port('D'), PortDesired::Pulse(PulseState::B));
     set(&mut h, desired);
     h.air.hub_mut(HUB).pulses.clear();
 
@@ -138,11 +138,11 @@ fn nothing_moves_before_the_hub_has_its_configuration() {
     let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
     let config = PuppetConfig::default().with(port('A'), train_motor(false));
     configure(&mut h, config);
-    let outcome = h.hubs.set_desired(
+    let outcome = h.hubs.set_desired_state(
         h.now,
         HUB,
         PuppetDesired::default()
-            .with(port('A'), Desired::Speed(70))
+            .with(port('A'), PortDesired::Speed(70))
             .encode(),
     );
     h.take(outcome);
@@ -159,7 +159,7 @@ fn a_puppet_hub_that_loses_its_host_stops_its_motors() {
     let mut h = ready();
     set(
         &mut h,
-        PuppetDesired::default().with(port('A'), Desired::Speed(90)),
+        PuppetDesired::default().with(port('A'), PortDesired::Speed(90)),
     );
     assert_eq!(h.air.hub(HUB).duty[0], 90);
 
@@ -181,7 +181,7 @@ fn a_part_moved_to_another_port_is_taken_in_place() {
     let mut h = ready();
     set(
         &mut h,
-        PuppetDesired::default().with(port('A'), Desired::Speed(40)),
+        PuppetDesired::default().with(port('A'), PortDesired::Speed(40)),
     );
 
     // The motor on A is now a pulse motor: its speed is no pulse.

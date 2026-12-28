@@ -9,12 +9,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::hubs::link::{self, Status};
-use crate::hubs::programs::{PILOT_HUB, PUPPET_HUB, Program};
+use crate::hubs::link::{self, ProgramStatus};
+use crate::hubs::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
 use crate::hubs::puppet;
 use crate::hubs::pybricks::StatusFlags;
 use crate::hubs::transport::{HubInfo, TransportEvent, TransportRequest};
-use crate::hubs::{Failure, HubCommand, HubState, Hubs, Input, Outcome, Output};
+use crate::hubs::{HubCommand, HubFailure, HubState, Hubs, HubsInput, HubsOutcome, HubsOutput};
 use crate::time::{Duration, Time};
 
 const fn ms(millis: u64) -> Duration {
@@ -38,27 +38,27 @@ pub const END_HOST_GONE: u8 = 2;
 
 const BUFFER: usize = 304;
 
-/// A compiled program that a fake hub runs as the hub protocol's program of
-/// another build.
-pub fn program_of_build(build: u32) -> Vec<u8> {
-    [b"fake".as_slice(), &build.to_le_bytes()].concat()
+/// A compiled program that a fake hub runs as the hub protocol's program with
+/// this build digest.
+pub fn program_with_build_digest(build_digest: u32) -> Vec<u8> {
+    [b"fake".as_slice(), &build_digest.to_le_bytes()].concat()
 }
 
 /// What a fake hub makes of the program it holds.
-fn build_of(blob: &[u8]) -> Option<u32> {
+fn build_digest_of(blob: &[u8]) -> Option<u32> {
     for program in [&PUPPET_HUB, &PILOT_HUB] {
         if blob == program.blob {
-            return Some(program.build);
+            return Some(program.build_digest);
         }
     }
-    let build = blob.strip_prefix(b"fake")?;
-    Some(u32::from_le_bytes(build.try_into().ok()?))
+    let build_digest = blob.strip_prefix(b"fake")?;
+    Some(u32::from_le_bytes(build_digest.try_into().ok()?))
 }
 
 #[derive(Clone, Debug)]
 struct Running {
     /// `None` for a program that does not speak the hub protocol.
-    build: Option<u32>,
+    build_digest: Option<u32>,
     start: u8,
     ended_before: u8,
     buffer: Vec<u8>,
@@ -133,7 +133,7 @@ impl Default for FakeHub {
 }
 
 impl FakeHub {
-    pub fn holding(program: &Program) -> FakeHub {
+    pub fn holding(program: &HubProgram) -> FakeHub {
         FakeHub {
             stored: Some(program.blob.to_vec()),
             ..FakeHub::default()
@@ -204,7 +204,7 @@ impl FakeHub {
         let Some(running) = self.running.as_mut() else {
             return;
         };
-        if running.build != Some(PILOT_HUB.build) || running.config == 0 {
+        if running.build_digest != Some(PILOT_HUB.build_digest) || running.config == 0 {
             return;
         }
         let config = &running.buffer[link::CONFIG_OFFSET as usize + 4..];
@@ -267,7 +267,7 @@ impl FakeHub {
         let blob = self.stored.as_ref().expect("a program to start");
         self.starts = self.starts.wrapping_add(1);
         self.running = Some(Running {
-            build: build_of(blob),
+            build_digest: build_digest_of(blob),
             start: self.starts,
             ended_before: self.last_end,
             buffer: vec![0; BUFFER],
@@ -295,7 +295,7 @@ impl FakeHub {
     /// When the running program next does something by itself.
     fn next_at(&self) -> Option<Time> {
         let running = self.running.as_ref()?;
-        running.build?;
+        running.build_digest?;
         let beat = running.beat_seen + BEAT_TIMEOUT + ms(1);
         Some(if self.mute {
             beat
@@ -306,12 +306,12 @@ impl FakeHub {
 
     fn status(&self) -> Option<Vec<u8>> {
         let running = self.running.as_ref()?;
-        let status = Status {
-            build: running.build?,
-            start: running.start,
-            ended: running.ended_before,
-            config: running.config,
-            report: if running.build == Some(PILOT_HUB.build) {
+        let status = ProgramStatus {
+            build_digest: running.build_digest?,
+            start_id: running.start,
+            previous_end_reason: running.ended_before,
+            config_digest: running.config,
+            report: if running.build_digest == Some(PILOT_HUB.build_digest) {
                 running.pilot_report()
             } else {
                 vec![]
@@ -598,7 +598,7 @@ impl FakeAir {
         let Some(running) = hub
             .running
             .as_mut()
-            .filter(|running| running.build.is_some())
+            .filter(|running| running.build_digest.is_some())
         else {
             return false;
         };
@@ -619,9 +619,9 @@ impl FakeAir {
             running.status_at = now;
         }
         if running.config != 0 {
-            if running.build == Some(PUPPET_HUB.build) {
+            if running.build_digest == Some(PUPPET_HUB.build_digest) {
                 hub.run_puppet();
-            } else if running.build == Some(PILOT_HUB.build) {
+            } else if running.build_digest == Some(PILOT_HUB.build_digest) {
                 hub.run_pilot(now);
             }
         }
@@ -663,7 +663,7 @@ pub struct HubsHarness {
     /// The host's record of the hubs that were downloaded to.
     pub downloaded: BTreeSet<String>,
     /// Everything the component emitted, with its time.
-    pub outputs: Vec<(Time, Output)>,
+    pub outputs: Vec<(Time, HubsOutput)>,
     wake_at: Option<Time>,
 }
 
@@ -682,23 +682,23 @@ impl HubsHarness {
         harness
     }
 
-    pub fn take(&mut self, outcome: Outcome) {
+    pub fn take(&mut self, outcome: HubsOutcome) {
         outcome.reply.expect("an input the component carries out");
         self.wake_at = outcome.wake_at;
         for output in outcome.outputs {
             match &output {
-                Output::Transport(request) => self.air.request(self.now, request.clone()),
-                Output::Downloaded { hub } => {
+                HubsOutput::Transport(request) => self.air.request(self.now, request.clone()),
+                HubsOutput::Downloaded { hub } => {
                     self.downloaded.insert(hub.clone());
                 }
-                Output::State { .. } | Output::Log { .. } => {}
+                HubsOutput::State { .. } | HubsOutput::Log { .. } => {}
             }
             self.outputs.push((self.now, output));
         }
     }
 
-    pub fn input(&mut self, input: Input) {
-        let outcome = self.hubs.handle(self.now, input);
+    pub fn input(&mut self, input: HubsInput) {
+        let outcome = self.hubs.handle_input(self.now, input);
         self.take(outcome);
     }
 
@@ -706,14 +706,14 @@ impl HubsHarness {
     /// to.
     pub fn connect(&mut self, hub: &str) {
         let downloaded = self.downloaded.contains(hub);
-        self.input(Input::Command(HubCommand::Connect {
+        self.input(HubsInput::Command(HubCommand::Connect {
             hub: hub.to_string(),
-            downloaded,
+            download_recorded: downloaded,
         }));
     }
 
     pub fn disconnect(&mut self, hub: &str) {
-        self.input(Input::Command(HubCommand::Disconnect {
+        self.input(HubsInput::Command(HubCommand::Disconnect {
             hub: hub.to_string(),
         }));
     }
@@ -737,10 +737,10 @@ impl HubsHarness {
             let events = self.air.advance(self.now);
             let woken = self.wake_at.is_some_and(|time| time <= self.now);
             if events.is_empty() && woken {
-                self.input(Input::Advance);
+                self.input(HubsInput::Advance);
             }
             for event in events {
-                self.input(Input::Transport(event));
+                self.input(HubsInput::Transport(event));
             }
         }
         self.now = end;
@@ -762,11 +762,17 @@ impl HubsHarness {
     }
 
     pub fn state(&self, hub: &str) -> HubState {
-        self.hubs.state(hub).expect("a hub the component holds").0
+        self.hubs
+            .hub_state(hub)
+            .expect("a hub the component holds")
+            .0
     }
 
-    pub fn failure(&self, hub: &str) -> Option<Failure> {
-        self.hubs.state(hub).expect("a hub the component holds").1
+    pub fn failure(&self, hub: &str) -> Option<HubFailure> {
+        self.hubs
+            .hub_state(hub)
+            .expect("a hub the component holds")
+            .1
     }
 
     /// The states the hub went through, in order, as the component reported
@@ -775,7 +781,7 @@ impl HubsHarness {
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                Output::State {
+                HubsOutput::State {
                     hub: name, state, ..
                 } if name == hub => Some(*state),
                 _ => None,
@@ -787,7 +793,7 @@ impl HubsHarness {
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                Output::Log { hub: name, line } if name == hub => Some(line.as_str()),
+                HubsOutput::Log { hub: name, line } if name == hub => Some(line.as_str()),
                 _ => None,
             })
             .collect()

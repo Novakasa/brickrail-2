@@ -4,13 +4,13 @@
 
 /// A hub program in compiled form.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Program {
+pub struct HubProgram {
     pub name: &'static str,
     /// What is downloaded to a hub.
     pub blob: &'static [u8],
     /// The digest that tells this compiled form from any other. The program
     /// reports it in its status.
-    pub build: u32,
+    pub build_digest: u32,
 }
 
 mod generated;

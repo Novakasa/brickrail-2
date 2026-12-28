@@ -6,12 +6,12 @@
 use std::time::Duration;
 
 use brickrail_core::driver::{DriverLeg, DriverMarker};
-use brickrail_core::hubs::pilot::{Device, Fault, LegWindow, PilotConfig, Report};
+use brickrail_core::hubs::pilot::{LegWindow, PilotConfig, PilotDevice, PilotFault, PilotReport};
 use brickrail_core::hubs::programs::{PILOT_HUB, PUPPET_HUB};
 use brickrail_core::hubs::puppet::Port;
-use brickrail_core::hubs::pybricks::{Capabilities, Event, ProfileVersion, command};
+use brickrail_core::hubs::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent, command};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hubs::{HubState, Output};
+use brickrail_core::hubs::{HubState, HubsOutput};
 use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
 use brickrail_host::ble::BleTransport;
 use brickrail_host::hubs::HubsHost;
@@ -66,15 +66,17 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     .await;
     let profile = ProfileVersion::decode(&info.profile).expect("a profile version");
     assert!(profile.has_app_data(), "profile {profile:?} has no AppData");
-    let capabilities = Capabilities::decode(&info.capabilities).expect("capabilities");
+    let capabilities = HubCapabilities::decode(&info.capabilities).expect("capabilities");
     assert!(capabilities.takes_multi_mpy_v6());
     assert!(capabilities.max_app_data_write() > 0);
 
     // The firmware reports its status unasked.
     expect(&mut events, "status report", secs(3), |e| match e {
-        TransportEvent::Notification { bytes, .. } => {
-            matches!(Event::decode(&bytes), Ok(Event::Status { .. })).then_some(())
-        }
+        TransportEvent::Notification { bytes, .. } => matches!(
+            PybricksEvent::decode(&bytes),
+            Ok(PybricksEvent::Status { .. })
+        )
+        .then_some(()),
         _ => None,
     })
     .await;
@@ -122,14 +124,14 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
 async fn until(host: &mut HubsHost, hub: &str, state: HubState, within: Duration) -> Vec<HubState> {
     let mut states = vec![];
     let wait = async {
-        while host.hubs().state(hub).unwrap().0 != state {
-            for output in host.next().await {
+        while host.hubs().hub_state(hub).unwrap().0 != state {
+            for output in host.next_outputs().await {
                 match output {
-                    Output::State { state, failure, .. } => {
+                    HubsOutput::State { state, failure, .. } => {
                         println!("{:6} ms  {state:?} {failure:?}", host.now().as_millis());
                         states.push(state);
                     }
-                    Output::Log { line, .. } => println!("          | {line}"),
+                    HubsOutput::Log { line, .. } => println!("          | {line}"),
                     _ => {}
                 }
             }
@@ -138,7 +140,7 @@ async fn until(host: &mut HubsHost, hub: &str, state: HubState, within: Duration
     if tokio::time::timeout(within, wait).await.is_err() {
         panic!(
             "the hub is {:?}, not {state:?}, after {within:?}",
-            host.hubs().state(hub).unwrap()
+            host.hubs().hub_state(hub).unwrap()
         );
     }
     states
@@ -155,8 +157,7 @@ async fn a_hub_is_downloaded_to_once_kept_ready_and_freed() {
     let mut host = HubsHost::start(DownloadRecord::open(record.clone()).unwrap())
         .await
         .unwrap();
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET_HUB, vec![]))
-        .unwrap();
+    host.set_hub(&hub, &PUPPET_HUB, vec![]).unwrap();
 
     // Nothing records a download, so the program is downloaded.
     host.connect(&hub).unwrap();
@@ -168,7 +169,7 @@ async fn a_hub_is_downloaded_to_once_kept_ready_and_freed() {
     assert!(
         kept.is_err(),
         "the hub was lost: {:?}",
-        host.hubs().state(&hub)
+        host.hubs().hub_state(&hub)
     );
 
     // Let go, its program ends by itself and the hub is found again; this
@@ -179,19 +180,18 @@ async fn a_hub_is_downloaded_to_once_kept_ready_and_freed() {
     assert_eq!(states, [Starting, Configuring, Ready]);
 
     // A changed configuration is taken in place.
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PUPPET_HUB, vec![1, 2, 3]))
-        .unwrap();
+    host.set_hub(&hub, &PUPPET_HUB, vec![1, 2, 3]).unwrap();
     let kept = tokio::time::timeout(secs(4), until(&mut host, &hub, Configuring, secs(60))).await;
     assert!(
         kept.is_err(),
         "the hub left ready: {:?}",
-        host.hubs().state(&hub)
+        host.hubs().hub_state(&hub)
     );
-    assert_eq!(host.hubs().state(&hub), Some((Ready, None)));
+    assert_eq!(host.hubs().hub_state(&hub), Some((Ready, None)));
 
     host.disconnect(&hub).unwrap();
     let _ = std::fs::remove_file(&record);
-    host.released(secs(8)).await;
+    host.wait_until_released(secs(8)).await;
 }
 
 /// Runs the host until the hub's report is one that `is` takes, and returns
@@ -201,16 +201,16 @@ async fn reported(
     hub: &str,
     what: &str,
     within: Duration,
-    mut is: impl FnMut(&Report) -> bool,
-) -> Report {
+    mut is: impl FnMut(&PilotReport) -> bool,
+) -> PilotReport {
     let wait = async {
         loop {
-            let report = host.hubs().report(hub).and_then(Report::decode);
+            let report = host.hubs().latest_report(hub).and_then(PilotReport::decode);
             if let Some(report) = report.filter(|report| is(report)) {
                 return report;
             }
-            for output in host.next().await {
-                if let Output::Log { line, .. } = output {
+            for output in host.next_outputs().await {
+                if let HubsOutput::Log { line, .. } = output {
                     println!("          | {line}");
                 }
             }
@@ -220,14 +220,13 @@ async fn reported(
         Ok(report) => report,
         Err(_) => panic!(
             "no report with {what} within {within:?}; the last was {:?}",
-            host.hubs().report(hub).and_then(Report::decode)
+            host.hubs().latest_report(hub).and_then(PilotReport::decode)
         ),
     }
 }
 
 fn send(host: &mut HubsHost, hub: &str, window: &LegWindow) {
-    host.apply(|hubs, now| hubs.set_desired(now, hub, window.desired()))
-        .unwrap();
+    host.set_desired_state(hub, window.desired()).unwrap();
 }
 
 /// The pilot hub program on a hub, with no motor configured, so nothing can
@@ -247,18 +246,17 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
 
     // No sensor is configured, so the hub has none whatever is plugged in.
     let config = PilotConfig::default();
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PILOT_HUB, config.encode()))
-        .unwrap();
+    host.set_hub(&hub, &PILOT_HUB, config.encode()).unwrap();
     host.connect(&hub).unwrap();
     until(&mut host, &hub, Ready, secs(60)).await;
     let report = reported(&mut host, &hub, "a fault", secs(3), |r| r.fault.is_some()).await;
     assert_eq!(
         report,
-        Report {
+        PilotReport {
             epoch: 0,
             accepted: 0,
             markers: 0,
-            fault: Some(Fault::NoSensor)
+            fault: Some(PilotFault::NoSensor)
         }
     );
 
@@ -269,14 +267,14 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
     window.push(&standing_leg());
     send(&mut host, &hub, &window);
     let report = reported(&mut host, &hub, "epoch 1", secs(3), |r| r.epoch == 1).await;
-    assert_eq!(report.fault, Some(Fault::NoSensor));
+    assert_eq!(report.fault, Some(PilotFault::NoSensor));
     assert_eq!(report.accepted, 0);
 
     let Ok(sensor) = std::env::var("BRICKRAIL_SENSOR_PORT") else {
         println!("no BRICKRAIL_SENSOR_PORT: the checks that need a sensor are left out");
         host.disconnect(&hub).unwrap();
         let _ = std::fs::remove_file(&record);
-        host.released(secs(8)).await;
+        host.wait_until_released(secs(8)).await;
         return;
     };
     let port = sensor
@@ -287,16 +285,15 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
 
     // The sensor is set up in place: the hub stays ready, and the next
     // epoch clears the fault.
-    let config = PilotConfig::default().with(port, Device::Sensor);
-    host.apply(|hubs, now| hubs.set_hub(now, &hub, &PILOT_HUB, config.encode()))
-        .unwrap();
+    let config = PilotConfig::default().with(port, PilotDevice::Sensor);
+    host.set_hub(&hub, &PILOT_HUB, config.encode()).unwrap();
     let mut window = LegWindow::new();
     window.stop();
     window.stop();
     send(&mut host, &hub, &window);
     let report = reported(&mut host, &hub, "epoch 2", secs(5), |r| r.epoch == 2).await;
     assert_eq!(report.fault, None, "is a colour sensor on port {sensor}?");
-    assert_eq!(host.hubs().state(&hub), Some((Ready, None)));
+    assert_eq!(host.hubs().hub_state(&hub), Some((Ready, None)));
 
     // A leg with no marker to pass is accepted and done at once.
     window.push(&standing_leg());
@@ -305,7 +302,7 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
         r.accepted == 1
     })
     .await;
-    let progress = window.report(host.hubs().report(&hub).unwrap());
+    let progress = window.report(host.hubs().latest_report(&hub).unwrap());
     assert_eq!((progress.hits, progress.fault), (0, None));
     assert_eq!(window.waiting(), 0);
     assert_eq!(report.markers, 0);
@@ -331,7 +328,7 @@ async fn a_pilot_hub_takes_epochs_and_legs_with_no_motor_to_run() {
 
     host.disconnect(&hub).unwrap();
     let _ = std::fs::remove_file(&record);
-    host.released(secs(8)).await;
+    host.wait_until_released(secs(8)).await;
 }
 
 fn marker() -> DriverMarker {

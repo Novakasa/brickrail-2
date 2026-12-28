@@ -70,14 +70,14 @@ What follows holds for both programs.
 
 The component carries both programs in compiled form. They are compiled
 ahead and kept with the core's source, so every host has the same ones and
-building the core needs no hub tooling. A program's **build** is a digest of
-that compiled form.
+building the core needs no hub tooling. A program's **build digest** is a
+digest of that compiled form.
 
 A program stays on its hub when it ends and when the hub is powered off, so
 the program on a hub is a cache. The component starts the program that is
-there, and downloads one only when the build on the hub is not the
-component's current build, or when the started program reports nothing. The
-program reports its build. A hub whose program reports nothing after a
+there, and downloads one only when the build digest that program reports is
+not the one of the program the component carries, or when the started program
+reports nothing. A hub whose program reports nothing after a
 download has failed.
 
 Starting a program can make motors run, so the component starts only programs
@@ -161,7 +161,7 @@ The **status** is what the hub sends. The hub sends it on every change and
 several times a second. It holds:
 
 - the id of the current program start, which is new after a restart;
-- the program's build;
+- the program's build digest;
 - a digest of the hub configuration the program has, or none;
 - the reason the program ended the time before;
 - the report.

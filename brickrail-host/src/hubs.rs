@@ -5,8 +5,9 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
+use brickrail_core::hubs::programs::HubProgram;
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hubs::{HubCommand, Hubs, Input, Outcome, Output, Rejection};
+use brickrail_core::hubs::{HubCommand, Hubs, HubsInput, HubsOutcome, HubsOutput, HubsRejection};
 use brickrail_core::time::Time;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -50,26 +51,20 @@ impl HubsHost {
         &mut self.record
     }
 
-    /// Does something to the component at the current time and carries out
-    /// what it asks for. Returns what is left for the caller: state changes
-    /// and logs.
-    pub fn apply(
-        &mut self,
-        act: impl FnOnce(&mut Hubs, Time) -> Outcome,
-    ) -> Result<Vec<Output>, Rejection> {
-        let now = self.now();
-        let outcome = act(&mut self.hubs, now);
+    /// Carries out what the component asked for. Returns what is left for the
+    /// caller: state changes and logs.
+    fn carry_out(&mut self, outcome: HubsOutcome) -> Result<Vec<HubsOutput>, HubsRejection> {
         self.wake_at = outcome.wake_at;
         let mut rest = vec![];
         for output in outcome.outputs {
             match output {
-                Output::Transport(request) => {
+                HubsOutput::Transport(request) => {
                     if let TransportRequest::Connect { hub } = &request {
                         self.held.insert(hub.clone());
                     }
                     self.transport.request(request)
                 }
-                Output::Downloaded { hub } => {
+                HubsOutput::Downloaded { hub } => {
                     if let Err(error) = self.record.insert(&hub) {
                         log::warn!("{hub}: the download was not recorded: {error}");
                     }
@@ -80,26 +75,53 @@ impl HubsHost {
         outcome.reply.map(|()| rest)
     }
 
-    /// The user connects a hub. The record says whether it was downloaded
-    /// to.
-    pub fn connect(&mut self, hub: &str) -> Result<Vec<Output>, Rejection> {
-        let command = HubCommand::Connect {
-            hub: hub.to_string(),
-            downloaded: self.record.contains(hub),
-        };
-        self.apply(|hubs, now| hubs.handle(now, Input::Command(command)))
+    fn handle(&mut self, input: HubsInput) -> Result<Vec<HubsOutput>, HubsRejection> {
+        let outcome = self.hubs.handle_input(self.now(), input);
+        self.carry_out(outcome)
     }
 
-    pub fn disconnect(&mut self, hub: &str) -> Result<Vec<Output>, Rejection> {
+    /// Holds a hub of this name, running `program` with `config`; a hub
+    /// already held takes the configuration in place.
+    pub fn set_hub(
+        &mut self,
+        hub: &str,
+        program: &'static HubProgram,
+        config: Vec<u8>,
+    ) -> Result<Vec<HubsOutput>, HubsRejection> {
+        let outcome = self.hubs.set_hub(self.now(), hub, program, config);
+        self.carry_out(outcome)
+    }
+
+    /// Sets the desired state of a hub, as its program's protocol encodes it.
+    pub fn set_desired_state(
+        &mut self,
+        hub: &str,
+        desired: Vec<u8>,
+    ) -> Result<Vec<HubsOutput>, HubsRejection> {
+        let outcome = self.hubs.set_desired_state(self.now(), hub, desired);
+        self.carry_out(outcome)
+    }
+
+    /// The user connects a hub. The record says whether it was downloaded
+    /// to.
+    pub fn connect(&mut self, hub: &str) -> Result<Vec<HubsOutput>, HubsRejection> {
+        let command = HubCommand::Connect {
+            hub: hub.to_string(),
+            download_recorded: self.record.contains(hub),
+        };
+        self.handle(HubsInput::Command(command))
+    }
+
+    pub fn disconnect(&mut self, hub: &str) -> Result<Vec<HubsOutput>, HubsRejection> {
         let command = HubCommand::Disconnect {
             hub: hub.to_string(),
         };
-        self.apply(|hubs, now| hubs.handle(now, Input::Command(command)))
+        self.handle(HubsInput::Command(command))
     }
 
     /// Waits for the next thing to happen, a transport event or the time
     /// the component asked to be woken at, and hands it to the component.
-    pub async fn next(&mut self) -> Vec<Output> {
+    pub async fn next_outputs(&mut self) -> Vec<HubsOutput> {
         let wake = async {
             match self.wake_at {
                 Some(wake) => {
@@ -111,27 +133,27 @@ impl HubsHost {
         };
         let input = tokio::select! {
             event = self.events.recv() => match event {
-                Some(event) => Input::Transport(event),
+                Some(event) => HubsInput::Transport(event),
                 // The transport lives as long as this host.
                 None => std::future::pending().await,
             },
-            _ = wake => Input::Advance,
+            _ = wake => HubsInput::Advance,
         };
-        if let Input::Transport(TransportEvent::Disconnected { hub }) = &input {
+        if let HubsInput::Transport(TransportEvent::Disconnected { hub }) = &input {
             self.held.remove(hub);
         }
-        self.apply(|hubs, now| hubs.handle(now, input))
+        self.handle(input)
             .expect("events and time are not rejected")
     }
 
     /// Runs until the radio has let go of every hub, or `within` has passed.
     /// A host does this before it ends: a connect made while the radio still
     /// holds a hub fails, also from the next process.
-    pub async fn released(&mut self, within: Duration) -> Vec<Output> {
+    pub async fn wait_until_released(&mut self, within: Duration) -> Vec<HubsOutput> {
         let mut outputs = vec![];
         let wait = async {
             while !self.held.is_empty() {
-                outputs.extend(self.next().await);
+                outputs.extend(self.next_outputs().await);
             }
         };
         if tokio::time::timeout(within, wait).await.is_err() {
