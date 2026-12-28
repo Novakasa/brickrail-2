@@ -9,15 +9,17 @@
 //! step is reproduced by the layout before it and its command alone. Both
 //! are printed when a walk panics.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::editing::{LayoutCommand, LayoutEditor};
 use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};
 use crate::layout::destination::Destination;
+use crate::layout::hub::{Binding, HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::{Strategy, StrategyPolicy};
-use crate::layout::train::TrainData;
+use crate::layout::switch::{BranchMapping, SwitchData};
+use crate::layout::train::{TrainData, TrainHardware, TrainMotor};
 use crate::primitives::*;
 use crate::simulation::strategy::splitmix64;
 use crate::time::Duration;
@@ -42,7 +44,7 @@ const COLORS: [MarkerColor; 4] = [
 
 const SPEEDS: [Option<TrainSpeed>; 3] = [None, Some(TrainSpeed::Slow), Some(TrainSpeed::Fast)];
 
-/// Trains, destinations and strategies draw their IDs from a pool this
+/// Trains, destinations, strategies, hubs and pulse motors draw their IDs from a pool this
 /// small, so that commands keep landing on entries that exist.
 const ID_POOL: usize = 4;
 
@@ -308,10 +310,98 @@ fn train(layout: &Layout, draws: &mut Draws) -> TrainData {
                 },
             }),
     };
+    let hardware = TrainHardware {
+        motors: (0..draws.below(3))
+            .map(|_| TrainMotor {
+                binding: binding(layout, draws),
+                inverted: draws.one_in(2),
+            })
+            .collect(),
+        sensor_binding: binding(layout, draws),
+        ..TrainHardware::default()
+    };
     TrainData {
         name: format!("train {}", draws.below(100)),
         strategy,
         home,
+        hardware,
+    }
+}
+
+/// No binding, or one to a port of a hub of the layout, or now and then of a
+/// hub it may not have. The ports are few, so that bindings meet.
+fn binding(layout: &Layout, draws: &mut Draws) -> Option<Binding> {
+    if draws.one_in(2) {
+        return None;
+    }
+    let made_up = draws.one_in(10);
+    let hub = match draws.pick(layout.hubs.keys()) {
+        Some(hub) if !made_up => *hub,
+        _ => HubID(draws.id()),
+    };
+    let port = draws.of(&[Port::A, Port::B, Port::C]);
+    Some(Binding { hub, port })
+}
+
+fn pulse_motor(layout: &Layout, draws: &mut Draws) -> PulseMotorData {
+    PulseMotorData {
+        name: format!("pulse motor {}", draws.below(100)),
+        binding: binding(layout, draws),
+        inverted: draws.one_in(2),
+        pulse_length: Duration::from_millis(100 * draws.below(10) as u64),
+        pulse_strength: draws.below(101) as u8,
+    }
+}
+
+/// A pulse motor of the layout, or now and then one it may not have.
+fn pulse_motor_id(layout: &Layout, draws: &mut Draws) -> PulseMotorID {
+    let made_up = draws.one_in(10);
+    match draws.pick(layout.pulse_motors.keys()) {
+        Some(id) if !made_up => *id,
+        _ => PulseMotorID(draws.id()),
+    }
+}
+
+/// A switch of the layout, or now and then a track end that may be none.
+fn switch(layout: &Layout, draws: &mut Draws) -> SwitchID {
+    let made_up = draws.one_in(10);
+    match draws.pick(layout.switches.keys()) {
+        Some(switch) if !made_up => *switch,
+        _ => SwitchID(directed(layout, draws)),
+    }
+}
+
+/// An entry for a switch: some pulse motors, and mappings for some of its
+/// branches that give each of those pulse motors a state. Now and then a
+/// mapping for a connection that may be no branch, or one that leaves the
+/// pulse motors out.
+fn switch_data(layout: &Layout, switch: SwitchID, draws: &mut Draws) -> SwitchData {
+    let pulse_motors: BTreeSet<PulseMotorID> = (0..draws.below(3))
+        .map(|_| pulse_motor_id(layout, draws))
+        .collect();
+    let mut branches = layout.branches(switch);
+    if draws.one_in(10) {
+        branches.push(existing_connection(layout, draws));
+    }
+    let mut branch_mappings = vec![];
+    for branch in branches {
+        if draws.one_in(3) {
+            continue;
+        }
+        let mut pulse_motor_states = BTreeMap::new();
+        for pulse_motor in &pulse_motors {
+            if !draws.one_in(20) {
+                pulse_motor_states.insert(*pulse_motor, draws.of(&[PulseState::A, PulseState::B]));
+            }
+        }
+        branch_mappings.push(BranchMapping {
+            branch,
+            pulse_motor_states,
+        });
+    }
+    SwitchData {
+        pulse_motors,
+        branch_mappings,
     }
 }
 
@@ -326,7 +416,7 @@ fn default_strategy(layout: &Layout, draws: &mut Draws) -> Option<StrategyID> {
 
 /// The next command of a walk over `layout`.
 pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
-    match draws.below(20) {
+    match draws.below(25) {
         0..=2 => LayoutCommand::AddTracks(run(layout, draws)),
         3 => LayoutCommand::RemoveTracks(
             (0..=draws.below(2)).map(|_| track(layout, draws)).collect(),
@@ -376,13 +466,30 @@ pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
             dy: draws.below(5) as i32 - 2,
         },
         18 => LayoutCommand::SetDefaultStrategy(default_strategy(layout, draws)),
+        19 => LayoutCommand::SetHub {
+            hub: HubID(draws.id()),
+            data: (!draws.one_in(4)).then(|| HubData {
+                name: format!("hub {}", draws.below(100)),
+            }),
+        },
+        20..=21 => LayoutCommand::SetPulseMotor {
+            pulse_motor: PulseMotorID(draws.id()),
+            data: (!draws.one_in(4)).then(|| pulse_motor(layout, draws)),
+        },
+        22..=23 => {
+            let switch = switch(layout, draws);
+            LayoutCommand::SetSwitch {
+                switch,
+                data: switch_data(layout, switch, draws),
+            }
+        }
         _ if draws.one_in(2) => LayoutCommand::Undo,
         _ => LayoutCommand::Redo,
     }
 }
 
 /// Every kind of command a walk generates.
-pub const KINDS: [&str; 16] = [
+pub const KINDS: [&str; 19] = [
     "AddTracks",
     "RemoveTracks",
     "MoveTracks",
@@ -396,6 +503,9 @@ pub const KINDS: [&str; 16] = [
     "SetDestination",
     "SetStrategy",
     "SetDefaultStrategy",
+    "SetSwitch",
+    "SetHub",
+    "SetPulseMotor",
     "Batch",
     "Undo",
     "Redo",
@@ -416,6 +526,9 @@ fn kind(command: &LayoutCommand) -> &'static str {
         LayoutCommand::SetDestination { .. } => "SetDestination",
         LayoutCommand::SetStrategy { .. } => "SetStrategy",
         LayoutCommand::SetDefaultStrategy(_) => "SetDefaultStrategy",
+        LayoutCommand::SetSwitch { .. } => "SetSwitch",
+        LayoutCommand::SetHub { .. } => "SetHub",
+        LayoutCommand::SetPulseMotor { .. } => "SetPulseMotor",
         LayoutCommand::Batch(_) => "Batch",
         LayoutCommand::Undo => "Undo",
         LayoutCommand::Redo => "Redo",

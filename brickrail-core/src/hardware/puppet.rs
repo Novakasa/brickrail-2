@@ -8,10 +8,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::primitives::{Port, PulseState};
 use crate::time::Duration;
 
 /// The ports a hub may have, A to F.
-pub const PORTS: usize = 6;
+pub const PORTS: usize = Port::ALL.len();
 
 /// The longest pulse the configuration can hold.
 pub const MAX_PULSE: Duration = Duration::from_millis(2550);
@@ -19,30 +20,6 @@ pub const MAX_PULSE: Duration = Duration::from_millis(2550);
 const KIND_TRAIN_MOTOR: u8 = 1;
 const KIND_PULSE_MOTOR: u8 = 2;
 const FLAG_INVERTED: u8 = 1;
-
-/// A port of a hub, by its index: 0 for A.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Port(u8);
-
-impl Port {
-    pub fn new(index: usize) -> Option<Port> {
-        (index < PORTS).then_some(Port(index as u8))
-    }
-
-    /// The port of a letter, `A` to `F`, in either case.
-    pub fn from_letter(letter: char) -> Option<Port> {
-        let index = (letter.to_ascii_uppercase() as usize).checked_sub('A' as usize)?;
-        Port::new(index)
-    }
-
-    pub fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    pub fn letter(self) -> char {
-        (b'A' + self.0) as char
-    }
-}
 
 /// What a puppet hub has on a port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,13 +85,6 @@ impl PuppetConfig {
 
 fn flags(inverted: bool) -> u8 {
     if inverted { FLAG_INVERTED } else { 0 }
-}
-
-/// One of the two states of a pulse motor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PulseState {
-    A,
-    B,
 }
 
 /// What a puppet hub is to do on one port.

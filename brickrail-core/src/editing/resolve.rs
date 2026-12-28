@@ -4,18 +4,20 @@
 
 use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
+use crate::layout::hub::{HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
 use crate::layout::switch::SwitchData;
+use crate::layout::train::TrainData;
 use crate::layout::{
-    DestinationError, Layout, LayoutChange, LayoutEntry, NameError, SectionError, SetEntry,
-    StrategyError, TrainError,
+    BindingError, DestinationError, Layout, LayoutChange, LayoutEntry, NameError, SectionError,
+    SetEntry, StrategyError, SwitchError, TrainError,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::primitives::{
-    BlockID, CellID, DestinationID, DirectedBlockID, DirectedTrackID, StrategyID, SwitchID,
-    TrackConnectionID, TrackID,
+    BlockID, CellID, DestinationID, DirectedBlockID, DirectedTrackID, HubID, PulseMotorID,
+    StrategyID, SwitchID, TrackConnectionID, TrackID,
 };
 
 use super::command::{LayoutCommand, LayoutCommandRejection};
@@ -30,7 +32,7 @@ pub fn resolve_command(
         scratch_layout: layout.clone(),
         resolved_changes: Vec::new(),
     };
-    command_resolver.resolve_command_and_check_names(command)?;
+    command_resolver.resolve_command_and_check_names_and_bindings(command)?;
     Ok(command_resolver.resolved_changes)
 }
 
@@ -49,11 +51,11 @@ impl CommandResolver {
         self.resolved_changes.push(change);
     }
 
-    /// Resolves one command. The rule for names is one for the layout a
-    /// command leaves, whatever the command and whatever it cascaded to: it
-    /// is checked here, for every kind at once, after each command of a
-    /// batch as after a command on its own.
-    fn resolve_command_and_check_names(
+    /// Resolves one command. The rules for names and for bindings are rules
+    /// for the layout a command leaves, whatever the command and whatever it
+    /// cascaded to: they are checked here, for the whole layout at once,
+    /// after each command of a batch as after a command on its own.
+    fn resolve_command_and_check_names_and_bindings(
         &mut self,
         command: &LayoutCommand,
     ) -> Result<(), LayoutCommandRejection> {
@@ -66,6 +68,15 @@ impl CommandResolver {
             .map_err(|error| match error {
                 NameError::NameMissing => LayoutCommandRejection::NameMissing,
                 NameError::NameTaken(name) => LayoutCommandRejection::NameTaken(name),
+            })?;
+        self.scratch_layout
+            .check_bindings()
+            .map_err(|error| match error {
+                BindingError::UnknownHub(hub) => LayoutCommandRejection::UnknownHub(hub),
+                BindingError::PortTaken(binding) => LayoutCommandRejection::PortTaken(binding),
+                BindingError::PilotHubOfTrain { hub, train } => {
+                    LayoutCommandRejection::PilotHubOfTrain { hub, train }
+                }
             })
     }
 
@@ -192,12 +203,47 @@ impl CommandResolver {
                 self.set_default_strategy(*strategy);
                 Ok(())
             }
+            LayoutCommand::SetSwitch { switch, data } => {
+                if !self.scratch_layout.switches.contains_key(switch) {
+                    return Err(LayoutCommandRejection::UnknownSwitch(*switch));
+                }
+                let data = data.clone().with_mappings_in_branch_order();
+                self.scratch_layout
+                    .check_switch(*switch, &data)
+                    .map_err(|error| switch_rejection(*switch, error))?;
+                self.set_entry(*switch, Some(data));
+                Ok(())
+            }
+            LayoutCommand::SetHub { hub, data } => {
+                match data {
+                    Some(data) => self.set_entry(*hub, Some(data.clone())),
+                    None => {
+                        if !self.scratch_layout.hubs.contains_key(hub) {
+                            return Err(LayoutCommandRejection::UnknownHub(*hub));
+                        }
+                        self.remove_hub(*hub);
+                    }
+                }
+                Ok(())
+            }
+            LayoutCommand::SetPulseMotor { pulse_motor, data } => {
+                match data {
+                    Some(data) => self.set_entry(*pulse_motor, Some(data.clone())),
+                    None => {
+                        if !self.scratch_layout.pulse_motors.contains_key(pulse_motor) {
+                            return Err(LayoutCommandRejection::UnknownPulseMotor(*pulse_motor));
+                        }
+                        self.remove_pulse_motor(*pulse_motor);
+                    }
+                }
+                Ok(())
+            }
             LayoutCommand::Batch(commands) => {
                 for command in commands {
                     if matches!(command, LayoutCommand::Undo | LayoutCommand::Redo) {
                         return Err(LayoutCommandRejection::UndoOrRedoInBatch);
                     }
-                    self.resolve_command_and_check_names(command)?;
+                    self.resolve_command_and_check_names_and_bindings(command)?;
                 }
                 Ok(())
             }
@@ -264,26 +310,32 @@ impl CommandResolver {
     }
 
     /// Adds a connection the layout does not have. A track end that has
-    /// several connections with it becomes a switch.
+    /// several connections with it becomes a switch; one that was a switch
+    /// already keeps its entry, which has no mapping for the new branch.
     fn add_connection_and_switches(&mut self, connection: TrackConnectionID) {
         if self.scratch_layout.connections.contains(&connection) {
             return;
         }
         self.apply_and_record_change(LayoutChange::AddConnection(connection));
         for end in [connection.track_a, connection.track_b] {
-            if self.scratch_layout.branches(SwitchID(end)).len() > 1 {
+            let is_switch = self.scratch_layout.branches(SwitchID(end)).len() > 1;
+            if is_switch && !self.scratch_layout.switches.contains_key(&SwitchID(end)) {
                 self.set_entry(SwitchID(end), Some(SwitchData::default()));
             }
         }
     }
 
     /// Removes a connection. A switch left with a single connection goes
-    /// first.
+    /// first, and one that stays a switch loses its mapping for the branch.
     fn remove_connection_and_switches(&mut self, connection: TrackConnectionID) {
         for end in [connection.track_a, connection.track_b] {
-            if self.scratch_layout.branches(SwitchID(end)).len() <= 2 {
-                self.set_entry::<SwitchData>(SwitchID(end), None);
-            }
+            let switch = SwitchID(end);
+            let Some(data) = self.scratch_layout.switches.get(&switch) else {
+                continue;
+            };
+            let remaining = (self.scratch_layout.branches(switch).len() > 2)
+                .then(|| data.clone().without_branch(connection));
+            self.set_entry(switch, remaining);
         }
         self.apply_and_record_change(LayoutChange::RemoveConnection(connection));
     }
@@ -395,7 +447,20 @@ impl CommandResolver {
             let to = SwitchID(place_end(switch.0));
             let laid = in_move(switch.0) && !met.contains(&to.0.track);
             if laid && self.scratch_layout.switches.contains_key(&to) {
-                self.set_entry(to, Some(data.clone()));
+                // The entry goes with its switch, each mapping with its
+                // branch; a branch that was not laid again has none.
+                let branches = self.scratch_layout.branches(to);
+                let mut data = data.clone();
+                for mapping in &mut data.branch_mappings {
+                    let branch = mapping.branch;
+                    mapping.branch = TrackConnectionID::new(
+                        place_end(branch.track_a),
+                        place_end(branch.track_b),
+                    );
+                }
+                data.branch_mappings
+                    .retain(|mapping| branches.contains(&mapping.branch));
+                self.set_entry(to, Some(data.with_mappings_in_branch_order()));
             }
         }
         for (&track, data) in &before.markers {
@@ -564,6 +629,65 @@ impl CommandResolver {
         self.set_entry::<Strategy>(strategy, None);
     }
 
+    /// Removes a hub and unbinds every part bound to it.
+    fn remove_hub(&mut self, hub: HubID) {
+        let bound_trains: Vec<(_, TrainData)> = self
+            .scratch_layout
+            .trains
+            .iter()
+            .filter(|(_, data)| data.hardware.bindings().any(|binding| binding.hub == hub))
+            .map(|(id, data)| {
+                let mut data = data.clone();
+                let hardware = &mut data.hardware;
+                let part_bindings = hardware
+                    .motors
+                    .iter_mut()
+                    .map(|motor| &mut motor.binding)
+                    .chain([&mut hardware.sensor_binding]);
+                for part_binding in part_bindings {
+                    part_binding.take_if(|binding| binding.hub == hub);
+                }
+                (*id, data)
+            })
+            .collect();
+        for (train, data) in bound_trains {
+            self.set_entry(train, Some(data));
+        }
+        let bound_pulse_motors: Vec<(_, PulseMotorData)> = self
+            .scratch_layout
+            .pulse_motors
+            .iter()
+            .filter(|(_, data)| data.binding.is_some_and(|binding| binding.hub == hub))
+            .map(|(id, data)| {
+                let unbound = PulseMotorData {
+                    binding: None,
+                    ..data.clone()
+                };
+                (*id, unbound)
+            })
+            .collect();
+        for (pulse_motor, data) in bound_pulse_motors {
+            self.set_entry(pulse_motor, Some(data));
+        }
+        self.set_entry::<HubData>(hub, None);
+    }
+
+    /// Removes a pulse motor and takes it out of every switch entry that
+    /// lists it.
+    fn remove_pulse_motor(&mut self, pulse_motor: PulseMotorID) {
+        let listing: Vec<(SwitchID, SwitchData)> = self
+            .scratch_layout
+            .switches
+            .iter()
+            .filter(|(_, data)| data.pulse_motors.contains(&pulse_motor))
+            .map(|(id, data)| (*id, data.clone().without_pulse_motor(pulse_motor)))
+            .collect();
+        for (switch, remaining) in listing {
+            self.set_entry(switch, Some(remaining));
+        }
+        self.set_entry::<PulseMotorData>(pulse_motor, None);
+    }
+
     /// Sets an entry of the collection `E` lives in, or removes it with
     /// `None`. Emits a change only if the entry differs.
     fn set_entry<E: LayoutEntry>(&mut self, id: E::Id, to: Option<E>) {
@@ -589,6 +713,34 @@ impl CommandResolver {
             .filter(|id| id.track_a == track || id.track_b == track)
             .copied()
             .collect()
+    }
+}
+
+fn switch_rejection(switch: SwitchID, error: SwitchError) -> LayoutCommandRejection {
+    match error {
+        SwitchError::UnknownPulseMotor(pulse_motor) => {
+            LayoutCommandRejection::UnknownPulseMotor(pulse_motor)
+        }
+        SwitchError::NotABranch(connection) => {
+            LayoutCommandRejection::NotABranch { switch, connection }
+        }
+        // The resolver orders the mappings before it checks them, so only
+        // two for one branch can be out of order.
+        SwitchError::BranchMappedTwice(branch) | SwitchError::BranchMappingsOutOfOrder(branch) => {
+            LayoutCommandRejection::BranchMappedTwice { switch, branch }
+        }
+        SwitchError::BranchMappingNamesOtherPulseMotors(branch) => {
+            LayoutCommandRejection::BranchMappingNamesOtherPulseMotors { switch, branch }
+        }
+        SwitchError::BranchMappedWithoutPulseMotors(branch) => {
+            LayoutCommandRejection::BranchMappedWithoutPulseMotors { switch, branch }
+        }
+        SwitchError::BranchesMappedAlike(one, other) => {
+            LayoutCommandRejection::BranchesMappedAlike {
+                switch,
+                branches: [one, other],
+            }
+        }
     }
 }
 

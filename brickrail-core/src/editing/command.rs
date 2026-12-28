@@ -2,12 +2,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
+use crate::layout::hub::{Binding, HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
+use crate::layout::switch::SwitchData;
 use crate::layout::train::TrainData;
 use crate::primitives::{
-    BlockID, DestinationID, DirectedBlockID, DirectedTrackID, StrategyID, SwitchID,
-    TrackConnectionID, TrackID, TrainID,
+    BlockID, DestinationID, DirectedBlockID, DirectedTrackID, HubID, PulseMotorID, StrategyID,
+    SwitchID, TrackConnectionID, TrackID, TrainID,
 };
 
 /// A user's intent to change the layout, as large as one gesture. The editor
@@ -71,7 +73,8 @@ pub enum LayoutCommand {
     RemoveBlock(BlockID),
     /// Add, change or remove a train definition. An assigned strategy must
     /// exist, and so must a home block, which is no other train's home and
-    /// not passthrough-only for the home's heading.
+    /// not passthrough-only for the home's heading. The bindings of its
+    /// hardware must fit the layout's other bindings.
     SetTrain {
         train: TrainID,
         data: Option<TrainData>,
@@ -92,6 +95,28 @@ pub enum LayoutCommand {
     /// follows, which must exist, or with `None` leave the layout without a
     /// default.
     SetDefaultStrategy(Option<StrategyID>),
+    /// Replace a switch's entry: the pulse motors that move it, which must
+    /// exist, and a mapping for any of its branches. Each mapping gives a
+    /// state to exactly the entry's pulse motors, and no two the same
+    /// states; an entry without pulse motors has no mappings.
+    SetSwitch {
+        switch: SwitchID,
+        data: SwitchData,
+    },
+    /// Add, change or remove a hub. Removing it unbinds every part bound to
+    /// it.
+    SetHub {
+        hub: HubID,
+        data: Option<HubData>,
+    },
+    /// Add, change or remove a pulse motor. Its binding must fit the
+    /// layout's other bindings. Removing it takes it out of every switch
+    /// entry, where a mapping that no longer tells its branch from another
+    /// goes too.
+    SetPulseMotor {
+        pulse_motor: PulseMotorID,
+        data: Option<PulseMotorData>,
+    },
     /// Commands that apply as a whole or not at all, each seeing the changes
     /// of those before it.
     Batch(Vec<LayoutCommand>),
@@ -109,6 +134,9 @@ pub enum LayoutCommandRejection {
     UnknownBlock(BlockID),
     UnknownDestination(DestinationID),
     UnknownStrategy(StrategyID),
+    UnknownSwitch(SwitchID),
+    UnknownHub(HubID),
+    UnknownPulseMotor(PulseMotorID),
     /// Two consecutive tracks of a run do not connect.
     TracksNotAdjacent {
         from: TrackID,
@@ -137,12 +165,47 @@ pub enum LayoutCommandRejection {
         last: DirectedTrackID,
     },
     DuplicateBlock(BlockID),
-    /// The command would leave a block, train, destination or strategy
-    /// without a name.
+    /// The command would leave one of a named kind without a name.
     NameMissing,
-    /// The command would leave two of one kind, blocks, trains, destinations
-    /// or strategies, with this name.
+    /// The command would leave two of one named kind with this name.
     NameTaken(String),
+    /// A switch entry's mapping is for a connection that is no branch of the
+    /// switch.
+    NotABranch {
+        switch: SwitchID,
+        connection: TrackConnectionID,
+    },
+    /// A switch entry has two mappings for this branch.
+    BranchMappedTwice {
+        switch: SwitchID,
+        branch: TrackConnectionID,
+    },
+    /// The mapping of this branch does not give a state to every pulse motor
+    /// of the switch entry and to no other.
+    BranchMappingNamesOtherPulseMotors {
+        switch: SwitchID,
+        branch: TrackConnectionID,
+    },
+    /// A switch entry has a mapping for this branch and lists no pulse
+    /// motor.
+    BranchMappedWithoutPulseMotors {
+        switch: SwitchID,
+        branch: TrackConnectionID,
+    },
+    /// A switch entry maps these two branches to the same pulse motor
+    /// states.
+    BranchesMappedAlike {
+        switch: SwitchID,
+        branches: [TrackConnectionID; 2],
+    },
+    /// The command would leave two parts bound to this port.
+    PortTaken(Binding),
+    /// The hub carries this train's sensor, and the command would leave a
+    /// part that is not the train's bound to it.
+    PilotHubOfTrain {
+        hub: HubID,
+        train: TrainID,
+    },
     /// The block is another train's home.
     HomeBlockTaken {
         block: BlockID,

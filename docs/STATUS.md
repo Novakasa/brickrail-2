@@ -27,7 +27,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-15 | The layout holds blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes, destinations, strategies, a default strategy and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-28 | The layout holds blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes and hardware, destinations, strategies, a default strategy, hubs, pulse motors and switch entries with pulse motors and branch mappings, each with commands, cascades and boundary tests; nothing reads the hardware yet. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-17 | The layout view, handle shapes, picking, the selection context and the control view exist, and so does interaction state with its gestures, actions and requests, under boundary tests; interpolated train positions do not. | [architecture](design/architecture.md), [interaction](design/interaction.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-16 | A pass runs the joint search of the planner design, without a bound, and commits each ready train's first move from its solution; a reversal costs one track of travel and a penalty of nine. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
@@ -150,7 +150,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-23 | Two switches on one pulse motor: whether a leg may be committed that needs the motor against a switch another train holds, and how a direct request is refused, is open | Locking and planner |
 | 2026-12-23 | A switch without motors has no position and is never set; whether a leg may cross it from its branching side, and what the control view shows there, is open | Simulation (leg queue, position, state events) |
 | 2026-12-23 | Control and persistent state hold switch positions; the design has them hold pulse motor states, with positions derived and the default branch gone | Simulation (leg queue, position, state events) |
-| 2026-12-23 | Hubs, pulse motors, bindings, a train's motors, sensor and speed configuration, and a switch entry's motor mapping join the layout model, with commands and cascades | Layout model and layout commands |
 | 2026-12-23 | The session asks pulse motor states of the hardware component and takes faults and lost hubs from it; `driver.rs` has legs and marker hits only | Session |
 | 2026-12-25 | An observing hub is configured over a connection and then let go into a listening hub state that counts as ready by assumption; the user can invalidate it by hand | Hubs |
 | 2026-12-25 | A train's puppet motors may be on observing hubs, not only pulse motors | Hubs |
@@ -176,3 +175,7 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-28 | The hub programs are tested under CPython: their plain logic directly, and each program's hooks against a stand-in for `pybricks`; the hub link, the sensor task and the fake hub's copy of the leg queue are not, and the copy is held to the original only by shared byte strings | Hubs |
 | 2026-12-27 | A capture holds the 48 samples around a marker; a capture of a surface with no marker on it, such as grass, has no command yet | Hubs |
 | 2026-12-27 | A puppet hub starts a ramp about 0.3 s after the pilot hub of its train; whether that shows on a train with two hubs is untried | Hubs |
+| 2026-12-28 | A new train's marker recognition names no colour; whether deriving a pilot hub's configuration fills in the assumed hue of each colour the layout uses is open | Hubs |
+| 2026-12-28 | Changes to hubs, pulse motors and bindings are taken while control runs, as changes to trains are; a change to a switch entry is refused there with the changes to the track | Layout model and layout commands |
+| 2026-12-28 | A switch entry may list more pulse motors than its branches need, as after a third branch is removed; whether the editor should say so is open | Layout model and layout commands |
+| 2026-12-28 | Binding a part to a port another part has is rejected; whether the UI offers to move the other part away in one batch is for the panels | Web UI |

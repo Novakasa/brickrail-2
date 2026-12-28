@@ -4,8 +4,9 @@
 use brickrail_core::hardware::HubState::*;
 use brickrail_core::hardware::programs::PUPPET_HUB;
 use brickrail_core::hardware::puppet::{
-    Port, PortDesiredState, PulseState, PuppetConfig, PuppetDesiredState, PuppetDevice,
+    PortDesiredState, PuppetConfig, PuppetDesiredState, PuppetDevice,
 };
+use brickrail_core::primitives::{Port, PulseState};
 use brickrail_core::testing::hardware::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
 

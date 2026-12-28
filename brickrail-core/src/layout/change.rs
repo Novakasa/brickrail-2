@@ -10,12 +10,14 @@ use serde::{Deserialize, Serialize};
 use super::Layout;
 use super::block::BlockData;
 use super::destination::Destination;
+use super::hub::{HubData, PulseMotorData};
 use super::marker::MarkerData;
 use super::strategy::Strategy;
 use super::switch::SwitchData;
 use super::train::TrainData;
 use crate::primitives::{
-    BlockID, DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
+    BlockID, DestinationID, HubID, PulseMotorID, StrategyID, SwitchID, TrackConnectionID, TrackID,
+    TrainID,
 };
 
 /// One entry of a keyed collection set from a previous value to a next one;
@@ -86,6 +88,14 @@ entry!(
     SetStrategy,
     StrategyMismatch
 );
+entry!(HubData, HubID, hubs, SetHub, HubMismatch);
+entry!(
+    PulseMotorData,
+    PulseMotorID,
+    pulse_motors,
+    SetPulseMotor,
+    PulseMotorMismatch
+);
 
 /// A primitive change to one entry of one collection. A change carries both
 /// the previous and the next value, so each has an inverse that is itself a
@@ -103,6 +113,8 @@ pub enum LayoutChange {
     SetTrain(SetEntry<TrainID, TrainData>),
     SetDestination(SetEntry<DestinationID, Destination>),
     SetStrategy(SetEntry<StrategyID, Strategy>),
+    SetHub(SetEntry<HubID, HubData>),
+    SetPulseMotor(SetEntry<PulseMotorID, PulseMotorData>),
     /// The layout's default strategy set from a previous value to a next
     /// one; `None` is no default.
     SetDefaultStrategy {
@@ -114,7 +126,7 @@ pub enum LayoutChange {
 impl LayoutChange {
     /// Whether the change is to the track itself: tracks, connections,
     /// switches, markers or blocks, which the leg graph is built on. Trains,
-    /// destinations and strategies are not.
+    /// destinations, strategies, hubs and pulse motors are not.
     pub fn is_structural(&self) -> bool {
         match self {
             LayoutChange::AddTrack(_)
@@ -127,6 +139,8 @@ impl LayoutChange {
             LayoutChange::SetTrain(_)
             | LayoutChange::SetDestination(_)
             | LayoutChange::SetStrategy(_)
+            | LayoutChange::SetHub(_)
+            | LayoutChange::SetPulseMotor(_)
             | LayoutChange::SetDefaultStrategy { .. } => false,
         }
     }
@@ -144,6 +158,8 @@ impl LayoutChange {
             LayoutChange::SetTrain(set) => LayoutChange::SetTrain(set.inverse()),
             LayoutChange::SetDestination(set) => LayoutChange::SetDestination(set.inverse()),
             LayoutChange::SetStrategy(set) => LayoutChange::SetStrategy(set.inverse()),
+            LayoutChange::SetHub(set) => LayoutChange::SetHub(set.inverse()),
+            LayoutChange::SetPulseMotor(set) => LayoutChange::SetPulseMotor(set.inverse()),
             LayoutChange::SetDefaultStrategy { from, to } => LayoutChange::SetDefaultStrategy {
                 from: *to,
                 to: *from,
@@ -177,6 +193,10 @@ pub enum LayoutChangeError {
     DestinationMismatch(DestinationID),
     /// The strategy entry is not the change's `from`.
     StrategyMismatch(StrategyID),
+    /// The hub entry is not the change's `from`.
+    HubMismatch(HubID),
+    /// The pulse motor entry is not the change's `from`.
+    PulseMotorMismatch(PulseMotorID),
     /// The default strategy is not the change's `from`.
     DefaultStrategyMismatch,
 }
@@ -214,6 +234,8 @@ impl Layout {
             LayoutChange::SetTrain(set) => self.apply_set_entry(set)?,
             LayoutChange::SetDestination(set) => self.apply_set_entry(set)?,
             LayoutChange::SetStrategy(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetHub(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetPulseMotor(set) => self.apply_set_entry(set)?,
             LayoutChange::SetDefaultStrategy { from, to } => {
                 if self.default_strategy != *from {
                     return Err(LayoutChangeError::DefaultStrategyMismatch);

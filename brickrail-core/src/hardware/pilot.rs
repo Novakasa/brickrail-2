@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::driver::DriverLeg;
 use crate::hardware::link::DESIRED_SIZE;
-use crate::hardware::puppet::{PORTS, Port};
-use crate::primitives::{Facing, MarkerColor, TrainSpeed};
+use crate::hardware::puppet::PORTS;
+use crate::layout::train::{MarkerRecognition, SpeedConfiguration};
+use crate::primitives::{Facing, MarkerColor, Port, TrainSpeed};
 
 const KIND_TRAIN_MOTOR: u8 = 1;
 const KIND_SENSOR: u8 = 3;
@@ -30,88 +31,6 @@ pub const MAX_MARKERS: usize = 127;
 pub enum PilotDevice {
     TrainMotor { inverted: bool },
     Sensor,
-}
-
-/// What the speed names mean on a train's motors.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PilotSpeeds {
-    /// The duty of each speed, in percent.
-    pub slow: u8,
-    pub cruise: u8,
-    pub fast: u8,
-    /// How fast the duty rises and falls, in percent per second. Zero takes
-    /// a change at once.
-    pub acceleration: u8,
-    pub deceleration: u8,
-}
-
-impl Default for PilotSpeeds {
-    fn default() -> Self {
-        PilotSpeeds {
-            slow: 40,
-            cruise: 70,
-            fast: 100,
-            acceleration: 40,
-            deceleration: 90,
-        }
-    }
-}
-
-impl PilotSpeeds {
-    pub fn duty_of(&self, speed: TrainSpeed) -> u8 {
-        match speed {
-            TrainSpeed::Slow => self.slow,
-            TrainSpeed::Cruise => self.cruise,
-            TrainSpeed::Fast => self.fast,
-        }
-    }
-}
-
-/// How the sensor recognizes a marker: a sample shows one when its chroma,
-/// saturation times value, reaches the threshold and its hue is within the
-/// window of a colour's hue.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MarkerRecognition {
-    /// Of 10000.
-    pub chroma_threshold: u16,
-    /// In degrees to either side.
-    pub hue_window: u8,
-    /// The colours the layout uses, each with its hue in degrees.
-    pub colors: Vec<(MarkerColor, u16)>,
-}
-
-impl Default for MarkerRecognition {
-    fn default() -> Self {
-        MarkerRecognition {
-            chroma_threshold: 3500,
-            hue_window: 30,
-            colors: vec![],
-        }
-    }
-}
-
-impl MarkerRecognition {
-    /// Adds a colour with the hue assumed for it. A colour that hue cannot
-    /// tell, such as white, is left out.
-    pub fn with_color(mut self, color: MarkerColor) -> MarkerRecognition {
-        if let Some(hue) = assumed_hue(color) {
-            self.colors.retain(|(known, _)| *known != color);
-            self.colors.push((color, hue));
-        }
-        self
-    }
-}
-
-/// The hue a marker colour is taken to have until it is measured.
-pub fn assumed_hue(color: MarkerColor) -> Option<u16> {
-    match color {
-        MarkerColor::Red => Some(359),
-        MarkerColor::Yellow => Some(51),
-        MarkerColor::Green => Some(133),
-        MarkerColor::Blue => Some(219),
-        MarkerColor::Cyan => Some(180),
-        MarkerColor::None | MarkerColor::White | MarkerColor::Black => None,
-    }
 }
 
 fn color_code(color: MarkerColor) -> u8 {
@@ -139,7 +58,7 @@ fn speed_code(speed: TrainSpeed) -> u8 {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PilotConfig {
     pub ports: [Option<PilotDevice>; PORTS],
-    pub speeds: PilotSpeeds,
+    pub speeds: SpeedConfiguration,
     pub recognition: MarkerRecognition,
     /// Whether the hub prints the samples around every marker it passes.
     pub capture: bool,

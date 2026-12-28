@@ -5,11 +5,11 @@
 use brickrail_core::driver::{DriverLeg, DriverMarker};
 use brickrail_core::hardware::HubState::*;
 use brickrail_core::hardware::pilot::{
-    LegWindow, MarkerRecognition, PilotConfig, PilotDevice, PilotFault, PilotProgress,
+    LegWindow, PilotConfig, PilotDevice, PilotFault, PilotProgress,
 };
 use brickrail_core::hardware::programs::PILOT_HUB;
-use brickrail_core::hardware::puppet::Port;
-use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
+use brickrail_core::layout::train::MarkerRecognition;
+use brickrail_core::primitives::{Facing, MarkerColor, Port, TrainSpeed};
 use brickrail_core::testing::hardware::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
 

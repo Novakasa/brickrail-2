@@ -99,6 +99,9 @@ pub fn decode_layout(text: &str) -> Result<Layout, DecodeError> {
     settle_names(&mut layout.trains, |id| id.0.to_string());
     settle_names(&mut layout.destinations, |id| id.0.to_string());
     settle_names(&mut layout.strategies, |id| id.0.to_string());
+    for data in layout.switches.values_mut() {
+        *data = std::mem::take(data).with_mappings_in_branch_order();
+    }
     layout.validate().map_err(DecodeError::Invalid)?;
     Ok(layout)
 }

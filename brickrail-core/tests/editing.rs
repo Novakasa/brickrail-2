@@ -10,9 +10,11 @@ use brickrail_core::editing::{
 };
 use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
 use brickrail_core::layout::destination::Destination;
+use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
 use brickrail_core::layout::marker::MarkerData;
 use brickrail_core::layout::strategy::{Strategy, StrategyPolicy};
-use brickrail_core::layout::train::TrainData;
+use brickrail_core::layout::switch::{BranchMapping, SwitchData};
+use brickrail_core::layout::train::{TrainData, TrainHardware, TrainMotor};
 use brickrail_core::layout::{Layout, LayoutChange, LayoutChangeError, Named};
 use brickrail_core::primitives::*;
 use brickrail_core::testing::{
@@ -962,7 +964,7 @@ fn set_train(id: u32, name: &str, strategy: Option<StrategyID>) -> LayoutCommand
         data: Some(TrainData {
             name: name.to_string(),
             strategy,
-            home: None,
+            ..TrainData::default()
         }),
     }
 }
@@ -1375,8 +1377,8 @@ fn set_home(id: u32, home: Option<DirectedBlockID>) -> LayoutCommand {
         train: TrainID(id),
         data: Some(TrainData {
             name: format!("train {id}"),
-            strategy: None,
             home,
+            ..TrainData::default()
         }),
     }
 }
@@ -1500,4 +1502,501 @@ fn a_block_given_the_other_way_round_keeps_its_passthrough_only_headings() {
     assert_eq!(stored.section, (4..=5).map(east).collect::<Vec<_>>());
     assert!(stored.passthrough_only.contains(&BlockDirection::Against));
     assert!(!stored.passthrough_only.contains(&BlockDirection::Aligned));
+}
+
+// ---- hubs, bindings, pulse motors and switch entries -----------------------
+
+const HUB_1: HubID = HubID(1);
+const HUB_2: HubID = HubID(2);
+
+fn set_hub(hub: HubID, name: &str) -> LayoutCommand {
+    LayoutCommand::SetHub {
+        hub,
+        data: Some(HubData {
+            name: name.to_string(),
+        }),
+    }
+}
+
+fn bound_to(hub: HubID, port: Port) -> Option<Binding> {
+    Some(Binding { hub, port })
+}
+
+fn set_pulse_motor(id: u32, binding: Option<Binding>) -> LayoutCommand {
+    LayoutCommand::SetPulseMotor {
+        pulse_motor: PulseMotorID(id),
+        data: Some(PulseMotorData {
+            name: format!("pulse motor {id}"),
+            binding,
+            inverted: false,
+            pulse_length: Duration::from_millis(300),
+            pulse_strength: 80,
+        }),
+    }
+}
+
+fn set_train_hardware(
+    id: u32,
+    motor_bindings: &[Option<Binding>],
+    sensor_binding: Option<Binding>,
+) -> LayoutCommand {
+    let motors = motor_bindings
+        .iter()
+        .map(|&binding| TrainMotor {
+            binding,
+            inverted: false,
+        })
+        .collect();
+    LayoutCommand::SetTrain {
+        train: TrainID(id),
+        data: Some(TrainData {
+            name: format!("train {id}"),
+            hardware: TrainHardware {
+                motors,
+                sensor_binding,
+                ..TrainHardware::default()
+            },
+            ..TrainData::default()
+        }),
+    }
+}
+
+fn two_hubs() -> EditClient {
+    let mut client = EditClient::new(Layout::default());
+    client.command_must_apply(set_hub(HUB_1, "hub one"));
+    client.command_must_apply(set_hub(HUB_2, "hub two"));
+    client
+}
+
+#[test]
+fn a_hub_is_added_renamed_and_removed() {
+    let mut client = two_hubs();
+    client.command_must_apply(set_hub(HUB_1, "renamed"));
+    assert_eq!(client.layout().hubs[&HUB_1].name, "renamed");
+    assert_eq!(
+        client.command(set_hub(HUB_1, "hub two")),
+        Err(LayoutCommandRejection::NameTaken("hub two".to_string()))
+    );
+    let remove = |hub| LayoutCommand::SetHub { hub, data: None };
+    client.command_must_apply(remove(HUB_1));
+    assert!(!client.layout().hubs.contains_key(&HUB_1));
+    assert_eq!(
+        client.command(remove(HUB_1)),
+        Err(LayoutCommandRejection::UnknownHub(HUB_1))
+    );
+}
+
+#[test]
+fn a_part_is_bound_only_to_a_hub_the_layout_has() {
+    let mut client = two_hubs();
+    client.command_must_apply(set_pulse_motor(1, bound_to(HUB_1, Port::A)));
+    assert_eq!(
+        client.command(set_pulse_motor(2, bound_to(HubID(9), Port::A))),
+        Err(LayoutCommandRejection::UnknownHub(HubID(9)))
+    );
+    assert_eq!(
+        client.command(set_train_hardware(1, &[bound_to(HubID(9), Port::A)], None)),
+        Err(LayoutCommandRejection::UnknownHub(HubID(9)))
+    );
+}
+
+#[test]
+fn a_port_takes_one_part() {
+    let mut client = two_hubs();
+    client.command_must_apply(set_pulse_motor(1, bound_to(HUB_1, Port::A)));
+    let taken = Binding {
+        hub: HUB_1,
+        port: Port::A,
+    };
+    assert_eq!(
+        client.command(set_pulse_motor(2, Some(taken))),
+        Err(LayoutCommandRejection::PortTaken(taken))
+    );
+    assert_eq!(
+        client.command(set_train_hardware(1, &[Some(taken)], None)),
+        Err(LayoutCommandRejection::PortTaken(taken))
+    );
+    // Two parts of one train are two parts.
+    assert_eq!(
+        client.command(set_train_hardware(
+            1,
+            &[bound_to(HUB_2, Port::A)],
+            bound_to(HUB_2, Port::A)
+        )),
+        Err(LayoutCommandRejection::PortTaken(Binding {
+            hub: HUB_2,
+            port: Port::A
+        }))
+    );
+    // The same port of another hub is free, and so is the port once the part
+    // on it has moved away, in one batch.
+    client.command_must_apply(set_pulse_motor(2, bound_to(HUB_2, Port::A)));
+    client.command_must_apply(LayoutCommand::Batch(vec![
+        set_pulse_motor(1, bound_to(HUB_1, Port::B)),
+        set_pulse_motor(2, Some(taken)),
+    ]));
+}
+
+#[test]
+fn the_hub_of_a_trains_sensor_carries_that_trains_parts_only() {
+    let mut client = two_hubs();
+    client.command_must_apply(set_train_hardware(
+        1,
+        &[bound_to(HUB_1, Port::A)],
+        bound_to(HUB_1, Port::B),
+    ));
+    let pilot_hub_of_train_1 = Err(LayoutCommandRejection::PilotHubOfTrain {
+        hub: HUB_1,
+        train: TrainID(1),
+    });
+    assert_eq!(
+        client.command(set_pulse_motor(1, bound_to(HUB_1, Port::C))),
+        pilot_hub_of_train_1
+    );
+    assert_eq!(
+        client.command(set_train_hardware(2, &[bound_to(HUB_1, Port::C)], None)),
+        pilot_hub_of_train_1
+    );
+    assert_eq!(
+        client.command(set_train_hardware(2, &[], bound_to(HUB_1, Port::C))),
+        pilot_hub_of_train_1
+    );
+    // A hub that carries another train's motor cannot take a sensor either.
+    client.command_must_apply(set_train_hardware(2, &[bound_to(HUB_2, Port::A)], None));
+    assert_eq!(
+        client.command(set_train_hardware(
+            1,
+            &[bound_to(HUB_1, Port::A)],
+            bound_to(HUB_2, Port::B)
+        )),
+        Err(LayoutCommandRejection::PilotHubOfTrain {
+            hub: HUB_2,
+            train: TrainID(1),
+        })
+    );
+    // A train's own second motor may sit on a hub of its own.
+    client.command_must_apply(LayoutCommand::Batch(vec![
+        set_train_hardware(2, &[], None),
+        set_train_hardware(
+            1,
+            &[bound_to(HUB_1, Port::A), bound_to(HUB_2, Port::A)],
+            bound_to(HUB_1, Port::B),
+        ),
+    ]));
+}
+
+#[test]
+fn removing_a_hub_unbinds_its_parts_and_keeps_them() {
+    let mut client = two_hubs();
+    client.command_must_apply(set_train_hardware(
+        1,
+        &[bound_to(HUB_1, Port::A), bound_to(HUB_2, Port::A)],
+        bound_to(HUB_1, Port::B),
+    ));
+    client.command_must_apply(set_pulse_motor(1, bound_to(HUB_2, Port::B)));
+    client.command_must_apply(set_pulse_motor(2, bound_to(HUB_2, Port::C)));
+
+    client.command_must_apply(LayoutCommand::SetHub {
+        hub: HUB_2,
+        data: None,
+    });
+    let hardware = &client.layout().trains[&TrainID(1)].hardware;
+    assert_eq!(hardware.motors.len(), 2);
+    assert_eq!(hardware.motors[0].binding, bound_to(HUB_1, Port::A));
+    assert_eq!(hardware.motors[1].binding, None);
+    assert_eq!(hardware.sensor_binding, bound_to(HUB_1, Port::B));
+    for pulse_motor in client.layout().pulse_motors.values() {
+        assert_eq!(pulse_motor.binding, None);
+    }
+
+    client.undo();
+    assert_eq!(
+        client.layout().pulse_motors[&PulseMotorID(2)].binding,
+        bound_to(HUB_2, Port::C)
+    );
+}
+
+/// A track end with two branches, straight on and to the right, and the
+/// track that would give it a third, to the left.
+struct SwitchFixture {
+    client: EditClient,
+    switch: SwitchID,
+    straight: TrackConnectionID,
+    right: TrackConnectionID,
+    left_track: TrackID,
+    left: TrackConnectionID,
+}
+
+fn switch_with_two_branches() -> SwitchFixture {
+    let stem = ew(1, 0);
+    let right_track = track(2, 0, Orientation::SW);
+    let left_track = track(2, 0, Orientation::NW);
+    let mut client = EditClient::new(Layout::default());
+    client.command_must_apply(LayoutCommand::AddTracks(vec![ew(0, 0), stem, ew(2, 0)]));
+    client.command_must_apply(LayoutCommand::AddTracks(vec![stem, right_track]));
+    client.command_must_apply(set_pulse_motor(1, None));
+    client.command_must_apply(set_pulse_motor(2, None));
+    SwitchFixture {
+        client,
+        switch: SwitchID(toward(stem, Cardinal::E)),
+        straight: stem.get_connection_to(ew(2, 0)).unwrap(),
+        right: stem.get_connection_to(right_track).unwrap(),
+        left_track,
+        left: stem.get_connection_to(left_track).unwrap(),
+    }
+}
+
+fn mapping(branch: TrackConnectionID, states: &[(u32, PulseState)]) -> BranchMapping {
+    BranchMapping {
+        branch,
+        pulse_motor_states: states
+            .iter()
+            .map(|&(id, state)| (PulseMotorID(id), state))
+            .collect(),
+    }
+}
+
+fn switch_data(pulse_motors: &[u32], branch_mappings: Vec<BranchMapping>) -> SwitchData {
+    SwitchData {
+        pulse_motors: pulse_motors.iter().map(|&id| PulseMotorID(id)).collect(),
+        branch_mappings,
+    }
+}
+
+#[test]
+fn a_switch_entry_lists_pulse_motors_and_maps_branches_to_their_states() {
+    let mut f = switch_with_two_branches();
+    assert_eq!(f.client.layout().switches[&f.switch], SwitchData::default());
+    let set = |data| LayoutCommand::SetSwitch {
+        switch: f.switch,
+        data,
+    };
+    // Mappings are stored by branch, whichever way round they are given.
+    let (first, second) = (f.straight.min(f.right), f.straight.max(f.right));
+    f.client.command_must_apply(set(switch_data(
+        &[1],
+        vec![
+            mapping(second, &[(1, PulseState::B)]),
+            mapping(first, &[(1, PulseState::A)]),
+        ],
+    )));
+    let stored = &f.client.layout().switches[&f.switch];
+    assert_eq!(stored.branch_mappings[0].branch, first);
+    assert_eq!(stored.branch_mappings[1].branch, second);
+
+    // An entry may fall short: a pulse motor and no mapping, or one branch.
+    f.client.command_must_apply(set(switch_data(&[1], vec![])));
+    f.client.command_must_apply(set(switch_data(
+        &[1],
+        vec![mapping(f.right, &[(1, PulseState::A)])],
+    )));
+}
+
+#[test]
+fn a_switch_entry_that_does_not_fit_its_switch_is_rejected() {
+    let mut f = switch_with_two_branches();
+    let switch = f.switch;
+    let mut rejection = |data| {
+        f.client
+            .command(LayoutCommand::SetSwitch { switch, data })
+            .unwrap_err()
+    };
+    assert_eq!(
+        rejection(switch_data(&[7], vec![])),
+        LayoutCommandRejection::UnknownPulseMotor(PulseMotorID(7))
+    );
+    assert_eq!(
+        rejection(switch_data(
+            &[1],
+            vec![mapping(f.left, &[(1, PulseState::A)])]
+        )),
+        LayoutCommandRejection::NotABranch {
+            switch,
+            connection: f.left
+        }
+    );
+    assert_eq!(
+        rejection(switch_data(
+            &[1],
+            vec![
+                mapping(f.right, &[(1, PulseState::A)]),
+                mapping(f.right, &[(1, PulseState::B)]),
+            ]
+        )),
+        LayoutCommandRejection::BranchMappedTwice {
+            switch,
+            branch: f.right
+        }
+    );
+    for states in [
+        &[][..],
+        &[(2, PulseState::A)],
+        &[(1, PulseState::A), (2, PulseState::A)],
+    ] {
+        assert_eq!(
+            rejection(switch_data(&[1], vec![mapping(f.right, states)])),
+            LayoutCommandRejection::BranchMappingNamesOtherPulseMotors {
+                switch,
+                branch: f.right
+            }
+        );
+    }
+    assert_eq!(
+        rejection(switch_data(&[], vec![mapping(f.right, &[])])),
+        LayoutCommandRejection::BranchMappedWithoutPulseMotors {
+            switch,
+            branch: f.right
+        }
+    );
+    assert_eq!(
+        rejection(switch_data(
+            &[1],
+            vec![
+                mapping(f.straight, &[(1, PulseState::A)]),
+                mapping(f.right, &[(1, PulseState::A)]),
+            ]
+        )),
+        LayoutCommandRejection::BranchesMappedAlike {
+            switch,
+            branches: [f.straight.min(f.right), f.straight.max(f.right)]
+        }
+    );
+    let no_switch = SwitchID(toward(ew(0, 0), Cardinal::W));
+    assert_eq!(
+        f.client.command(LayoutCommand::SetSwitch {
+            switch: no_switch,
+            data: SwitchData::default()
+        }),
+        Err(LayoutCommandRejection::UnknownSwitch(no_switch))
+    );
+}
+
+#[test]
+fn a_switch_entry_stays_as_branches_come_and_go() {
+    let mut f = switch_with_two_branches();
+    let two_way = switch_data(
+        &[1],
+        vec![
+            mapping(f.straight, &[(1, PulseState::A)]),
+            mapping(f.right, &[(1, PulseState::B)]),
+        ],
+    )
+    .with_mappings_in_branch_order();
+    f.client.command_must_apply(LayoutCommand::SetSwitch {
+        switch: f.switch,
+        data: two_way.clone(),
+    });
+
+    // A third branch leaves the entry short of its switch.
+    f.client
+        .command_must_apply(LayoutCommand::AddTracks(vec![ew(1, 0), f.left_track]));
+    assert_eq!(f.client.layout().branches(f.switch).len(), 3);
+    assert_eq!(f.client.layout().switches[&f.switch], two_way);
+
+    // A branch that goes takes its mapping with it.
+    f.client
+        .command_must_apply(LayoutCommand::RemoveConnection(f.right));
+    assert_eq!(
+        f.client.layout().switches[&f.switch],
+        switch_data(&[1], vec![mapping(f.straight, &[(1, PulseState::A)])])
+    );
+
+    // With its last but one branch the switch goes, and its entry with it;
+    // undoing brings both back.
+    f.client
+        .command_must_apply(LayoutCommand::RemoveTracks(vec![f.left_track]));
+    assert!(!f.client.layout().switches.contains_key(&f.switch));
+    assert!(
+        f.client
+            .layout()
+            .pulse_motors
+            .contains_key(&PulseMotorID(1))
+    );
+    f.client.undo();
+    assert_eq!(
+        f.client.layout().switches[&f.switch].pulse_motors,
+        two_way.pulse_motors
+    );
+}
+
+#[test]
+fn removing_a_pulse_motor_takes_it_out_of_every_switch_entry() {
+    let mut f = switch_with_two_branches();
+    f.client
+        .command_must_apply(LayoutCommand::AddTracks(vec![ew(1, 0), f.left_track]));
+    use PulseState::{A, B};
+    f.client.command_must_apply(LayoutCommand::SetSwitch {
+        switch: f.switch,
+        data: switch_data(
+            &[1, 2],
+            vec![
+                mapping(f.left, &[(1, A), (2, A)]),
+                mapping(f.straight, &[(1, B), (2, A)]),
+                mapping(f.right, &[(1, B), (2, B)]),
+            ],
+        ),
+    });
+
+    // Without the second pulse motor the first no longer tells straight on
+    // from right: both mappings go, and the one it still tells stays.
+    f.client.command_must_apply(LayoutCommand::SetPulseMotor {
+        pulse_motor: PulseMotorID(2),
+        data: None,
+    });
+    assert_eq!(
+        f.client.layout().switches[&f.switch],
+        switch_data(&[1], vec![mapping(f.left, &[(1, A)])])
+    );
+
+    f.client.command_must_apply(LayoutCommand::SetPulseMotor {
+        pulse_motor: PulseMotorID(1),
+        data: None,
+    });
+    assert_eq!(f.client.layout().switches[&f.switch], SwitchData::default());
+    assert_eq!(
+        f.client.command(LayoutCommand::SetPulseMotor {
+            pulse_motor: PulseMotorID(1),
+            data: None,
+        }),
+        Err(LayoutCommandRejection::UnknownPulseMotor(PulseMotorID(1)))
+    );
+}
+
+#[test]
+fn a_moved_switch_keeps_its_entry() {
+    let mut f = switch_with_two_branches();
+    let data = switch_data(
+        &[1],
+        vec![
+            mapping(f.straight, &[(1, PulseState::A)]),
+            mapping(f.right, &[(1, PulseState::B)]),
+        ],
+    );
+    f.client.command_must_apply(LayoutCommand::SetSwitch {
+        switch: f.switch,
+        data,
+    });
+    let tracks = f.client.layout().tracks.iter().copied().collect();
+    f.client.command_must_apply(LayoutCommand::MoveTracks {
+        tracks,
+        dx: 0,
+        dy: 3,
+    });
+    let moved_stem = ew(1, 3);
+    let moved = &f.client.layout().switches[&SwitchID(toward(moved_stem, Cardinal::E))];
+    let straight = moved_stem.get_connection_to(ew(2, 3)).unwrap();
+    let right = moved_stem
+        .get_connection_to(track(2, 3, Orientation::SW))
+        .unwrap();
+    assert_eq!(
+        *moved,
+        switch_data(
+            &[1],
+            vec![
+                mapping(straight, &[(1, PulseState::A)]),
+                mapping(right, &[(1, PulseState::B)]),
+            ]
+        )
+        .with_mappings_in_branch_order()
+    );
 }

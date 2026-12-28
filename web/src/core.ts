@@ -29,6 +29,11 @@ count: number | null, };
 export type ActionUnavailableReason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": LayoutCommandRefusal };
 
 /**
+ * Where a part, a motor or a sensor, is plugged in: one port of one hub.
+ */
+export type Binding = { hub: HubID, port: Port, };
+
+/**
  * A block in control mode.
  */
 export type BlockControl = { id: BlockID, 
@@ -112,6 +117,16 @@ symbol: Array<[number, number]> | null,
  * `None` for a block without a section, which no valid layout has.
  */
 headings: Headings | null, };
+
+/**
+ * The state each of a switch's pulse motors is in when the switch is set to
+ * one of its branches.
+ */
+export type BranchMapping = { branch: TrackConnectionID, 
+/**
+ * A state for every pulse motor of the switch, and for no other.
+ */
+pulse_motor_states: { [key in PulseMotorID]: PulseState }, };
 
 export type Cardinal = "N" | "S" | "E" | "W";
 
@@ -262,6 +277,22 @@ export type HighlightRole = "selected" | "hovered" | "candidate" | "engaged" | "
 export type Hint = { "Request": Request } | { "Carry": Pick } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
 
 /**
+ * A hub's entry in the layout. What the hub does follows from what is bound
+ * to it.
+ */
+export type HubData = { 
+/**
+ * The Bluetooth name the hub is discovered by.
+ */
+name: string, };
+
+/**
+ * Numeric identifier of a hub defined in the layout. Its name, which is its
+ * Bluetooth name, is stored in `HubData`.
+ */
+export type HubID = number;
+
+/**
  * Something for the UI to carry out: the interaction changes nothing but
  * itself.
  */
@@ -307,8 +338,8 @@ refusal: LayoutCommandRefusal | null, hint: Hint | null, };
 
 /**
  * Everything the user authors: the model of the physical track, tracks,
- * connections, switches, markers and blocks, and the trains, destinations
- * and strategies that run on it.
+ * connections, switches, markers and blocks, the trains, destinations and
+ * strategies that run on it, and the hardware that moves it.
  *
  * All collections are ordered so that every derived structure and every
  * iteration over the layout is deterministic.
@@ -327,7 +358,7 @@ export type LayoutChange = unknown;
  * resolves it into layout changes or rejects it. While control runs, the
  * host accepts it only when the simulation can take its changes.
  */
-export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
+export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "SetSwitch": { switch: SwitchID, data: SwitchData, } } | { "SetHub": { hub: HubID, data: HubData | null, } } | { "SetPulseMotor": { pulse_motor: PulseMotorID, data: PulseMotorData | null, } } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
 
 /**
  * Why a layout command is not to be had as things stand.
@@ -412,6 +443,25 @@ export type MarkerHit = unknown;
 export type MarkerHitError = unknown;
 
 /**
+ * How the sensor recognizes a marker: a sample shows one when its chroma,
+ * saturation times value, reaches the threshold and its hue is within the
+ * window of a colour's hue.
+ */
+export type MarkerRecognition = { 
+/**
+ * Of 10000.
+ */
+chroma_threshold: number, 
+/**
+ * In degrees to either side.
+ */
+hue_window: number, 
+/**
+ * The colours the sensor tells, each with its hue in degrees.
+ */
+colors: Array<[MarkerColor, number]>, };
+
+/**
  * A marker as a renderer draws it, at its track's centre.
  */
 export type MarkerView = { track: TrackID, position: [number, number], color: MarkerColor, };
@@ -467,11 +517,42 @@ export type Place = { "MoveTracks": { tracks: Array<TrackID>, whole: boolean, } 
 export type Pointer = { point: [number, number], tolerance: number, layer: number, };
 
 /**
+ * A port of a hub, by its letter.
+ */
+export type Port = "A" | "B" | "C" | "D" | "E" | "F";
+
+/**
  * A portal as a renderer draws it: at each of the two track ends it joins,
  * rail from the track's centre along the chord to where the portal's part
  * lies.
  */
 export type PortalView = { id: TrackConnectionID, rails: [[[number, number], [number, number]], [[number, number], [number, number]]], };
+
+/**
+ * A pulse motor's entry in the layout: a motor beside the track that is
+ * powered briefly to throw something over. Which of its two states it is in
+ * is control state.
+ */
+export type PulseMotorData = { name: string, binding: Binding | null, 
+/**
+ * Whether the motor is mounted the other way round, which swaps its two
+ * states. No switch entry's mapping changes with it.
+ */
+inverted: boolean, pulse_length: { secs: number, nanos: number }, 
+/**
+ * The duty of a pulse, in percent.
+ */
+pulse_strength: number, };
+
+/**
+ * Numeric identifier of a pulse motor defined in the layout.
+ */
+export type PulseMotorID = number;
+
+/**
+ * One of the two states of a pulse motor.
+ */
+export type PulseState = "A" | "B";
 
 /**
  * A subject one relation away from another, with what it is to that one.
@@ -614,6 +695,20 @@ export type SimulationState = unknown;
 export type SlotID = { cell: CellID, side: Cardinal, };
 
 /**
+ * A train's speed configuration: what the speed names mean on its motors.
+ */
+export type SpeedConfiguration = { 
+/**
+ * The duty of each speed, in percent.
+ */
+slow: number, cruise: number, fast: number, 
+/**
+ * How fast the duty rises and falls, in percent per second. Zero takes
+ * a change at once.
+ */
+acceleration: number, deceleration: number, };
+
+/**
  * A train's symbol as it would lie in the panel of the block it is dragged
  * to: a line from the sensor toward the train's rear. The sensor shows over
  * a marker, which says the way round the train arrives, and not over a
@@ -708,6 +803,28 @@ turn: Turn,
  * The train holding the switch's track, which keeps it as it is set.
  */
 held_by: TrainID | null, };
+
+/**
+ * A switch's configuration in the layout: the pulse motors that move it and
+ * the states they are in for each branch. A switch is identified by the
+ * track end its branches leave from and exists exactly while that end has
+ * several connections; which branch it is set to is control state.
+ *
+ * A switch with two branches needs one pulse motor and one with three
+ * needs two, but the entry may fall short of its switch: a branch without
+ * a mapping cannot be set.
+ */
+export type SwitchData = { 
+/**
+ * The pulse motors that move the switch. One pulse motor may move
+ * several switches.
+ */
+pulse_motors: Array<PulseMotorID>, 
+/**
+ * At most one mapping for each branch, ordered by branch, and none
+ * while the entry lists no pulse motor.
+ */
+branch_mappings: Array<BranchMapping>, };
 
 /**
  * Identifies a switch by the track end its branches leave from: the track
@@ -874,9 +991,9 @@ dwells_until: Time | null, };
 
 /**
  * A train's definition in the layout: its name, the strategy assigned to
- * it, if any, and its home block, if any. A train is placed exactly while
- * it has a home block. Where it stands and what it drives are simulation
- * state.
+ * it, if any, its home block, if any, and the hardware that drives it. A
+ * train is placed exactly while it has a home block. Where it stands and
+ * what it drives are simulation state.
  */
 export type TrainData = { name: string, strategy: StrategyID | null, 
 /**
@@ -884,12 +1001,33 @@ export type TrainData = { name: string, strategy: StrategyID | null,
  * there, when nothing else is known about where it is; it stands there
  * facing forward. No two trains have their home in the same block.
  */
-home: DirectedBlockID | null, };
+home: DirectedBlockID | null, hardware: TrainHardware, };
+
+/**
+ * The hardware of a train: its motors and what the speed names mean on
+ * them, and its sensor and how it recognizes a marker. See "Hubs and what
+ * they drive" in `docs/design/layout.md`.
+ */
+export type TrainHardware = { motors: Array<TrainMotor>, speed_configuration: SpeedConfiguration, 
+/**
+ * Where the train's one sensor is plugged in. The hub it names is the
+ * train's pilot hub and carries parts of this train only.
+ */
+sensor_binding: Binding | null, marker_recognition: MarkerRecognition, };
 
 /**
  * Numeric train identifier. Human-readable name is stored in `TrainData`.
  */
 export type TrainID = number;
+
+/**
+ * One motor of a train.
+ */
+export type TrainMotor = { binding: Binding | null, 
+/**
+ * Whether the motor is mounted so that it turns the other way round.
+ */
+inverted: boolean, };
 
 /**
  * Discrete speed level for trains.

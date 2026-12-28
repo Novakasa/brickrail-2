@@ -672,6 +672,75 @@ pub struct DestinationID(pub u32);
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StrategyID(pub u32);
 
+/// Numeric identifier of a hub defined in the layout. Its name, which is its
+/// Bluetooth name, is stored in `HubData`.
+#[derive(
+    Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
+)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HubID(pub u32);
+
+/// Numeric identifier of a pulse motor defined in the layout.
+#[derive(
+    Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize,
+)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PulseMotorID(pub u32);
+
+/// A port of a hub, by its letter.
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Port {
+    A,
+    B,
+    C,
+    D,
+    E,
+    F,
+}
+
+impl Port {
+    /// Every port a hub may have, in order.
+    pub const ALL: [Port; 6] = [Port::A, Port::B, Port::C, Port::D, Port::E, Port::F];
+
+    /// The port with this index: 0 is A.
+    pub fn new(index: usize) -> Option<Port> {
+        Port::ALL.get(index).copied()
+    }
+
+    /// The port of a letter, `A` to `F`, in either case.
+    pub fn from_letter(letter: char) -> Option<Port> {
+        let index = (letter.to_ascii_uppercase() as usize).checked_sub('A' as usize)?;
+        Port::new(index)
+    }
+
+    /// The port's index: 0 for A.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn letter(self) -> char {
+        (b'A' + self as u8) as char
+    }
+}
+
+/// One of the two states of a pulse motor.
+#[derive(Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PulseState {
+    A,
+    B,
+}
+
+impl PulseState {
+    pub fn opposite(self) -> PulseState {
+        match self {
+            PulseState::A => PulseState::B,
+            PulseState::B => PulseState::A,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

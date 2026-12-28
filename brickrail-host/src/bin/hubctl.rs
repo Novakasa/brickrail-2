@@ -4,17 +4,16 @@
 use std::time::Duration;
 
 use brickrail_core::driver::{DriverLeg, DriverMarker};
-use brickrail_core::hardware::pilot::{
-    self, LegWindow, MAX_MARKERS, MarkerRecognition, PilotConfig, PilotSpeeds,
-};
+use brickrail_core::hardware::pilot::{self, LegWindow, MAX_MARKERS, PilotConfig};
 use brickrail_core::hardware::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
 use brickrail_core::hardware::puppet::{
-    Port, PortDesiredState, PulseState, PuppetConfig, PuppetDesiredState, PuppetDevice,
+    PortDesiredState, PuppetConfig, PuppetDesiredState, PuppetDevice,
 };
 use brickrail_core::hardware::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
 use brickrail_core::hardware::{HardwareOutput, HubState};
-use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
+use brickrail_core::layout::train::{MarkerRecognition, SpeedConfiguration, assumed_hue};
+use brickrail_core::primitives::{Facing, MarkerColor, Port, PulseState, TrainSpeed};
 use brickrail_host::ble::{self, BleTransport};
 use brickrail_host::hardware::HardwareHost;
 use brickrail_host::record::DownloadRecord;
@@ -100,19 +99,19 @@ enum Command {
         #[arg(long = "invert", value_name = "PORT")]
         inverted: Vec<String>,
         /// The duty of slow, in percent.
-        #[arg(long, default_value_t = PilotSpeeds::default().slow)]
+        #[arg(long, default_value_t = SpeedConfiguration::default().slow)]
         slow: u8,
         /// The duty of cruise, in percent.
-        #[arg(long, default_value_t = PilotSpeeds::default().cruise)]
+        #[arg(long, default_value_t = SpeedConfiguration::default().cruise)]
         cruise: u8,
         /// The duty of fast, in percent.
-        #[arg(long, default_value_t = PilotSpeeds::default().fast)]
+        #[arg(long, default_value_t = SpeedConfiguration::default().fast)]
         fast: u8,
         /// How fast the duty rises, in percent per second; 0 for at once.
-        #[arg(long, default_value_t = PilotSpeeds::default().acceleration)]
+        #[arg(long, default_value_t = SpeedConfiguration::default().acceleration)]
         acceleration: u8,
         /// How fast the duty falls, in percent per second; 0 for at once.
-        #[arg(long, default_value_t = PilotSpeeds::default().deceleration)]
+        #[arg(long, default_value_t = SpeedConfiguration::default().deceleration)]
         deceleration: u8,
         /// The marker colours on the track, such as `red,blue`.
         #[arg(long, value_delimiter = ',', default_value = "red,yellow,green,blue")]
@@ -193,13 +192,13 @@ async fn main() -> Result<(), Failure> {
             };
             for name in &colors {
                 let color = color(name)?;
-                if pilot::assumed_hue(color).is_none() {
+                if assumed_hue(color).is_none() {
                     return Err(format!("{name} cannot be told by its hue").into());
                 }
                 recognition = recognition.with_color(color);
             }
             let mut config = PilotConfig {
-                speeds: PilotSpeeds {
+                speeds: SpeedConfiguration {
                     slow,
                     cruise,
                     fast,

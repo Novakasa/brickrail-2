@@ -1298,6 +1298,7 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
             name: "red".to_string(),
             strategy: Some(s2),
             home: Some(aligned(f.bottom)),
+            ..TrainData::default()
         }),
     })
     .unwrap();

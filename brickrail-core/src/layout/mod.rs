@@ -1,11 +1,13 @@
-//! The layout model: tracks, connections, markers, blocks and train
-//! definitions, and the graphs derived from them. See `docs/design/layout.md`.
+//! The layout model: tracks, connections, markers, blocks, train definitions
+//! and the hardware bound to them, and the graphs derived from them. See
+//! `docs/design/layout.md`.
 
 pub mod block;
 pub mod change;
 pub mod connection;
 pub mod destination;
 pub mod fouling;
+pub mod hub;
 pub mod logical_graph;
 pub mod marker;
 pub mod strategy;
@@ -17,14 +19,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::{
-    BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing,
-    LogicalBlockID, LogicalTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
+    BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing, HubID,
+    LogicalBlockID, LogicalTrackID, PulseMotorID, StrategyID, SwitchID, TrackConnectionID, TrackID,
+    TrainID,
 };
 pub use change::{LayoutChange, LayoutChangeError, LayoutEntry, SetEntry};
 
 use block::BlockData;
 use connection::ConnectionGraph;
 use destination::Destination;
+use hub::{Binding, HubData, PulseMotorData};
 use logical_graph::{LogicalGraph, build_logical_graph};
 use marker::MarkerData;
 use strategy::Strategy;
@@ -32,8 +36,8 @@ use switch::{SwitchData, SwitchPositions};
 use train::TrainData;
 
 /// Everything the user authors: the model of the physical track, tracks,
-/// connections, switches, markers and blocks, and the trains, destinations
-/// and strategies that run on it.
+/// connections, switches, markers and blocks, the trains, destinations and
+/// strategies that run on it, and the hardware that moves it.
 ///
 /// All collections are ordered so that every derived structure and every
 /// iteration over the layout is deterministic.
@@ -52,6 +56,10 @@ pub struct Layout {
     /// The strategy every train without an assignment of its own follows.
     #[serde(default)]
     pub default_strategy: Option<StrategyID>,
+    #[serde(default)]
+    pub hubs: BTreeMap<HubID, HubData>,
+    #[serde(default)]
+    pub pulse_motors: BTreeMap<PulseMotorID, PulseMotorData>,
 }
 
 /// Why a layout edit was rejected.
@@ -167,8 +175,43 @@ impl From<TrainError> for LayoutError {
     }
 }
 
+/// Why a switch entry does not fit a layout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SwitchError {
+    UnknownPulseMotor(PulseMotorID),
+    /// A mapping is for a connection that is no branch of the switch.
+    NotABranch(TrackConnectionID),
+    /// Two mappings are for this branch.
+    BranchMappedTwice(TrackConnectionID),
+    /// The mapping of this branch comes after one of a greater branch.
+    BranchMappingsOutOfOrder(TrackConnectionID),
+    /// The mapping of this branch does not give a state to every pulse motor
+    /// of the switch and to no other.
+    BranchMappingNamesOtherPulseMotors(TrackConnectionID),
+    /// This branch has a mapping though the entry lists no pulse motor, so
+    /// nothing could set the switch to it.
+    BranchMappedWithoutPulseMotors(TrackConnectionID),
+    /// These two branches are mapped to the same pulse motor states, so the
+    /// states would not tell which of them the switch is set to.
+    BranchesMappedAlike(TrackConnectionID, TrackConnectionID),
+}
+
+/// How the bindings of a layout break the rules for them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BindingError {
+    UnknownHub(HubID),
+    /// Two parts are bound to this port.
+    PortTaken(Binding),
+    /// The hub carries this train's sensor, and a part that is not the
+    /// train's is bound to it.
+    PilotHubOfTrain {
+        hub: HubID,
+        train: TrainID,
+    },
+}
+
 /// A kind of thing the layout holds that the user names: a block, a train, a
-/// destination, a strategy. Every one of a named kind has a name, and no two
+/// destination, a strategy, a hub, a pulse motor. Every one of a named kind has a name, and no two
 /// of one kind share theirs.
 pub trait Named {
     fn name(&self) -> &str;
@@ -187,7 +230,14 @@ macro_rules! named {
         }
     )*};
 }
-named!(BlockData, TrainData, Destination, Strategy);
+named!(
+    BlockData,
+    TrainData,
+    Destination,
+    Strategy,
+    HubData,
+    PulseMotorData
+);
 
 /// How the names of a kind break the rule for names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,9 +290,11 @@ pub enum InvalidLayout {
     /// A train's home is in a block that is passthrough-only for its
     /// heading.
     HomeBlockIsPassthroughOnly(TrainID, BlockID),
-    /// A block, train, destination or strategy without a name, or two of
-    /// one kind with the same.
+    /// One of a named kind without a name, or two of one kind with the
+    /// same.
     InvalidNames(NameError),
+    InvalidSwitchEntry(SwitchID, SwitchError),
+    InvalidBindings(BindingError),
 }
 
 impl Layout {
@@ -425,7 +477,8 @@ impl Layout {
     /// endpoint carries a marker, destinations, schedules, train assignments
     /// and home blocks name only what exists, and no two trains have their
     /// home in the same block, no home is in a block that is passthrough-only
-    /// for its heading, and the names of each kind are there and differ.
+    /// for its heading, the names of each kind are there and differ, every
+    /// switch entry passes `check_switch` and the bindings `check_bindings`.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
         for connection in &self.connections {
             for directed in [connection.track_a, connection.track_b] {
@@ -509,16 +562,116 @@ impl Layout {
                 }
             }
         }
+        for (id, data) in &self.switches {
+            self.check_switch(*id, data)
+                .map_err(|error| InvalidLayout::InvalidSwitchEntry(*id, error))?;
+        }
+        self.check_bindings()
+            .map_err(InvalidLayout::InvalidBindings)?;
         self.check_names().map_err(InvalidLayout::InvalidNames)
     }
 
-    /// Checks the rule for names: every block, train, destination and
-    /// strategy has one, and no two of one kind share theirs.
+    /// Checks that an entry for `switch` names only pulse motors the layout
+    /// has, and that its mappings are for branches of the switch, one for a
+    /// branch at most and ordered by branch, each giving a state to exactly
+    /// the entry's pulse motors and no two of them the same states. An entry
+    /// without pulse motors has no mappings.
+    pub fn check_switch(&self, switch: SwitchID, data: &SwitchData) -> Result<(), SwitchError> {
+        for pulse_motor in &data.pulse_motors {
+            if !self.pulse_motors.contains_key(pulse_motor) {
+                return Err(SwitchError::UnknownPulseMotor(*pulse_motor));
+            }
+        }
+        let branches = self.branches(switch);
+        for (index, mapping) in data.branch_mappings.iter().enumerate() {
+            if !branches.contains(&mapping.branch) {
+                return Err(SwitchError::NotABranch(mapping.branch));
+            }
+            if data.pulse_motors.is_empty() {
+                return Err(SwitchError::BranchMappedWithoutPulseMotors(mapping.branch));
+            }
+            if !mapping.pulse_motor_states.keys().eq(&data.pulse_motors) {
+                return Err(SwitchError::BranchMappingNamesOtherPulseMotors(
+                    mapping.branch,
+                ));
+            }
+            for earlier in &data.branch_mappings[..index] {
+                if earlier.branch == mapping.branch {
+                    return Err(SwitchError::BranchMappedTwice(mapping.branch));
+                }
+                if earlier.branch > mapping.branch {
+                    return Err(SwitchError::BranchMappingsOutOfOrder(mapping.branch));
+                }
+                if earlier.pulse_motor_states == mapping.pulse_motor_states {
+                    return Err(SwitchError::BranchesMappedAlike(
+                        earlier.branch,
+                        mapping.branch,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The binding of every bound part, with the train the part belongs to
+    /// if it is a train's.
+    fn bindings_with_owning_train(&self) -> Vec<(Binding, Option<TrainID>)> {
+        let of_trains = self.trains.iter().flat_map(|(train, data)| {
+            data.hardware
+                .bindings()
+                .map(|binding| (binding, Some(*train)))
+        });
+        let of_pulse_motors = self
+            .pulse_motors
+            .values()
+            .filter_map(|data| Some((data.binding?, None)));
+        of_trains.chain(of_pulse_motors).collect()
+    }
+
+    /// Checks the rules for bindings: each names a hub the layout has, no
+    /// two name the same port, and the hub a train's sensor is bound to
+    /// carries parts of that train only.
+    pub fn check_bindings(&self) -> Result<(), BindingError> {
+        let mut pilot_hubs: BTreeMap<HubID, TrainID> = BTreeMap::new();
+        for (train, data) in &self.trains {
+            if let Some(sensor_binding) = data.hardware.sensor_binding
+                && let Some(other_train) = pilot_hubs.insert(sensor_binding.hub, *train)
+            {
+                return Err(BindingError::PilotHubOfTrain {
+                    hub: sensor_binding.hub,
+                    train: other_train,
+                });
+            }
+        }
+        let mut taken_ports = BTreeSet::new();
+        for (binding, owning_train) in self.bindings_with_owning_train() {
+            if !self.hubs.contains_key(&binding.hub) {
+                return Err(BindingError::UnknownHub(binding.hub));
+            }
+            if !taken_ports.insert(binding) {
+                return Err(BindingError::PortTaken(binding));
+            }
+            if let Some(pilot_train) = pilot_hubs.get(&binding.hub)
+                && owning_train != Some(*pilot_train)
+            {
+                return Err(BindingError::PilotHubOfTrain {
+                    hub: binding.hub,
+                    train: *pilot_train,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the rule for names: every block, train, destination, strategy,
+    /// hub and pulse motor has one, and no two of one kind share theirs.
     pub fn check_names(&self) -> Result<(), NameError> {
         check_names(self.blocks.values())?;
         check_names(self.trains.values())?;
         check_names(self.destinations.values())?;
-        check_names(self.strategies.values())
+        check_names(self.strategies.values())?;
+        check_names(self.hubs.values())?;
+        check_names(self.pulse_motors.values())
     }
 
     /// Adds a train definition; see [`Layout::check_train`].

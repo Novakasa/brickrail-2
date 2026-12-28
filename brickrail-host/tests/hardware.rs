@@ -10,11 +10,10 @@ use brickrail_core::hardware::pilot::{
     LegWindow, PilotConfig, PilotDevice, PilotFault, PilotReport,
 };
 use brickrail_core::hardware::programs::{PILOT_HUB, PUPPET_HUB};
-use brickrail_core::hardware::puppet::Port;
 use brickrail_core::hardware::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent, command};
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
 use brickrail_core::hardware::{HardwareOutput, HubState};
-use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
+use brickrail_core::primitives::{Facing, MarkerColor, Port, TrainSpeed};
 use brickrail_host::ble::BleTransport;
 use brickrail_host::hardware::HardwareHost;
 use brickrail_host::record::DownloadRecord;
