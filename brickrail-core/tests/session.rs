@@ -10,7 +10,7 @@ use brickrail_core::primitives::*;
 use brickrail_core::session::{
     Session, SessionInput, SessionOutcome, SessionRejection, SessionReply, SessionUpdate,
 };
-use brickrail_core::simulation::{ChangeRefusal, ControlCommand, StateEvent};
+use brickrail_core::simulation::{ControlCommand, LayoutChangeRefusal, StateEvent};
 use brickrail_core::testing::*;
 use brickrail_core::time::{Duration, Time};
 
@@ -94,7 +94,7 @@ fn control_that_ends_leaves_a_driving_train_where_its_committed_legs_end() {
     send(&mut session, at(0), f.train, f.b);
 
     let state = session.simulation().unwrap().state().clone();
-    let train = state.train(f.train).unwrap();
+    let train = state.train_state(f.train).unwrap();
     assert!(!train.is_standing());
     let goal = train.plan_root();
     assert_eq!(goal.block, f.b);
@@ -159,7 +159,11 @@ fn a_train_is_relocated_in_edit_mode_by_a_change_to_persistent_state_alone() {
     begin(&mut session, at(2));
     let simulation = session.simulation().unwrap();
     assert_eq!(
-        simulation.state().train(f.train).unwrap().position(),
+        simulation
+            .state()
+            .train_state(f.train)
+            .unwrap()
+            .position_block(),
         aligned_forward(f.b)
     );
     assert_eq!(
@@ -204,7 +208,11 @@ fn trains_are_found_where_the_last_run_left_them() {
     begin(&mut session, at(70));
     let simulation = session.simulation().unwrap();
     assert_eq!(
-        simulation.state().train(f.train).unwrap().position(),
+        simulation
+            .state()
+            .train_state(f.train)
+            .unwrap()
+            .position_block(),
         aligned_forward(f.b)
     );
 }
@@ -325,7 +333,7 @@ fn an_edit_in_control_mode_passes_the_simulation_first() {
     assert!(matches!(
         outcome.reply,
         Err(SessionRejection::LayoutChangeRefused(
-            ChangeRefusal::Structural(_)
+            LayoutChangeRefusal::StructuralChange(_)
         ))
     ));
     assert!(!events(&outcome).is_empty());

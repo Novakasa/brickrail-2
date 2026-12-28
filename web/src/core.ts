@@ -349,7 +349,7 @@ export type MarkerView = { track: TrackID, at: [number, number], color: MarkerCo
  * is about and leaves the wording to the UI, and it stands until the user
  * dismisses it or what it is about is gone.
  */
-export type Notice = { "Displaced": { train: TrainID, block: LogicalBlockID, } } | { "Unreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
+export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID, } } | { "DestinationUnreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
 
 /**
  * An action as a context offers it.

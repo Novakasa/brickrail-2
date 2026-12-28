@@ -136,7 +136,7 @@ impl StateMirror {
         let events: Vec<StateEvent> = parse(events)?;
         for event in &events {
             self.state
-                .apply(event)
+                .apply_state_event(event)
                 .map_err(|error| format!("the mirror is out of step: {error:?}"))?;
         }
         Ok(())

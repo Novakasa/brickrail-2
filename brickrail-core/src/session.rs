@@ -14,8 +14,8 @@ use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
 use crate::primitives::{LogicalBlockID, TrainID};
 use crate::simulation::{
-    ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Output, Simulation,
-    SimulationState, StateEvent,
+    ControlCommand, ControlCommandError, LayoutChangeRefusal, MarkerHitError, Simulation,
+    SimulationOutput, SimulationState, StateEvent,
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::{SpeedProfile, VirtualDriver};
@@ -84,8 +84,8 @@ pub enum SessionRejection {
     /// The layout command does not resolve.
     LayoutCommandRejected(editing::Rejection),
     /// The simulation cannot take the command's changes while it runs.
-    LayoutChangeRefused(ChangeRefusal),
-    ControlCommandRejected(CommandError),
+    LayoutChangeRefused(LayoutChangeRefusal),
+    ControlCommandRejected(ControlCommandError),
     MarkerHitRejected(MarkerHitError),
     /// The input is valid in control mode only.
     NotInControlMode,
@@ -182,8 +182,12 @@ impl PendingOutcome {
 impl ControlRun {
     /// Hands the simulation's output on: instructions to the drivers, events
     /// to the pending outcome, the deadline kept.
-    fn route_simulation_output(&mut self, output: Output, pending_outcome: &mut PendingOutcome) {
-        for instruction in output.instructions {
+    fn route_simulation_output(
+        &mut self,
+        output: SimulationOutput,
+        pending_outcome: &mut PendingOutcome,
+    ) {
+        for instruction in output.driver_instructions {
             match instruction {
                 DriverInstruction::AppendLeg { train, leg } => self
                     .virtual_drivers
@@ -193,7 +197,7 @@ impl ControlRun {
             }
         }
         self.simulation_deadline = output.wake_at;
-        pending_outcome.push_state_events(output.events);
+        pending_outcome.push_state_events(output.state_events);
     }
 
     /// The next time at which a driver passes a marker or the simulation's
@@ -232,7 +236,7 @@ impl ControlRun {
             .flat_map(|driver| driver.advance(elapsed))
             .collect();
         for hit in hits {
-            match self.simulation.marker_hit(self.simulation_time, hit) {
+            match self.simulation.handle_marker_hit(self.simulation_time, hit) {
                 Ok(output) => self.route_simulation_output(output, pending_outcome),
                 Err(error) => pending_outcome.virtual_marker_hit_errors.push(error),
             }
@@ -251,7 +255,7 @@ impl ControlRun {
                         .simulation_deadline
                         .is_some_and(|deadline| deadline <= self.simulation_time)
                     {
-                        let output = self.simulation.tick(self.simulation_time);
+                        let output = self.simulation.handle_deadline(self.simulation_time);
                         self.route_simulation_output(output, pending_outcome);
                     }
                 }
@@ -399,7 +403,7 @@ impl Session {
                 // taken to have driven on: it stands where its committed
                 // legs end, in a block it holds.
                 if let Some(control_run) = self.control_run.take() {
-                    for (&train, state) in &control_run.simulation.state().trains {
+                    for (&train, state) in &control_run.simulation.state().train_states {
                         self.persistent_state
                             .trains
                             .insert(train, state.plan_root());
@@ -421,7 +425,7 @@ impl Session {
                 // control would begin with it: what that refuses is refused.
                 let mut resting = Simulation::new(self.layout().clone(), &self.persistent_state);
                 resting
-                    .command(now, ControlCommand::RelocateTrain { train, block })
+                    .handle_command(now, ControlCommand::RelocateTrain { train, block })
                     .map_err(SessionRejection::ControlCommandRejected)?;
                 self.persistent_state.trains.insert(train, block);
                 pending_outcome
@@ -438,7 +442,7 @@ impl Session {
                     .ok_or(SessionRejection::NotInControlMode)?;
                 let output = control_run
                     .simulation
-                    .command(control_run.simulation_time, command)
+                    .handle_command(control_run.simulation_time, command)
                     .map_err(SessionRejection::ControlCommandRejected)?;
                 control_run.route_simulation_output(output, pending_outcome);
                 Ok(SessionReply::Done)
@@ -450,7 +454,7 @@ impl Session {
                     .ok_or(SessionRejection::NotInControlMode)?;
                 let output = control_run
                     .simulation
-                    .marker_hit(control_run.simulation_time, hit)
+                    .handle_marker_hit(control_run.simulation_time, hit)
                     .map_err(SessionRejection::MarkerHitRejected)?;
                 control_run.route_simulation_output(output, pending_outcome);
                 Ok(SessionReply::Done)
@@ -473,7 +477,7 @@ impl Session {
                 .map_err(SessionRejection::LayoutCommandRejected)?;
             control_run
                 .simulation
-                .can_take(&changes)
+                .can_take_layout_changes(&changes)
                 .map_err(SessionRejection::LayoutChangeRefused)?;
         }
         let response = self
@@ -484,7 +488,7 @@ impl Session {
         if let Some(control_run) = &mut self.control_run {
             let output = control_run
                 .simulation
-                .layout_changed(control_run.simulation_time, &response.changes);
+                .handle_layout_changes(control_run.simulation_time, &response.changes);
             control_run.route_simulation_output(output, pending_outcome);
             let trains = &self.editor.layout().trains;
             control_run
@@ -503,11 +507,11 @@ impl Session {
         let state = control_run.simulation.state();
         self.persistent_state = PersistentState {
             trains: state
-                .trains
+                .train_states
                 .iter()
-                .map(|(&train, train_state)| (train, train_state.position()))
+                .map(|(&train, train_state)| (train, train_state.position_block()))
                 .collect(),
-            switches: state.switches.clone(),
+            switches: state.switch_positions.clone(),
         };
     }
 }

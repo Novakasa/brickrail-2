@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 pub use event::StateEvent;
 pub use state::{
-    ApplyError, Notice, Plan, SimulationState, StrategyState, StrategyStatus, TrainState,
+    Notice, Plan, SimulationState, StateEventError, StrategyState, StrategyStatus, TrainState,
 };
 
 use crate::driver::{DriverInstruction, MarkerHit};
@@ -32,9 +32,9 @@ use crate::time::Time;
 /// instructions for the trains' drivers, and the next deadline at which the
 /// simulation wants a tick, if any.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Output {
-    pub events: Vec<StateEvent>,
-    pub instructions: Vec<DriverInstruction>,
+pub struct SimulationOutput {
+    pub state_events: Vec<StateEvent>,
+    pub driver_instructions: Vec<DriverInstruction>,
     pub wake_at: Option<Time>,
 }
 
@@ -79,7 +79,7 @@ pub enum ControlCommand {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CommandError {
+pub enum ControlCommandError {
     UnknownTrain(TrainID),
     UnknownBlock(BlockID),
     TrainNotPlaced(TrainID),
@@ -87,12 +87,12 @@ pub enum CommandError {
     TrainMoving(TrainID),
     BlockHeld {
         block: BlockID,
-        by: TrainID,
+        held_by: TrainID,
     },
     /// A train is not relocated into a block that is passthrough-only for
     /// the heading it would have there.
-    PassthroughOnly(LogicalBlockID),
-    Unreachable,
+    BlockIsPassthroughOnly(LogicalBlockID),
+    DestinationUnreachable,
     UnknownSwitch(SwitchID),
     /// The position is none of the switch's branches.
     NotABranch {
@@ -102,11 +102,11 @@ pub enum CommandError {
     /// The switch's track is held by a train.
     SwitchHeld {
         switch: SwitchID,
-        by: TrainID,
+        held_by: TrainID,
     },
     /// The train follows no strategy: none is assigned to it and the layout
     /// has no default.
-    NoStrategy(TrainID),
+    TrainFollowsNoStrategy(TrainID),
     /// No such notice stands.
     UnknownNotice(Notice),
 }
@@ -123,15 +123,15 @@ pub enum MarkerHitError {
 
 /// Why the simulation cannot take a layout change while it runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum ChangeRefusal {
+pub enum LayoutChangeRefusal {
     /// A change to tracks, connections, switches, markers or blocks, which the leg
     /// graph, the lock table and every committed leg are built on.
-    Structural(Box<LayoutChange>),
+    StructuralChange(Box<LayoutChange>),
     /// Taking a moving train off the track, by removing it or clearing its
     /// home block.
     TrainMoving(TrainID),
     /// Placing a train in a block another train holds or fouls.
-    BlockHeld { block: BlockID, by: TrainID },
+    BlockHeld { block: BlockID, held_by: TrainID },
 }
 
 /// The simulation component. Holds a mirror of the layout, the leg graph
@@ -148,7 +148,7 @@ pub struct Simulation {
 impl Simulation {
     /// Begins control mode on `layout`, a valid layout, with fresh control
     /// state: no plan, every assigned strategy fresh and not running, and
-    /// every placed train standing where `recorded`, the persistent state
+    /// every placed train standing where `persistent_state`, the state
     /// kept from an earlier run, has it, or else in its home block. A record
     /// counts only for a placed train and an existing block no earlier
     /// record holds. Every switch is set as recorded, or else to its default
@@ -159,7 +159,7 @@ impl Simulation {
     /// way, or of the train in the way there, and so on to the first that is
     /// free, and a notice is raised for it. Homes being one to a block, that
     /// search ends and no two displaced trains end in the same block.
-    pub fn new(layout: Layout, recorded: &PersistentState) -> Self {
+    pub fn new(layout: Layout, persistent_state: &PersistentState) -> Self {
         let leg_graph = LegGraph::build(&layout);
         let fouling = Fouling::build(&layout);
         let mut simulation = Simulation {
@@ -168,48 +168,48 @@ impl Simulation {
             fouling,
             state: SimulationState::default(),
         };
-        simulation.seed(recorded);
+        simulation.seed_from_persistent_state(persistent_state);
         simulation
     }
 
-    fn seed(&mut self, recorded: &PersistentState) {
+    fn seed_from_persistent_state(&mut self, persistent_state: &PersistentState) {
         // Nobody holds a mirror yet: the seeded state is the snapshot.
-        let mut out = Output::default();
-        for (&switch, &position) in &recorded.switches {
+        let mut output = SimulationOutput::default();
+        for (&switch, &position) in &persistent_state.switches {
             let branches = self.layout.branches(switch);
             if self.layout.switches.contains_key(&switch)
                 && branches.contains(&position)
                 && branches.first() != Some(&position)
             {
-                self.emit(&mut out, StateEvent::SetSwitch { switch, position });
+                self.emit_state_event(&mut output, StateEvent::SetSwitch { switch, position });
             }
         }
-        let recorded = &recorded.trains;
+        let recorded_positions = &persistent_state.trains;
         let homes: BTreeMap<TrainID, LogicalBlockID> = self
             .layout
             .trains
             .iter()
             .filter_map(|(id, data)| Some((*id, data.home?.forward())))
             .collect();
-        let mut recorded_in: BTreeMap<BlockID, TrainID> = BTreeMap::new();
-        for (&train, &block) in recorded {
+        let mut recorded_train_in_block: BTreeMap<BlockID, TrainID> = BTreeMap::new();
+        for (&train, &block) in recorded_positions {
             if homes.contains_key(&train)
                 && self.layout.blocks.contains_key(&block.block)
-                && !recorded_in.contains_key(&block.block)
+                && !recorded_train_in_block.contains_key(&block.block)
             {
-                recorded_in.insert(block.block, train);
-                self.stand(train, block, &mut out);
+                recorded_train_in_block.insert(block.block, train);
+                self.stand_train_in_block(train, block, &mut output);
             }
         }
         for (&train, &home) in &homes {
-            if self.state.train(train).is_some() {
+            if self.state.train_state(train).is_some() {
                 continue;
             }
             let mut block = home;
             // In a valid layout the search ends within as many steps as
             // there are recorded trains.
-            for _ in 0..recorded_in.len() {
-                match recorded_in.get(&block.block) {
+            for _ in 0..recorded_train_in_block.len() {
+                match recorded_train_in_block.get(&block.block) {
                     Some(in_the_way) => block = homes[in_the_way],
                     None => break,
                 }
@@ -219,16 +219,16 @@ impl Simulation {
             let section = &self.layout.blocks[&block.block].section;
             if section
                 .iter()
-                .any(|d| self.state.locks.contains_key(&d.track))
+                .any(|d| self.state.track_locks.contains_key(&d.track))
             {
                 // Only where two trains share a home: an invalid layout.
                 continue;
             }
-            self.stand(train, block, &mut out);
+            self.stand_train_in_block(train, block, &mut output);
             if block != home {
-                self.emit(
-                    &mut out,
-                    StateEvent::RaiseNotice(Notice::Displaced { train, block }),
+                self.emit_state_event(
+                    &mut output,
+                    StateEvent::RaiseNotice(Notice::TrainDisplaced { train, block }),
                 );
             }
         }
@@ -251,7 +251,11 @@ impl Simulation {
     /// The branch a switch is set to; `None` for no switch of the layout.
     pub fn switch_position(&self, switch: SwitchID) -> Option<TrackConnectionID> {
         self.layout.switches.get(&switch)?;
-        Layout::switch_position(switch, &self.layout.branches(switch), &self.state.switches)
+        Layout::switch_position(
+            switch,
+            &self.layout.branches(switch),
+            &self.state.switch_positions,
+        )
     }
 
     /// Where a placed train is going, if it has a destination.
@@ -260,91 +264,102 @@ impl Simulation {
     }
 
     /// A train's strategy runtime; `None` while it is fresh.
-    pub fn strategy(&self, train: TrainID) -> Option<&StrategyState> {
-        self.state.strategies.get(&train)
+    pub fn strategy_state_unless_fresh(&self, train: TrainID) -> Option<&StrategyState> {
+        self.state.strategy_states.get(&train)
     }
 
     /// Handles a control command. On an error nothing has changed.
-    pub fn command(&mut self, now: Time, command: ControlCommand) -> Result<Output, CommandError> {
-        let mut out = Output::default();
+    pub fn handle_command(
+        &mut self,
+        now: Time,
+        command: ControlCommand,
+    ) -> Result<SimulationOutput, ControlCommandError> {
+        let mut output = SimulationOutput::default();
         match command {
             ControlCommand::RelocateTrain { train, block } => {
-                match self.train(train)? {
-                    None => return Err(CommandError::TrainNotPlaced(train)),
+                match self.defined_train_state(train)? {
+                    None => return Err(ControlCommandError::TrainNotPlaced(train)),
                     Some(TrainState::Driving { .. }) => {
-                        return Err(CommandError::TrainMoving(train));
+                        return Err(ControlCommandError::TrainMoving(train));
                     }
                     Some(TrainState::Standing(_)) => {}
                 }
                 if !self.layout.blocks.contains_key(&block.block) {
-                    return Err(CommandError::UnknownBlock(block.block));
+                    return Err(ControlCommandError::UnknownBlock(block.block));
                 }
                 if self.layout.is_passthrough_only(block) {
-                    return Err(CommandError::PassthroughOnly(block));
+                    return Err(ControlCommandError::BlockIsPassthroughOnly(block));
                 }
-                if let Some(by) = self.holder(block.block, train) {
-                    return Err(CommandError::BlockHeld {
+                if let Some(held_by) = self.other_train_holding_block(block.block, train) {
+                    return Err(ControlCommandError::BlockHeld {
                         block: block.block,
-                        by,
+                        held_by,
                     });
                 }
-                self.stand(train, block, &mut out);
-                self.set_plan(train, None, &mut out);
+                self.stand_train_in_block(train, block, &mut output);
+                self.set_plan(train, None, &mut output);
             }
             ControlCommand::DismissNotice { notice } => {
                 if !self.state.notices.contains(&notice) {
-                    return Err(CommandError::UnknownNotice(notice));
+                    return Err(ControlCommandError::UnknownNotice(notice));
                 }
-                self.emit(&mut out, StateEvent::ClearNotice(notice));
+                self.emit_state_event(&mut output, StateEvent::ClearNotice(notice));
             }
             ControlCommand::SetDestination { train, destination } => {
                 let root = self
-                    .train(train)?
-                    .ok_or(CommandError::TrainNotPlaced(train))?
+                    .defined_train_state(train)?
+                    .ok_or(ControlCommandError::TrainNotPlaced(train))?
                     .plan_root();
                 for block in destination.blocks.keys() {
                     if !self.layout.blocks.contains_key(block) {
-                        return Err(CommandError::UnknownBlock(*block));
+                        return Err(ControlCommandError::UnknownBlock(*block));
                     }
                 }
                 let plan = self
                     .build_plan(root, destination, None)
-                    .ok_or(CommandError::Unreachable)?;
-                self.set_plan(train, Some(plan), &mut out);
+                    .ok_or(ControlCommandError::DestinationUnreachable)?;
+                self.set_plan(train, Some(plan), &mut output);
                 // A destination given directly ends any dwell.
-                let run = self.strategy_state(train);
-                self.set_strategy_state(train, Some(StrategyState { due: None, ..run }), &mut out);
-                self.check_arrival(train, now, &mut out);
+                let strategy_state = self.strategy_state(train);
+                self.set_strategy_state(
+                    train,
+                    Some(StrategyState {
+                        next_destination_due: None,
+                        ..strategy_state
+                    }),
+                    &mut output,
+                );
+                self.drop_plan_if_arrived(train, now, &mut output);
             }
             ControlCommand::ClearDestination { train } => {
-                self.train(train)?;
-                self.set_plan(train, None, &mut out);
+                self.defined_train_state(train)?;
+                self.set_plan(train, None, &mut output);
             }
             ControlCommand::SetSwitch { switch, position } => {
                 if !self.layout.switches.contains_key(&switch) {
-                    return Err(CommandError::UnknownSwitch(switch));
+                    return Err(ControlCommandError::UnknownSwitch(switch));
                 }
                 if !self.layout.branches(switch).contains(&position) {
-                    return Err(CommandError::NotABranch { switch, position });
+                    return Err(ControlCommandError::NotABranch { switch, position });
                 }
-                if let Some(&by) = self.state.locks.get(&switch.0.track) {
-                    return Err(CommandError::SwitchHeld { switch, by });
+                if let Some(&held_by) = self.state.track_locks.get(&switch.0.track) {
+                    return Err(ControlCommandError::SwitchHeld { switch, held_by });
                 }
                 if self.switch_position(switch) != Some(position) {
-                    self.emit(&mut out, StateEvent::SetSwitch { switch, position });
+                    self.emit_state_event(&mut output, StateEvent::SetSwitch { switch, position });
                 }
             }
             ControlCommand::StartStrategy { train } => {
-                self.train(train)?;
+                self.defined_train_state(train)?;
                 self.followed_strategy(train)
-                    .ok_or(CommandError::NoStrategy(train))?;
-                self.run_strategy(train, StrategyStatus::Running, &mut out);
+                    .ok_or(ControlCommandError::TrainFollowsNoStrategy(train))?;
+                self.set_strategy_status(train, StrategyStatus::Running, &mut output);
             }
             ControlCommand::PauseStrategy { train } => {
-                self.train(train)?;
+                self.defined_train_state(train)?;
                 self.followed_strategy(train)
-                    .ok_or(CommandError::NoStrategy(train))?;
-                self.run_strategy(train, StrategyStatus::Paused, &mut out);
+                    .ok_or(ControlCommandError::TrainFollowsNoStrategy(train))?;
+                self.set_strategy_status(train, StrategyStatus::Paused, &mut output);
             }
             ControlCommand::StartStrategies
             | ControlCommand::PauseStrategies
@@ -354,60 +369,76 @@ impl Simulation {
                 } else {
                     StrategyStatus::Paused
                 };
-                let trains: Vec<TrainID> = self.state.trains.keys().copied().collect();
+                let trains: Vec<TrainID> = self.state.train_states.keys().copied().collect();
                 for train in trains {
                     if self.followed_strategy(train).is_some() {
-                        self.run_strategy(train, status, &mut out);
+                        self.set_strategy_status(train, status, &mut output);
                     }
                     if command == ControlCommand::StopTrains {
-                        self.set_plan(train, None, &mut out);
+                        self.set_plan(train, None, &mut output);
                     }
                 }
             }
         }
-        self.strategies_step(now, &mut out);
-        out.wake_at = self.next_due();
-        Ok(out)
+        self.assign_due_destinations_and_run_planner(now, &mut output);
+        output.wake_at = self.next_strategy_deadline();
+        Ok(output)
     }
 
     /// Starts or pauses the strategy a train follows.
-    fn run_strategy(&mut self, train: TrainID, status: StrategyStatus, out: &mut Output) {
-        let run = self.strategy_state(train);
-        self.set_strategy_state(train, Some(StrategyState { status, ..run }), out);
+    fn set_strategy_status(
+        &mut self,
+        train: TrainID,
+        status: StrategyStatus,
+        output: &mut SimulationOutput,
+    ) {
+        let strategy_state = self.strategy_state(train);
+        self.set_strategy_state(
+            train,
+            Some(StrategyState {
+                status,
+                ..strategy_state
+            }),
+            output,
+        );
     }
 
     /// Handles a marker hit from a train's driver.
-    pub fn marker_hit(&mut self, now: Time, hit: MarkerHit) -> Result<Output, MarkerHitError> {
+    pub fn handle_marker_hit(
+        &mut self,
+        now: Time,
+        hit: MarkerHit,
+    ) -> Result<SimulationOutput, MarkerHitError> {
         let train = hit.train;
         if !self.layout.trains.contains_key(&train) {
             return Err(MarkerHitError::UnknownTrain(train));
         }
-        let marker_index = match self.state.train(train) {
+        let marker_index = match self.state.train_state(train) {
             None => return Err(MarkerHitError::TrainNotPlaced(train)),
             Some(TrainState::Standing(_)) => return Err(MarkerHitError::TrainStanding(train)),
             Some(TrainState::Driving { progress, .. }) => progress.marker_index + 1,
         };
 
-        let mut out = Output::default();
-        self.emit(
-            &mut out,
+        let mut output = SimulationOutput::default();
+        self.emit_state_event(
+            &mut output,
             StateEvent::TrainMarkerHit {
                 train,
                 marker_index,
             },
         );
-        self.settle(train, now, &mut out);
-        self.strategies_step(now, &mut out);
-        out.wake_at = self.next_due();
-        Ok(out)
+        self.complete_finished_legs(train, now, &mut output);
+        self.assign_due_destinations_and_run_planner(now, &mut output);
+        output.wake_at = self.next_strategy_deadline();
+        Ok(output)
     }
 
     /// Wakes the simulation at a deadline it asked for.
-    pub fn tick(&mut self, now: Time) -> Output {
-        let mut out = Output::default();
-        self.strategies_step(now, &mut out);
-        out.wake_at = self.next_due();
-        out
+    pub fn handle_deadline(&mut self, now: Time) -> SimulationOutput {
+        let mut output = SimulationOutput::default();
+        self.assign_due_destinations_and_run_planner(now, &mut output);
+        output.wake_at = self.next_strategy_deadline();
+        output
     }
 
     /// Whether the simulation can take `changes` while it runs: a query,
@@ -416,23 +447,30 @@ impl Simulation {
     /// taken, except one that takes a moving train off the track, by removing
     /// it or clearing its home block, and one that places a train in a block
     /// another train holds or fouls.
-    pub fn can_take(&self, changes: &[LayoutChange]) -> Result<(), ChangeRefusal> {
+    pub fn can_take_layout_changes(
+        &self,
+        changes: &[LayoutChange],
+    ) -> Result<(), LayoutChangeRefusal> {
         for change in changes {
             match change {
                 change if change.is_structural() => {
-                    return Err(ChangeRefusal::Structural(Box::new(change.clone())));
+                    return Err(LayoutChangeRefusal::StructuralChange(Box::new(
+                        change.clone(),
+                    )));
                 }
                 LayoutChange::SetTrain(Set { id: train, to, .. }) => {
                     let home = to.as_ref().and_then(|data| data.home);
-                    match (self.state.train(*train), home) {
+                    match (self.state.train_state(*train), home) {
                         (Some(TrainState::Driving { .. }), None) => {
-                            return Err(ChangeRefusal::TrainMoving(*train));
+                            return Err(LayoutChangeRefusal::TrainMoving(*train));
                         }
                         (None, Some(home)) => {
-                            if let Some(by) = self.holder(home.block, *train) {
-                                return Err(ChangeRefusal::BlockHeld {
+                            if let Some(held_by) =
+                                self.other_train_holding_block(home.block, *train)
+                            {
+                                return Err(LayoutChangeRefusal::BlockHeld {
                                     block: home.block,
-                                    by,
+                                    held_by,
                                 });
                             }
                         }
@@ -445,18 +483,22 @@ impl Simulation {
         Ok(())
     }
 
-    /// Takes layout changes the editor has applied, after `can_take` accepted
+    /// Takes layout changes the editor has applied, after `can_take_layout_changes` accepted
     /// them: applies them to the layout mirror and reacts. A train given a
     /// home block stands in it, and one whose home block is cleared leaves
     /// the track; a new home block for a placed train moves nothing. A train
     /// that comes to follow another strategy, by its assignment or by the
     /// default, or whose strategy was edited, gets a fresh strategy; a plan whose destination was edited is rebuilt against it,
-    /// and dropped when the destination is gone. A change `can_take` refuses
+    /// and dropped when the destination is gone. A change `can_take_layout_changes` refuses
     /// is a host bug.
-    pub fn layout_changed(&mut self, now: Time, changes: &[LayoutChange]) -> Output {
-        self.can_take(changes)
+    pub fn handle_layout_changes(
+        &mut self,
+        now: Time,
+        changes: &[LayoutChange],
+    ) -> SimulationOutput {
+        self.can_take_layout_changes(changes)
             .unwrap_or_else(|refusal| panic!("the host applied a refused change: {refusal:?}"));
-        let mut out = Output::default();
+        let mut output = SimulationOutput::default();
         for change in changes {
             self.layout.apply(change).unwrap_or_else(|e| {
                 panic!("a layout change misses the simulation's mirror: {e:?}")
@@ -468,17 +510,19 @@ impl Simulation {
                     to,
                 }) => {
                     let home = to.as_ref().and_then(|data| data.home);
-                    match (self.state.train(*train).is_some(), home) {
-                        (true, None) => self.take_off(*train, &mut out),
-                        (false, Some(home)) => self.stand(*train, home.forward(), &mut out),
+                    match (self.state.train_state(*train).is_some(), home) {
+                        (true, None) => self.take_train_off_track(*train, &mut output),
+                        (false, Some(home)) => {
+                            self.stand_train_in_block(*train, home.forward(), &mut output)
+                        }
                         _ => {}
                     }
                     if to.is_none() {
-                        self.set_strategy_state(*train, None, &mut out);
+                        self.set_strategy_state(*train, None, &mut output);
                     } else if from.as_ref().and_then(|t| self.layout.followed_strategy(t))
                         != to.as_ref().and_then(|t| self.layout.followed_strategy(t))
                     {
-                        self.reset_strategy(*train, &mut out);
+                        self.reset_strategy(*train, &mut output);
                     }
                 }
                 LayoutChange::SetStrategy(Set { id: strategy, .. }) => {
@@ -490,7 +534,7 @@ impl Simulation {
                         .map(|(id, _)| *id)
                         .collect();
                     for train in following {
-                        self.reset_strategy(train, &mut out);
+                        self.reset_strategy(train, &mut output);
                     }
                 }
                 LayoutChange::SetDefaultStrategy { .. } => {
@@ -502,7 +546,7 @@ impl Simulation {
                         .map(|(id, _)| *id)
                         .collect();
                     for train in following {
-                        self.reset_strategy(train, &mut out);
+                        self.reset_strategy(train, &mut output);
                     }
                 }
                 LayoutChange::SetDestination(Set {
@@ -514,131 +558,145 @@ impl Simulation {
                         .state
                         .plans
                         .iter()
-                        .filter(|(_, plan)| plan.source == Some(*destination))
+                        .filter(|(_, plan)| plan.layout_destination_id == Some(*destination))
                         .map(|(train, _)| *train)
                         .collect();
                     for train in serving {
                         let rebuilt = to.as_ref().and_then(|d| {
-                            let root = self.state.train(train)?.plan_root();
+                            let root = self.state.train_state(train)?.plan_root();
                             self.build_plan(root, d.clone(), Some(*destination))
                         });
-                        self.set_plan(train, rebuilt, &mut out);
-                        self.check_arrival(train, now, &mut out);
+                        self.set_plan(train, rebuilt, &mut output);
+                        self.drop_plan_if_arrived(train, now, &mut output);
                     }
                     if to.is_none() {
-                        self.clear_notices(
+                        self.clear_notices_where(
                             |notice| {
-                                matches!(notice, Notice::Unreachable { destination: d, .. }
+                                matches!(notice, Notice::DestinationUnreachable { destination: d, .. }
                                     if d == destination)
                             },
-                            &mut out,
+                            &mut output,
                         );
                     }
                 }
                 _ => {}
             }
         }
-        self.strategies_step(now, &mut out);
-        out.wake_at = self.next_due();
-        out
+        self.assign_due_destinations_and_run_planner(now, &mut output);
+        output.wake_at = self.next_strategy_deadline();
+        output
     }
 
     /// The state of a defined train: `None` while it is not placed.
-    fn train(&self, train: TrainID) -> Result<Option<&TrainState>, CommandError> {
+    fn defined_train_state(
+        &self,
+        train: TrainID,
+    ) -> Result<Option<&TrainState>, ControlCommandError> {
         if !self.layout.trains.contains_key(&train) {
-            return Err(CommandError::UnknownTrain(train));
+            return Err(ControlCommandError::UnknownTrain(train));
         }
-        Ok(self.state.train(train))
+        Ok(self.state.train_state(train))
     }
 
     /// The train other than `train` that holds a track of `block`'s section
     /// or a track that fouls one.
-    fn holder(&self, block: BlockID, train: TrainID) -> Option<TrainID> {
+    fn other_train_holding_block(&self, block: BlockID, train: TrainID) -> Option<TrainID> {
         let data = self.layout.blocks.get(&block)?;
         data.section
             .iter()
             .flat_map(|d| std::iter::once(d.track).chain(self.fouling.of(d.track)))
-            .find_map(|track| self.state.locks.get(&track).filter(|&&h| h != train))
+            .find_map(|track| self.state.track_locks.get(&track).filter(|&&h| h != train))
             .copied()
     }
 
     /// Stands a train that is not driving in `block`, which no other train
     /// holds: sets its position block and has it hold that block's section
     /// and nothing else.
-    fn stand(&mut self, train: TrainID, block: LogicalBlockID, out: &mut Output) {
+    fn stand_train_in_block(
+        &mut self,
+        train: TrainID,
+        block: LogicalBlockID,
+        output: &mut SimulationOutput,
+    ) {
         let section: BTreeSet<TrackID> = self.layout.blocks[&block.block]
             .section
             .iter()
             .map(|d| d.track)
             .collect();
-        self.emit(out, StateEvent::PlaceTrain { train, block });
-        self.acquire(train, &section, out);
-        self.release_unneeded(train, out);
+        self.emit_state_event(output, StateEvent::PlaceTrain { train, block });
+        self.acquire_tracks(train, &section, output);
+        self.release_unneeded_tracks(train, output);
     }
 
     /// Takes a standing train off the track: its plan, its notices and its
     /// holdings go, then the train.
-    fn take_off(&mut self, train: TrainID, out: &mut Output) {
-        self.set_plan(train, None, out);
-        self.clear_notices(|notice| notice.train() == train, out);
-        for track in self.state.holdings(train) {
-            self.emit(out, StateEvent::LockReleased { track });
+    fn take_train_off_track(&mut self, train: TrainID, output: &mut SimulationOutput) {
+        self.set_plan(train, None, output);
+        self.clear_notices_where(|notice| notice.train() == train, output);
+        for track in self.state.tracks_held_by(train) {
+            self.emit_state_event(output, StateEvent::LockReleased { track });
         }
-        self.emit(out, StateEvent::RemoveTrain { train });
+        self.emit_state_event(output, StateEvent::RemoveTrain { train });
     }
 
     /// Raises a notice, unless it stands already.
-    pub(super) fn raise_notice(&mut self, notice: Notice, out: &mut Output) {
+    pub(super) fn raise_notice(&mut self, notice: Notice, output: &mut SimulationOutput) {
         if !self.state.notices.contains(&notice) {
-            self.emit(out, StateEvent::RaiseNotice(notice));
+            self.emit_state_event(output, StateEvent::RaiseNotice(notice));
         }
     }
 
     /// Clears the standing notices that are about something now gone.
-    fn clear_notices(&mut self, gone: impl Fn(&Notice) -> bool, out: &mut Output) {
+    fn clear_notices_where(
+        &mut self,
+        is_gone: impl Fn(&Notice) -> bool,
+        output: &mut SimulationOutput,
+    ) {
         let notices: Vec<Notice> = self
             .state
             .notices
             .iter()
-            .filter(|notice| gone(notice))
+            .filter(|notice| is_gone(notice))
             .copied()
             .collect();
         for notice in notices {
-            self.emit(out, StateEvent::ClearNotice(notice));
+            self.emit_state_event(output, StateEvent::ClearNotice(notice));
         }
     }
 
     /// Applies an event to the simulation's own state and records it in the
     /// output. The simulation only emits events its state accepts; a
     /// rejection is a bug in the simulation, not in the caller.
-    fn emit(&mut self, out: &mut Output, event: StateEvent) {
+    fn emit_state_event(&mut self, output: &mut SimulationOutput, event: StateEvent) {
         self.state
-            .apply(&event)
+            .apply_state_event(&event)
             .unwrap_or_else(|e| panic!("simulation emitted an inapplicable event: {e:?}"));
-        out.events.push(event);
+        output.state_events.push(event);
     }
 
     /// Completes the front leg while the train stands past its Entered
     /// marker, releasing what the completed leg held and nothing else needs,
     /// then checks whether the train has arrived at its destination.
-    fn settle(&mut self, train: TrainID, now: Time, out: &mut Output) {
+    fn complete_finished_legs(&mut self, train: TrainID, now: Time, output: &mut SimulationOutput) {
         while let Some(TrainState::Driving {
-            front, progress, ..
-        }) = self.state.train(train)
+            front_leg,
+            progress,
+            ..
+        }) = self.state.train_state(train)
         {
-            if !progress.has_completed(front) {
+            if !progress.has_completed(front_leg) {
                 break;
             }
-            self.emit(out, StateEvent::CompleteLeg { train });
-            self.release_unneeded(train, out);
+            self.emit_state_event(output, StateEvent::CompleteLeg { train });
+            self.release_unneeded_tracks(train, output);
         }
-        self.check_arrival(train, now, out);
+        self.drop_plan_if_arrived(train, now, output);
     }
 
     /// Drops a fulfilled plan when the train stands at its destination and
     /// hands over to the train's strategy.
-    fn check_arrival(&mut self, train: TrainID, now: Time, out: &mut Output) {
-        let Some(TrainState::Standing(block)) = self.state.train(train) else {
+    fn drop_plan_if_arrived(&mut self, train: TrainID, now: Time, output: &mut SimulationOutput) {
+        let Some(TrainState::Standing(block)) = self.state.train_state(train) else {
             return;
         };
         let block = *block;
@@ -648,8 +706,8 @@ impl Simulation {
             .get(&train)
             .is_some_and(|plan| self.layout.satisfies(&plan.destination, block))
         {
-            self.set_plan(train, None, out);
-            self.strategy_arrived(train, now, out);
+            self.set_plan(train, None, output);
+            self.start_dwell_after_arrival(train, now, output);
         }
     }
 }

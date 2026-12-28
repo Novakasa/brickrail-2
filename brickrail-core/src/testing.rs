@@ -16,8 +16,8 @@ use crate::persistent::PersistentState;
 use crate::primitives::*;
 use crate::session::{Session, SessionInput, SessionRejection, SessionReply, SessionUpdate};
 use crate::simulation::{
-    ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Simulation, SimulationState,
-    StateEvent, TrainState,
+    ControlCommand, ControlCommandError, LayoutChangeRefusal, MarkerHitError, Simulation,
+    SimulationState, StateEvent, TrainState,
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::VirtualDriver;
@@ -388,7 +388,7 @@ impl Harness {
             .is_some_and(VirtualDriver::is_moving)
     }
 
-    pub fn command(&mut self, command: ControlCommand) -> Result<(), CommandError> {
+    pub fn command(&mut self, command: ControlCommand) -> Result<(), ControlCommandError> {
         match self.input(SessionInput::ControlCommand(command)) {
             Ok(_) => Ok(()),
             Err(SessionRejection::ControlCommandRejected(error)) => Err(error),
@@ -398,7 +398,10 @@ impl Harness {
 
     /// Edits the layout while control runs. A command the resolver rejects
     /// is a bug in the test.
-    pub fn edit(&mut self, command: &LayoutCommand) -> Result<Vec<LayoutChange>, ChangeRefusal> {
+    pub fn edit(
+        &mut self,
+        command: &LayoutCommand,
+    ) -> Result<Vec<LayoutChange>, LayoutChangeRefusal> {
         match self.input(SessionInput::LayoutCommand(command.clone())) {
             Ok(SessionReply::LayoutEdited(response)) => Ok(response.changes),
             Err(SessionRejection::LayoutChangeRefused(refusal)) => Err(refusal),
@@ -440,7 +443,7 @@ impl Harness {
     }
 
     pub fn train(&self, train: TrainID) -> &crate::simulation::TrainState {
-        self.sim().state().train(train).unwrap()
+        self.sim().state().train_state(train).unwrap()
     }
 
     /// The block a train stands in, if it stands.
@@ -457,7 +460,7 @@ impl Harness {
         let mut mirror = self.initial.clone();
         for event in &self.events {
             mirror
-                .apply(event)
+                .apply_state_event(event)
                 .unwrap_or_else(|e| panic!("mirror rejected {event:?}: {e:?}"));
         }
         mirror
@@ -477,7 +480,7 @@ impl Harness {
             .map(|(id, _)| *id)
             .collect();
         assert_eq!(
-            state.trains.keys().copied().collect::<BTreeSet<_>>(),
+            state.train_states.keys().copied().collect::<BTreeSet<_>>(),
             placed,
             "the trains with a position are the trains with a home block"
         );
@@ -487,7 +490,7 @@ impl Harness {
                 "a notice for a train off the track"
             );
         }
-        for (&train, train_state) in &state.trains {
+        for (&train, train_state) in &state.train_states {
             let needed: BTreeSet<TrackID> = match train_state {
                 TrainState::Standing(block) => self.sim().layout().blocks[&block.block]
                     .section
@@ -495,15 +498,20 @@ impl Harness {
                     .map(|d| d.track)
                     .collect(),
                 TrainState::Driving {
-                    front, progress, ..
+                    front_leg,
+                    progress,
+                    ..
                 } => {
                     // Progress never sits at a completed leg's last marker.
-                    assert!(progress.marker_index + 1 < front.markers.len());
-                    train_state.legs().flat_map(|leg| leg.footprint()).collect()
+                    assert!(progress.marker_index + 1 < front_leg.markers.len());
+                    train_state
+                        .committed_legs()
+                        .flat_map(|leg| leg.footprint())
+                        .collect()
                 }
             };
             assert_eq!(
-                state.holdings(train),
+                state.tracks_held_by(train),
                 needed,
                 "train {train:?} holds other than its block and queued footprints"
             );

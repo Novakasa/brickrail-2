@@ -297,9 +297,9 @@ impl Context<'_> {
 
     fn controlled_train(&self, id: TrainID) -> Option<Controlled> {
         let World { layout, state, .. } = self.given.world;
-        let train = state.trains.get(&id)?;
+        let train = state.train_states.get(&id)?;
         let follows = |data: &TrainData| layout.followed_strategy(data).is_some();
-        let status = state.strategies.get(&id).map(|run| run.status);
+        let status = state.strategy_states.get(&id).map(|run| run.status);
         Some(Controlled {
             id,
             driving: !train.is_standing(),
@@ -318,7 +318,7 @@ impl Context<'_> {
 
     /// The trains on the track that follow a strategy, while control runs.
     fn following(&self) -> Vec<Controlled> {
-        let trains = self.given.world.state.trains.keys();
+        let trains = self.given.world.state.train_states.keys();
         trains
             .filter(|_| self.given.world.control)
             .filter_map(|&id| self.controlled_train(id))
@@ -353,7 +353,7 @@ impl Context<'_> {
                 )
             }
             Action::TrainsStop => {
-                let trains = self.given.world.state.trains.keys();
+                let trains = self.given.world.state.train_states.keys();
                 let busy = trains
                     .filter_map(|&id| self.controlled_train(id))
                     .any(|train| train.planned || (train.has_strategy && train.running));
@@ -367,8 +367,13 @@ impl Context<'_> {
                 drives.then_some(Reason::TrainDrives)
             }
             Action::SwitchThrow => {
-                let held =
-                    |switch: SwitchID| self.given.world.state.locks.contains_key(&switch.0.track);
+                let held = |switch: SwitchID| {
+                    self.given
+                        .world
+                        .state
+                        .track_locks
+                        .contains_key(&switch.0.track)
+                };
                 self.switch()
                     .is_some_and(held)
                     .then_some(Reason::SwitchHeld)
@@ -519,7 +524,7 @@ impl Context<'_> {
             }
             Action::TrainRelocate => {
                 let (train, _) = self.train()?;
-                let placed = world.state.trains.contains_key(&train);
+                let placed = world.state.train_states.contains_key(&train);
                 placed.then_some(()).and(ask(Pick::Relocate { train }))
             }
             Action::TrainSend => ask(Pick::Send {
@@ -545,7 +550,8 @@ impl Context<'_> {
             Action::SwitchThrow => {
                 let switch = self.switch().filter(|_| world.control)?;
                 let branches = layout.branches(switch);
-                let now = Layout::switch_position(switch, &branches, &world.state.switches)?;
+                let now =
+                    Layout::switch_position(switch, &branches, &world.state.switch_positions)?;
                 let at = branches.iter().position(|&branch| branch == now)?;
                 control(ControlCommand::SetSwitch {
                     switch,

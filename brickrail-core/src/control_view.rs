@@ -207,20 +207,20 @@ fn marker_places(leg: &RouteLeg, path: &[DirectedTrackID]) -> Vec<usize> {
 /// The speed a train is taken to drive at: see [`TrainControl::speed`].
 fn speed(train: &TrainState) -> Option<TrainSpeed> {
     let TrainState::Driving {
-        front,
+        front_leg,
         progress,
-        queued,
+        queued_legs,
     } = train
     else {
         return None;
     };
-    let last = front.markers.len().checked_sub(1)?;
+    let last = front_leg.markers.len().checked_sub(1)?;
     let passed = progress.marker_index.min(last);
     Some(target_speed(
-        front.markers[passed].speed,
+        front_leg.markers[passed].speed,
         last - passed,
-        front.facing(),
-        queued.front().map(RouteLeg::facing),
+        front_leg.facing(),
+        queued_legs.front().map(RouteLeg::facing),
     ))
 }
 
@@ -228,16 +228,16 @@ fn speed(train: &TrainState) -> Option<TrainSpeed> {
 /// leg: see [`TrainControl::stretch`]. `marked` says whether a track has a
 /// marker.
 fn stretch_places(
-    front: &RouteLeg,
+    front_leg: &RouteLeg,
     progress: &LegProgress,
     path: &[DirectedTrackID],
     marked: impl Fn(TrackID) -> bool,
 ) -> (usize, usize) {
-    let places = marker_places(front, path);
+    let places = marker_places(front_leg, path);
     let awaited = places[(progress.marker_index + 1).min(places.len() - 1)];
     // A train that turns around came sensor first or sensor last: its body
     // is behind the marker the way it came, or ahead of it.
-    if front.is_reversal() && front.start_block.facing == Facing::Backward {
+    if front_leg.is_reversal() && front_leg.start_block.facing == Facing::Backward {
         let after = (awaited + 1..path.len())
             .find(|&at| marked(path[at].track))
             .unwrap_or(path.len() - 1);
@@ -262,9 +262,9 @@ fn route(
     marked: impl Fn(TrackID) -> bool,
 ) -> (Vec<Vec<Point>>, usize, usize) {
     let TrainState::Driving {
-        front,
+        front_leg,
         progress,
-        queued,
+        queued_legs,
     } = train
     else {
         return (Vec::new(), 0, 0);
@@ -274,12 +274,12 @@ fn route(
     };
     let mut paths = Vec::new();
     let (mut behind_lines, mut awaited_lines) = (0, 0);
-    let front_path = front.path();
-    let (from, awaited) = stretch_places(front, progress, &front_path, marked);
-    if front.is_reversal() {
+    let front_path = front_leg.path();
+    let (from, awaited) = stretch_places(front_leg, progress, &front_path, marked);
+    if front_leg.is_reversal() {
         // The leg it leaves by begins with the block, the other way: the
         // stretch is the same tracks of it, counted from the other end.
-        if let Some(next) = queued.front().filter(|leg| !leg.is_reversal()) {
+        if let Some(next) = queued_legs.front().filter(|leg| !leg.is_reversal()) {
             let path = next.path();
             let mirrored = |at: usize| (front_path.len() - 1 - at).min(path.len() - 1);
             behind_lines = lines(&path[..=mirrored(awaited)]).len();
@@ -300,8 +300,8 @@ fn route(
     // A leg begins with the block the leg before it ended with: that rail
     // is in the route already, unless the train turned around there and
     // leaves the block the other way.
-    let mut driven_into = !front.is_reversal();
-    for leg in queued {
+    let mut driven_into = !front_leg.is_reversal();
+    for leg in queued_legs {
         if leg.is_reversal() {
             driven_into = false;
             continue;
@@ -345,13 +345,15 @@ impl Layout {
                 }
             }
             TrainState::Driving {
-                front, progress, ..
+                front_leg,
+                progress,
+                ..
             } => {
-                let path = front.path();
-                let (before, awaited) = stretch_places(front, progress, &path, |track| {
+                let path = front_leg.path();
+                let (before, awaited) = stretch_places(front_leg, progress, &path, |track| {
                     self.markers.contains_key(&track)
                 });
-                let places = marker_places(front, &path);
+                let places = marker_places(front_leg, &path);
                 let at = |index: usize| places[index.min(places.len() - 1)];
                 let marker = |index: usize| Point::from(track_centre(path[at(index)].track));
                 let passed = progress.marker_index;
@@ -374,8 +376,8 @@ impl Layout {
     /// its own, each with what the train does there. See
     /// [`TrainControl::leg_panels`].
     fn leg_ends(train: &TrainState) -> Vec<(LogicalBlockID, LegEnd)> {
-        let legs: Vec<&RouteLeg> = train.legs().collect();
-        let mut seen = BTreeSet::from([train.position().block]);
+        let legs: Vec<&RouteLeg> = train.committed_legs().collect();
+        let mut seen = BTreeSet::from([train.position_block().block]);
         legs.iter()
             .enumerate()
             .filter(|(_, leg)| seen.insert(leg.target_logical_block_id().block))
@@ -425,13 +427,13 @@ impl Layout {
         let mut handles = self.handles();
         for one in &mut handles {
             if let Handle::Switch(switch) = one.handle {
-                one.shape = self.switch_shape(switch, &state.switches);
+                one.shape = self.switch_shape(switch, &state.switch_positions);
             }
         }
-        for (&id, train) in &state.trains {
+        for (&id, train) in &state.train_states {
             // Where the train is and, for one that drives, where its legs
             // end: its symbol is in each of those panels.
-            let parts: Vec<Part> = std::iter::once(train.position())
+            let parts: Vec<Part> = std::iter::once(train.position_block())
                 .chain(Self::leg_ends(train).into_iter().map(|(to, _)| to))
                 .filter_map(|at| {
                     let line = self.in_panel(at);
@@ -463,7 +465,7 @@ impl Layout {
     pub fn view_in(&self, state: &SimulationState) -> LayoutView {
         LayoutView {
             handles: self.control_handles(state),
-            ..self.view(&state.switches)
+            ..self.view(&state.switch_positions)
         }
     }
 
@@ -486,7 +488,7 @@ impl Layout {
     pub fn control_view(&self, state: &SimulationState) -> ControlView {
         let mut goals = self.goals(state);
         let trains = state
-            .trains
+            .train_states
             .iter()
             .map(|(&id, train)| TrainControl {
                 goals: goals.remove(&id).unwrap_or_default(),
@@ -498,11 +500,11 @@ impl Layout {
             .into_iter()
             .filter(|(switch, _)| self.switches.contains_key(switch))
             .filter_map(|(id, branches)| {
-                let position = Layout::switch_position(id, &branches, &state.switches)?;
+                let position = Layout::switch_position(id, &branches, &state.switch_positions)?;
                 Some(SwitchControl {
                     id,
                     turn: position.turn_from(id.0.track)?,
-                    held_by: state.locks.get(&id.0.track).copied(),
+                    held_by: state.track_locks.get(&id.0.track).copied(),
                     branches,
                     position,
                 })
@@ -516,7 +518,7 @@ impl Layout {
                 held_by: block
                     .section
                     .iter()
-                    .find_map(|at| state.locks.get(&at.track).copied()),
+                    .find_map(|at| state.track_locks.get(&at.track).copied()),
             })
             .collect();
         ControlView {
@@ -563,24 +565,24 @@ impl Layout {
             .filter(|conn| {
                 [conn.track_a, conn.track_b]
                     .iter()
-                    .all(|end| state.locks.get(&end.track) == Some(&id))
+                    .all(|end| state.track_locks.get(&end.track) == Some(&id))
             })
             .copied()
             .collect();
-        let strategy = state.strategies.get(&id);
+        let strategy = state.strategy_states.get(&id);
         let on_rail = self.on_rail(train);
         let (route, route_behind, route_awaited) = route(
             train,
-            |end| state.locks.get(&end.track) == Some(&id),
+            |end| state.track_locks.get(&end.track) == Some(&id),
             |track| self.markers.contains_key(&track),
         );
         TrainControl {
             id,
             name: data.map(|data| data.name.clone()).unwrap_or_default(),
-            position: train.position(),
+            position: train.position_block(),
             driving: !train.is_standing(),
             leg_to: match train {
-                TrainState::Driving { front, .. } => Some(front.target_logical_block_id()),
+                TrainState::Driving { front_leg, .. } => Some(front_leg.target_logical_block_id()),
                 TrainState::Standing(_) => None,
             },
             speed: speed(train),
@@ -590,14 +592,14 @@ impl Layout {
             sensor: on_rail.sensor,
             awaited: on_rail.awaited,
             travels: match train {
-                TrainState::Driving { front, .. } => Some(front.facing()),
+                TrainState::Driving { front_leg, .. } => Some(front_leg.facing()),
                 TrainState::Standing(_) => None,
             },
             route,
             route_behind,
             route_awaited,
             goals: Vec::new(),
-            in_panel: self.in_panel(train.position()),
+            in_panel: self.in_panel(train.position_block()),
             leg_panels: Self::leg_ends(train)
                 .into_iter()
                 .map(|(to, then)| LegPanel {
@@ -611,10 +613,13 @@ impl Layout {
                 .plans
                 .get(&id)
                 .map(|plan| plan.destination.blocks.clone()),
-            destination_source: state.plans.get(&id).and_then(|plan| plan.source),
+            destination_source: state
+                .plans
+                .get(&id)
+                .and_then(|plan| plan.layout_destination_id),
             has_strategy: data.is_some_and(|data| self.followed_strategy(data).is_some()),
             strategy_status: strategy.map(|run| run.status).unwrap_or_default(),
-            dwells_until: strategy.and_then(|run| run.due),
+            dwells_until: strategy.and_then(|run| run.next_destination_due),
         }
     }
 }

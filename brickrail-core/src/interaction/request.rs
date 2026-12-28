@@ -172,7 +172,7 @@ impl Pick {
             Pick::Relocate { train } | Pick::Put { train } => {
                 let block = put_at(layout, handle)?;
                 // Where it stands already is nowhere to put it.
-                if world.state.trains.get(&train)?.position() == block {
+                if world.state.train_states.get(&train)?.position_block() == block {
                     return None;
                 }
                 Some(Step::Do(if matches!(self, Pick::Put { .. }) {
@@ -194,8 +194,8 @@ impl Pick {
                     _ => return None,
                 };
                 // Where a standing train is already is nowhere to send it.
-                let state = world.state.trains.get(&train)?;
-                if state.is_standing() && destination.matches(state.position()) {
+                let state = world.state.train_states.get(&train)?;
+                if state.is_standing() && destination.matches(state.position_block()) {
                     return None;
                 }
                 Some(Step::Do(Effect::Control(ControlCommand::SetDestination {
@@ -330,9 +330,9 @@ impl Place {
 /// edit mode what is recorded of where it stands is set there at once.
 /// Nothing where the train stands there already.
 pub(crate) fn go_home(world: &World, train: TrainID) -> Option<Effect> {
-    let state = world.state.trains.get(&train)?;
+    let state = world.state.train_states.get(&train)?;
     let home = world.layout.trains.get(&train)?.home?;
-    let there = state.position() == home.forward();
+    let there = state.position_block() == home.forward();
     if !world.control {
         return (!there).then_some(Effect::Relocate {
             train,
@@ -360,7 +360,7 @@ pub(crate) fn train_drag(world: &World, train: TrainID, by: TrainHandle) -> Opti
         TrainHandle::Symbol => {
             world
                 .state
-                .trains
+                .train_states
                 .contains_key(&train)
                 .then_some(if world.control {
                     Pick::Send { train }
