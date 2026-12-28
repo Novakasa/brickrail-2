@@ -170,12 +170,6 @@ export type DirectedBlockID = { block: BlockID, direction: BlockDirection, };
 export type DirectedTrackID = { track: TrackID, direction: TrackDirection, };
 
 /**
- * Why a command was rejected. A command is rejected only when its own intent
- * cannot be met, never because of what depends on it.
- */
-export type EditRejection = unknown;
-
-/**
  * What the editor answers a command with: the changes it applied, for every
  * mirror to apply in order, and the state of the history.
  */
@@ -183,7 +177,7 @@ export type EditResponse = { changes: Array<LayoutChange>,
 /**
  * The subjects the changes created, for a selection to move to.
  */
-created: Array<Subject>, can_undo: boolean, can_redo: boolean, dirty: boolean, };
+created_subjects: Array<Subject>, can_undo: boolean, can_redo: boolean, has_unsaved_changes: boolean, };
 
 /**
  * Something for the UI to carry out: the interaction changes nothing but
@@ -233,7 +227,7 @@ export type History = { can_undo: boolean, can_redo: boolean,
 /**
  * Whether the layout differs from its saved copy.
  */
-dirty: boolean, };
+has_unsaved_changes: boolean, };
 
 /**
  * Something that reaches the interaction from outside. The pointer comes
@@ -264,6 +258,12 @@ export type LayoutChange = unknown;
  * host accepts it only when the simulation can take its changes.
  */
 export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
+
+/**
+ * Why a command was rejected. A command is rejected only when its own intent
+ * cannot be met, never because of what depends on it.
+ */
+export type LayoutCommandRejection = unknown;
 
 /**
  * The layout as a renderer draws it.
@@ -438,7 +438,7 @@ export type Reason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrate
 /**
  * Why a layout command is not to be had as things stand.
  */
-export type Refusal = { "Rejected": EditRejection } | "ControlRuns";
+export type Refusal = { "Rejected": LayoutCommandRejection } | "ControlRuns";
 
 /**
  * A subject one relation away from another, with what it is to that one.
@@ -544,7 +544,7 @@ export type SessionSnapshot = { layout: Layout,
 /**
  * Whether the layout differs from what was last saved.
  */
-dirty: boolean, control_state: SimulationState | null, 
+has_unsaved_changes: boolean, control_state: SimulationState | null, 
 /**
  * Persistent state: in edit mode, where the trains stand and how the
  * switches are set.

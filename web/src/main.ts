@@ -68,7 +68,7 @@ function frame(now: number) {
   const panelsNow = JSON.stringify([
     session.version,
     session.name,
-    session.dirty,
+    session.hasUnsavedChanges,
     shown.selection,
     shown.request,
     shown.refusal,

@@ -107,7 +107,8 @@ impl Client {
     /// The layout changes by a command, as a host's update would bring it,
     /// and the interaction is told. Answers what the command created.
     fn apply(&mut self, command: &LayoutCommand) -> Vec<Subject> {
-        let changes = editing::resolve(&self.layout, command).expect("the command resolves");
+        let changes =
+            editing::resolve_command(&self.layout, command).expect("the command resolves");
         self.layout.apply_all(&changes).unwrap();
         self.state = self.layout.resting(&PersistentState::default());
         self.input(Input::Changed);
@@ -447,7 +448,7 @@ fn an_action_that_cannot_be_had_says_why_and_does_nothing() {
 fn an_action_of_the_other_mode_keeps_its_place_only_if_it_stands_in_every_context() {
     let mut client = Client::new(straight_two_blocks().layout);
     client.drag(track_centre(ew(4, 0)), track_centre(ew(5, 0)));
-    client.history.dirty = true;
+    client.history.has_unsaved_changes = true;
     assert_eq!(client.offer(Action::LayoutRevert).unwrap().reason, None);
     let stop = client.offer(Action::TrainsStop).unwrap();
     assert_eq!(stop.reason, Some(Reason::ControlOnly));

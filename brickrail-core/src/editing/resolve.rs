@@ -18,50 +18,58 @@ use crate::primitives::{
     TrackConnectionID, TrackID,
 };
 
-use super::command::{LayoutCommand, Rejection};
+use super::command::{LayoutCommand, LayoutCommandRejection};
 
 /// Resolves `command` against `layout` without changing it. Undo and redo
 /// are the editor's business and are rejected here.
-pub fn resolve(layout: &Layout, command: &LayoutCommand) -> Result<Vec<LayoutChange>, Rejection> {
-    let mut resolver = Resolver {
-        layout: layout.clone(),
-        changes: Vec::new(),
+pub fn resolve_command(
+    layout: &Layout,
+    command: &LayoutCommand,
+) -> Result<Vec<LayoutChange>, LayoutCommandRejection> {
+    let mut command_resolver = CommandResolver {
+        scratch_layout: layout.clone(),
+        resolved_changes: Vec::new(),
     };
-    resolver.command(command)?;
-    Ok(resolver.changes)
+    command_resolver.resolve_command_and_check_names(command)?;
+    Ok(command_resolver.resolved_changes)
 }
 
 /// A scratch layout that the changes resolved so far are applied to, so that
 /// later steps see the earlier ones.
-struct Resolver {
-    layout: Layout,
-    changes: Vec<LayoutChange>,
+struct CommandResolver {
+    scratch_layout: Layout,
+    resolved_changes: Vec<LayoutChange>,
 }
 
-impl Resolver {
-    fn push(&mut self, change: LayoutChange) {
-        self.layout
+impl CommandResolver {
+    fn apply_and_record_change(&mut self, change: LayoutChange) {
+        self.scratch_layout
             .apply(&change)
             .expect("a resolved change fits the layout it was resolved against");
-        self.changes.push(change);
+        self.resolved_changes.push(change);
     }
 
     /// Resolves one command. The rule for names is one for the layout a
     /// command leaves, whatever the command and whatever it cascaded to: it
     /// is checked here, for every kind at once, after each command of a
     /// batch as after a command on its own.
-    fn command(&mut self, command: &LayoutCommand) -> Result<(), Rejection> {
-        self.changes_of(command)?;
+    fn resolve_command_and_check_names(
+        &mut self,
+        command: &LayoutCommand,
+    ) -> Result<(), LayoutCommandRejection> {
+        self.resolve_command(command)?;
         if matches!(command, LayoutCommand::Batch(_)) {
             return Ok(());
         }
-        self.layout.check_names().map_err(|error| match error {
-            NameError::Unnamed => Rejection::Unnamed,
-            NameError::Taken(name) => Rejection::NameTaken(name),
-        })
+        self.scratch_layout
+            .check_names()
+            .map_err(|error| match error {
+                NameError::Unnamed => LayoutCommandRejection::NameMissing,
+                NameError::Taken(name) => LayoutCommandRejection::NameTaken(name),
+            })
     }
 
-    fn changes_of(&mut self, command: &LayoutCommand) -> Result<(), Rejection> {
+    fn resolve_command(&mut self, command: &LayoutCommand) -> Result<(), LayoutCommandRejection> {
         match command {
             LayoutCommand::AddTracks(tracks) => self.add_tracks(tracks),
             LayoutCommand::RemoveTracks(tracks) => {
@@ -71,45 +79,46 @@ impl Resolver {
                 Ok(())
             }
             LayoutCommand::MoveTracks { tracks, dx, dy } => self.move_tracks(tracks, *dx, *dy),
-            LayoutCommand::AddConnection(conn) => self.add_connection(*conn),
-            LayoutCommand::RemoveConnection(conn) => self.remove_connection(*conn),
+            LayoutCommand::AddConnection(connection) => self.add_connection(*connection),
+            LayoutCommand::RemoveConnection(connection) => self.remove_connection(*connection),
             LayoutCommand::SetMarker { track, marker } => {
-                if !self.layout.tracks.contains(track) {
-                    return Err(Rejection::UnknownTrack(*track));
+                if !self.scratch_layout.tracks.contains(track) {
+                    return Err(LayoutCommandRejection::UnknownTrack(*track));
                 }
                 if marker.is_none() {
                     for block in self.blocks_with_endpoint(*track) {
                         self.remove_block(block);
                     }
                 }
-                self.set(*track, marker.clone());
+                self.set_entry(*track, marker.clone());
                 Ok(())
             }
             LayoutCommand::AddBlock(data) => {
                 let data = data.clone().normalized();
-                let id = self.layout.check_section(&data.section)?;
-                if self.layout.blocks.contains_key(&id) {
-                    return Err(Rejection::DuplicateBlock(id));
+                let id = self.scratch_layout.check_section(&data.section)?;
+                if self.scratch_layout.blocks.contains_key(&id) {
+                    return Err(LayoutCommandRejection::DuplicateBlock(id));
                 }
-                self.layout.check_block_section(&data.section, None)?;
+                self.scratch_layout
+                    .check_block_section(&data.section, None)?;
                 for endpoint in [id.track_a, id.track_b] {
-                    if !self.layout.markers.contains_key(&endpoint) {
-                        self.set(endpoint, Some(MarkerData::default()));
+                    if !self.scratch_layout.markers.contains_key(&endpoint) {
+                        self.set_entry(endpoint, Some(MarkerData::default()));
                     }
                 }
-                self.set(id, Some(data));
+                self.set_entry(id, Some(data));
                 Ok(())
             }
             LayoutCommand::SetBlock { block, data } => {
-                if !self.layout.blocks.contains_key(block) {
-                    return Err(Rejection::UnknownBlock(*block));
+                if !self.scratch_layout.blocks.contains_key(block) {
+                    return Err(LayoutCommandRejection::UnknownBlock(*block));
                 }
                 let data = data.clone().normalized();
                 let id = self
-                    .layout
+                    .scratch_layout
                     .check_block_section(&data.section, Some(*block))?;
                 if id != *block {
-                    return Err(Rejection::SectionChangesEndpoints {
+                    return Err(LayoutCommandRejection::SectionChangesEndpoints {
                         block: *block,
                         first: data.section[0],
                         last: data.section[data.section.len() - 1],
@@ -117,42 +126,42 @@ impl Resolver {
                 }
                 // A home is in no block that is passthrough-only for its
                 // heading.
-                if let Some(train) = self.layout.home_of(*block) {
-                    let mut train_data = self.layout.trains[&train].clone();
+                if let Some(train) = self.scratch_layout.home_of(*block) {
+                    let mut train_data = self.scratch_layout.trains[&train].clone();
                     if train_data
                         .home
                         .is_some_and(|home| data.passthrough_only.contains(&home.direction))
                     {
                         train_data.home = None;
-                        self.set(train, Some(train_data));
+                        self.set_entry(train, Some(train_data));
                     }
                 }
-                self.set(*block, Some(data));
+                self.set_entry(*block, Some(data));
                 Ok(())
             }
             LayoutCommand::RemoveBlock(block) => {
-                if !self.layout.blocks.contains_key(block) {
-                    return Err(Rejection::UnknownBlock(*block));
+                if !self.scratch_layout.blocks.contains_key(block) {
+                    return Err(LayoutCommandRejection::UnknownBlock(*block));
                 }
                 self.remove_block(*block);
                 Ok(())
             }
             LayoutCommand::SetTrain { train, data } => {
                 if let Some(data) = data {
-                    self.layout.check_train(*train, data)?;
+                    self.scratch_layout.check_train(*train, data)?;
                 }
-                self.set(*train, data.clone());
+                self.set_entry(*train, data.clone());
                 Ok(())
             }
             LayoutCommand::SetDestination { destination, data } => {
                 match data {
                     Some(data) => {
-                        self.layout.check_destination(data)?;
-                        self.set(*destination, Some(data.clone()));
+                        self.scratch_layout.check_destination(data)?;
+                        self.set_entry(*destination, Some(data.clone()));
                     }
                     None => {
-                        if !self.layout.destinations.contains_key(destination) {
-                            return Err(Rejection::UnknownDestination(*destination));
+                        if !self.scratch_layout.destinations.contains_key(destination) {
+                            return Err(LayoutCommandRejection::UnknownDestination(*destination));
                         }
                         self.remove_destination(*destination);
                     }
@@ -162,12 +171,12 @@ impl Resolver {
             LayoutCommand::SetStrategy { strategy, data } => {
                 match data {
                     Some(data) => {
-                        self.layout.check_strategy(data)?;
-                        self.set(*strategy, Some(data.clone()));
+                        self.scratch_layout.check_strategy(data)?;
+                        self.set_entry(*strategy, Some(data.clone()));
                     }
                     None => {
-                        if !self.layout.strategies.contains_key(strategy) {
-                            return Err(Rejection::UnknownStrategy(*strategy));
+                        if !self.scratch_layout.strategies.contains_key(strategy) {
+                            return Err(LayoutCommandRejection::UnknownStrategy(*strategy));
                         }
                         self.remove_strategy(*strategy);
                     }
@@ -176,9 +185,9 @@ impl Resolver {
             }
             LayoutCommand::SetDefaultStrategy(strategy) => {
                 if let Some(strategy) = strategy
-                    && !self.layout.strategies.contains_key(strategy)
+                    && !self.scratch_layout.strategies.contains_key(strategy)
                 {
-                    return Err(Rejection::UnknownStrategy(*strategy));
+                    return Err(LayoutCommandRejection::UnknownStrategy(*strategy));
                 }
                 self.set_default_strategy(*strategy);
                 Ok(())
@@ -186,41 +195,44 @@ impl Resolver {
             LayoutCommand::Batch(commands) => {
                 for command in commands {
                     if matches!(command, LayoutCommand::Undo | LayoutCommand::Redo) {
-                        return Err(Rejection::HistoryInBatch);
+                        return Err(LayoutCommandRejection::UndoOrRedoInBatch);
                     }
-                    self.command(command)?;
+                    self.resolve_command_and_check_names(command)?;
                 }
                 Ok(())
             }
-            LayoutCommand::Undo => Err(Rejection::NothingToUndo),
-            LayoutCommand::Redo => Err(Rejection::NothingToRedo),
+            LayoutCommand::Undo => Err(LayoutCommandRejection::NothingToUndo),
+            LayoutCommand::Redo => Err(LayoutCommandRejection::NothingToRedo),
         }
     }
 
-    fn add_tracks(&mut self, tracks: &[TrackID]) -> Result<(), Rejection> {
+    fn add_tracks(&mut self, tracks: &[TrackID]) -> Result<(), LayoutCommandRejection> {
         // Validate the whole run before emitting anything, so a rejected run
         // leaves no half-added tracks in the scratch layout.
         let mut connections = Vec::new();
         for pair in tracks.windows(2) {
-            let conn = pair[0]
-                .get_connection_to(pair[1])
-                .ok_or(Rejection::NotAdjacent {
+            let connection = pair[0].get_connection_to(pair[1]).ok_or(
+                LayoutCommandRejection::TracksNotAdjacent {
                     from: pair[0],
                     to: pair[1],
-                })?;
-            connections.push(conn);
+                },
+            )?;
+            connections.push(connection);
         }
         for track in tracks {
-            if !self.layout.tracks.contains(track) {
-                self.push(LayoutChange::AddTrack(*track));
+            if !self.scratch_layout.tracks.contains(track) {
+                self.apply_and_record_change(LayoutChange::AddTrack(*track));
             }
         }
         // A run lays what it can: a connection that would make a switch
         // inside a block's section is left out, and the rest of the run
         // stands.
-        for conn in connections {
-            if self.switch_in_block(conn).is_none() {
-                self.connect(conn);
+        for connection in connections {
+            if self
+                .switch_connection_would_make_in_block(connection)
+                .is_none()
+            {
+                self.add_connection_and_switches(connection);
             }
         }
         Ok(())
@@ -230,74 +242,87 @@ impl Resolver {
     /// two tracks of a block's section, with that block: a track end the
     /// connection would give a second branch, where a block's section
     /// crosses the first.
-    fn switch_in_block(&self, conn: TrackConnectionID) -> Option<(SwitchID, BlockID)> {
-        if self.layout.connections.contains(&conn) {
+    fn switch_connection_would_make_in_block(
+        &self,
+        connection: TrackConnectionID,
+    ) -> Option<(SwitchID, BlockID)> {
+        if self.scratch_layout.connections.contains(&connection) {
             return None;
         }
-        [conn.track_a, conn.track_b].into_iter().find_map(|end| {
-            let branches = self.layout.branches(SwitchID(end));
-            let crossed = branches
-                .into_iter()
-                .find_map(|branch| self.layout.blocks_crossing(branch).first().copied());
-            crossed.map(|block| (SwitchID(end), block))
-        })
+        [connection.track_a, connection.track_b]
+            .into_iter()
+            .find_map(|end| {
+                let branches = self.scratch_layout.branches(SwitchID(end));
+                let crossed = branches.into_iter().find_map(|branch| {
+                    self.scratch_layout.blocks_crossing(branch).first().copied()
+                });
+                crossed.map(|block| (SwitchID(end), block))
+            })
     }
 
     /// Adds a connection the layout does not have. A track end that has
     /// several connections with it becomes a switch.
-    fn connect(&mut self, conn: TrackConnectionID) {
-        if self.layout.connections.contains(&conn) {
+    fn add_connection_and_switches(&mut self, connection: TrackConnectionID) {
+        if self.scratch_layout.connections.contains(&connection) {
             return;
         }
-        self.push(LayoutChange::AddConnection(conn));
-        for end in [conn.track_a, conn.track_b] {
-            if self.layout.branches(SwitchID(end)).len() > 1 {
-                self.set(SwitchID(end), Some(SwitchData::default()));
+        self.apply_and_record_change(LayoutChange::AddConnection(connection));
+        for end in [connection.track_a, connection.track_b] {
+            if self.scratch_layout.branches(SwitchID(end)).len() > 1 {
+                self.set_entry(SwitchID(end), Some(SwitchData::default()));
             }
         }
     }
 
     /// Removes a connection. A switch left with a single connection goes
     /// first.
-    fn disconnect(&mut self, conn: TrackConnectionID) {
-        for end in [conn.track_a, conn.track_b] {
-            if self.layout.branches(SwitchID(end)).len() <= 2 {
-                self.set::<SwitchData>(SwitchID(end), None);
+    fn remove_connection_and_switches(&mut self, connection: TrackConnectionID) {
+        for end in [connection.track_a, connection.track_b] {
+            if self.scratch_layout.branches(SwitchID(end)).len() <= 2 {
+                self.set_entry::<SwitchData>(SwitchID(end), None);
             }
         }
-        self.push(LayoutChange::RemoveConnection(conn));
+        self.apply_and_record_change(LayoutChange::RemoveConnection(connection));
     }
 
-    fn remove_track(&mut self, track: TrackID) -> Result<(), Rejection> {
-        if !self.layout.tracks.contains(&track) {
-            return Err(Rejection::UnknownTrack(track));
+    fn remove_track(&mut self, track: TrackID) -> Result<(), LayoutCommandRejection> {
+        if !self.scratch_layout.tracks.contains(&track) {
+            return Err(LayoutCommandRejection::UnknownTrack(track));
         }
-        for block in self.blocks_through(track) {
+        for block in self.blocks_through_track(track) {
             self.remove_block(block);
         }
-        if self.layout.markers.contains_key(&track) {
-            self.set::<MarkerData>(track, None);
+        if self.scratch_layout.markers.contains_key(&track) {
+            self.set_entry::<MarkerData>(track, None);
         }
         let connections: Vec<TrackConnectionID> = self
-            .layout
+            .scratch_layout
             .connections
             .iter()
-            .filter(|conn| conn.other(track).is_some())
+            .filter(|connection| connection.other(track).is_some())
             .copied()
             .collect();
-        for conn in connections {
-            self.disconnect(conn);
+        for connection in connections {
+            self.remove_connection_and_switches(connection);
         }
-        self.push(LayoutChange::RemoveTrack(track));
+        self.apply_and_record_change(LayoutChange::RemoveTrack(track));
         Ok(())
     }
 
     /// Moves tracks by removing them and adding them again `dx` and `dy`
     /// cells on, and puts back there what lay wholly on them.
-    fn move_tracks(&mut self, tracks: &[TrackID], dx: i32, dy: i32) -> Result<(), Rejection> {
+    fn move_tracks(
+        &mut self,
+        tracks: &[TrackID],
+        dx: i32,
+        dy: i32,
+    ) -> Result<(), LayoutCommandRejection> {
         let moved: BTreeSet<TrackID> = tracks.iter().copied().collect();
-        if let Some(unknown) = moved.iter().find(|t| !self.layout.tracks.contains(t)) {
-            return Err(Rejection::UnknownTrack(*unknown));
+        if let Some(unknown) = moved
+            .iter()
+            .find(|t| !self.scratch_layout.tracks.contains(t))
+        {
+            return Err(LayoutCommandRejection::UnknownTrack(*unknown));
         }
         if (dx, dy) == (0, 0) {
             return Ok(());
@@ -316,19 +341,21 @@ impl Resolver {
         // What goes with the tracks, as it is before they are removed. A
         // connection goes if both its tracks do, or if it is a portal, whose
         // other end need not lie beside it.
-        let before = self.layout.clone();
+        let before = self.scratch_layout.clone();
         let in_move = |end: DirectedTrackID| moved.contains(&end.track);
         let connections: Vec<TrackConnectionID> = before
             .connections
             .iter()
             .filter(
-                |conn| match (in_move(conn.track_a), in_move(conn.track_b)) {
+                |connection| match (in_move(connection.track_a), in_move(connection.track_b)) {
                     (true, true) => true,
                     (false, false) => false,
-                    _ => conn.is_portal(),
+                    _ => connection.is_portal(),
                 },
             )
-            .map(|conn| TrackConnectionID::new(place_end(conn.track_a), place_end(conn.track_b)))
+            .map(|connection| {
+                TrackConnectionID::new(place_end(connection.track_a), place_end(connection.track_b))
+            })
             .collect();
         let blocks: Vec<(BlockID, BlockData)> = before
             .blocks
@@ -347,35 +374,38 @@ impl Resolver {
         // a block's section, and a block that no longer fits where it lands.
         let mut met: BTreeSet<TrackID> = BTreeSet::new();
         for &track in &moved {
-            if self.layout.tracks.contains(&place(track)) {
+            if self.scratch_layout.tracks.contains(&place(track)) {
                 met.insert(place(track));
             } else {
-                self.push(LayoutChange::AddTrack(place(track)));
+                self.apply_and_record_change(LayoutChange::AddTrack(place(track)));
             }
         }
-        for conn in connections {
-            if self.switch_in_block(conn).is_none() {
-                self.connect(conn);
+        for connection in connections {
+            if self
+                .switch_connection_would_make_in_block(connection)
+                .is_none()
+            {
+                self.add_connection_and_switches(connection);
             }
         }
         for (&switch, data) in &before.switches {
             let to = SwitchID(place_end(switch.0));
             let laid = in_move(switch.0) && !met.contains(&to.0.track);
-            if laid && self.layout.switches.contains_key(&to) {
-                self.set(to, Some(data.clone()));
+            if laid && self.scratch_layout.switches.contains_key(&to) {
+                self.set_entry(to, Some(data.clone()));
             }
         }
         for (&track, data) in &before.markers {
-            if moved.contains(&track) && !self.layout.markers.contains_key(&place(track)) {
-                self.set(place(track), Some(data.clone()));
+            if moved.contains(&track) && !self.scratch_layout.markers.contains_key(&place(track)) {
+                self.set_entry(place(track), Some(data.clone()));
             }
         }
         let mut renamed: BTreeMap<BlockID, BlockID> = BTreeMap::new();
         for (old, mut data) in blocks {
             data.section = data.section.iter().map(|&end| place_end(end)).collect();
             let data = data.normalized();
-            if let Ok(id) = self.layout.check_block_section(&data.section, None) {
-                self.set(id, Some(data));
+            if let Ok(id) = self.scratch_layout.check_block_section(&data.section, None) {
+                self.set_entry(id, Some(data));
                 renamed.insert(old, id);
             }
         }
@@ -391,9 +421,9 @@ impl Resolver {
                 .blocks
                 .iter()
                 .map(|(block, &heading)| (*renamed.get(block).unwrap_or(block), heading))
-                .filter(|(block, _)| self.layout.blocks.contains_key(block))
+                .filter(|(block, _)| self.scratch_layout.blocks.contains_key(block))
                 .collect();
-            self.set(
+            self.set_entry(
                 id,
                 Some(Destination {
                     name: destination.name.clone(),
@@ -408,13 +438,13 @@ impl Resolver {
                 .copied()
                 .filter(|destination| {
                     before.destinations.contains_key(destination)
-                        && !self.layout.destinations.contains_key(destination)
+                        && !self.scratch_layout.destinations.contains_key(destination)
                 })
                 .collect();
             let kept = gone
                 .into_iter()
                 .fold(strategy.clone(), |kept, d| kept.without_destination(d));
-            self.set(id, Some(kept));
+            self.set_entry(id, Some(kept));
         }
         for (&id, train) in &before.trains {
             let home = train.home.and_then(|home| {
@@ -422,38 +452,44 @@ impl Resolver {
                 Some(DirectedBlockID { block, ..home })
             });
             if home.is_some() {
-                let mut data = self.layout.trains[&id].clone();
+                let mut data = self.scratch_layout.trains[&id].clone();
                 data.home = home;
-                self.set(id, Some(data));
+                self.set_entry(id, Some(data));
             }
         }
         Ok(())
     }
 
-    fn add_connection(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
+    fn add_connection(
+        &mut self,
+        connection: TrackConnectionID,
+    ) -> Result<(), LayoutCommandRejection> {
         // Whichever way round the command names its two track ends.
-        let conn = TrackConnectionID::new(conn.track_a, conn.track_b);
-        for directed in [conn.track_a, conn.track_b] {
-            if !self.layout.tracks.contains(&directed.track) {
-                return Err(Rejection::UnknownTrack(directed.track));
+        let connection = TrackConnectionID::new(connection.track_a, connection.track_b);
+        for directed in [connection.track_a, connection.track_b] {
+            if !self.scratch_layout.tracks.contains(&directed.track) {
+                return Err(LayoutCommandRejection::UnknownTrack(directed.track));
             }
         }
-        if let Some((switch, block)) = self.switch_in_block(conn) {
-            return Err(Rejection::SwitchInBlock { switch, block });
+        if let Some((switch, block)) = self.switch_connection_would_make_in_block(connection) {
+            return Err(LayoutCommandRejection::SwitchInBlock { switch, block });
         }
-        self.connect(conn);
+        self.add_connection_and_switches(connection);
         Ok(())
     }
 
-    fn remove_connection(&mut self, conn: TrackConnectionID) -> Result<(), Rejection> {
-        let conn = TrackConnectionID::new(conn.track_a, conn.track_b);
-        if !self.layout.connections.contains(&conn) {
-            return Err(Rejection::UnknownConnection(conn));
+    fn remove_connection(
+        &mut self,
+        connection: TrackConnectionID,
+    ) -> Result<(), LayoutCommandRejection> {
+        let connection = TrackConnectionID::new(connection.track_a, connection.track_b);
+        if !self.scratch_layout.connections.contains(&connection) {
+            return Err(LayoutCommandRejection::UnknownConnection(connection));
         }
-        for block in self.layout.blocks_crossing(conn) {
+        for block in self.scratch_layout.blocks_crossing(connection) {
             self.remove_block(block);
         }
-        self.disconnect(conn);
+        self.remove_connection_and_switches(connection);
         Ok(())
     }
 
@@ -461,44 +497,44 @@ impl Resolver {
     /// one left with no block stays, naming none. A train whose home it is
     /// loses its home.
     fn remove_block(&mut self, block: BlockID) {
-        if let Some(train) = self.layout.home_of(block) {
-            let mut data = self.layout.trains[&train].clone();
+        if let Some(train) = self.scratch_layout.home_of(block) {
+            let mut data = self.scratch_layout.trains[&train].clone();
             data.home = None;
-            self.set(train, Some(data));
+            self.set_entry(train, Some(data));
         }
         let naming: Vec<(DestinationID, Destination)> = self
-            .layout
+            .scratch_layout
             .destinations
             .iter()
             .filter(|(_, d)| d.names_block(block))
             .map(|(id, d)| (*id, d.without_block(block)))
             .collect();
         for (id, remaining) in naming {
-            self.set(id, Some(remaining));
+            self.set_entry(id, Some(remaining));
         }
-        self.set::<BlockData>(block, None);
+        self.set_entry::<BlockData>(block, None);
     }
 
     /// Removes a destination and drops it from every schedule.
     fn remove_destination(&mut self, destination: DestinationID) {
         let naming: Vec<(StrategyID, Strategy)> = self
-            .layout
+            .scratch_layout
             .strategies
             .iter()
             .filter(|(_, s)| s.names_destination(destination))
             .map(|(id, s)| (*id, s.without_destination(destination)))
             .collect();
         for (id, remaining) in naming {
-            self.set(id, Some(remaining));
+            self.set_entry(id, Some(remaining));
         }
-        self.set::<Destination>(destination, None);
+        self.set_entry::<Destination>(destination, None);
     }
 
     /// Sets the default strategy. Emits a change only if it differs.
     fn set_default_strategy(&mut self, to: Option<StrategyID>) {
-        let from = self.layout.default_strategy;
+        let from = self.scratch_layout.default_strategy;
         if from != to {
-            self.push(LayoutChange::SetDefaultStrategy { from, to });
+            self.apply_and_record_change(LayoutChange::SetDefaultStrategy { from, to });
         }
     }
 
@@ -506,7 +542,7 @@ impl Resolver {
     /// default.
     fn remove_strategy(&mut self, strategy: StrategyID) {
         let assigned: Vec<_> = self
-            .layout
+            .scratch_layout
             .trains
             .iter()
             .filter(|(_, t)| t.strategy == Some(strategy))
@@ -517,25 +553,25 @@ impl Resolver {
             })
             .collect();
         for (train, data) in assigned {
-            self.set(train, Some(data));
+            self.set_entry(train, Some(data));
         }
-        if self.layout.default_strategy == Some(strategy) {
+        if self.scratch_layout.default_strategy == Some(strategy) {
             self.set_default_strategy(None);
         }
-        self.set::<Strategy>(strategy, None);
+        self.set_entry::<Strategy>(strategy, None);
     }
 
     /// Sets an entry of the collection `E` lives in, or removes it with
     /// `None`. Emits a change only if the entry differs.
-    fn set<E: Entry>(&mut self, id: E::Id, to: Option<E>) {
-        let from = E::map(&self.layout).get(&id).cloned();
+    fn set_entry<E: Entry>(&mut self, id: E::Id, to: Option<E>) {
+        let from = E::map(&self.scratch_layout).get(&id).cloned();
         if from != to {
-            self.push(E::change(Set { id, from, to }));
+            self.apply_and_record_change(E::change(Set { id, from, to }));
         }
     }
 
-    fn blocks_through(&self, track: TrackID) -> Vec<BlockID> {
-        self.layout
+    fn blocks_through_track(&self, track: TrackID) -> Vec<BlockID> {
+        self.scratch_layout
             .blocks
             .iter()
             .filter(|(_, data)| data.section.iter().any(|d| d.track == track))
@@ -544,7 +580,7 @@ impl Resolver {
     }
 
     fn blocks_with_endpoint(&self, track: TrackID) -> Vec<BlockID> {
-        self.layout
+        self.scratch_layout
             .blocks
             .keys()
             .filter(|id| id.track_a == track || id.track_b == track)
@@ -553,41 +589,46 @@ impl Resolver {
     }
 }
 
-impl From<SectionError> for Rejection {
+impl From<SectionError> for LayoutCommandRejection {
     fn from(error: SectionError) -> Self {
         match error {
-            SectionError::UnknownTrack(track) => Rejection::UnknownTrack(track),
-            SectionError::NotAChain => Rejection::InvalidSection,
-            SectionError::TooShort => Rejection::SectionTooShort,
-            SectionError::CrossesSwitch(switch) => Rejection::SwitchInSection(switch),
-            SectionError::Overlaps(block) => Rejection::BlockOverlap(block),
+            SectionError::UnknownTrack(track) => LayoutCommandRejection::UnknownTrack(track),
+            SectionError::NotAChain => LayoutCommandRejection::InvalidSection,
+            SectionError::TooShort => LayoutCommandRejection::SectionTooShort,
+            SectionError::CrossesSwitch(switch) => LayoutCommandRejection::SwitchInSection(switch),
+            SectionError::Overlaps(block) => LayoutCommandRejection::SectionOverlapsBlock(block),
         }
     }
 }
 
-impl From<DestinationError> for Rejection {
+impl From<DestinationError> for LayoutCommandRejection {
     fn from(error: DestinationError) -> Self {
         match error {
-            DestinationError::UnknownBlock(block) => Rejection::UnknownBlock(block),
+            DestinationError::UnknownBlock(block) => LayoutCommandRejection::UnknownBlock(block),
         }
     }
 }
 
-impl From<TrainError> for Rejection {
+impl From<TrainError> for LayoutCommandRejection {
     fn from(error: TrainError) -> Self {
         match error {
-            TrainError::UnknownStrategy(id) => Rejection::UnknownStrategy(id),
-            TrainError::UnknownBlock(block) => Rejection::UnknownBlock(block),
-            TrainError::HomeTaken { block, by } => Rejection::HomeTaken { block, by },
-            TrainError::HomePassthroughOnly(home) => Rejection::HomePassthroughOnly(home),
+            TrainError::UnknownStrategy(id) => LayoutCommandRejection::UnknownStrategy(id),
+            TrainError::UnknownBlock(block) => LayoutCommandRejection::UnknownBlock(block),
+            TrainError::HomeTaken { block, by } => LayoutCommandRejection::HomeBlockTaken {
+                block,
+                taken_by: by,
+            },
+            TrainError::HomePassthroughOnly(home) => {
+                LayoutCommandRejection::HomeBlockIsPassthroughOnly(home)
+            }
         }
     }
 }
 
-impl From<StrategyError> for Rejection {
+impl From<StrategyError> for LayoutCommandRejection {
     fn from(error: StrategyError) -> Self {
         match error {
-            StrategyError::UnknownDestination(id) => Rejection::UnknownDestination(id),
+            StrategyError::UnknownDestination(id) => LayoutCommandRejection::UnknownDestination(id),
         }
     }
 }

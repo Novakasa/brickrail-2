@@ -1686,13 +1686,17 @@ mod tests {
         use crate::editing::{LayoutCommand, LayoutEditor};
         let mut editor = LayoutEditor::new(Layout::default());
         for tracks in [vec![ew(0, 0), ew(1, 0)], vec![ew(5, 3)]] {
-            editor.command(LayoutCommand::AddTracks(tracks)).unwrap();
+            editor
+                .apply_command(LayoutCommand::AddTracks(tracks))
+                .unwrap();
         }
         let (near, far) = (toward(ew(1, 0), Cardinal::E), toward(ew(5, 3), Cardinal::W));
         let conn = TrackConnectionID::new(near, far);
-        let added = editor.command(LayoutCommand::AddConnection(conn)).unwrap();
+        let added = editor
+            .apply_command(LayoutCommand::AddConnection(conn))
+            .unwrap();
         let portal = Handle::Portal(conn);
-        assert_eq!(added.created, [portal.subject()]);
+        assert_eq!(added.created_subjects, [portal.subject()]);
         let layout = editor.layout();
 
         // It lies where the rail of each end stops, above the track there,
@@ -1722,7 +1726,7 @@ mod tests {
         // Removing it takes the handle away and opens both ends again.
         let before = layout.clone();
         editor
-            .command(LayoutCommand::RemoveConnection(conn))
+            .apply_command(LayoutCommand::RemoveConnection(conn))
             .unwrap();
         let difference = before.handle_difference(editor.layout());
         assert_eq!(difference.added, []);
@@ -1768,12 +1772,12 @@ mod tests {
 
     #[test]
     fn the_difference_is_what_only_one_of_two_layouts_shows() {
-        use crate::editing::{LayoutCommand, resolve};
+        use crate::editing::{LayoutCommand, resolve_command};
         let fixture = straight_two_blocks();
         let mut before = fixture.layout.clone();
         home(&mut before, fixture.train, aligned(fixture.a));
         let after = |command: LayoutCommand| {
-            let changes = resolve(&before, &command).unwrap();
+            let changes = resolve_command(&before, &command).unwrap();
             before.preview(&changes).unwrap()
         };
         let removed = |difference: &HandleDifference| -> Vec<Handle> {
@@ -1827,10 +1831,10 @@ mod tests {
         let mut editor = LayoutEditor::new(Layout::default());
         let tracks = vec![ew(0, 0), ew(1, 0), ew(2, 0)];
         let laid = editor
-            .command(LayoutCommand::AddTracks(tracks.clone()))
+            .apply_command(LayoutCommand::AddTracks(tracks.clone()))
             .unwrap();
         assert_eq!(
-            laid.created,
+            laid.created_subjects,
             tracks
                 .iter()
                 .map(|&t| Subject::Track(t))
@@ -1841,19 +1845,21 @@ mod tests {
             .section_of(&tracks.iter().copied().collect())
             .unwrap();
         let added = editor
-            .command(LayoutCommand::AddBlock(BlockData {
+            .apply_command(LayoutCommand::AddBlock(BlockData {
                 name: "a".to_string(),
                 section,
                 ..Default::default()
             }))
             .unwrap();
         let block = *editor.layout().blocks.keys().next().unwrap();
-        assert!(added.created.contains(&Subject::Block(block)));
-        assert!(added.created.contains(&Subject::Marker(ew(0, 0))));
+        assert!(added.created_subjects.contains(&Subject::Block(block)));
+        assert!(added.created_subjects.contains(&Subject::Marker(ew(0, 0))));
         // Removing creates nothing, and undoing it brings the block back.
-        let removed = editor.command(LayoutCommand::RemoveBlock(block)).unwrap();
-        assert_eq!(removed.created, []);
-        let undone = editor.command(LayoutCommand::Undo).unwrap();
-        assert_eq!(undone.created, [Subject::Block(block)]);
+        let removed = editor
+            .apply_command(LayoutCommand::RemoveBlock(block))
+            .unwrap();
+        assert_eq!(removed.created_subjects, []);
+        let undone = editor.apply_command(LayoutCommand::Undo).unwrap();
+        assert_eq!(undone.created_subjects, [Subject::Block(block)]);
     }
 }

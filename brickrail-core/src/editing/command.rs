@@ -102,19 +102,15 @@ pub enum LayoutCommand {
 /// Why a command was rejected. A command is rejected only when its own intent
 /// cannot be met, never because of what depends on it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "ts",
-    derive(ts_rs::TS),
-    ts(type = "unknown", rename = "EditRejection")
-)]
-pub enum Rejection {
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
+pub enum LayoutCommandRejection {
     UnknownTrack(TrackID),
     UnknownConnection(TrackConnectionID),
     UnknownBlock(BlockID),
     UnknownDestination(DestinationID),
     UnknownStrategy(StrategyID),
     /// Two consecutive tracks of a run do not connect.
-    NotAdjacent {
+    TracksNotAdjacent {
         from: TrackID,
         to: TrackID,
     },
@@ -127,7 +123,7 @@ pub enum Rejection {
     /// A connection inside a block section is a branch of the switch.
     SwitchInSection(SwitchID),
     /// The section shares a track with the block.
-    BlockOverlap(BlockID),
+    SectionOverlapsBlock(BlockID),
     /// A connection would make a switch between two tracks of the block's
     /// section.
     SwitchInBlock {
@@ -143,19 +139,19 @@ pub enum Rejection {
     DuplicateBlock(BlockID),
     /// The command would leave a block, train, destination or strategy
     /// without a name.
-    Unnamed,
+    NameMissing,
     /// The command would leave two of one kind, blocks, trains, destinations
     /// or strategies, with this name.
     NameTaken(String),
     /// The block is another train's home.
-    HomeTaken {
+    HomeBlockTaken {
         block: BlockID,
-        by: TrainID,
+        taken_by: TrainID,
     },
     /// The block is passthrough-only for the home's heading.
-    HomePassthroughOnly(DirectedBlockID),
+    HomeBlockIsPassthroughOnly(DirectedBlockID),
     NothingToUndo,
     NothingToRedo,
     /// Undo and redo stand on their own, never inside a batch.
-    HistoryInBatch,
+    UndoOrRedoInBatch,
 }

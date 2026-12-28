@@ -143,7 +143,7 @@ fn a_train_is_relocated_in_edit_mode_by_a_change_to_persistent_state_alone() {
         session.snapshot().persistent_state,
         session.persistent_state()
     );
-    assert!(!session.is_dirty(), "the layout is as it was");
+    assert!(!session.has_unsaved_changes(), "the layout is as it was");
 
     // What control would refuse is refused: a train that is not placed.
     let nobody = SessionInput::RelocateTrain {

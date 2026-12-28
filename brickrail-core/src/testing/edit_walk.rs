@@ -475,7 +475,7 @@ fn one_by_one(before: &Layout, parts: &[LayoutCommand]) -> Option<Layout> {
         if matches!(part, LayoutCommand::Undo | LayoutCommand::Redo) {
             return None;
         }
-        editor.command(part.clone()).ok()?;
+        editor.apply_command(part.clone()).ok()?;
     }
     Some(editor.layout().clone())
 }

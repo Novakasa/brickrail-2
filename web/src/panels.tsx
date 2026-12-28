@@ -891,7 +891,7 @@ function LayoutMenu({ session, interaction, offers }: Props & { offers: Offered[
         {...says(t("layouts.title"), undefined, inControl ? t("reason.control_runs") : null)}
       >
         {session.name}
-        <span style={{ visibility: session.dirty ? "visible" : "hidden" }}> •</span>{" "}
+        <span style={{ visibility: session.hasUnsavedChanges ? "visible" : "hidden" }}> •</span>{" "}
         <ChevronDown size={ICON} aria-hidden />
       </button>
       {listing && !inControl && (

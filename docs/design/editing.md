@@ -98,12 +98,12 @@ after an undo discards what could have been redone. History is editor state:
 not part of the layout, not in the file, not in any mirror. Clients learn
 whether undo and redo are available from the editor's responses.
 
-Saving, in either mode, records the history position; the layout is dirty
-while the position differs from it. Loading a layout starts a new editor with
-an empty history. Control mode keeps the history and adds to it the commands
-made while control runs; an undo or redo resolves to changes like any command
-and is unavailable while the simulation cannot take them. One layout has one
-history, shared by every client editing it.
+Saving, in either mode, records the history position; the layout has unsaved
+changes while the position differs from it. Loading a layout starts a new
+editor with an empty history. Control mode keeps the history and adds to it
+the commands made while control runs; an undo or redo resolves to changes like
+any command and is unavailable while the simulation cannot take them. One
+layout has one history, shared by every client editing it.
 
 ## Identity under edit
 

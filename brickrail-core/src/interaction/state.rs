@@ -365,7 +365,7 @@ impl StrokeDrag {
         // would change something: not when there is nothing to connect it
         // to, and not when it is connected already.
         let resolved = |runs: &[Vec<TrackID>]| {
-            as_command(runs).map(|command| editing::resolve(layout, &command))
+            as_command(runs).map(|command| editing::resolve_command(layout, &command))
         };
         let joins = resolved(&whole.runs) != resolved(&bare.runs);
         self.joined = whole.joined.filter(|_| joins);

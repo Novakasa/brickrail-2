@@ -82,7 +82,7 @@ pub enum SessionReply {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub enum SessionRejection {
     /// The layout command does not resolve.
-    LayoutCommandRejected(editing::Rejection),
+    LayoutCommandRejected(editing::LayoutCommandRejection),
     /// The simulation cannot take the command's changes while it runs.
     LayoutChangeRefused(LayoutChangeRefusal),
     ControlCommandRejected(ControlCommandError),
@@ -122,7 +122,7 @@ pub struct SessionOutcome {
 pub struct SessionSnapshot {
     pub layout: Layout,
     /// Whether the layout differs from what was last saved.
-    pub dirty: bool,
+    pub has_unsaved_changes: bool,
     pub control_state: Option<SimulationState>,
     /// Persistent state: in edit mode, where the trains stand and how the
     /// switches are set.
@@ -318,14 +318,14 @@ impl Session {
     /// counts as unsaved until it is saved.
     pub fn new_with_unsaved_layout(layout: Layout, persistent_state: PersistentState) -> Self {
         Session {
-            layout_editor: LayoutEditor::unsaved(layout),
+            layout_editor: LayoutEditor::new_with_unsaved_layout(layout),
             mode_state: SessionModeState::Edit { persistent_state },
         }
     }
 
     /// Whether the layout differs from what was last saved.
-    pub fn is_dirty(&self) -> bool {
-        self.layout_editor.is_dirty()
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.layout_editor.has_unsaved_changes()
     }
 
     pub fn layout(&self) -> &Layout {
@@ -338,7 +338,7 @@ impl Session {
 
     /// Records that the layout as it stands has been saved.
     pub fn mark_layout_saved(&mut self) {
-        self.layout_editor.mark_saved();
+        self.layout_editor.mark_layout_saved();
     }
 
     /// Persistent state as it is now: in edit mode what the session holds,
@@ -368,7 +368,7 @@ impl Session {
     pub fn snapshot(&self) -> SessionSnapshot {
         SessionSnapshot {
             layout: self.layout().clone(),
-            dirty: self.is_dirty(),
+            has_unsaved_changes: self.has_unsaved_changes(),
             control_state: self
                 .simulation()
                 .map(|simulation| simulation.state().clone()),
@@ -512,7 +512,7 @@ impl Session {
         if let SessionModeState::Control(control_run) = &self.mode_state {
             let changes = self
                 .layout_editor
-                .resolve(&command)
+                .resolve_command(&command)
                 .map_err(SessionRejection::LayoutCommandRejected)?;
             control_run
                 .simulation
@@ -521,7 +521,7 @@ impl Session {
         }
         let response = self
             .layout_editor
-            .command(command)
+            .apply_command(command)
             .map_err(SessionRejection::LayoutCommandRejected)?;
         pending_outcome.push_layout_changes(&response.changes);
         if let SessionModeState::Control(control_run) = &mut self.mode_state {

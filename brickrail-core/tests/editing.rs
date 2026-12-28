@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use brickrail_core::editing::{LayoutCommand, LayoutEditor, Rejection, resolve};
+use brickrail_core::editing::{
+    LayoutCommand, LayoutCommandRejection, LayoutEditor, resolve_command,
+};
 use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
@@ -125,7 +127,7 @@ fn a_run_of_tracks_is_added_with_its_connections() {
     assert_eq!(client.layout().tracks.len(), 3);
     assert_eq!(client.layout().connections.len(), 2);
     assert!(response.can_undo);
-    assert!(response.dirty);
+    assert!(response.has_unsaved_changes);
 }
 
 #[test]
@@ -148,7 +150,7 @@ fn a_run_that_does_not_connect_is_rejected_whole() {
     let result = client.command(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0), ew(3, 0)]));
     assert_eq!(
         result,
-        Err(Rejection::NotAdjacent {
+        Err(LayoutCommandRejection::TracksNotAdjacent {
             from: ew(1, 0),
             to: ew(3, 0),
         })
@@ -219,7 +221,7 @@ fn moved_tracks_take_what_lies_wholly_on_them() {
     let a = BlockID::new(ew(1, 2), ew(3, 2));
     assert!(
         moved
-            .created
+            .created_subjects
             .contains(&brickrail_core::interaction::Subject::Block(a))
     );
     for x in 0..=3 {
@@ -290,7 +292,7 @@ fn a_move_onto_tracks_that_stay_keeps_them_and_joins_them() {
     };
     assert_eq!(
         client.command(unknown).unwrap_err(),
-        Rejection::UnknownTrack(ew(0, 7))
+        LayoutCommandRejection::UnknownTrack(ew(0, 7))
     );
 }
 
@@ -367,7 +369,7 @@ fn connecting_an_unknown_track_is_rejected() {
     let conn = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
     assert_eq!(
         client.command(LayoutCommand::AddConnection(conn)),
-        Err(Rejection::UnknownTrack(ew(1, 0)))
+        Err(LayoutCommandRejection::UnknownTrack(ew(1, 0)))
     );
 }
 
@@ -411,7 +413,7 @@ fn removing_an_unknown_track_is_rejected() {
     let mut client = straight_by_commands();
     assert_eq!(
         client.command(LayoutCommand::RemoveTracks(vec![ew(0, 0), ew(20, 0)])),
-        Err(Rejection::UnknownTrack(ew(20, 0)))
+        Err(LayoutCommandRejection::UnknownTrack(ew(20, 0)))
     );
 }
 
@@ -462,7 +464,7 @@ fn a_marker_is_set_changed_and_removed() {
             track: ew(50, 0),
             marker: None,
         }),
-        Err(Rejection::UnknownTrack(ew(50, 0)))
+        Err(LayoutCommandRejection::UnknownTrack(ew(50, 0)))
     );
 }
 
@@ -523,21 +525,21 @@ fn a_block_section_must_be_a_connected_chain_of_known_tracks() {
     client.must(LayoutCommand::AddTracks(vec![ew(3, 0)]));
     assert_eq!(
         client.command(LayoutCommand::AddBlock(block_data("x", vec![]))),
-        Err(Rejection::InvalidSection)
+        Err(LayoutCommandRejection::InvalidSection)
     );
     assert_eq!(
         client.command(LayoutCommand::AddBlock(block_data(
             "x",
             vec![east(0), east(5)]
         ))),
-        Err(Rejection::UnknownTrack(ew(5, 0)))
+        Err(LayoutCommandRejection::UnknownTrack(ew(5, 0)))
     );
     assert_eq!(
         client.command(LayoutCommand::AddBlock(block_data(
             "x",
             vec![east(1), east(3)]
         ))),
-        Err(Rejection::InvalidSection)
+        Err(LayoutCommandRejection::InvalidSection)
     );
     // Both tracks exist and are adjacent, but the directed pair does not
     // point along the connection.
@@ -546,7 +548,7 @@ fn a_block_section_must_be_a_connected_chain_of_known_tracks() {
             "x",
             vec![east(0), toward(ew(1, 0), Cardinal::W)]
         ))),
-        Err(Rejection::InvalidSection)
+        Err(LayoutCommandRejection::InvalidSection)
     );
     assert!(client.layout().blocks.is_empty());
 }
@@ -559,7 +561,10 @@ fn a_duplicate_block_is_rejected() {
             "again",
             (0..=2).map(east).collect()
         ))),
-        Err(Rejection::DuplicateBlock(BlockID::new(ew(0, 0), ew(2, 0))))
+        Err(LayoutCommandRejection::DuplicateBlock(BlockID::new(
+            ew(0, 0),
+            ew(2, 0)
+        )))
     );
 }
 
@@ -588,7 +593,7 @@ fn setting_a_block_changes_its_config_and_keeps_its_endpoints() {
             block: a,
             data: moved
         }),
-        Err(Rejection::SectionChangesEndpoints {
+        Err(LayoutCommandRejection::SectionChangesEndpoints {
             block: a,
             first: east(0),
             last: east(3),
@@ -599,7 +604,10 @@ fn setting_a_block_changes_its_config_and_keeps_its_endpoints() {
             block: BlockID::new(ew(3, 0), ew(4, 0)),
             data: block_data("x", vec![east(3), east(4)]),
         }),
-        Err(Rejection::UnknownBlock(BlockID::new(ew(3, 0), ew(4, 0))))
+        Err(LayoutCommandRejection::UnknownBlock(BlockID::new(
+            ew(3, 0),
+            ew(4, 0)
+        )))
     );
 }
 
@@ -613,7 +621,7 @@ fn removing_a_block_keeps_its_markers() {
     assert!(client.layout().markers.contains_key(&ew(2, 0)));
     assert_eq!(
         client.command(LayoutCommand::RemoveBlock(a)),
-        Err(Rejection::UnknownBlock(a))
+        Err(LayoutCommandRejection::UnknownBlock(a))
     );
 }
 
@@ -653,7 +661,7 @@ fn a_name_another_of_the_same_kind_has_is_rejected() {
         BlockID::new(ew(0, 0), ew(2, 0)),
         BlockID::new(ew(7, 0), ew(9, 0)),
     );
-    let taken = |name: &str| Err(Rejection::NameTaken(name.to_string()));
+    let taken = |name: &str| Err(LayoutCommandRejection::NameTaken(name.to_string()));
     let train = |id: u32, name: &str| LayoutCommand::SetTrain {
         train: TrainID(id),
         data: Some(TrainData {
@@ -696,7 +704,10 @@ fn a_name_another_of_the_same_kind_has_is_rejected() {
     client.must(stop(1, "depot"));
     assert_eq!(client.command(stop(2, "depot")), taken("depot"));
     // None of a named kind goes without a name.
-    assert_eq!(client.command(stop(2, "")), Err(Rejection::Unnamed));
+    assert_eq!(
+        client.command(stop(2, "")),
+        Err(LayoutCommandRejection::NameMissing)
+    );
 
     let named = |id: u32, name: &str| {
         let strategy = Strategy {
@@ -733,7 +744,7 @@ fn a_batch_with_a_rejected_command_applies_nothing() {
         LayoutCommand::RemoveTracks(vec![ew(5, 0)]),
         LayoutCommand::RemoveTracks(vec![ew(50, 0)]),
     ]));
-    assert_eq!(result, Err(Rejection::UnknownTrack(ew(50, 0))));
+    assert_eq!(result, Err(LayoutCommandRejection::UnknownTrack(ew(50, 0))));
     assert_eq!(*client.layout(), before);
     assert_eq!(client.editor.history().len(), 4);
 }
@@ -743,7 +754,7 @@ fn history_commands_are_rejected_inside_a_batch() {
     let mut client = straight_by_commands();
     assert_eq!(
         client.command(LayoutCommand::Batch(vec![LayoutCommand::Undo])),
-        Err(Rejection::HistoryInBatch)
+        Err(LayoutCommandRejection::UndoOrRedoInBatch)
     );
 }
 
@@ -754,11 +765,11 @@ fn undo_and_redo_report_their_availability() {
     let mut client = EditClient::new(Layout::default());
     assert_eq!(
         client.command(LayoutCommand::Undo),
-        Err(Rejection::NothingToUndo)
+        Err(LayoutCommandRejection::NothingToUndo)
     );
     assert_eq!(
         client.command(LayoutCommand::Redo),
-        Err(Rejection::NothingToRedo)
+        Err(LayoutCommandRejection::NothingToRedo)
     );
     let response = client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
     assert!(response.can_undo && !response.can_redo);
@@ -786,45 +797,54 @@ fn a_new_command_after_an_undo_discards_the_redo_tail() {
 #[test]
 fn dirty_follows_the_history_position_relative_to_the_save() {
     let mut client = EditClient::new(Layout::default());
-    assert!(!client.editor.is_dirty());
+    assert!(!client.editor.has_unsaved_changes());
     client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
-    assert!(client.editor.is_dirty());
-    client.editor.mark_saved();
-    assert!(!client.editor.is_dirty());
+    assert!(client.editor.has_unsaved_changes());
+    client.editor.mark_layout_saved();
+    assert!(!client.editor.has_unsaved_changes());
     client.must(LayoutCommand::AddTracks(vec![ew(1, 0)]));
-    assert!(client.editor.is_dirty());
-    assert!(!client.undo().dirty, "back at the saved position");
-    assert!(client.undo().dirty, "before the saved position");
+    assert!(client.editor.has_unsaved_changes());
+    assert!(
+        !client.undo().has_unsaved_changes,
+        "back at the saved position"
+    );
+    assert!(
+        client.undo().has_unsaved_changes,
+        "before the saved position"
+    );
     client.redo();
-    assert!(!client.editor.is_dirty());
+    assert!(!client.editor.has_unsaved_changes());
     client.redo();
-    assert!(client.editor.is_dirty());
+    assert!(client.editor.has_unsaved_changes());
 }
 
 #[test]
 fn a_save_that_new_edits_overwrote_is_out_of_reach() {
     let mut client = EditClient::new(Layout::default());
     client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
-    client.editor.mark_saved();
+    client.editor.mark_layout_saved();
     client.undo();
     client.must(LayoutCommand::AddTracks(vec![ew(5, 5)]));
     assert!(
-        client.editor.is_dirty(),
+        client.editor.has_unsaved_changes(),
         "the same position, another layout"
     );
     client.undo();
-    assert!(client.editor.is_dirty());
+    assert!(client.editor.has_unsaved_changes());
 }
 
 #[test]
 fn an_unsaved_layout_stays_dirty_until_it_is_saved() {
     let mut client = EditClient::new(Layout::default());
-    client.editor = LayoutEditor::unsaved(Layout::default());
-    assert!(client.editor.is_dirty());
+    client.editor = LayoutEditor::new_with_unsaved_layout(Layout::default());
+    assert!(client.editor.has_unsaved_changes());
     client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
-    assert!(client.undo().dirty, "back where it was opened");
-    client.editor.mark_saved();
-    assert!(!client.editor.is_dirty());
+    assert!(
+        client.undo().has_unsaved_changes,
+        "back where it was opened"
+    );
+    client.editor.mark_layout_saved();
+    assert!(!client.editor.has_unsaved_changes());
 }
 
 // ---- resolving as a query ---------------------------------------------------
@@ -833,7 +853,7 @@ fn an_unsaved_layout_stays_dirty_until_it_is_saved() {
 fn resolving_is_a_query_and_a_preview_leaves_the_layout_alone() {
     let fixture = straight_two_blocks();
     let before = fixture.layout.clone();
-    let changes = resolve(
+    let changes = resolve_command(
         &fixture.layout,
         &LayoutCommand::RemoveTracks(vec![ew(1, 0)]),
     )
@@ -848,13 +868,13 @@ fn resolving_is_a_query_and_a_preview_leaves_the_layout_alone() {
     // The editor answers the same query without touching its history.
     let editor = LayoutEditor::new(fixture.layout.clone());
     assert_eq!(
-        editor.resolve(&LayoutCommand::RemoveTracks(vec![ew(1, 0)])),
+        editor.resolve_command(&LayoutCommand::RemoveTracks(vec![ew(1, 0)])),
         Ok(changes)
     );
     assert!(editor.history().is_empty());
     assert_eq!(
-        editor.resolve(&LayoutCommand::Undo),
-        Err(Rejection::NothingToUndo)
+        editor.resolve_command(&LayoutCommand::Undo),
+        Err(LayoutCommandRejection::NothingToUndo)
     );
 }
 
@@ -863,7 +883,7 @@ fn a_mirror_that_fell_out_of_step_notices() {
     let fixture = straight_two_blocks();
     let mut stale = fixture.layout.clone();
     stale.apply(&LayoutChange::RemoveTrack(ew(5, 0))).unwrap();
-    let changes = resolve(
+    let changes = resolve_command(
         &fixture.layout,
         &LayoutCommand::RemoveTracks(vec![ew(5, 0)]),
     )
@@ -951,7 +971,7 @@ fn a_destination_names_only_existing_blocks_and_may_name_none() {
     let ghost = BlockID::new(ew(3, 0), ew(5, 0));
     assert_eq!(
         client.command(set_destination(1, Some(Destination::block(ghost)))),
-        Err(Rejection::UnknownBlock(ghost))
+        Err(LayoutCommandRejection::UnknownBlock(ghost))
     );
     let empty = Destination {
         name: "nowhere".to_string(),
@@ -959,7 +979,7 @@ fn a_destination_names_only_existing_blocks_and_may_name_none() {
     };
     assert_eq!(
         client.command(set_destination(1, None)),
-        Err(Rejection::UnknownDestination(DestinationID(1)))
+        Err(LayoutCommandRejection::UnknownDestination(DestinationID(1)))
     );
     client.must(set_destination(2, Some(empty.clone())));
     assert_eq!(client.layout().destinations[&DestinationID(2)], empty);
@@ -976,15 +996,15 @@ fn schedules_and_assignments_name_only_what_exists() {
     let mut client = straight_by_commands();
     assert_eq!(
         client.command(set_strategy(1, Some(schedule(vec![DestinationID(9)])))),
-        Err(Rejection::UnknownDestination(DestinationID(9)))
+        Err(LayoutCommandRejection::UnknownDestination(DestinationID(9)))
     );
     assert_eq!(
         client.command(set_train(1, "red", Some(StrategyID(1)))),
-        Err(Rejection::UnknownStrategy(StrategyID(1)))
+        Err(LayoutCommandRejection::UnknownStrategy(StrategyID(1)))
     );
     assert_eq!(
         client.command(set_strategy(1, None)),
-        Err(Rejection::UnknownStrategy(StrategyID(1)))
+        Err(LayoutCommandRejection::UnknownStrategy(StrategyID(1)))
     );
     client.must(set_destination(1, Some(Destination::block(f.b))));
     client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
@@ -1096,7 +1116,7 @@ fn the_default_strategy_is_a_strategy_of_the_layout_or_none() {
     let set = LayoutCommand::SetDefaultStrategy;
     assert_eq!(
         client.command(set(Some(StrategyID(1)))),
-        Err(Rejection::UnknownStrategy(StrategyID(1)))
+        Err(LayoutCommandRejection::UnknownStrategy(StrategyID(1)))
     );
     client.must(set_destination(1, Some(Destination::block(f.b))));
     client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
@@ -1153,7 +1173,7 @@ fn a_random_strategy_names_only_what_exists_and_loses_what_goes() {
     };
     assert_eq!(
         client.command(set_strategy(1, Some(random(vec![DestinationID(9)])))),
-        Err(Rejection::UnknownDestination(DestinationID(9)))
+        Err(LayoutCommandRejection::UnknownDestination(DestinationID(9)))
     );
     client.must(set_destination(1, Some(Destination::block(f.b))));
     client.must(set_strategy(1, Some(random(vec![DestinationID(1)]))));
@@ -1218,7 +1238,7 @@ fn a_block_shares_no_track_with_another() {
     ] {
         assert_eq!(
             client.command(LayoutCommand::AddBlock(block_data("c", section))),
-            Err(Rejection::BlockOverlap(a))
+            Err(LayoutCommandRejection::SectionOverlapsBlock(a))
         );
     }
     // Beside it is fine, and a block may be set to its own section.
@@ -1248,7 +1268,7 @@ fn a_block_section_crosses_no_switch() {
             "c",
             (3..=5).map(east).collect()
         ))),
-        Err(Rejection::SwitchInSection(switch))
+        Err(LayoutCommandRejection::SwitchInSection(switch))
     );
     // Up to the switch, with every branch outside the section, is fine.
     client.must(LayoutCommand::AddBlock(block_data(
@@ -1270,7 +1290,7 @@ fn a_block_section_crosses_no_switch() {
     assert!(client.layout().connections.contains(&beyond));
     assert_eq!(
         client.command(LayoutCommand::AddConnection(inside)),
-        Err(Rejection::SwitchInBlock {
+        Err(LayoutCommandRejection::SwitchInBlock {
             switch: SwitchID(east(1)),
             block: a
         })
@@ -1290,7 +1310,7 @@ fn a_block_has_a_track_for_each_of_its_two_endpoint_markers() {
     let mut client = straight_by_commands();
     assert_eq!(
         client.command(LayoutCommand::AddBlock(block_data("c", vec![east(4)]))),
-        Err(Rejection::SectionTooShort)
+        Err(LayoutCommandRejection::SectionTooShort)
     );
     client.must(LayoutCommand::AddBlock(block_data(
         "c",
@@ -1358,7 +1378,7 @@ fn a_home_block_exists_and_is_no_other_trains_home() {
     let ghost = BlockID::new(ew(3, 0), ew(5, 0));
     assert_eq!(
         client.command(set_home(1, Some(aligned(ghost)))),
-        Err(Rejection::UnknownBlock(ghost))
+        Err(LayoutCommandRejection::UnknownBlock(ghost))
     );
     client.must(set_home(1, Some(home_a)));
     assert_eq!(client.layout().trains[&TrainID(1)].home, Some(home_a));
@@ -1367,9 +1387,9 @@ fn a_home_block_exists_and_is_no_other_trains_home() {
     let other_way = against(f.a);
     assert_eq!(
         client.command(set_home(2, Some(other_way))),
-        Err(Rejection::HomeTaken {
+        Err(LayoutCommandRejection::HomeBlockTaken {
             block: f.a,
-            by: TrainID(1)
+            taken_by: TrainID(1)
         })
     );
     // A train may turn round in its own home, and move to a free block.
@@ -1410,7 +1430,9 @@ fn a_home_is_in_no_block_that_is_passthrough_only_for_its_heading() {
 
     assert_eq!(
         client.command(set_home(1, Some(aligned(f.a)))),
-        Err(Rejection::HomePassthroughOnly(aligned(f.a)))
+        Err(LayoutCommandRejection::HomeBlockIsPassthroughOnly(aligned(
+            f.a
+        )))
     );
     client.must(set_home(1, Some(against(f.a))));
 

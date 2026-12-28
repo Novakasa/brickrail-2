@@ -541,9 +541,12 @@ impl EditClient {
 
     /// Sends a command, applies the emitted changes to the mirror and checks
     /// the invariants. On a rejection, checks that nothing changed.
-    pub fn command(&mut self, command: LayoutCommand) -> Result<EditResponse, editing::Rejection> {
+    pub fn command(
+        &mut self,
+        command: LayoutCommand,
+    ) -> Result<EditResponse, editing::LayoutCommandRejection> {
         let before = self.editor.layout().clone();
-        let result = self.editor.command(command);
+        let result = self.editor.apply_command(command);
         match &result {
             Ok(response) => {
                 self.mirror

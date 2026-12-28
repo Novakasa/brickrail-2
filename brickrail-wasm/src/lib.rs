@@ -89,8 +89,8 @@ impl Session {
     }
 
     /// Whether the layout differs from what was last saved.
-    pub fn dirty(&self) -> bool {
-        self.inner.is_dirty()
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.inner.has_unsaved_changes()
     }
 
     /// Records that the layout as it stands has been saved.
@@ -445,7 +445,7 @@ mod tests {
         }
     }
 
-    const NO_HISTORY: &str = r#"{"can_undo":false,"can_redo":false,"dirty":false}"#;
+    const NO_HISTORY: &str = r#"{"can_undo":false,"can_redo":false,"has_unsaved_changes":false}"#;
 
     /// A client: the mirrors and the interaction, with the layout commands
     /// the interaction gives sent to the session and its updates applied.
@@ -514,7 +514,8 @@ mod tests {
                     let edit = &outcome["reply"]["Ok"]["LayoutEdited"];
                     assert!(edit.is_object(), "{outcome}");
                     if !layout["then"].is_null() {
-                        let applied = json!({ "created": edit["created"], "then": layout["then"] });
+                        let applied =
+                            json!({ "created": edit["created_subjects"], "then": layout["then"] });
                         self.input(json!({ "Applied": applied }));
                     }
                 } else if let Some(control) = effect.get("Control") {
@@ -676,17 +677,20 @@ mod tests {
         let mut first = Session::new(&empty_layout(), None, false).unwrap();
         let command = json!({ "AddTracks": ["0,0,0|EW", "1,0,0|EW"] });
         let outcome = handle(&mut first, 0.0, json!({ "LayoutCommand": command }));
-        assert_eq!(outcome["reply"]["Ok"]["LayoutEdited"]["dirty"], true);
+        assert_eq!(
+            outcome["reply"]["Ok"]["LayoutEdited"]["has_unsaved_changes"],
+            true
+        );
 
         let mut second = Session::new(&first.layout(), Some(first.state()), true).unwrap();
         let snapshot = value(&second.snapshot());
         assert_eq!(snapshot["layout"], value(&first.snapshot())["layout"]);
-        assert_eq!(snapshot["dirty"], true);
+        assert_eq!(snapshot["has_unsaved_changes"], true);
         second.mark_saved();
-        assert_eq!(value(&second.snapshot())["dirty"], false);
+        assert_eq!(value(&second.snapshot())["has_unsaved_changes"], false);
 
         let saved = Session::new(&first.layout(), Some("no state".into()), false).unwrap();
-        assert_eq!(value(&saved.snapshot())["dirty"], false);
+        assert_eq!(value(&saved.snapshot())["has_unsaved_changes"], false);
     }
 
     #[test]

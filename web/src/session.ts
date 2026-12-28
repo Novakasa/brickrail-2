@@ -31,7 +31,7 @@ export class Session {
   /** The open layout's name in the host's layout store. */
   name = "";
   /** Whether the open layout differs from its saved copy. */
-  dirty = false;
+  hasUnsavedChanges = false;
   canUndo = false;
   canRedo = false;
   /** The host's last rejection, for the UI to show. */
@@ -94,7 +94,7 @@ export class Session {
       this.state = new StateMirror(JSON.stringify(snapshot.control_state));
     }
     this.name = name;
-    this.dirty = snapshot.dirty;
+    this.hasUnsavedChanges = snapshot.has_unsaved_changes;
     this.canUndo = this.canRedo = false;
     this.rejection = null;
     this.version += 1;
@@ -143,7 +143,7 @@ export class Session {
 
   /** What the host has said of the editor's history. */
   get history(): History {
-    return { can_undo: this.canUndo, can_redo: this.canRedo, dirty: this.dirty };
+    return { can_undo: this.canUndo, can_redo: this.canRedo, has_unsaved_changes: this.hasUnsavedChanges };
   }
 
   /**
@@ -200,9 +200,9 @@ export class Session {
     if (reply === null || reply === "Done") return null;
     this.canUndo = reply.LayoutEdited.can_undo;
     this.canRedo = reply.LayoutEdited.can_redo;
-    this.dirty = reply.LayoutEdited.dirty;
+    this.hasUnsavedChanges = reply.LayoutEdited.has_unsaved_changes;
     this.onChange();
-    return reply.LayoutEdited.created;
+    return reply.LayoutEdited.created_subjects;
   }
 
   /** Sends a control command. Answers whether it was carried out. */
@@ -246,7 +246,7 @@ export class Session {
   /** Makes the layout as it stands its saved copy. Answers whether it did. */
   async save(): Promise<boolean> {
     const saved = this.stored(await this.host.save());
-    if (saved) this.dirty = false;
+    if (saved) this.hasUnsavedChanges = false;
     this.onChange();
     return saved;
   }

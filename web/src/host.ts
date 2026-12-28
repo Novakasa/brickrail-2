@@ -251,7 +251,7 @@ export class BrowserHost implements Host {
     }
     if (outcome.updates.some((update) => typeof update === "object" && "LayoutChanges" in update)) {
       // A layout undone back to its saved copy has no unsaved changes.
-      if (this.session.dirty()) {
+      if (this.session.has_unsaved_changes()) {
         this.store.writeWorking(this.name, this.session.layout());
       } else {
         this.store.dropWorking(this.name);

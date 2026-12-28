@@ -361,7 +361,7 @@ impl Context<'_> {
             }
             Action::Undo => unless(history.can_undo, Reason::NothingToUndo),
             Action::Redo => unless(history.can_redo, Reason::NothingToRedo),
-            Action::LayoutRevert => unless(history.dirty, Reason::NothingToRevert),
+            Action::LayoutRevert => unless(history.has_unsaved_changes, Reason::NothingToRevert),
             Action::TrainPut => {
                 let drives = self.controlled().is_some_and(|train| train.driving);
                 drives.then_some(Reason::TrainDrives)

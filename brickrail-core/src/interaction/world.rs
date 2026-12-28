@@ -21,7 +21,7 @@ pub struct History {
     pub can_undo: bool,
     pub can_redo: bool,
     /// Whether the layout differs from its saved copy.
-    pub dirty: bool,
+    pub has_unsaved_changes: bool,
 }
 
 /// The words that become the user's data: the name a new subject is given.
@@ -60,7 +60,7 @@ pub struct Given<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Refusal {
-    Rejected(editing::Rejection),
+    Rejected(editing::LayoutCommandRejection),
     /// It changes the track itself, which no simulation takes while control
     /// runs.
     ControlRuns,
@@ -73,7 +73,7 @@ pub fn resolve(
     control: bool,
     command: &LayoutCommand,
 ) -> Result<Vec<LayoutChange>, Refusal> {
-    let changes = editing::resolve(layout, command).map_err(Refusal::Rejected)?;
+    let changes = editing::resolve_command(layout, command).map_err(Refusal::Rejected)?;
     if control && changes.iter().any(LayoutChange::is_structural) {
         return Err(Refusal::ControlRuns);
     }
