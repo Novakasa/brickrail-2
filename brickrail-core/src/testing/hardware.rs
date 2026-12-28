@@ -84,8 +84,8 @@ pub struct FakeHub {
     pub max_write_size: u16,
     /// The valid program the hub holds.
     pub stored_program: Option<Vec<u8>>,
-    /// The hub refuses every write.
-    pub refuses_writes: bool,
+    /// The hub rejects every write.
+    pub rejects_writes: bool,
     /// The hub's program never takes a configuration.
     pub ignores_config: bool,
     /// The hub's program sends no status.
@@ -116,7 +116,7 @@ impl Default for FakeHub {
             profile_version: "1.7.0",
             max_write_size: 155,
             stored_program: None,
-            refuses_writes: false,
+            rejects_writes: false,
             ignores_config: false,
             sends_no_status: false,
             program_start_count: 0,
@@ -556,18 +556,18 @@ impl FakeAir {
     }
 
     fn deliver_write(&mut self, now: Time, name: String, bytes: &[u8]) -> Option<TransportEvent> {
-        let taken = TransportEvent::WriteTaken { hub: name.clone() };
-        let refused = TransportEvent::WriteRefused { hub: name.clone() };
+        let accepted = TransportEvent::WriteAccepted { hub: name.clone() };
+        let rejected = TransportEvent::WriteRejected { hub: name.clone() };
         let hub = self.hubs.get_mut(&name)?;
         if !hub.connected {
-            return Some(refused);
+            return Some(rejected);
         }
         if !hub.is_reachable() {
             // Nobody answers; the connection ends when the radio gives up.
             return None;
         }
-        if hub.refuses_writes {
-            return Some(refused);
+        if hub.rejects_writes {
+            return Some(rejected);
         }
         let (&kind, body) = bytes.split_first()?;
         let was_running = hub.running_program.is_some();
@@ -606,7 +606,7 @@ impl FakeAir {
             let status = hub.firmware_status_notification();
             self.schedule_notification(now, &name, status);
         }
-        Some(if ok { taken } else { refused })
+        Some(if ok { accepted } else { rejected })
     }
 
     fn write_app_data(hub: &mut FakeHub, now: Time, body: &[u8]) -> bool {

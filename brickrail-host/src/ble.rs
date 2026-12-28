@@ -282,7 +282,7 @@ impl BleTransportActor {
                     .get(&hub)
                     .and_then(|link| link.write_queue.as_ref());
                 if write_queue.is_none_or(|write_queue| write_queue.send(bytes).is_err()) {
-                    self.send_event(TransportEvent::WriteRefused { hub });
+                    self.send_event(TransportEvent::WriteRejected { hub });
                 }
             }
             TransportRequest::Disconnect { hub } => {
@@ -487,10 +487,10 @@ async fn write_in_order(
             .write(&command_characteristic, &bytes, WriteType::WithResponse)
             .await
         {
-            Ok(()) => TransportEvent::WriteTaken { hub },
+            Ok(()) => TransportEvent::WriteAccepted { hub },
             Err(error) => {
-                log::debug!("{hub}: write refused: {error}");
-                TransportEvent::WriteRefused { hub }
+                log::debug!("{hub}: write rejected: {error}");
+                TransportEvent::WriteRejected { hub }
             }
         };
         let _ = event_sender.send(event);

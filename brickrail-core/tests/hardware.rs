@@ -200,15 +200,15 @@ fn a_hub_with_writes_too_short_for_the_protocol_is_unfit() {
 }
 
 #[test]
-fn a_refused_download_is_a_failure() {
+fn a_rejected_download_is_a_failure() {
     let mut hub = FakeHub::default();
-    hub.refuses_writes = true;
+    hub.rejects_writes = true;
     let mut h = HardwareHarness::with_hub(HUB, hub);
 
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::DownloadRefused));
+    assert_eq!(h.hub_failure(HUB), Some(HubFailure::DownloadRejected));
     assert!(!h.download_record.contains(HUB));
 }
 
@@ -314,7 +314,7 @@ fn a_hub_switched_off_is_lost() {
 fn a_program_that_ends_while_connected_is_a_failure() {
     let mut h = ready();
     // The hub goes deaf to the beat, as a program stuck in a loop would.
-    h.air.hub_mut(HUB).refuses_writes = true;
+    h.air.hub_mut(HUB).rejects_writes = true;
     h.run_until_state(HUB, Disconnected, secs(3));
 
     assert_eq!(h.hub_failure(HUB), Some(HubFailure::ProgramEnded));

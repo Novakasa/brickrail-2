@@ -38,7 +38,7 @@ The component never calls the transport: it emits requests, and what the
 transport did or heard comes back as events.
 
 Looking for a hub does not fail: it goes on until the hub is found or the
-component stops looking. A write to a hub is answered, as taken or refused,
+component stops looking. A write to a hub is answered, as accepted or rejected,
 and the component waits for the answer before it writes to that hub again.
 
 Hubs run the Pybricks firmware. The component uses the Pybricks profile to

@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn a_download_is_refused_when_it_cannot_fit() {
+    fn a_download_is_rejected_when_it_cannot_fit() {
         let caps = city_hub();
         assert_eq!(
             download_writes(&vec![0; 16233], &caps),

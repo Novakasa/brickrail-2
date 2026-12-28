@@ -89,8 +89,8 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
         bytes: command::stop_user_program(),
     });
     expect(&mut events, "write answer", secs(3), |e| match e {
-        TransportEvent::WriteTaken { .. } => Some(()),
-        TransportEvent::WriteRefused { .. } => panic!("the write was refused"),
+        TransportEvent::WriteAccepted { .. } => Some(()),
+        TransportEvent::WriteRejected { .. } => panic!("the write was rejected"),
         _ => None,
     })
     .await;
@@ -102,13 +102,13 @@ async fn a_hub_is_found_connected_written_to_and_found_again() {
     })
     .await;
 
-    // A write to a hub that is not connected is refused, not lost.
+    // A write to a hub that is not connected is rejected, not lost.
     transport.send_request(TransportRequest::Write {
         hub: hub.clone(),
         bytes: command::stop_user_program(),
     });
-    expect(&mut events, "refusal", secs(1), |e| {
-        matches!(e, TransportEvent::WriteRefused { .. }).then_some(())
+    expect(&mut events, "rejection", secs(1), |e| {
+        matches!(e, TransportEvent::WriteRejected { .. }).then_some(())
     })
     .await;
 

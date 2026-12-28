@@ -59,8 +59,8 @@ pub enum HubFailure {
     FirmwareTooOld,
     /// The hub cannot take the program or the protocol's writes.
     HubUnfit,
-    /// The hub refused part of the program.
-    DownloadRefused,
+    /// The hub rejected part of the program.
+    DownloadRejected,
     /// The program was downloaded and started, and reported nothing or
     /// another build digest.
     ProgramFailed,
@@ -167,10 +167,10 @@ enum LinkPhase {
         chunks: Vec<Vec<u8>>,
         next_chunk: usize,
     },
-    /// `start_taken` once the hub took the start command, which restarts
+    /// `start_accepted` once the hub accepted the start command, which restarts
     /// the timeout.
     Starting {
-        start_taken: bool,
+        start_accepted: bool,
         timeout_from: Time,
     },
     Configuring {
@@ -364,8 +364,8 @@ impl HubLink {
                     self.handle_connected(now, download_recorded, &info, outputs);
                 }
             }
-            TransportEvent::WriteTaken { .. } => self.handle_write_taken(now, outputs),
-            TransportEvent::WriteRefused { .. } => self.handle_write_refused(now, outputs),
+            TransportEvent::WriteAccepted { .. } => self.handle_write_accepted(now, outputs),
+            TransportEvent::WriteRejected { .. } => self.handle_write_rejected(now, outputs),
             TransportEvent::Notification { bytes, .. } => {
                 self.handle_notification(now, &bytes, outputs)
             }
@@ -403,7 +403,7 @@ impl HubLink {
         self.connection.capabilities = Some(capabilities);
         if download_recorded {
             self.phase = LinkPhase::Starting {
-                start_taken: false,
+                start_accepted: false,
                 timeout_from: now,
             };
         } else {
@@ -436,7 +436,7 @@ impl HubLink {
         }
     }
 
-    fn handle_write_taken(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
+    fn handle_write_accepted(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         let Some((write, _)) = self.connection.unanswered_write.take() else {
             return;
         };
@@ -449,7 +449,7 @@ impl HubLink {
                         hub: self.hub_name.clone(),
                     });
                     self.phase = LinkPhase::Starting {
-                        start_taken: false,
+                        start_accepted: false,
                         timeout_from: now,
                     };
                 }
@@ -457,11 +457,11 @@ impl HubLink {
             (
                 LinkWrite::Start,
                 LinkPhase::Starting {
-                    start_taken,
+                    start_accepted,
                     timeout_from,
                 },
             ) => {
-                *start_taken = true;
+                *start_accepted = true;
                 *timeout_from = now;
                 self.connection.beat.next_due = now;
             }
@@ -470,13 +470,13 @@ impl HubLink {
         }
     }
 
-    fn handle_write_refused(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
+    fn handle_write_rejected(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         let Some((write, _)) = self.connection.unanswered_write.take() else {
             return;
         };
         match write {
             LinkWrite::Download => {
-                self.disconnect_with_failure(HubFailure::DownloadRefused, outputs)
+                self.disconnect_with_failure(HubFailure::DownloadRejected, outputs)
             }
             // There is nothing to start.
             LinkWrite::Start => self.handle_unusable_program(now, outputs),
@@ -580,7 +580,7 @@ impl HubLink {
         }
         match self.phase {
             LinkPhase::Starting {
-                start_taken: true,
+                start_accepted: true,
                 timeout_from,
             } if now >= timeout_from + START_TIMEOUT => {
                 self.handle_unusable_program(now, outputs);
@@ -640,7 +640,8 @@ impl HubLink {
                 (LinkWrite::Download, chunks[*next_chunk].clone())
             }
             LinkPhase::Starting {
-                start_taken: false, ..
+                start_accepted: false,
+                ..
             } => (LinkWrite::Start, command::start_user_program()),
             LinkPhase::Configuring { .. } | LinkPhase::Ready
                 if connection.config_write.unwritten =>
@@ -653,7 +654,8 @@ impl HubLink {
             }
             // The beat starts with the program, which ends without it.
             LinkPhase::Starting {
-                start_taken: true, ..
+                start_accepted: true,
+                ..
             }
             | LinkPhase::Configuring { .. }
             | LinkPhase::Ready
@@ -684,7 +686,7 @@ impl HubLink {
                 if matches!(
                     self.phase,
                     LinkPhase::Starting {
-                        start_taken: true,
+                        start_accepted: true,
                         ..
                     } | LinkPhase::Configuring { .. }
                         | LinkPhase::Ready
@@ -695,7 +697,7 @@ impl HubLink {
         }
         match self.phase {
             LinkPhase::Starting {
-                start_taken: true,
+                start_accepted: true,
                 timeout_from,
             } => times.push(timeout_from + START_TIMEOUT),
             LinkPhase::Stopping {

@@ -318,7 +318,7 @@ async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
                 println!("disconnected");
                 return Ok(());
             }
-            TransportEvent::WriteTaken { .. } | TransportEvent::WriteRefused { .. } => {}
+            TransportEvent::WriteAccepted { .. } | TransportEvent::WriteRejected { .. } => {}
         }
     }
 

@@ -21,8 +21,8 @@ pub enum TransportRequest {
     Connect {
         hub: String,
     },
-    /// Write to the hub's command characteristic. Answered by `WriteTaken`
-    /// or `WriteRefused`; the component sends no second write to the hub
+    /// Write to the hub's command characteristic. Answered by `WriteAccepted`
+    /// or `WriteRejected`; the component sends no second write to the hub
     /// before the answer.
     Write {
         hub: String,
@@ -44,10 +44,10 @@ pub enum TransportEvent {
         hub: String,
         info: HubInfo,
     },
-    WriteTaken {
+    WriteAccepted {
         hub: String,
     },
-    WriteRefused {
+    WriteRejected {
         hub: String,
     },
     /// A notification from the hub's event characteristic.
@@ -67,8 +67,8 @@ impl TransportEvent {
         match self {
             TransportEvent::Found { hub }
             | TransportEvent::Connected { hub, .. }
-            | TransportEvent::WriteTaken { hub }
-            | TransportEvent::WriteRefused { hub }
+            | TransportEvent::WriteAccepted { hub }
+            | TransportEvent::WriteRejected { hub }
             | TransportEvent::Notification { hub, .. }
             | TransportEvent::Disconnected { hub } => hub,
         }
