@@ -20,7 +20,7 @@ use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing,
     LogicalBlockID, LogicalTrackID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
 };
-pub use change::{ApplyError, Entry, LayoutChange, Set};
+pub use change::{LayoutChange, LayoutChangeError, LayoutEntry, SetEntry};
 
 use block::BlockData;
 use connection::ConnectionGraph;
@@ -69,14 +69,14 @@ pub enum LayoutError {
     /// A connection inside a block section is a branch of the switch.
     SwitchInSection(SwitchID),
     /// The section shares a track with the block.
-    BlockOverlap(BlockID),
+    SectionOverlapsBlock(BlockID),
     /// The block is another train's home.
-    HomeTaken {
+    HomeBlockTaken {
         block: BlockID,
-        by: TrainID,
+        taken_by: TrainID,
     },
     /// The block is passthrough-only for the home's heading.
-    HomePassthroughOnly(DirectedBlockID),
+    HomeBlockIsPassthroughOnly(DirectedBlockID),
     DuplicateBlock(BlockID),
     DuplicateTrain(TrainID),
     DuplicateDestination(DestinationID),
@@ -105,7 +105,7 @@ impl From<SectionError> for LayoutError {
             SectionError::NotAChain => LayoutError::InvalidSection,
             SectionError::TooShort => LayoutError::SectionTooShort,
             SectionError::CrossesSwitch(switch) => LayoutError::SwitchInSection(switch),
-            SectionError::Overlaps(block) => LayoutError::BlockOverlap(block),
+            SectionError::Overlaps(block) => LayoutError::SectionOverlapsBlock(block),
         }
     }
 }
@@ -144,12 +144,12 @@ pub enum TrainError {
     UnknownStrategy(StrategyID),
     UnknownBlock(BlockID),
     /// The block is another train's home.
-    HomeTaken {
+    HomeBlockTaken {
         block: BlockID,
-        by: TrainID,
+        taken_by: TrainID,
     },
     /// The block is passthrough-only for the home's heading.
-    HomePassthroughOnly(DirectedBlockID),
+    HomeBlockIsPassthroughOnly(DirectedBlockID),
 }
 
 impl From<TrainError> for LayoutError {
@@ -157,8 +157,12 @@ impl From<TrainError> for LayoutError {
         match error {
             TrainError::UnknownStrategy(id) => LayoutError::UnknownStrategy(id),
             TrainError::UnknownBlock(block) => LayoutError::UnknownBlock(block),
-            TrainError::HomeTaken { block, by } => LayoutError::HomeTaken { block, by },
-            TrainError::HomePassthroughOnly(home) => LayoutError::HomePassthroughOnly(home),
+            TrainError::HomeBlockTaken { block, taken_by } => {
+                LayoutError::HomeBlockTaken { block, taken_by }
+            }
+            TrainError::HomeBlockIsPassthroughOnly(home) => {
+                LayoutError::HomeBlockIsPassthroughOnly(home)
+            }
         }
     }
 }
@@ -189,19 +193,19 @@ named!(BlockData, TrainData, Destination, Strategy);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameError {
     /// One of the kind has no name.
-    Unnamed,
+    NameMissing,
     /// Two of the kind have this name.
-    Taken(String),
+    NameTaken(String),
 }
 
 fn check_names<'a, T: Named + 'a>(all: impl Iterator<Item = &'a T>) -> Result<(), NameError> {
     let mut seen = BTreeSet::new();
     for one in all {
         if one.name().is_empty() {
-            return Err(NameError::Unnamed);
+            return Err(NameError::NameMissing);
         }
         if !seen.insert(one.name()) {
-            return Err(NameError::Taken(one.name().to_string()));
+            return Err(NameError::NameTaken(one.name().to_string()));
         }
     }
     Ok(())
@@ -217,7 +221,7 @@ pub enum InvalidLayout {
     BranchesWithoutSwitch(SwitchID),
     MarkerWithoutTrack(TrackID),
     /// The section is empty or not a chain of existing, connected tracks.
-    BlockSection(BlockID),
+    BlockSectionInvalid(BlockID),
     /// The section's endpoints do not name the block it is stored under.
     BlockSectionNamesAnotherBlock(BlockID),
     /// The section runs from the greater endpoint track to the lesser.
@@ -229,16 +233,16 @@ pub enum InvalidLayout {
     StrategyWithoutDestination(StrategyID, DestinationID),
     TrainWithoutStrategy(TrainID, StrategyID),
     /// The default strategy is not a strategy of the layout.
-    DefaultWithoutStrategy(StrategyID),
+    DefaultStrategyUnknown(StrategyID),
     TrainWithoutHomeBlock(TrainID, BlockID),
     /// Two trains have their home in the same block.
-    HomeShared(TrainID, TrainID, BlockID),
+    HomeBlockShared(TrainID, TrainID, BlockID),
     /// A train's home is in a block that is passthrough-only for its
     /// heading.
-    HomePassthroughOnly(TrainID, BlockID),
+    HomeBlockIsPassthroughOnly(TrainID, BlockID),
     /// A block, train, destination or strategy without a name, or two of
     /// one kind with the same.
-    Names(NameError),
+    InvalidNames(NameError),
 }
 
 impl Layout {
@@ -248,14 +252,14 @@ impl Layout {
 
     /// Adds a connection; both tracks must exist. A track end that now has
     /// several connections becomes a switch.
-    pub fn add_connection(&mut self, conn: TrackConnectionID) -> Result<(), LayoutError> {
-        for directed in [conn.track_a, conn.track_b] {
+    pub fn add_connection(&mut self, connection: TrackConnectionID) -> Result<(), LayoutError> {
+        for directed in [connection.track_a, connection.track_b] {
             if !self.tracks.contains(&directed.track) {
                 return Err(LayoutError::UnknownTrack(directed.track));
             }
         }
-        self.connections.insert(conn);
-        for end in [conn.track_a, conn.track_b] {
+        self.connections.insert(connection);
+        for end in [connection.track_a, connection.track_b] {
             if self.branches(SwitchID(end)).len() > 1 {
                 self.switches.entry(SwitchID(end)).or_default();
             }
@@ -268,24 +272,24 @@ impl Layout {
     pub fn branches(&self, switch: SwitchID) -> Vec<TrackConnectionID> {
         self.connections
             .iter()
-            .filter(|conn| conn.track_a == switch.0 || conn.track_b == switch.0)
+            .filter(|connection| connection.track_a == switch.0 || connection.track_b == switch.0)
             .copied()
             .collect()
     }
 
     /// The connections that leave each track end that has any.
-    pub fn branches_by_end(&self) -> BTreeMap<SwitchID, Vec<TrackConnectionID>> {
+    pub fn branches_by_track_end(&self) -> BTreeMap<SwitchID, Vec<TrackConnectionID>> {
         let mut by_end: BTreeMap<SwitchID, Vec<TrackConnectionID>> = BTreeMap::new();
-        for conn in &self.connections {
+        for connection in &self.connections {
             by_end
-                .entry(SwitchID(conn.track_a))
+                .entry(SwitchID(connection.track_a))
                 .or_default()
-                .push(*conn);
-            if conn.track_b != conn.track_a {
+                .push(*connection);
+            if connection.track_b != connection.track_a {
                 by_end
-                    .entry(SwitchID(conn.track_b))
+                    .entry(SwitchID(connection.track_b))
                     .or_default()
-                    .push(*conn);
+                    .push(*connection);
             }
         }
         by_end
@@ -307,12 +311,16 @@ impl Layout {
 
     /// Adds a track and connects it to the given neighbour; both must sit
     /// in adjacent cells and face the shared edge.
-    pub fn add_track_connected(&mut self, track: TrackID, to: TrackID) -> Result<(), LayoutError> {
-        let conn = track
-            .get_connection_to(to)
+    pub fn add_track_connected(
+        &mut self,
+        track: TrackID,
+        neighbour: TrackID,
+    ) -> Result<(), LayoutError> {
+        let connection = track
+            .get_connection_to(neighbour)
             .ok_or(LayoutError::InvalidSection)?;
         self.add_track(track);
-        self.add_connection(conn)
+        self.add_connection(connection)
     }
 
     /// Places a marker on an existing track.
@@ -337,11 +345,11 @@ impl Layout {
             }
         }
         for pair in section.windows(2) {
-            let conn = TrackConnectionID::new(pair[0], pair[1].opposite());
-            if !self.connections.contains(&conn) {
+            let connection = TrackConnectionID::new(pair[0], pair[1].opposite());
+            if !self.connections.contains(&connection) {
                 return Err(SectionError::NotAChain);
             }
-            for end in [conn.track_a, conn.track_b] {
+            for end in [connection.track_a, connection.track_b] {
                 if self.switches.contains_key(&SwitchID(end)) {
                     return Err(SectionError::CrossesSwitch(SwitchID(end)));
                 }
@@ -354,16 +362,16 @@ impl Layout {
     }
 
     /// Checks that `section` can be the section of a block: that it passes
-    /// `check_section` and shares no track with a block other than `except`,
+    /// `check_section` and shares no track with a block other than `except_block`,
     /// the block whose section it replaces, if it does. Names the block.
     pub fn check_block_section(
         &self,
         section: &[DirectedTrackID],
-        except: Option<BlockID>,
+        except_block: Option<BlockID>,
     ) -> Result<BlockID, SectionError> {
         let id = self.check_section(section)?;
         let overlapped = self.blocks.iter().find(|(other, data)| {
-            Some(**other) != except
+            Some(**other) != except_block
                 && data
                     .section
                     .iter()
@@ -376,13 +384,13 @@ impl Layout {
     }
 
     /// The blocks whose section crosses a connection.
-    pub fn blocks_crossing(&self, conn: TrackConnectionID) -> Vec<BlockID> {
+    pub fn blocks_crossing_connection(&self, connection: TrackConnectionID) -> Vec<BlockID> {
         self.blocks
             .iter()
             .filter(|(_, data)| {
                 data.section
                     .windows(2)
-                    .any(|pair| TrackConnectionID::new(pair[0], pair[1].opposite()) == conn)
+                    .any(|pair| TrackConnectionID::new(pair[0], pair[1].opposite()) == connection)
             })
             .map(|(id, _)| *id)
             .collect()
@@ -395,7 +403,7 @@ impl Layout {
     /// there. The section is stored from the lesser endpoint track to the
     /// greater, whichever way round it is given.
     pub fn add_block(&mut self, data: BlockData) -> Result<BlockID, LayoutError> {
-        let data = data.normalized();
+        let data = data.with_section_in_id_order();
         let id = self.check_section(&data.section)?;
         if self.blocks.contains_key(&id) {
             return Err(LayoutError::DuplicateBlock(id));
@@ -419,14 +427,17 @@ impl Layout {
     /// home in the same block, no home is in a block that is passthrough-only
     /// for its heading, and the names of each kind are there and differ.
     pub fn validate(&self) -> Result<(), InvalidLayout> {
-        for conn in &self.connections {
-            for directed in [conn.track_a, conn.track_b] {
+        for connection in &self.connections {
+            for directed in [connection.track_a, connection.track_b] {
                 if !self.tracks.contains(&directed.track) {
-                    return Err(InvalidLayout::ConnectionWithoutTrack(*conn, directed.track));
+                    return Err(InvalidLayout::ConnectionWithoutTrack(
+                        *connection,
+                        directed.track,
+                    ));
                 }
             }
         }
-        let branches = self.branches_by_end();
+        let branches = self.branches_by_track_end();
         for switch in self.switches.keys() {
             if branches.get(switch).is_none_or(|b| b.len() < 2) {
                 return Err(InvalidLayout::SwitchWithoutBranches(*switch));
@@ -454,7 +465,7 @@ impl Layout {
                 Err(SectionError::Overlaps(other)) => {
                     return Err(InvalidLayout::BlocksOverlap(*id, other));
                 }
-                Err(_) => return Err(InvalidLayout::BlockSection(*id)),
+                Err(_) => return Err(InvalidLayout::BlockSectionInvalid(*id)),
             }
             for endpoint in [id.track_a, id.track_b] {
                 if !self.markers.contains_key(&endpoint) {
@@ -479,7 +490,7 @@ impl Layout {
         if let Some(strategy) = self.default_strategy
             && !self.strategies.contains_key(&strategy)
         {
-            return Err(InvalidLayout::DefaultWithoutStrategy(strategy));
+            return Err(InvalidLayout::DefaultStrategyUnknown(strategy));
         }
         for (id, train) in &self.trains {
             match self.check_train(*id, train) {
@@ -490,15 +501,15 @@ impl Layout {
                 Err(TrainError::UnknownBlock(block)) => {
                     return Err(InvalidLayout::TrainWithoutHomeBlock(*id, block));
                 }
-                Err(TrainError::HomeTaken { block, by }) => {
-                    return Err(InvalidLayout::HomeShared(*id, by, block));
+                Err(TrainError::HomeBlockTaken { block, taken_by }) => {
+                    return Err(InvalidLayout::HomeBlockShared(*id, taken_by, block));
                 }
-                Err(TrainError::HomePassthroughOnly(home)) => {
-                    return Err(InvalidLayout::HomePassthroughOnly(*id, home.block));
+                Err(TrainError::HomeBlockIsPassthroughOnly(home)) => {
+                    return Err(InvalidLayout::HomeBlockIsPassthroughOnly(*id, home.block));
                 }
             }
         }
-        self.check_names().map_err(InvalidLayout::Names)
+        self.check_names().map_err(InvalidLayout::InvalidNames)
     }
 
     /// Checks the rule for names: every block, train, destination and
@@ -533,14 +544,17 @@ impl Layout {
             if !self.blocks.contains_key(&home.block) {
                 return Err(TrainError::UnknownBlock(home.block));
             }
-            if let Some(by) = self.home_of(home.block).filter(|by| *by != id) {
-                return Err(TrainError::HomeTaken {
+            if let Some(taken_by) = self
+                .train_with_home_in(home.block)
+                .filter(|other_train| *other_train != id)
+            {
+                return Err(TrainError::HomeBlockTaken {
                     block: home.block,
-                    by,
+                    taken_by,
                 });
             }
             if self.is_passthrough_only(home.forward()) {
-                return Err(TrainError::HomePassthroughOnly(home));
+                return Err(TrainError::HomeBlockIsPassthroughOnly(home));
             }
         }
         Ok(())
@@ -556,8 +570,12 @@ impl Layout {
 
     /// Whether a train standing in `block` has reached `destination`: the
     /// destination names it that way round, and a train may wait there.
-    pub fn satisfies(&self, destination: &Destination, block: LogicalBlockID) -> bool {
-        destination.matches(block) && !self.is_passthrough_only(block)
+    pub fn destination_is_satisfied_in(
+        &self,
+        destination: &Destination,
+        block: LogicalBlockID,
+    ) -> bool {
+        destination.is_satisfied_in(block) && !self.is_passthrough_only(block)
     }
 
     /// The strategy a train follows: the one assigned to it, or else the
@@ -567,7 +585,7 @@ impl Layout {
     }
 
     /// The train whose home is in `block`, if any.
-    pub fn home_of(&self, block: BlockID) -> Option<TrainID> {
+    pub fn train_with_home_in(&self, block: BlockID) -> Option<TrainID> {
         self.trains
             .iter()
             .find(|(_, t)| t.home.is_some_and(|home| home.block == block))
@@ -625,8 +643,8 @@ impl Layout {
         for track in &self.tracks {
             graph.graph.add_node(*track);
         }
-        for conn in &self.connections {
-            graph.add(*conn);
+        for connection in &self.connections {
+            graph.add_connection(*connection);
         }
         graph
     }
@@ -657,20 +675,20 @@ impl Layout {
 
     /// Map from logical track to logical block for every canonical enter
     /// marker.
-    pub fn enter_marker_map(&self) -> BTreeMap<LogicalTrackID, LogicalBlockID> {
+    pub fn logical_blocks_by_enter_marker_track(&self) -> BTreeMap<LogicalTrackID, LogicalBlockID> {
         self.logical_blocks()
             .map(|logical_block| {
                 let data = &self.blocks[&logical_block.block];
-                let track = data.enter_logical_track(logical_block.direction, logical_block.facing);
+                let track = data.enter_marker_track(logical_block.direction, logical_block.facing);
                 (track, logical_block)
             })
             .collect()
     }
 
     /// The canonical enter marker of a logical block.
-    pub fn enter_logical_track(&self, logical_block: LogicalBlockID) -> Option<LogicalTrackID> {
+    pub fn enter_marker_track(&self, logical_block: LogicalBlockID) -> Option<LogicalTrackID> {
         self.blocks
             .get(&logical_block.block)
-            .map(|data| data.enter_logical_track(logical_block.direction, logical_block.facing))
+            .map(|data| data.enter_marker_track(logical_block.direction, logical_block.facing))
     }
 }

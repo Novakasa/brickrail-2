@@ -646,7 +646,7 @@ impl Layout {
     /// The branches no train can pass with the switches set as `positions`
     /// has them: every branch of a switch but the one it is set to.
     pub(crate) fn unset_branches(&self, positions: &SwitchPositions) -> Vec<TrackConnectionID> {
-        self.branches_by_end()
+        self.branches_by_track_end()
             .iter()
             .flat_map(|(&switch, branches)| {
                 let position = Layout::switch_position(switch, branches, positions);
@@ -793,7 +793,7 @@ impl Layout {
         // Breadth first over directed tracks, from both ways out of `from`:
         // a chain goes on from a track by a connection at the end it heads
         // toward, into the far track heading away from that connection.
-        let branches = self.branches_by_end();
+        let branches = self.branches_by_track_end();
         let mut came_from: BTreeMap<DirectedTrackID, Option<DirectedTrackID>> =
             starts.iter().map(|&start| (start, None)).collect();
         let mut queue: VecDeque<DirectedTrackID> = starts.into();
@@ -1228,7 +1228,7 @@ mod tests {
             assert!((Vec2::from(last) - Vec2::new(trailing, 0.0)).length() < 1e-4);
             assert!((Vec2::from(first) - Vec2::new(leading, 0.0)).length() < 1e-4);
             // The sensor's end is just past the enter marker.
-            let marker = layout.enter_logical_track(home.forward()).unwrap().track();
+            let marker = layout.enter_marker_track(home.forward()).unwrap().track();
             let from_marker = Vec2::from(first).distance(track_centre(marker));
             assert!((from_marker - past).abs() < 1e-4);
         }

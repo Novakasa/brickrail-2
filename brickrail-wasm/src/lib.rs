@@ -174,7 +174,7 @@ impl LayoutMirror {
     pub fn apply(&mut self, changes: &str) -> Result<(), String> {
         let changes: Vec<LayoutChange> = parse(changes)?;
         self.layout
-            .apply_all(&changes)
+            .apply_changes(&changes)
             .map_err(|error| format!("the mirror is out of step: {error:?}"))
     }
 

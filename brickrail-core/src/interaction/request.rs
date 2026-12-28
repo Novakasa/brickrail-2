@@ -11,7 +11,7 @@ use crate::interaction::world::{Given, World, fresh};
 use crate::interaction::{Handle, HandleKind, SubjectKind};
 use crate::layout::Layout;
 use crate::layout::destination::Destination;
-use crate::layout::strategy::{Policy, Strategy};
+use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::train::TrainData;
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing,
@@ -123,11 +123,11 @@ fn block_of(layout: &Layout, handle: Handle) -> Option<(BlockID, Option<BlockDir
 /// A strategy sending trains to other destinations.
 fn with_destinations(strategy: &Strategy, destinations: Vec<DestinationID>) -> Strategy {
     let policy = match &strategy.policy {
-        Policy::Schedule { dwell, .. } => Policy::Schedule {
+        StrategyPolicy::Schedule { dwell, .. } => StrategyPolicy::Schedule {
             destinations,
             dwell: *dwell,
         },
-        Policy::Random { dwell, seed, .. } => Policy::Random {
+        StrategyPolicy::Random { dwell, seed, .. } => StrategyPolicy::Random {
             destinations,
             dwell: *dwell,
             seed: *seed,
@@ -183,10 +183,10 @@ impl Pick {
             }
             Pick::Send { train } => {
                 let destination = match handle {
-                    Handle::Block(block) => Destination::block(block),
+                    Handle::Block(block) => Destination::for_block(block),
                     Handle::Marker(marker) => {
                         let (block, end) = end_of(layout, marker)?;
-                        Destination::headed(DirectedBlockID {
+                        Destination::for_headed_block(DirectedBlockID {
                             block,
                             direction: heading_toward(end),
                         })
@@ -195,7 +195,7 @@ impl Pick {
                 };
                 // Where a standing train is already is nowhere to send it.
                 let state = world.state.train_states.get(&train)?;
-                if state.is_standing() && destination.matches(state.position_block()) {
+                if state.is_standing() && destination.is_satisfied_in(state.position_block()) {
                     return None;
                 }
                 Some(Step::Do(Effect::Control(ControlCommand::SetDestination {
@@ -262,7 +262,7 @@ impl Pick {
                 let stops = data.destinations();
                 // A schedule may stop at a destination again; a set holds
                 // it once.
-                let scheduled = matches!(data.policy, Policy::Schedule { .. });
+                let scheduled = matches!(data.policy, StrategyPolicy::Schedule { .. });
                 let with = |stop: DestinationID| LayoutCommand::SetStrategy {
                     strategy,
                     data: Some(with_destinations(
@@ -342,7 +342,7 @@ pub(crate) fn go_home(world: &World, train: TrainID) -> Option<Effect> {
     (!there || !state.is_standing()).then(|| {
         Effect::Control(ControlCommand::SetDestination {
             train,
-            destination: Destination::headed(home),
+            destination: Destination::for_headed_block(home),
         })
     })
 }

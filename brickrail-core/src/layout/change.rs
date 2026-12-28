@@ -1,7 +1,7 @@
 //! Layout changes: the primitive changes to one entry of one of the layout's
 //! collections or to its default strategy, and the one function that applies
 //! them. A layout together
-//! with `Layout::apply` is a layout mirror. See `docs/design/editing.md`.
+//! with `Layout::apply_change` is a layout mirror. See `docs/design/editing.md`.
 
 use std::collections::BTreeMap;
 
@@ -21,15 +21,15 @@ use crate::primitives::{
 /// One entry of a keyed collection set from a previous value to a next one;
 /// `None` is no entry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Set<K, V> {
+pub struct SetEntry<K, V> {
     pub id: K,
     pub from: Option<V>,
     pub to: Option<V>,
 }
 
-impl<K: Copy, V: Clone> Set<K, V> {
+impl<K: Copy, V: Clone> SetEntry<K, V> {
     fn inverse(&self) -> Self {
-        Set {
+        SetEntry {
             id: self.id,
             from: self.to.clone(),
             to: self.from.clone(),
@@ -40,29 +40,29 @@ impl<K: Copy, V: Clone> Set<K, V> {
 /// The value type of one of the layout's keyed collections: ties it to its
 /// id type, its map in the layout and its change variant, so that setting an
 /// entry is written once for all of them.
-pub trait Entry: Clone + PartialEq {
+pub trait LayoutEntry: Clone + PartialEq {
     type Id: Ord + Copy;
-    fn map(layout: &Layout) -> &BTreeMap<Self::Id, Self>;
-    fn map_mut(layout: &mut Layout) -> &mut BTreeMap<Self::Id, Self>;
-    fn change(set: Set<Self::Id, Self>) -> LayoutChange;
-    fn mismatch(id: Self::Id) -> ApplyError;
+    fn collection(layout: &Layout) -> &BTreeMap<Self::Id, Self>;
+    fn collection_mut(layout: &mut Layout) -> &mut BTreeMap<Self::Id, Self>;
+    fn change_for(set: SetEntry<Self::Id, Self>) -> LayoutChange;
+    fn mismatch_error(id: Self::Id) -> LayoutChangeError;
 }
 
 macro_rules! entry {
     ($value:ty, $id:ty, $field:ident, $change:ident, $mismatch:ident) => {
-        impl Entry for $value {
+        impl LayoutEntry for $value {
             type Id = $id;
-            fn map(layout: &Layout) -> &BTreeMap<$id, Self> {
+            fn collection(layout: &Layout) -> &BTreeMap<$id, Self> {
                 &layout.$field
             }
-            fn map_mut(layout: &mut Layout) -> &mut BTreeMap<$id, Self> {
+            fn collection_mut(layout: &mut Layout) -> &mut BTreeMap<$id, Self> {
                 &mut layout.$field
             }
-            fn change(set: Set<$id, Self>) -> LayoutChange {
+            fn change_for(set: SetEntry<$id, Self>) -> LayoutChange {
                 LayoutChange::$change(set)
             }
-            fn mismatch(id: $id) -> ApplyError {
-                ApplyError::$mismatch(id)
+            fn mismatch_error(id: $id) -> LayoutChangeError {
+                LayoutChangeError::$mismatch(id)
             }
         }
     };
@@ -97,12 +97,12 @@ pub enum LayoutChange {
     RemoveTrack(TrackID),
     AddConnection(TrackConnectionID),
     RemoveConnection(TrackConnectionID),
-    SetSwitch(Set<SwitchID, SwitchData>),
-    SetMarker(Set<TrackID, MarkerData>),
-    SetBlock(Set<BlockID, BlockData>),
-    SetTrain(Set<TrainID, TrainData>),
-    SetDestination(Set<DestinationID, Destination>),
-    SetStrategy(Set<StrategyID, Strategy>),
+    SetSwitch(SetEntry<SwitchID, SwitchData>),
+    SetMarker(SetEntry<TrackID, MarkerData>),
+    SetBlock(SetEntry<BlockID, BlockData>),
+    SetTrain(SetEntry<TrainID, TrainData>),
+    SetDestination(SetEntry<DestinationID, Destination>),
+    SetStrategy(SetEntry<StrategyID, Strategy>),
     /// The layout's default strategy set from a previous value to a next
     /// one; `None` is no default.
     SetDefaultStrategy {
@@ -136,8 +136,8 @@ impl LayoutChange {
         match self {
             LayoutChange::AddTrack(track) => LayoutChange::RemoveTrack(*track),
             LayoutChange::RemoveTrack(track) => LayoutChange::AddTrack(*track),
-            LayoutChange::AddConnection(conn) => LayoutChange::RemoveConnection(*conn),
-            LayoutChange::RemoveConnection(conn) => LayoutChange::AddConnection(*conn),
+            LayoutChange::AddConnection(connection) => LayoutChange::RemoveConnection(*connection),
+            LayoutChange::RemoveConnection(connection) => LayoutChange::AddConnection(*connection),
             LayoutChange::SetSwitch(set) => LayoutChange::SetSwitch(set.inverse()),
             LayoutChange::SetMarker(set) => LayoutChange::SetMarker(set.inverse()),
             LayoutChange::SetBlock(set) => LayoutChange::SetBlock(set.inverse()),
@@ -160,7 +160,7 @@ impl LayoutChange {
 /// A change that does not fit the layout it is applied to: the mirror has
 /// fallen out of step with the editor.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ApplyError {
+pub enum LayoutChangeError {
     TrackExists(TrackID),
     UnknownTrack(TrackID),
     ConnectionExists(TrackConnectionID),
@@ -186,37 +186,37 @@ impl Layout {
     /// only that the change fits the entry it names. Validity across
     /// collections is the resolver's business. On an error nothing has
     /// changed.
-    pub fn apply(&mut self, change: &LayoutChange) -> Result<(), ApplyError> {
+    pub fn apply_change(&mut self, change: &LayoutChange) -> Result<(), LayoutChangeError> {
         match change {
             LayoutChange::AddTrack(track) => {
                 if !self.tracks.insert(*track) {
-                    return Err(ApplyError::TrackExists(*track));
+                    return Err(LayoutChangeError::TrackExists(*track));
                 }
             }
             LayoutChange::RemoveTrack(track) => {
                 if !self.tracks.remove(track) {
-                    return Err(ApplyError::UnknownTrack(*track));
+                    return Err(LayoutChangeError::UnknownTrack(*track));
                 }
             }
-            LayoutChange::AddConnection(conn) => {
-                if !self.connections.insert(*conn) {
-                    return Err(ApplyError::ConnectionExists(*conn));
+            LayoutChange::AddConnection(connection) => {
+                if !self.connections.insert(*connection) {
+                    return Err(LayoutChangeError::ConnectionExists(*connection));
                 }
             }
-            LayoutChange::RemoveConnection(conn) => {
-                if !self.connections.remove(conn) {
-                    return Err(ApplyError::UnknownConnection(*conn));
+            LayoutChange::RemoveConnection(connection) => {
+                if !self.connections.remove(connection) {
+                    return Err(LayoutChangeError::UnknownConnection(*connection));
                 }
             }
-            LayoutChange::SetSwitch(set) => self.apply_set(set)?,
-            LayoutChange::SetMarker(set) => self.apply_set(set)?,
-            LayoutChange::SetBlock(set) => self.apply_set(set)?,
-            LayoutChange::SetTrain(set) => self.apply_set(set)?,
-            LayoutChange::SetDestination(set) => self.apply_set(set)?,
-            LayoutChange::SetStrategy(set) => self.apply_set(set)?,
+            LayoutChange::SetSwitch(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetMarker(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetBlock(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetTrain(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetDestination(set) => self.apply_set_entry(set)?,
+            LayoutChange::SetStrategy(set) => self.apply_set_entry(set)?,
             LayoutChange::SetDefaultStrategy { from, to } => {
                 if self.default_strategy != *from {
-                    return Err(ApplyError::DefaultStrategyMismatch);
+                    return Err(LayoutChangeError::DefaultStrategyMismatch);
                 }
                 self.default_strategy = *to;
             }
@@ -224,29 +224,34 @@ impl Layout {
         Ok(())
     }
 
-    fn apply_set<E: Entry>(&mut self, set: &Set<E::Id, E>) -> Result<(), ApplyError> {
-        let map = E::map_mut(self);
-        if map.get(&set.id) != set.from.as_ref() {
-            return Err(E::mismatch(set.id));
+    fn apply_set_entry<E: LayoutEntry>(
+        &mut self,
+        set: &SetEntry<E::Id, E>,
+    ) -> Result<(), LayoutChangeError> {
+        let collection = E::collection_mut(self);
+        if collection.get(&set.id) != set.from.as_ref() {
+            return Err(E::mismatch_error(set.id));
         }
         match &set.to {
-            Some(value) => map.insert(set.id, value.clone()),
-            None => map.remove(&set.id),
+            Some(value) => collection.insert(set.id, value.clone()),
+            None => collection.remove(&set.id),
         };
         Ok(())
     }
 
     /// Applies `changes` in order. Stops at the first that does not fit;
     /// the changes before it stay applied.
-    pub fn apply_all(&mut self, changes: &[LayoutChange]) -> Result<(), ApplyError> {
-        changes.iter().try_for_each(|change| self.apply(change))
+    pub fn apply_changes(&mut self, changes: &[LayoutChange]) -> Result<(), LayoutChangeError> {
+        changes
+            .iter()
+            .try_for_each(|change| self.apply_change(change))
     }
 
     /// The layout as it would be after `changes`: a preview. This layout is
     /// untouched.
-    pub fn preview(&self, changes: &[LayoutChange]) -> Result<Layout, ApplyError> {
+    pub fn preview(&self, changes: &[LayoutChange]) -> Result<Layout, LayoutChangeError> {
         let mut copy = self.clone();
-        copy.apply_all(changes)?;
+        copy.apply_changes(changes)?;
         Ok(copy)
     }
 }
@@ -262,7 +267,7 @@ mod tests {
         let changes = [
             LayoutChange::AddTrack(ew(0, 0)),
             LayoutChange::RemoveConnection(ew(0, 0).get_connection_to(ew(1, 0)).unwrap()),
-            LayoutChange::SetMarker(Set {
+            LayoutChange::SetMarker(SetEntry {
                 id: ew(0, 0),
                 from: None,
                 to: Some(MarkerData {
@@ -279,21 +284,23 @@ mod tests {
     fn apply_rejects_a_change_that_does_not_fit() {
         let mut layout = Layout::default();
         assert_eq!(
-            layout.apply(&LayoutChange::RemoveTrack(ew(0, 0))),
-            Err(ApplyError::UnknownTrack(ew(0, 0)))
+            layout.apply_change(&LayoutChange::RemoveTrack(ew(0, 0))),
+            Err(LayoutChangeError::UnknownTrack(ew(0, 0)))
         );
-        layout.apply(&LayoutChange::AddTrack(ew(0, 0))).unwrap();
+        layout
+            .apply_change(&LayoutChange::AddTrack(ew(0, 0)))
+            .unwrap();
         assert_eq!(
-            layout.apply(&LayoutChange::AddTrack(ew(0, 0))),
-            Err(ApplyError::TrackExists(ew(0, 0)))
+            layout.apply_change(&LayoutChange::AddTrack(ew(0, 0))),
+            Err(LayoutChangeError::TrackExists(ew(0, 0)))
         );
         assert_eq!(
-            layout.apply(&LayoutChange::SetMarker(Set {
+            layout.apply_change(&LayoutChange::SetMarker(SetEntry {
                 id: ew(0, 0),
                 from: Some(MarkerData::default()),
                 to: None,
             })),
-            Err(ApplyError::MarkerMismatch(ew(0, 0)))
+            Err(LayoutChangeError::MarkerMismatch(ew(0, 0)))
         );
         assert!(layout.markers.is_empty());
     }

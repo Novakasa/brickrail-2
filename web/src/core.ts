@@ -418,12 +418,6 @@ export type Place = { "MoveTracks": { tracks: Array<TrackID>, whole: boolean, } 
 export type Pointer = { point: [number, number], tolerance: number, layer: number, };
 
 /**
- * What a strategy does. Either policy names the layout destinations it
- * assigns and dwells between them.
- */
-export type Policy = { "Schedule": { destinations: Array<DestinationID>, dwell: { secs: number, nanos: number }, } } | { "Random": { destinations: Array<DestinationID>, dwell: { secs: number, nanos: number }, seed: number, } };
-
-/**
  * A portal as a renderer draws it: at each of the two track ends it joins,
  * rail from the track's centre along the chord to where the portal's part
  * lies.
@@ -627,12 +621,18 @@ export type Store = "Save" | "Revert";
 /**
  * A strategy as the user defines it. How it runs is simulation state.
  */
-export type Strategy = { name: string, policy: Policy, };
+export type Strategy = { name: string, policy: StrategyPolicy, };
 
 /**
  * Numeric identifier of a strategy defined in the layout.
  */
 export type StrategyID = number;
+
+/**
+ * What a strategy does. Either policy names the layout destinations it
+ * assigns and dwells between them.
+ */
+export type StrategyPolicy = { "Schedule": { destinations: Array<DestinationID>, dwell: { secs: number, nanos: number }, } } | { "Random": { destinations: Array<DestinationID>, dwell: { secs: number, nanos: number }, seed: number, } };
 
 /**
  * Whether the strategy a train follows assigns destinations.

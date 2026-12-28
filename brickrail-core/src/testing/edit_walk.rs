@@ -16,7 +16,7 @@ use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};
 use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
-use crate::layout::strategy::{Policy, Strategy};
+use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::train::TrainData;
 use crate::primitives::*;
 use crate::simulation::strategy::splitmix64;
@@ -271,12 +271,12 @@ fn strategy(layout: &Layout, draws: &mut Draws) -> Strategy {
         .collect();
     let dwell = Duration::from_secs(draws.below(5) as u64);
     let policy = if draws.one_in(2) {
-        Policy::Schedule {
+        StrategyPolicy::Schedule {
             destinations,
             dwell,
         }
     } else {
-        Policy::Random {
+        StrategyPolicy::Random {
             destinations,
             dwell,
             seed: draws.next(),

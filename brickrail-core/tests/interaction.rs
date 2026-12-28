@@ -109,7 +109,7 @@ impl Client {
     fn apply(&mut self, command: &LayoutCommand) -> Vec<Subject> {
         let changes =
             editing::resolve_command(&self.layout, command).expect("the command resolves");
-        self.layout.apply_all(&changes).unwrap();
+        self.layout.apply_changes(&changes).unwrap();
         self.state = self.layout.resting(&PersistentState::default());
         self.input(Input::Changed);
         created(&changes)

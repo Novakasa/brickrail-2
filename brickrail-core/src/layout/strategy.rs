@@ -12,14 +12,14 @@ use crate::time::Duration;
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Strategy {
     pub name: String,
-    pub policy: Policy,
+    pub policy: StrategyPolicy,
 }
 
 /// What a strategy does. Either policy names the layout destinations it
 /// assigns and dwells between them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Policy {
+pub enum StrategyPolicy {
     /// A fixed, repeating sequence of destinations, each assigned after
     /// dwelling at the previous one.
     Schedule {
@@ -41,16 +41,15 @@ pub enum Policy {
 impl Strategy {
     pub fn dwell(&self) -> Duration {
         match &self.policy {
-            Policy::Schedule { dwell, .. } | Policy::Random { dwell, .. } => *dwell,
+            StrategyPolicy::Schedule { dwell, .. } | StrategyPolicy::Random { dwell, .. } => *dwell,
         }
     }
 
     /// The destinations the policy names, in its order.
     pub fn destinations(&self) -> &[DestinationID] {
         match &self.policy {
-            Policy::Schedule { destinations, .. } | Policy::Random { destinations, .. } => {
-                destinations
-            }
+            StrategyPolicy::Schedule { destinations, .. }
+            | StrategyPolicy::Random { destinations, .. } => destinations,
         }
     }
 
@@ -69,18 +68,18 @@ impl Strategy {
                 .collect()
         };
         let policy = match &self.policy {
-            Policy::Schedule {
+            StrategyPolicy::Schedule {
                 destinations,
                 dwell,
-            } => Policy::Schedule {
+            } => StrategyPolicy::Schedule {
                 destinations: keep(destinations),
                 dwell: *dwell,
             },
-            Policy::Random {
+            StrategyPolicy::Random {
                 destinations,
                 dwell,
                 seed,
-            } => Policy::Random {
+            } => StrategyPolicy::Random {
                 destinations: keep(destinations),
                 dwell: *dwell,
                 seed: *seed,

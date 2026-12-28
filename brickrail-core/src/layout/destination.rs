@@ -23,29 +23,29 @@ pub struct Destination {
 
 impl Destination {
     /// A block reached any way round.
-    pub fn block(block: BlockID) -> Self {
-        Destination::blocks([block])
+    pub fn for_block(block: BlockID) -> Self {
+        Destination::for_blocks([block])
     }
 
     /// Any of several blocks, each reached any way round.
-    pub fn blocks(blocks: impl IntoIterator<Item = BlockID>) -> Self {
+    pub fn for_blocks(blocks: impl IntoIterator<Item = BlockID>) -> Self {
         Destination {
             name: String::new(),
             blocks: blocks.into_iter().map(|block| (block, None)).collect(),
         }
     }
 
-    /// One block, reached with the heading of travelling `at.direction`
+    /// One block, reached with the heading of travelling `directed_block.direction`
     /// facing forward.
-    pub fn headed(at: DirectedBlockID) -> Self {
+    pub fn for_headed_block(directed_block: DirectedBlockID) -> Self {
         Destination {
             name: String::new(),
-            blocks: BTreeMap::from([(at.block, Some(at.direction))]),
+            blocks: BTreeMap::from([(directed_block.block, Some(directed_block.direction))]),
         }
     }
 
     /// Whether a train standing in `block` has reached the destination.
-    pub fn matches(&self, block: LogicalBlockID) -> bool {
+    pub fn is_satisfied_in(&self, block: LogicalBlockID) -> bool {
         match self.blocks.get(&block.block) {
             None => false,
             Some(None) => true,
@@ -68,7 +68,7 @@ impl Destination {
                     direction,
                     facing,
                 })
-                .filter(|&logical| self.matches(logical))
+                .filter(|&logical| self.is_satisfied_in(logical))
         })
     }
 

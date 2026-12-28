@@ -45,7 +45,7 @@ impl BlockData {
     /// given the other way round is reversed, and the two directions'
     /// configurations change places with it, as do the headings, so that
     /// each still belongs to the same way of travelling or standing.
-    pub fn normalized(self) -> Self {
+    pub fn with_section_in_id_order(self) -> Self {
         match (self.section.first(), self.section.last()) {
             (Some(first), Some(last)) if first.track > last.track => BlockData {
                 section: self.directed_section(BlockDirection::Against),
@@ -64,7 +64,7 @@ impl BlockData {
     }
 
     /// The configuration for travel in `direction`.
-    pub fn config(&self, direction: BlockDirection) -> &DirectedBlockConfig {
+    pub fn config_for_direction(&self, direction: BlockDirection) -> &DirectedBlockConfig {
         match direction {
             BlockDirection::Aligned => &self.aligned,
             BlockDirection::Against => &self.against,
@@ -82,7 +82,7 @@ impl BlockData {
 
     /// The canonical enter marker track for a given direction and facing:
     /// the track where the train's sensor crosses when the body has fully entered.
-    pub fn enter_logical_track(&self, direction: BlockDirection, facing: Facing) -> LogicalTrackID {
+    pub fn enter_marker_track(&self, direction: BlockDirection, facing: Facing) -> LogicalTrackID {
         match (direction, facing) {
             (BlockDirection::Aligned, Facing::Forward) => {
                 LogicalTrackID::new(*self.section.last().unwrap(), Facing::Forward)

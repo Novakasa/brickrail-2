@@ -550,7 +550,7 @@ impl EditClient {
         match &result {
             Ok(response) => {
                 self.mirror
-                    .apply_all(&response.changes)
+                    .apply_changes(&response.changes)
                     .expect("the editor's changes fit the mirror");
                 self.changes.extend(response.changes.iter().cloned());
             }

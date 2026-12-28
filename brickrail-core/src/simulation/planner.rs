@@ -122,8 +122,11 @@ struct Search<'a> {
 
 impl<'a> Search<'a> {
     fn has_arrived(&self, train: usize, block: LogicalBlockID) -> bool {
-        self.destinations[train]
-            .is_some_and(|destination| self.simulation.layout.satisfies(destination, block))
+        self.destinations[train].is_some_and(|destination| {
+            self.simulation
+                .layout
+                .destination_is_satisfied_in(destination, block)
+        })
     }
 
     /// Looks up the moves out of `from`, so that `self.moves_from_block` has them.
@@ -160,7 +163,7 @@ impl<'a> Search<'a> {
                 let fouled = self
                     .simulation
                     .fouling
-                    .of_all(tracks_needed_clear.difference(&held));
+                    .tracks_fouled_by_any(tracks_needed_clear.difference(&held));
                 tracks_needed_clear.extend(fouled);
                 let blocks_needed_clear = tracks_needed_clear
                     .iter()
@@ -284,7 +287,7 @@ impl Simulation {
         layout_destination_id: Option<DestinationID>,
     ) -> Option<Plan> {
         self.leg_graph
-            .distances_to(|b| self.layout.satisfies(&destination, b))
+            .distances_to(|b| self.layout.destination_is_satisfied_in(&destination, b))
             .contains_key(&root)
             .then_some(Plan {
                 destination,
@@ -322,7 +325,9 @@ impl Simulation {
         self.state.plans.iter().any(|(train, plan)| {
             self.state.train_state(*train).is_some_and(|state| {
                 state.ready_for_next_leg(COMMIT_MILESTONE)
-                    && !self.layout.satisfies(&plan.destination, state.plan_root())
+                    && !self
+                        .layout
+                        .destination_is_satisfied_in(&plan.destination, state.plan_root())
             })
         })
     }
@@ -378,7 +383,7 @@ impl Simulation {
                 .filter(|destination| {
                     !self
                         .layout
-                        .satisfies(destination, first_state.positions[index])
+                        .destination_is_satisfied_in(destination, first_state.positions[index])
                 });
         }
         loop {
@@ -505,7 +510,7 @@ impl Simulation {
                 && footprint.is_disjoint(&tracks_of_waiting_moves)
                 && self.footprint_is_free(train, &footprint);
             if !ready {
-                tracks_of_waiting_moves.extend(self.fouling.of_all(&footprint));
+                tracks_of_waiting_moves.extend(self.fouling.tracks_fouled_by_any(&footprint));
                 tracks_of_waiting_moves.extend(footprint);
                 continue;
             }
@@ -555,7 +560,11 @@ impl Simulation {
         };
         footprint.iter().all(|&track| {
             self.state.track_locks.get(&track) == Some(&train)
-                || !(other(&track) || self.fouling.of(track).any(|fouled| other(&fouled)))
+                || !(other(&track)
+                    || self
+                        .fouling
+                        .tracks_fouled_by(track)
+                        .any(|fouled| other(&fouled)))
         })
     }
 

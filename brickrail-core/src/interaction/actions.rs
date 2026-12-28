@@ -14,7 +14,7 @@ use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};
 use crate::layout::destination::Destination;
 use crate::layout::marker::MarkerData;
-use crate::layout::strategy::{Policy, Strategy};
+use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::train::TrainData;
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, MarkerColor, StrategyID, SwitchID,
@@ -643,7 +643,7 @@ impl Context<'_> {
                 let strategy = StrategyID(fresh(layout.strategies.keys().map(|id| &id.0)));
                 let data = Strategy {
                     name: given.new_name(SubjectKind::Strategy),
-                    policy: Policy::Schedule {
+                    policy: StrategyPolicy::Schedule {
                         destinations: Vec::new(),
                         dwell: Duration::from_secs(5),
                     },

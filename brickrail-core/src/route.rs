@@ -147,11 +147,11 @@ impl RouteLeg {
         path: &[LogicalTrackID],
         layout: &Layout,
     ) -> Result<Vec<RouteLeg>, LegBuildError> {
-        let enter_marker_map = layout.enter_marker_map();
-        let segments = split_path_at_enter_markers(path, &enter_marker_map)?;
+        let logical_blocks_by_enter_marker_track = layout.logical_blocks_by_enter_marker_track();
+        let segments = split_path_at_enter_markers(path, &logical_blocks_by_enter_marker_track)?;
         segments
             .iter()
-            .map(|slice| Self::build(slice, &enter_marker_map, layout))
+            .map(|slice| Self::build(slice, &logical_blocks_by_enter_marker_track, layout))
             .collect()
     }
 
@@ -159,17 +159,17 @@ impl RouteLeg {
     /// marker, with no other enter marker in between.
     pub fn build(
         sensor_trajectory: &[LogicalTrackID],
-        enter_marker_map: &BTreeMap<LogicalTrackID, LogicalBlockID>,
+        logical_blocks_by_enter_marker_track: &BTreeMap<LogicalTrackID, LogicalBlockID>,
         layout: &Layout,
     ) -> Result<RouteLeg, LegBuildError> {
         let (Some(first), Some(last)) = (sensor_trajectory.first(), sensor_trajectory.last())
         else {
             return Err(LegBuildError::NotEnterMarkerBounded);
         };
-        let start = *enter_marker_map
+        let start = *logical_blocks_by_enter_marker_track
             .get(first)
             .ok_or(LegBuildError::NotEnterMarkerBounded)?;
-        let target = *enter_marker_map
+        let target = *logical_blocks_by_enter_marker_track
             .get(last)
             .ok_or(LegBuildError::NotEnterMarkerBounded)?;
 
@@ -198,11 +198,11 @@ impl RouteLeg {
             .collect();
 
         let start_speed = start_data
-            .config(start.direction)
+            .config_for_direction(start.direction)
             .passthrough_speed
             .unwrap_or(TrainSpeed::Cruise);
         let target_speed = target_data
-            .config(target.direction)
+            .config_for_direction(target.direction)
             .passthrough_speed
             .unwrap_or(TrainSpeed::Cruise);
         let markers = collect_markers(sensor_trajectory, layout, start_speed, target_speed);
@@ -236,12 +236,12 @@ impl RouteLeg {
 /// one enter marker to the next, inclusive on both ends.
 fn split_path_at_enter_markers<'a>(
     path: &'a [LogicalTrackID],
-    enter_marker_map: &BTreeMap<LogicalTrackID, LogicalBlockID>,
+    logical_blocks_by_enter_marker_track: &BTreeMap<LogicalTrackID, LogicalBlockID>,
 ) -> Result<Vec<&'a [LogicalTrackID]>, LegBuildError> {
     let enter_indices: Vec<usize> = path
         .iter()
         .enumerate()
-        .filter(|(_, lt)| enter_marker_map.contains_key(*lt))
+        .filter(|(_, lt)| logical_blocks_by_enter_marker_track.contains_key(*lt))
         .map(|(i, _)| i)
         .collect();
 

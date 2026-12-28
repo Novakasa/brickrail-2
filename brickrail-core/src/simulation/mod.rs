@@ -22,7 +22,7 @@ pub use state::{
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::layout::destination::Destination;
 use crate::layout::fouling::Fouling;
-use crate::layout::{Layout, LayoutChange, Set};
+use crate::layout::{Layout, LayoutChange, SetEntry};
 use crate::leg_graph::LegGraph;
 use crate::persistent::PersistentState;
 use crate::primitives::{BlockID, LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID};
@@ -458,7 +458,7 @@ impl Simulation {
                         change.clone(),
                     )));
                 }
-                LayoutChange::SetTrain(Set { id: train, to, .. }) => {
+                LayoutChange::SetTrain(SetEntry { id: train, to, .. }) => {
                     let home = to.as_ref().and_then(|data| data.home);
                     match (self.state.train_state(*train), home) {
                         (Some(TrainState::Driving { .. }), None) => {
@@ -500,11 +500,11 @@ impl Simulation {
             .unwrap_or_else(|refusal| panic!("the host applied a refused change: {refusal:?}"));
         let mut output = SimulationOutput::default();
         for change in changes {
-            self.layout.apply(change).unwrap_or_else(|e| {
+            self.layout.apply_change(change).unwrap_or_else(|e| {
                 panic!("a layout change misses the simulation's mirror: {e:?}")
             });
             match change {
-                LayoutChange::SetTrain(Set {
+                LayoutChange::SetTrain(SetEntry {
                     id: train,
                     from,
                     to,
@@ -525,7 +525,7 @@ impl Simulation {
                         self.reset_strategy(*train, &mut output);
                     }
                 }
-                LayoutChange::SetStrategy(Set { id: strategy, .. }) => {
+                LayoutChange::SetStrategy(SetEntry { id: strategy, .. }) => {
                     let following: Vec<TrainID> = self
                         .layout
                         .trains
@@ -549,7 +549,7 @@ impl Simulation {
                         self.reset_strategy(train, &mut output);
                     }
                 }
-                LayoutChange::SetDestination(Set {
+                LayoutChange::SetDestination(SetEntry {
                     id: destination,
                     to,
                     ..
@@ -604,7 +604,7 @@ impl Simulation {
         let data = self.layout.blocks.get(&block)?;
         data.section
             .iter()
-            .flat_map(|d| std::iter::once(d.track).chain(self.fouling.of(d.track)))
+            .flat_map(|d| std::iter::once(d.track).chain(self.fouling.tracks_fouled_by(d.track)))
             .find_map(|track| self.state.track_locks.get(&track).filter(|&&h| h != train))
             .copied()
     }
@@ -700,12 +700,10 @@ impl Simulation {
             return;
         };
         let block = *block;
-        if self
-            .state
-            .plans
-            .get(&train)
-            .is_some_and(|plan| self.layout.satisfies(&plan.destination, block))
-        {
+        if self.state.plans.get(&train).is_some_and(|plan| {
+            self.layout
+                .destination_is_satisfied_in(&plan.destination, block)
+        }) {
             self.set_plan(train, None, output);
             self.start_dwell_after_arrival(train, now, output);
         }

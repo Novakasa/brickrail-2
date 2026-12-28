@@ -496,7 +496,7 @@ impl Layout {
             })
             .collect();
         let switches = self
-            .branches_by_end()
+            .branches_by_track_end()
             .into_iter()
             .filter(|(switch, _)| self.switches.contains_key(switch))
             .filter_map(|(id, branches)| {

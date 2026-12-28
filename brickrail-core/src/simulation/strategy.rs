@@ -7,7 +7,7 @@
 use super::event::StateEvent;
 use super::state::{Notice, StrategyState, StrategyStatus, TrainState};
 use super::{Simulation, SimulationOutput};
-use crate::layout::strategy::{Policy, Strategy};
+use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::primitives::{DestinationID, LogicalBlockID, TrainID};
 use crate::time::Time;
 
@@ -157,8 +157,8 @@ impl Simulation {
         strategy_state.next_destination_due = None;
         // What is left to pick from, and how to pick from it at a step.
         let (mut remaining_candidates, seed) = match &strategy.policy {
-            Policy::Schedule { destinations, .. } => (destinations.clone(), None),
-            Policy::Random {
+            StrategyPolicy::Schedule { destinations, .. } => (destinations.clone(), None),
+            StrategyPolicy::Random {
                 destinations, seed, ..
             } => (
                 self.random_destination_candidates(root, destinations),
@@ -225,10 +225,9 @@ impl Simulation {
         destinations
             .iter()
             .filter(|id| {
-                self.layout
-                    .destinations
-                    .get(id)
-                    .is_some_and(|destination| !self.layout.satisfies(destination, root))
+                self.layout.destinations.get(id).is_some_and(|destination| {
+                    !self.layout.destination_is_satisfied_in(destination, root)
+                })
             })
             .copied()
             .collect()

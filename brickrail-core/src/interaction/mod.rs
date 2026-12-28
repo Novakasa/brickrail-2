@@ -1109,7 +1109,7 @@ impl Layout {
                         related.push(Subject::Marker(track));
                     }
                 }
-                if let Some(train) = self.home_of(block) {
+                if let Some(train) = self.train_with_home_in(block) {
                     name(Relation::HomeOf, Subject::Train(train));
                 }
                 for (&id, destination) in &self.destinations {
@@ -1586,15 +1586,15 @@ mod tests {
     #[test]
     fn destinations_and_strategies_are_subjects_with_no_handle() {
         use crate::layout::destination::Destination;
-        use crate::layout::strategy::{Policy, Strategy};
+        use crate::layout::strategy::{Strategy, StrategyPolicy};
         use crate::testing::{destination, strategy};
         use crate::time::Duration;
         let fixture = straight_two_blocks();
         let mut layout = fixture.layout.clone();
-        let stop = destination(&mut layout, 1, Destination::block(fixture.b));
+        let stop = destination(&mut layout, 1, Destination::for_block(fixture.b));
         let schedule = Strategy {
             name: "there".to_string(),
-            policy: Policy::Schedule {
+            policy: StrategyPolicy::Schedule {
                 destinations: vec![stop],
                 dwell: Duration::ZERO,
             },

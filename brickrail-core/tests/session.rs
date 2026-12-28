@@ -4,7 +4,7 @@
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
-use brickrail_core::layout::strategy::{Policy, Strategy};
+use brickrail_core::layout::strategy::{Strategy, StrategyPolicy};
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
 use brickrail_core::session::{
@@ -52,7 +52,7 @@ fn send(session: &mut Session, now: Time, train: TrainID, block: BlockID) -> Ses
         now,
         SessionInput::ControlCommand(ControlCommand::SetDestination {
             train,
-            destination: Destination::block(block),
+            destination: Destination::for_block(block),
         }),
     );
     assert_eq!(outcome.reply, Ok(SessionReply::Done));
@@ -266,11 +266,11 @@ fn a_recorded_switch_position_that_is_no_branch_is_ignored() {
 /// A train circling the oval on a schedule with a dwell at each stop.
 fn circling() -> (Session, TrainID) {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::for_block(f.bottom));
     let schedule = Strategy {
         name: "schedule".to_string(),
-        policy: Policy::Schedule {
+        policy: StrategyPolicy::Schedule {
             destinations: vec![top, bottom],
             dwell: Duration::from_millis(1700),
         },

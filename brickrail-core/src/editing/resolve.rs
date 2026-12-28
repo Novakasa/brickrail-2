@@ -8,8 +8,8 @@ use crate::layout::marker::MarkerData;
 use crate::layout::strategy::Strategy;
 use crate::layout::switch::SwitchData;
 use crate::layout::{
-    DestinationError, Entry, Layout, LayoutChange, NameError, SectionError, Set, StrategyError,
-    TrainError,
+    DestinationError, Layout, LayoutChange, LayoutEntry, NameError, SectionError, SetEntry,
+    StrategyError, TrainError,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,7 +44,7 @@ struct CommandResolver {
 impl CommandResolver {
     fn apply_and_record_change(&mut self, change: LayoutChange) {
         self.scratch_layout
-            .apply(&change)
+            .apply_change(&change)
             .expect("a resolved change fits the layout it was resolved against");
         self.resolved_changes.push(change);
     }
@@ -64,8 +64,8 @@ impl CommandResolver {
         self.scratch_layout
             .check_names()
             .map_err(|error| match error {
-                NameError::Unnamed => LayoutCommandRejection::NameMissing,
-                NameError::Taken(name) => LayoutCommandRejection::NameTaken(name),
+                NameError::NameMissing => LayoutCommandRejection::NameMissing,
+                NameError::NameTaken(name) => LayoutCommandRejection::NameTaken(name),
             })
     }
 
@@ -94,7 +94,7 @@ impl CommandResolver {
                 Ok(())
             }
             LayoutCommand::AddBlock(data) => {
-                let data = data.clone().normalized();
+                let data = data.clone().with_section_in_id_order();
                 let id = self.scratch_layout.check_section(&data.section)?;
                 if self.scratch_layout.blocks.contains_key(&id) {
                     return Err(LayoutCommandRejection::DuplicateBlock(id));
@@ -113,7 +113,7 @@ impl CommandResolver {
                 if !self.scratch_layout.blocks.contains_key(block) {
                     return Err(LayoutCommandRejection::UnknownBlock(*block));
                 }
-                let data = data.clone().normalized();
+                let data = data.clone().with_section_in_id_order();
                 let id = self
                     .scratch_layout
                     .check_block_section(&data.section, Some(*block))?;
@@ -126,7 +126,7 @@ impl CommandResolver {
                 }
                 // A home is in no block that is passthrough-only for its
                 // heading.
-                if let Some(train) = self.scratch_layout.home_of(*block) {
+                if let Some(train) = self.scratch_layout.train_with_home_in(*block) {
                     let mut train_data = self.scratch_layout.trains[&train].clone();
                     if train_data
                         .home
@@ -254,7 +254,10 @@ impl CommandResolver {
             .find_map(|end| {
                 let branches = self.scratch_layout.branches(SwitchID(end));
                 let crossed = branches.into_iter().find_map(|branch| {
-                    self.scratch_layout.blocks_crossing(branch).first().copied()
+                    self.scratch_layout
+                        .blocks_crossing_connection(branch)
+                        .first()
+                        .copied()
                 });
                 crossed.map(|block| (SwitchID(end), block))
             })
@@ -403,7 +406,7 @@ impl CommandResolver {
         let mut renamed: BTreeMap<BlockID, BlockID> = BTreeMap::new();
         for (old, mut data) in blocks {
             data.section = data.section.iter().map(|&end| place_end(end)).collect();
-            let data = data.normalized();
+            let data = data.with_section_in_id_order();
             if let Ok(id) = self.scratch_layout.check_block_section(&data.section, None) {
                 self.set_entry(id, Some(data));
                 renamed.insert(old, id);
@@ -486,7 +489,7 @@ impl CommandResolver {
         if !self.scratch_layout.connections.contains(&connection) {
             return Err(LayoutCommandRejection::UnknownConnection(connection));
         }
-        for block in self.scratch_layout.blocks_crossing(connection) {
+        for block in self.scratch_layout.blocks_crossing_connection(connection) {
             self.remove_block(block);
         }
         self.remove_connection_and_switches(connection);
@@ -497,7 +500,7 @@ impl CommandResolver {
     /// one left with no block stays, naming none. A train whose home it is
     /// loses its home.
     fn remove_block(&mut self, block: BlockID) {
-        if let Some(train) = self.scratch_layout.home_of(block) {
+        if let Some(train) = self.scratch_layout.train_with_home_in(block) {
             let mut data = self.scratch_layout.trains[&train].clone();
             data.home = None;
             self.set_entry(train, Some(data));
@@ -563,10 +566,10 @@ impl CommandResolver {
 
     /// Sets an entry of the collection `E` lives in, or removes it with
     /// `None`. Emits a change only if the entry differs.
-    fn set_entry<E: Entry>(&mut self, id: E::Id, to: Option<E>) {
-        let from = E::map(&self.scratch_layout).get(&id).cloned();
+    fn set_entry<E: LayoutEntry>(&mut self, id: E::Id, to: Option<E>) {
+        let from = E::collection(&self.scratch_layout).get(&id).cloned();
         if from != to {
-            self.apply_and_record_change(E::change(Set { id, from, to }));
+            self.apply_and_record_change(E::change_for(SetEntry { id, from, to }));
         }
     }
 
@@ -614,11 +617,10 @@ impl From<TrainError> for LayoutCommandRejection {
         match error {
             TrainError::UnknownStrategy(id) => LayoutCommandRejection::UnknownStrategy(id),
             TrainError::UnknownBlock(block) => LayoutCommandRejection::UnknownBlock(block),
-            TrainError::HomeTaken { block, by } => LayoutCommandRejection::HomeBlockTaken {
-                block,
-                taken_by: by,
-            },
-            TrainError::HomePassthroughOnly(home) => {
+            TrainError::HomeBlockTaken { block, taken_by } => {
+                LayoutCommandRejection::HomeBlockTaken { block, taken_by }
+            }
+            TrainError::HomeBlockIsPassthroughOnly(home) => {
                 LayoutCommandRejection::HomeBlockIsPassthroughOnly(home)
             }
         }

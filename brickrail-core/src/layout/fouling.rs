@@ -46,9 +46,9 @@ impl Fouling {
                         }
                         let joined = track
                             .get_connection_to(other)
-                            .is_some_and(|conn| layout.connections.contains(&conn));
+                            .is_some_and(|connection| layout.connections.contains(&connection));
                         if !joined {
-                            fouling.insert(track, other);
+                            fouling.insert_pair(track, other);
                         }
                     }
                 }
@@ -61,28 +61,31 @@ impl Fouling {
             if let Some(orientation) = crossing {
                 let other = TrackID::new(track.cell, orientation);
                 if layout.tracks.contains(&other) {
-                    fouling.insert(track, other);
+                    fouling.insert_pair(track, other);
                 }
             }
         }
         fouling
     }
 
-    fn insert(&mut self, a: TrackID, b: TrackID) {
+    fn insert_pair(&mut self, a: TrackID, b: TrackID) {
         self.0.entry(a).or_default().insert(b);
         self.0.entry(b).or_default().insert(a);
     }
 
     /// The tracks `track` fouls.
-    pub fn of(&self, track: TrackID) -> impl Iterator<Item = TrackID> + '_ {
+    pub fn tracks_fouled_by(&self, track: TrackID) -> impl Iterator<Item = TrackID> + '_ {
         self.0.get(&track).into_iter().flatten().copied()
     }
 
     /// The tracks any of `tracks` fouls.
-    pub fn of_all<'a>(&self, tracks: impl IntoIterator<Item = &'a TrackID>) -> BTreeSet<TrackID> {
+    pub fn tracks_fouled_by_any<'a>(
+        &self,
+        tracks: impl IntoIterator<Item = &'a TrackID>,
+    ) -> BTreeSet<TrackID> {
         tracks
             .into_iter()
-            .flat_map(|&track| self.of(track))
+            .flat_map(|&track| self.tracks_fouled_by(track))
             .collect()
     }
 }
@@ -93,7 +96,7 @@ mod tests {
     use crate::testing::{add_chain, ew, ns, track};
 
     fn fouled(layout: &Layout, of: TrackID) -> Vec<TrackID> {
-        Fouling::build(layout).of(of).collect()
+        Fouling::build(layout).tracks_fouled_by(of).collect()
     }
 
     #[test]

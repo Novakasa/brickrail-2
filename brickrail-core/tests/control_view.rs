@@ -49,7 +49,7 @@ fn along(from: i32, to: i32) -> Vec<TrackID> {
 fn go_to(h: &mut Harness, train: TrainID, block: BlockID) {
     h.command(ControlCommand::SetDestination {
         train,
-        destination: Destination::block(block),
+        destination: Destination::for_block(block),
     })
     .unwrap();
 }
@@ -276,7 +276,7 @@ fn a_train_that_stands_turned_has_its_sensor_inside_and_turns_back() {
     // past the marker that way: the stretch is the same rail again.
     h.command(ControlCommand::SetDestination {
         train: f.train,
-        destination: Destination::headed(aligned(f.a)),
+        destination: Destination::for_headed_block(aligned(f.a)),
     })
     .unwrap();
     let turning_back = view(&h).trains.remove(0);
@@ -318,7 +318,7 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
     // the leg's markers are on track 2, on track 2 again and on track 0.
     h.command(ControlCommand::SetDestination {
         train,
-        destination: Destination::headed(against(a)),
+        destination: Destination::for_headed_block(against(a)),
     })
     .unwrap();
     let rounding = view(&h).trains.remove(0);

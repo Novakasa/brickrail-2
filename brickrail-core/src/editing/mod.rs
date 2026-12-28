@@ -151,7 +151,7 @@ impl LayoutEditor {
             }
         }
         self.layout
-            .apply_all(&changes)
+            .apply_changes(&changes)
             .expect("resolved changes fit the layout they were resolved against");
         Ok(self.build_response(changes))
     }

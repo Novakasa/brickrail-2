@@ -77,7 +77,7 @@ fn a_default_strategy_the_layout_lacks_is_invalid() {
     layout.default_strategy = Some(StrategyID(3));
     assert_eq!(
         decode_layout(&encode_layout(&layout)),
-        Err(DecodeError::Invalid(InvalidLayout::DefaultWithoutStrategy(
+        Err(DecodeError::Invalid(InvalidLayout::DefaultStrategyUnknown(
             StrategyID(3)
         )))
     );

@@ -11,9 +11,9 @@ use brickrail_core::editing::{
 use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
-use brickrail_core::layout::strategy::{Policy, Strategy};
+use brickrail_core::layout::strategy::{Strategy, StrategyPolicy};
 use brickrail_core::layout::train::TrainData;
-use brickrail_core::layout::{ApplyError, Layout, LayoutChange, Named};
+use brickrail_core::layout::{Layout, LayoutChange, LayoutChangeError, Named};
 use brickrail_core::primitives::*;
 use brickrail_core::testing::{
     EditClient, against, aligned, ew, ns, straight_two_blocks, toward, track,
@@ -76,15 +76,15 @@ fn every_change_applied_then_inverted_restores_the_layout() {
         let before = layout.clone();
         // Not every recorded change fits the final layout; skip those that
         // do not, since only fitting changes have a meaningful inverse here.
-        if layout.apply(&change).is_ok() {
-            layout.apply(&change.inverse()).unwrap();
+        if layout.apply_change(&change).is_ok() {
+            layout.apply_change(&change.inverse()).unwrap();
             assert_eq!(layout, before, "{change:?}");
         }
     }
     // The whole recorded stream, inverted in reverse, empties the layout.
     let mut layout = client.layout().clone();
     layout
-        .apply_all(&LayoutChange::inverses(&client.changes))
+        .apply_changes(&LayoutChange::inverses(&client.changes))
         .unwrap();
     assert_eq!(layout, Layout::default());
 }
@@ -205,7 +205,7 @@ fn moved_tracks_take_what_lies_wholly_on_them() {
     let destination = DestinationID(1);
     client.must(LayoutCommand::SetDestination {
         destination,
-        data: Some(d(1, Destination::blocks([fixture.a, fixture.b]))),
+        data: Some(d(1, Destination::for_blocks([fixture.a, fixture.b]))),
     });
     let portal = TrackConnectionID::new(toward(ew(0, 0), Cardinal::W), east(9));
     client.must(LayoutCommand::AddConnection(portal));
@@ -245,7 +245,7 @@ fn moved_tracks_take_what_lies_wholly_on_them() {
     assert_eq!(layout.trains[&fixture.train].home, Some(against(a)));
     assert_eq!(
         layout.destinations[&destination],
-        d(1, Destination::blocks([a, fixture.b]))
+        d(1, Destination::for_blocks([a, fixture.b]))
     );
 
     // One undo puts all of it back.
@@ -698,7 +698,7 @@ fn a_name_another_of_the_same_kind_has_is_rejected() {
         destination: DestinationID(id),
         data: Some(Destination {
             name: name.to_string(),
-            ..Destination::block(a)
+            ..Destination::for_block(a)
         }),
     };
     client.must(stop(1, "depot"));
@@ -882,7 +882,9 @@ fn resolving_is_a_query_and_a_preview_leaves_the_layout_alone() {
 fn a_mirror_that_fell_out_of_step_notices() {
     let fixture = straight_two_blocks();
     let mut stale = fixture.layout.clone();
-    stale.apply(&LayoutChange::RemoveTrack(ew(5, 0))).unwrap();
+    stale
+        .apply_change(&LayoutChange::RemoveTrack(ew(5, 0)))
+        .unwrap();
     let changes = resolve_command(
         &fixture.layout,
         &LayoutCommand::RemoveTracks(vec![ew(5, 0)]),
@@ -890,8 +892,8 @@ fn a_mirror_that_fell_out_of_step_notices() {
     .unwrap();
     // The connections still apply; the track is already gone.
     assert_eq!(
-        stale.apply_all(&changes),
-        Err(ApplyError::UnknownTrack(ew(5, 0)))
+        stale.apply_changes(&changes),
+        Err(LayoutChangeError::UnknownTrack(ew(5, 0)))
     );
 }
 
@@ -915,7 +917,7 @@ fn schedule(destinations: Vec<DestinationID>) -> Strategy {
     Strategy {
         // Named by `set_strategy`, for its id.
         name: String::new(),
-        policy: Policy::Schedule {
+        policy: StrategyPolicy::Schedule {
             destinations,
             dwell: Duration::from_secs(1),
         },
@@ -970,7 +972,7 @@ fn a_destination_names_only_existing_blocks_and_may_name_none() {
     let mut client = straight_by_commands();
     let ghost = BlockID::new(ew(3, 0), ew(5, 0));
     assert_eq!(
-        client.command(set_destination(1, Some(Destination::block(ghost)))),
+        client.command(set_destination(1, Some(Destination::for_block(ghost)))),
         Err(LayoutCommandRejection::UnknownBlock(ghost))
     );
     let empty = Destination {
@@ -983,10 +985,10 @@ fn a_destination_names_only_existing_blocks_and_may_name_none() {
     );
     client.must(set_destination(2, Some(empty.clone())));
     assert_eq!(client.layout().destinations[&DestinationID(2)], empty);
-    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.b))));
     assert_eq!(
         client.layout().destinations[&DestinationID(1)],
-        d(1, Destination::block(f.b))
+        d(1, Destination::for_block(f.b))
     );
 }
 
@@ -1006,7 +1008,7 @@ fn schedules_and_assignments_name_only_what_exists() {
         client.command(set_strategy(1, None)),
         Err(LayoutCommandRejection::UnknownStrategy(StrategyID(1)))
     );
-    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.b))));
     client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
     client.must(set_train(1, "red", Some(StrategyID(1))));
     assert_eq!(
@@ -1021,8 +1023,11 @@ fn removing_a_block_takes_it_out_of_destinations_and_leaves_them() {
     let mut client = straight_by_commands();
     // Destination 1 names both blocks, destination 2 only b; the schedule
     // names both destinations.
-    client.must(set_destination(1, Some(Destination::blocks([f.a, f.b]))));
-    client.must(set_destination(2, Some(Destination::block(f.b))));
+    client.must(set_destination(
+        1,
+        Some(Destination::for_blocks([f.a, f.b])),
+    ));
+    client.must(set_destination(2, Some(Destination::for_block(f.b))));
     client.must(set_strategy(
         1,
         Some(schedule(vec![
@@ -1039,7 +1044,7 @@ fn removing_a_block_takes_it_out_of_destinations_and_leaves_them() {
     // the schedule names it as before. The train keeps its strategy.
     assert_eq!(
         client.layout().destinations[&DestinationID(1)],
-        d(1, Destination::block(f.a))
+        d(1, Destination::for_block(f.a))
     );
     assert_eq!(
         client.layout().destinations[&DestinationID(2)],
@@ -1062,8 +1067,8 @@ fn removing_a_block_takes_it_out_of_destinations_and_leaves_them() {
 fn removing_a_destination_drops_it_from_every_schedule() {
     let f = straight_two_blocks();
     let mut client = straight_by_commands();
-    client.must(set_destination(1, Some(Destination::block(f.a))));
-    client.must(set_destination(2, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.a))));
+    client.must(set_destination(2, Some(Destination::for_block(f.b))));
     client.must(set_strategy(
         1,
         Some(schedule(vec![DestinationID(1), DestinationID(2)])),
@@ -1089,7 +1094,7 @@ fn removing_a_destination_drops_it_from_every_schedule() {
 fn removing_a_strategy_unassigns_it_from_every_train() {
     let f = straight_two_blocks();
     let mut client = straight_by_commands();
-    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.b))));
     client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
     client.must(set_train(1, "red", Some(StrategyID(1))));
     client.must(set_train(2, "blue", Some(StrategyID(1))));
@@ -1118,7 +1123,7 @@ fn the_default_strategy_is_a_strategy_of_the_layout_or_none() {
         client.command(set(Some(StrategyID(1)))),
         Err(LayoutCommandRejection::UnknownStrategy(StrategyID(1)))
     );
-    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.b))));
     client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
 
     client.must(set(Some(StrategyID(1))));
@@ -1140,7 +1145,7 @@ fn the_default_strategy_is_a_strategy_of_the_layout_or_none() {
 fn removing_a_strategy_unassigns_it_as_the_default() {
     let f = straight_two_blocks();
     let mut client = straight_by_commands();
-    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.b))));
     client.must(set_strategy(1, Some(schedule(vec![DestinationID(1)]))));
     client.must(set_strategy(2, Some(schedule(vec![DestinationID(1)]))));
     client.must(LayoutCommand::SetDefaultStrategy(Some(StrategyID(1))));
@@ -1165,7 +1170,7 @@ fn a_random_strategy_names_only_what_exists_and_loses_what_goes() {
     let mut client = straight_by_commands();
     let random = |destinations| Strategy {
         name: "r".to_string(),
-        policy: Policy::Random {
+        policy: StrategyPolicy::Random {
             destinations,
             dwell: Duration::from_secs(1),
             seed: 1,
@@ -1175,7 +1180,7 @@ fn a_random_strategy_names_only_what_exists_and_loses_what_goes() {
         client.command(set_strategy(1, Some(random(vec![DestinationID(9)])))),
         Err(LayoutCommandRejection::UnknownDestination(DestinationID(9)))
     );
-    client.must(set_destination(1, Some(Destination::block(f.b))));
+    client.must(set_destination(1, Some(Destination::for_block(f.b))));
     client.must(set_strategy(1, Some(random(vec![DestinationID(1)]))));
 
     client.must(set_destination(1, None));
@@ -1464,9 +1469,7 @@ fn a_layout_with_a_home_in_a_passthrough_only_block_is_invalid() {
         .insert(BlockDirection::Aligned);
     assert_eq!(
         f.layout.validate(),
-        Err(brickrail_core::layout::InvalidLayout::HomePassthroughOnly(
-            f.train, f.a
-        ))
+        Err(brickrail_core::layout::InvalidLayout::HomeBlockIsPassthroughOnly(f.train, f.a))
     );
 }
 

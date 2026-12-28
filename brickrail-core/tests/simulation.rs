@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::layout::destination::Destination;
-use brickrail_core::layout::strategy::{Policy, Strategy};
+use brickrail_core::layout::strategy::{Strategy, StrategyPolicy};
 use brickrail_core::layout::train::TrainData;
 use brickrail_core::primitives::*;
 use brickrail_core::simulation::{
@@ -20,7 +20,7 @@ const DT: Duration = Duration::from_millis(100);
 fn schedule(destinations: Vec<DestinationID>, dwell: Duration) -> Strategy {
     Strategy {
         name: "schedule".to_string(),
-        policy: Policy::Schedule {
+        policy: StrategyPolicy::Schedule {
             destinations,
             dwell,
         },
@@ -30,7 +30,7 @@ fn schedule(destinations: Vec<DestinationID>, dwell: Duration) -> Strategy {
 fn random(destinations: Vec<DestinationID>, dwell: Duration, seed: u64) -> Strategy {
     Strategy {
         name: "random".to_string(),
-        policy: Policy::Random {
+        policy: StrategyPolicy::Random {
             destinations,
             dwell,
             seed,
@@ -43,7 +43,7 @@ fn every_block(f: &mut OvalWithSiding) -> Vec<DestinationID> {
     [f.top, f.bottom, f.siding]
         .into_iter()
         .zip(1..)
-        .map(|(block, id)| destination(&mut f.layout, id, Destination::block(block)))
+        .map(|(block, id)| destination(&mut f.layout, id, Destination::for_block(block)))
         .collect()
 }
 
@@ -131,7 +131,7 @@ fn placing_into_a_held_block_is_refused() {
     let f = oval();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.bottom));
-    go_to(&mut h, f.train_1, Destination::block(f.top));
+    go_to(&mut h, f.train_1, Destination::for_block(f.top));
     assert!(run_until_standing(&mut h, f.train_1));
 
     // The top block is nobody's home, but train 1 stands in it.
@@ -302,7 +302,7 @@ fn relocation_moves_a_standing_placed_train_to_a_free_block() {
         Some(aligned(f.bottom))
     );
 
-    go_to(&mut h, f.train_1, Destination::block(f.bottom));
+    go_to(&mut h, f.train_1, Destination::for_block(f.bottom));
     assert_eq!(
         relocate(&mut h, f.train_1, against_forward(f.top)),
         Err(ControlCommandError::TrainMoving(f.train_1))
@@ -327,14 +327,14 @@ fn clearing_the_home_block_takes_a_standing_train_off_the_track() {
     let mut f = oval();
     home(&mut f.layout, f.train_1, aligned(f.bottom));
     let mut h = Harness::new(f.layout.clone());
-    go_to(&mut h, f.train_1, Destination::block(f.top));
+    go_to(&mut h, f.train_1, Destination::for_block(f.top));
     assert_eq!(
         set_home(&mut h, f.train_1, None),
         Err(LayoutChangeRefusal::TrainMoving(f.train_1))
     );
     assert!(run_until_standing(&mut h, f.train_1));
 
-    go_to(&mut h, f.train_1, Destination::block(f.top));
+    go_to(&mut h, f.train_1, Destination::for_block(f.top));
     set_home(&mut h, f.train_1, None).unwrap();
     assert!(h.sim().state().train_state(f.train_1).is_none());
     assert!(h.sim().state().tracks_held_by(f.train_1).is_empty());
@@ -353,7 +353,7 @@ fn a_destination_commits_a_leg_and_the_train_arrives() {
     let f = straight_two_blocks();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train, aligned(f.a));
-    go_to(&mut h, f.train, Destination::block(f.b));
+    go_to(&mut h, f.train, Destination::for_block(f.b));
 
     // The leg is committed with its whole footprint held and handed to the driver.
     assert_eq!(h.train(f.train).committed_legs().count(), 1);
@@ -386,7 +386,7 @@ fn locks_release_only_on_leg_completion() {
     let f = straight_two_blocks();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train, aligned(f.a));
-    go_to(&mut h, f.train, Destination::block(f.b));
+    go_to(&mut h, f.train, Destination::for_block(f.b));
 
     // Run until the Entering marker is passed but not the Entered one.
     assert!(h.run_until(DT, 1000, |h| {
@@ -408,7 +408,7 @@ fn an_unreachable_destination_is_refused() {
     // never stands in a headed the other way.
     let result = h.command(ControlCommand::SetDestination {
         train: f.train,
-        destination: Destination::headed(against(f.a)),
+        destination: Destination::for_headed_block(against(f.a)),
     });
     assert_eq!(result, Err(ControlCommandError::DestinationUnreachable));
 }
@@ -422,7 +422,7 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
     // backward and reverses there to stand with its heading.
     relocate(&mut h, f.train, aligned_backward(f.a)).unwrap();
     let b_reversed = against_forward(f.b);
-    go_to(&mut h, f.train, Destination::headed(against(f.b)));
+    go_to(&mut h, f.train, Destination::for_headed_block(against(f.b)));
     // The traversal has no marker of its own for Approaching, so the
     // reversal is committed along with it.
     assert_eq!(h.train(f.train).committed_legs().count(), 2);
@@ -451,7 +451,7 @@ fn a_reversal_completes_without_moving_and_the_train_comes_back() {
         .count();
     assert_eq!((hits, completions), (3, 2));
 
-    go_to(&mut h, f.train, Destination::block(f.a));
+    go_to(&mut h, f.train, Destination::for_block(f.a));
     assert!(run_until_standing(&mut h, f.train));
     assert_eq!(h.standing_in(f.train), Some(against_forward(f.a)));
     h.check_invariants();
@@ -472,7 +472,7 @@ fn the_next_leg_is_committed_once_the_train_is_approaching() {
     place(&mut h, f.train, aligned(f.a));
     relocate(&mut h, f.train, aligned_backward(f.a)).unwrap();
     let b_reversed = against_forward(f.b);
-    go_to(&mut h, f.train, Destination::headed(against(f.b)));
+    go_to(&mut h, f.train, Destination::for_headed_block(against(f.b)));
     assert_eq!(h.train(f.train).committed_legs().count(), 1);
     assert_eq!(h.sim().state().tracks_held_by(f.train).len(), 10);
     h.check_invariants();
@@ -506,7 +506,7 @@ fn a_held_block_makes_the_planner_take_the_alternative() {
     place(&mut h, f.train_2, aligned(f.bottom));
     place(&mut h, f.train_1, against(f.top));
 
-    let either = Destination::blocks([f.bottom, f.siding]);
+    let either = Destination::for_blocks([f.bottom, f.siding]);
     go_to(&mut h, f.train_1, either);
     let TrainState::Driving { front_leg, .. } = h.train(f.train_1) else {
         panic!("train 1 should be driving");
@@ -529,7 +529,7 @@ fn trains_that_cannot_arrive_are_unserved_and_stay() {
 
     // Train 1 wants the bottom block, where train 2 stands with nowhere to
     // go: train 1 is unserved and nothing is committed.
-    go_to(&mut h, f.train_1, Destination::block(f.bottom));
+    go_to(&mut h, f.train_1, Destination::for_block(f.bottom));
     assert!(h.train(f.train_1).is_standing());
     assert!(h.sim().plan(f.train_1).is_some());
     h.run_until(DT, 50, |_| false);
@@ -539,7 +539,7 @@ fn trains_that_cannot_arrive_are_unserved_and_stay() {
     // Train 2 wants the siding, round by the top block. Neither train can
     // arrive: whichever goes first, the other is left in its way. Both are
     // unserved and stay.
-    go_to(&mut h, f.train_2, Destination::block(f.siding));
+    go_to(&mut h, f.train_2, Destination::for_block(f.siding));
     h.run_until(DT, 50, |_| false);
     assert!(h.train(f.train_1).is_standing());
     assert!(h.train(f.train_2).is_standing());
@@ -547,7 +547,11 @@ fn trains_that_cannot_arrive_are_unserved_and_stay() {
 
     // Sent to the top block instead, train 2 can arrive once train 1 has
     // left it, and train 1 has the bottom block to go to.
-    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
+    go_to(
+        &mut h,
+        f.train_2,
+        Destination::for_headed_block(against(f.top)),
+    );
     assert!(run_until_standing(&mut h, f.train_2));
     assert_eq!(h.standing_in(f.train_2), Some(against_forward(f.top)));
     h.check_invariants();
@@ -563,8 +567,12 @@ fn a_train_moves_aside_where_that_lets_another_arrive() {
     // Each train wants the block the other stands in. Both cannot arrive:
     // train 1 would have to come round by the top block again. Train 2 can,
     // once train 1 has made way into the siding.
-    go_to(&mut h, f.train_1, Destination::block(f.bottom));
-    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
+    go_to(&mut h, f.train_1, Destination::for_block(f.bottom));
+    go_to(
+        &mut h,
+        f.train_2,
+        Destination::for_headed_block(against(f.top)),
+    );
     let TrainState::Driving { front_leg, .. } = h.train(f.train_1) else {
         panic!("train 1 should be driving");
     };
@@ -596,8 +604,8 @@ fn an_unserved_train_stays_where_moving_lets_no_train_arrive() {
     // Both want the siding. Train 1 is nearer and arrives; train 2 would
     // only come closer by moving up into the top block, which serves no
     // train, so it stays.
-    go_to(&mut h, f.train_1, Destination::block(f.siding));
-    go_to(&mut h, f.train_2, Destination::block(f.siding));
+    go_to(&mut h, f.train_1, Destination::for_block(f.siding));
+    go_to(&mut h, f.train_2, Destination::for_block(f.siding));
     assert!(run_until_standing(&mut h, f.train_1));
     assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
     h.run_until(DT, 200, |_| false);
@@ -615,9 +623,13 @@ fn two_trains_arrive_one_after_the_other_through_a_block_both_need() {
 
     // Train 2 is given its destination first and waits for the top block;
     // train 1's destination makes a solution in which train 1 goes first.
-    go_to(&mut h, f.train_2, Destination::headed(against(f.top)));
+    go_to(
+        &mut h,
+        f.train_2,
+        Destination::for_headed_block(against(f.top)),
+    );
     assert!(h.train(f.train_2).is_standing());
-    go_to(&mut h, f.train_1, Destination::block(f.bottom));
+    go_to(&mut h, f.train_1, Destination::for_block(f.bottom));
     assert!(!h.train(f.train_1).is_standing());
     assert!(h.train(f.train_2).is_standing());
     h.check_invariants();
@@ -642,8 +654,12 @@ fn a_marker_hit_from_a_standing_train_is_a_safety_fault() {
 /// train cannot reach, `a` headed the other way, and block `b`.
 fn straight_with_a_dead_end() -> (StraightTwoBlocks, DestinationID, DestinationID) {
     let mut f = straight_two_blocks();
-    let dead = destination(&mut f.layout, 1, Destination::headed(against(f.a)));
-    let b = destination(&mut f.layout, 2, Destination::block(f.b));
+    let dead = destination(
+        &mut f.layout,
+        1,
+        Destination::for_headed_block(against(f.a)),
+    );
+    let b = destination(&mut f.layout, 2, Destination::for_block(f.b));
     (f, dead, b)
 }
 
@@ -696,7 +712,7 @@ fn a_schedule_passes_over_an_unreachable_destination_and_says_so() {
 fn a_destination_that_names_no_block_is_passed_over_as_unreachable() {
     let mut f = straight_two_blocks();
     let nowhere = destination(&mut f.layout, 1, Destination::default());
-    let b = destination(&mut f.layout, 2, Destination::block(f.b));
+    let b = destination(&mut f.layout, 2, Destination::for_block(f.b));
     let s = strategy(
         &mut f.layout,
         1,
@@ -814,8 +830,8 @@ fn a_random_strategy_draws_again_past_an_unreachable_destination() {
 #[test]
 fn stopping_the_trains_pauses_every_strategy_and_drops_every_plan() {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::for_block(f.bottom));
     let s = strategy(
         &mut f.layout,
         1,
@@ -847,8 +863,8 @@ fn stopping_the_trains_pauses_every_strategy_and_drops_every_plan() {
 #[test]
 fn a_schedule_strategy_keeps_a_train_circling_with_dwell() {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::for_block(f.bottom));
     let s = strategy(
         &mut f.layout,
         1,
@@ -963,8 +979,8 @@ fn a_lone_random_train_keeps_moving() {
 #[test]
 fn a_random_strategy_draws_from_its_destinations_and_never_where_it_stands() {
     let mut f = oval_with_siding();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::for_block(f.bottom));
     let s = strategy(
         &mut f.layout,
         1,
@@ -1006,7 +1022,7 @@ fn a_random_strategy_draws_without_regard_to_other_trains() {
     let stops = [f.top, f.bottom]
         .into_iter()
         .zip(1..)
-        .map(|(block, id)| destination(&mut f.layout, id, Destination::block(block)))
+        .map(|(block, id)| destination(&mut f.layout, id, Destination::for_block(block)))
         .collect();
     let s = strategy(&mut f.layout, 1, random(stops, Duration::ZERO, 1));
     assign(&mut f.layout, f.train_1, s);
@@ -1018,7 +1034,10 @@ fn a_random_strategy_draws_without_regard_to_other_trains() {
     // The strategy draws the block train 2 holds; getting there is the
     // planner's business, and it waits.
     let plan = h.sim().plan(f.train_1).expect("a destination is drawn");
-    assert_eq!(plan.destination.blocks, Destination::block(f.top).blocks);
+    assert_eq!(
+        plan.destination.blocks,
+        Destination::for_block(f.top).blocks
+    );
     assert_eq!(
         h.sim()
             .strategy_state_unless_fresh(f.train_1)
@@ -1071,7 +1090,7 @@ fn the_snapshot_round_trips_through_json() {
     let f = oval_with_siding();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, against(f.top));
-    go_to(&mut h, f.train_1, Destination::block(f.bottom));
+    go_to(&mut h, f.train_1, Destination::for_block(f.bottom));
     h.run_until(DT, 20, |_| false);
 
     let json = serde_json::to_string(h.sim().state()).unwrap();
@@ -1092,8 +1111,8 @@ fn the_snapshot_round_trips_through_json() {
 #[test]
 fn a_paused_strategy_keeps_the_train_standing_until_started_again() {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::for_block(f.bottom));
     let s = strategy(
         &mut f.layout,
         1,
@@ -1120,7 +1139,7 @@ fn a_paused_strategy_keeps_the_train_standing_until_started_again() {
 #[test]
 fn a_destination_edit_reaches_the_plan_that_serves_it() {
     let mut f = oval_with_siding();
-    let d = destination(&mut f.layout, 1, Destination::block(f.bottom));
+    let d = destination(&mut f.layout, 1, Destination::for_block(f.bottom));
     let s = strategy(&mut f.layout, 1, schedule(vec![d], Duration::from_secs(60)));
     assign(&mut f.layout, f.train_1, s);
     let mut h = Harness::new(f.layout.clone());
@@ -1141,13 +1160,13 @@ fn a_destination_edit_reaches_the_plan_that_serves_it() {
         destination: d,
         data: Some(Destination {
             name: "siding".to_string(),
-            ..Destination::block(f.siding)
+            ..Destination::for_block(f.siding)
         }),
     })
     .unwrap();
     let plan = h.sim().plan(f.train_1).unwrap();
     assert_eq!(plan.layout_destination_id, Some(d));
-    assert!(plan.destination.matches(aligned_forward(f.siding)));
+    assert!(plan.destination.is_satisfied_in(aligned_forward(f.siding)));
     assert!(run_until_standing(&mut h, f.train_1));
     assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
     h.check_invariants();
@@ -1156,7 +1175,7 @@ fn a_destination_edit_reaches_the_plan_that_serves_it() {
 #[test]
 fn a_removed_destination_drops_the_plan_but_not_the_committed_legs() {
     let mut f = oval_with_siding();
-    let d = destination(&mut f.layout, 1, Destination::block(f.bottom));
+    let d = destination(&mut f.layout, 1, Destination::for_block(f.bottom));
     let s = strategy(&mut f.layout, 1, schedule(vec![d], Duration::from_secs(60)));
     assign(&mut f.layout, f.train_1, s);
     let mut h = Harness::new(f.layout.clone());
@@ -1195,7 +1214,7 @@ fn structural_changes_and_removing_a_moving_train_are_refused() {
         "{result:?}"
     );
     let remove = |h: &mut Harness, train| h.edit(&LayoutCommand::SetTrain { train, data: None });
-    go_to(&mut h, f.train_1, Destination::block(f.top));
+    go_to(&mut h, f.train_1, Destination::for_block(f.top));
     assert_eq!(
         remove(&mut h, f.train_1).map(|_| ()),
         Err(LayoutChangeRefusal::TrainMoving(f.train_1))
@@ -1231,7 +1250,7 @@ fn a_train_defined_while_control_runs_is_placed_and_driven() {
     })
     .unwrap();
     place(&mut h, green, aligned(f.bottom));
-    go_to(&mut h, green, Destination::block(f.top));
+    go_to(&mut h, green, Destination::for_block(f.top));
     assert!(run_until_standing(&mut h, green));
     assert_eq!(h.standing_in(green), Some(against_forward(f.top)));
     h.check_invariants();
@@ -1240,7 +1259,7 @@ fn a_train_defined_while_control_runs_is_placed_and_driven() {
 #[test]
 fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
     let s1 = strategy(
         &mut f.layout,
         1,
@@ -1297,8 +1316,8 @@ fn reassigning_a_strategy_resets_its_state_but_keeps_it_running() {
 #[test]
 fn a_train_without_a_strategy_of_its_own_follows_the_default() {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let bottom = destination(&mut f.layout, 2, Destination::block(f.bottom));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let bottom = destination(&mut f.layout, 2, Destination::for_block(f.bottom));
     let s = strategy(
         &mut f.layout,
         1,
@@ -1325,7 +1344,7 @@ fn a_train_without_a_strategy_of_its_own_follows_the_default() {
 #[test]
 fn every_strategy_is_started_and_paused_at_once() {
     let mut f = oval();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
     let s = strategy(
         &mut f.layout,
         1,
@@ -1358,8 +1377,8 @@ fn every_strategy_is_started_and_paused_at_once() {
 #[test]
 fn a_new_default_starts_afresh_for_the_trains_that_follow_it() {
     let mut f = oval_with_siding();
-    let top = destination(&mut f.layout, 1, Destination::block(f.top));
-    let siding = destination(&mut f.layout, 2, Destination::block(f.siding));
+    let top = destination(&mut f.layout, 1, Destination::for_block(f.top));
+    let siding = destination(&mut f.layout, 2, Destination::for_block(f.siding));
     let s1 = strategy(
         &mut f.layout,
         1,
@@ -1472,7 +1491,7 @@ fn a_switch_is_set_by_command_unless_a_train_holds_its_track() {
 
     // A train on its way over the switch holds it where it is.
     place(&mut h, train, against(top));
-    go_to(&mut h, train, Destination::block(siding));
+    go_to(&mut h, train, Destination::for_block(siding));
     assert!(!h.train(train).is_standing());
     assert_eq!(
         set(&mut h, branches[0]),
@@ -1509,7 +1528,7 @@ fn a_leg_into_a_passthrough_only_block_is_committed_with_the_leg_out_of_it() {
     let (f, m, _) = straight_with_a_passthrough_block();
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train, aligned(f.a));
-    go_to(&mut h, f.train, Destination::block(f.b));
+    go_to(&mut h, f.train, Destination::for_block(f.b));
 
     let targets: Vec<BlockID> = h
         .train(f.train)
@@ -1533,7 +1552,7 @@ fn a_train_does_not_enter_a_passthrough_only_block_it_cannot_leave() {
     place(&mut h, other, aligned(f.b));
 
     // The way out of `m` is held, so the train waits in `a`, not in `m`.
-    go_to(&mut h, f.train, Destination::block(f.b));
+    go_to(&mut h, f.train, Destination::for_block(f.b));
     h.run_until(DT, 50, |_| false);
     assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.a)));
     assert!(h.sim().plan(f.train).is_some());
@@ -1554,12 +1573,12 @@ fn a_passthrough_only_block_satisfies_no_destination() {
 
     let result = h.command(ControlCommand::SetDestination {
         train: f.train,
-        destination: Destination::block(m),
+        destination: Destination::for_block(m),
     });
     assert_eq!(result, Err(ControlCommandError::DestinationUnreachable));
 
     // Named beside a block a train may wait in, it is passed through.
-    go_to(&mut h, f.train, Destination::blocks([m, f.b]));
+    go_to(&mut h, f.train, Destination::for_blocks([m, f.b]));
     assert!(run_until_standing(&mut h, f.train));
     assert_eq!(h.standing_in(f.train), Some(aligned_forward(f.b)));
     h.check_invariants();
@@ -1595,11 +1614,11 @@ fn a_destination_that_takes_a_reversal_in_a_non_reversible_block_is_unreachable(
     // stand in it heading west.
     let result = h.command(ControlCommand::SetDestination {
         train: f.train,
-        destination: Destination::headed(against(f.b)),
+        destination: Destination::for_headed_block(against(f.b)),
     });
     assert_eq!(result, Err(ControlCommandError::DestinationUnreachable));
     // It still reaches the block as it comes.
-    go_to(&mut h, f.train, Destination::block(f.b));
+    go_to(&mut h, f.train, Destination::for_block(f.b));
     assert!(run_until_standing(&mut h, f.train));
     assert_eq!(h.standing_in(f.train), Some(aligned_backward(f.b)));
     h.check_invariants();
@@ -1643,8 +1662,8 @@ fn a_train_waits_for_another_to_clear_a_crossing() {
     place(&mut h, f.train_1, aligned(f.west));
     place(&mut h, f.train_2, aligned(f.south));
 
-    go_to(&mut h, f.train_1, Destination::block(f.east));
-    go_to(&mut h, f.train_2, Destination::block(f.north));
+    go_to(&mut h, f.train_1, Destination::for_block(f.east));
+    go_to(&mut h, f.train_2, Destination::for_block(f.north));
     assert!(!h.train(f.train_1).is_standing());
     assert!(h.train(f.train_2).is_standing());
     h.check_invariants();
@@ -1668,7 +1687,7 @@ fn a_train_is_not_placed_in_a_block_another_train_fouls() {
     );
     let mut h = Harness::new(f.layout.clone());
     place(&mut h, f.train_1, aligned(f.west));
-    go_to(&mut h, f.train_1, Destination::block(f.east));
+    go_to(&mut h, f.train_1, Destination::for_block(f.east));
     assert_eq!(
         set_home(&mut h, f.train_2, Some(aligned(across))),
         Err(LayoutChangeRefusal::BlockHeld {

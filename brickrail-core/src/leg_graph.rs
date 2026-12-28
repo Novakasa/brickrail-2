@@ -34,7 +34,7 @@ impl LegGraph {
     /// parallel edges. Enumeration order is deterministic.
     pub fn build(layout: &Layout) -> Self {
         let logical_graph = layout.logical_graph();
-        let enter_marker_map = layout.enter_marker_map();
+        let logical_blocks_by_enter_marker_track = layout.logical_blocks_by_enter_marker_track();
 
         let mut graph = LegGraph::default();
         for logical_block in layout.logical_blocks() {
@@ -45,20 +45,22 @@ impl LegGraph {
             }
         }
 
-        for (&start, &start_block) in &enter_marker_map {
+        for (&start, &start_block) in &logical_blocks_by_enter_marker_track {
             let mut trajectories: Vec<Vec<LogicalTrackID>> = Vec::new();
             let mut path = vec![start];
             let mut visited: BTreeSet<LogicalTrackID> = BTreeSet::from([start]);
             walk(
                 &logical_graph,
-                &enter_marker_map,
+                &logical_blocks_by_enter_marker_track,
                 &mut path,
                 &mut visited,
                 &mut trajectories,
             );
 
             for trajectory in trajectories {
-                let Ok(leg) = RouteLeg::build(&trajectory, &enter_marker_map, layout) else {
+                let Ok(leg) =
+                    RouteLeg::build(&trajectory, &logical_blocks_by_enter_marker_track, layout)
+                else {
                     continue;
                 };
                 let target_block = leg.target_logical_block_id();
@@ -181,7 +183,7 @@ impl LegGraph {
 /// the result is deterministic.
 fn walk(
     logical_graph: &crate::layout::logical_graph::LogicalGraph,
-    enter_marker_map: &BTreeMap<LogicalTrackID, LogicalBlockID>,
+    logical_blocks_by_enter_marker_track: &BTreeMap<LogicalTrackID, LogicalBlockID>,
     path: &mut Vec<LogicalTrackID>,
     visited: &mut BTreeSet<LogicalTrackID>,
     out: &mut Vec<Vec<LogicalTrackID>>,
@@ -196,11 +198,17 @@ fn walk(
             continue;
         }
         path.push(next);
-        if enter_marker_map.contains_key(&next) {
+        if logical_blocks_by_enter_marker_track.contains_key(&next) {
             out.push(path.clone());
         } else {
             visited.insert(next);
-            walk(logical_graph, enter_marker_map, path, visited, out);
+            walk(
+                logical_graph,
+                logical_blocks_by_enter_marker_track,
+                path,
+                visited,
+                out,
+            );
             visited.remove(&next);
         }
         path.pop();

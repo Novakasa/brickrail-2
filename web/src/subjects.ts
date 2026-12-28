@@ -14,7 +14,7 @@ import type {
   LogicalBlockID,
   MarkerColor,
   Pick,
-  Policy,
+  StrategyPolicy,
   Request,
   Strategy,
   StrategyID,
@@ -386,11 +386,11 @@ type PolicyParts = {
   dwell: Duration;
   seed: number;
 };
-const parts = (policy: Policy): PolicyParts =>
+const parts = (policy: StrategyPolicy): PolicyParts =>
   "Schedule" in policy
     ? { kind: "Schedule", seed: 0, ...policy.Schedule }
     : { kind: "Random", ...policy.Random };
-const policy = ({ kind, destinations, dwell, seed }: PolicyParts): Policy =>
+const policy = ({ kind, destinations, dwell, seed }: PolicyParts): StrategyPolicy =>
   kind === "Schedule"
     ? { Schedule: { destinations, dwell } }
     : { Random: { destinations, dwell, seed } };
