@@ -13,6 +13,7 @@ use super::HardwareOutput;
 use super::programs::{HubProgram, fnv1a32};
 use super::pybricks::{self, HubCapabilities, ProfileVersion, PybricksEvent, command};
 use super::transport::{HubInfo, TransportEvent, TransportRequest};
+use crate::primitives::HubID;
 use crate::time::{Duration, Time};
 
 /// The region of the program's buffer that one write fills with the beat and
@@ -145,7 +146,7 @@ enum LinkWrite {
     Beat,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum LinkPhase {
     Disconnected,
     /// Waiting for the transport to find the hub by its name.
@@ -180,7 +181,7 @@ enum LinkPhase {
 }
 
 /// What is known of one connection. New with every connect.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct LinkConnection {
     /// The program was downloaded on this connection.
     downloaded_on_this_connection: bool,
@@ -198,7 +199,7 @@ struct LinkConnection {
 }
 
 /// The beat, and whether the desired state it carries is still to be written.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct BeatState {
     counter: u8,
     next_due: Time,
@@ -206,7 +207,7 @@ struct BeatState {
 }
 
 /// How far the configuration is toward being written.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct ConfigWriteState {
     unwritten: bool,
     /// Until when a ready hub may go on showing the configuration that was
@@ -214,8 +215,10 @@ struct ConfigWriteState {
     old_config_allowed_until: Option<Time>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct HubLink {
+    hub: HubID,
+    /// The Bluetooth name the transport knows the hub by.
     hub_name: String,
     program: &'static HubProgram,
     config: Vec<u8>,
@@ -226,9 +229,15 @@ pub struct HubLink {
 }
 
 impl HubLink {
-    pub fn new(hub_name: String, program: &'static HubProgram, config: Vec<u8>) -> HubLink {
+    pub fn new(
+        hub: HubID,
+        hub_name: String,
+        program: &'static HubProgram,
+        config: Vec<u8>,
+    ) -> HubLink {
         assert!(config.len() <= CONFIG_SIZE, "configuration too long");
         HubLink {
+            hub,
             hub_name,
             program,
             config,
@@ -252,6 +261,10 @@ impl HubLink {
 
     pub fn failure(&self) -> Option<HubFailure> {
         self.failure
+    }
+
+    pub fn hub_name(&self) -> &str {
+        &self.hub_name
     }
 
     pub fn program(&self) -> &'static HubProgram {
@@ -340,7 +353,7 @@ impl HubLink {
 
     fn push_log_line(&self, line: String, outputs: &mut Vec<HardwareOutput>) {
         outputs.push(HardwareOutput::Log {
-            hub: self.hub_name.clone(),
+            hub: self.hub,
             line,
         });
     }
@@ -446,7 +459,7 @@ impl HubLink {
                 if *next_chunk == chunks.len() {
                     self.connection.downloaded_on_this_connection = true;
                     outputs.push(HardwareOutput::Downloaded {
-                        hub: self.hub_name.clone(),
+                        hub_name: self.hub_name.clone(),
                     });
                     self.phase = LinkPhase::Starting {
                         start_accepted: false,

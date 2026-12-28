@@ -57,13 +57,11 @@ fn ready() -> HardwareHarness {
 }
 
 fn configure(h: &mut HardwareHarness, config: PuppetConfig) {
-    let outcome = h.hardware.set_hub(h.now, HUB, &PUPPET_HUB, config.encode());
-    h.carry_out_outcome(outcome);
+    h.set_hub(HUB, &PUPPET_HUB, config.encode());
 }
 
 fn set(h: &mut HardwareHarness, desired: PuppetDesiredState) {
-    let outcome = h.hardware.set_desired_state(h.now, HUB, desired.encode());
-    h.carry_out_outcome(outcome);
+    h.set_desired_state(HUB, desired.encode());
     h.run_for(ms(300));
 }
 
@@ -146,14 +144,12 @@ fn nothing_moves_before_the_hub_has_its_configuration() {
     let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     let config = PuppetConfig::default().with_device(port('A'), train_motor(false));
     configure(&mut h, config);
-    let outcome = h.hardware.set_desired_state(
-        h.now,
+    h.set_desired_state(
         HUB,
         PuppetDesiredState::default()
             .with_port(port('A'), PortDesiredState::Speed(70))
             .encode(),
     );
-    h.carry_out_outcome(outcome);
 
     h.connect(HUB);
     h.run_until_state(HUB, Configuring, secs(10));

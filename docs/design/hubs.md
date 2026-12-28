@@ -12,10 +12,14 @@ motor is in the [drivers](drivers.md) design.
 
 The **hardware component** is the core component that reaches the hubs. It
 owns [hardware state](architecture.md#layout-and-state), for the hubs of the
-open layout and of no other, and it implements the hub protocol. Like every
-core component it is pure: bytes and time go in, bytes come out.
+open layout and of no other, and it implements the hub protocol. The
+[session](architecture.md#the-session) holds it and hands it the layout
+after every edit, and the component follows: a hub's configuration is sent
+in place, and a hub whose name or [program](#hub-programs) is no longer the
+same is disconnected. Like every core component it is pure: bytes and time
+go in, bytes come out.
 
-It has two sides. Toward the [session](architecture.md#the-session) it speaks
+It has two sides. Toward the session it speaks
 of trains and [accessories](layout.md#hubs-and-what-they-drive). In come
 driver instructions and the states that accessories are to be in. Out go
 [marker hits](drivers.md#interface),
@@ -28,7 +32,8 @@ Toward the hubs it uses the **transport**: the interface through which the
 component finds a hub by name, connects to it, exchanges bytes with it and
 disconnects it. The host owns the transport, and the transport gives the
 bytes no meaning. A host implements it over Bluetooth; tests implement it
-with a fake.
+with a fake. The session passes the component's requests out to the host and
+the transport's events in.
 
 The transport knows the Pybricks profile only as far as reaching it. On
 connecting it hands the component what the hub says of itself, its firmware
@@ -49,7 +54,7 @@ component hands to the host as a log.
 
 The component accepts
 [hub commands](architecture.md#commands-events-and-time), which are valid in
-edit mode and in control mode. Connecting and disconnecting a hub is the
+every mode. Connecting and disconnecting a hub is the
 user's action, and a connection can outlast control mode.
 
 ## Hub programs
@@ -84,9 +89,8 @@ Starting a program can make motors run, so the component starts only programs
 it downloaded itself. The host keeps the record of which hubs were downloaded
 to, by hub name. The record is kept next to the
 [layout store](architecture.md#the-layout-store) and is not part of the
-layout. The host hands the component a hub's entry with the command that
-connects the hub, and the component tells the host when a download to a hub
-has completed.
+layout. The host hands the component the record when the layout opens, and
+the component tells the host when a download to a hub has completed.
 
 ## Hardware state
 

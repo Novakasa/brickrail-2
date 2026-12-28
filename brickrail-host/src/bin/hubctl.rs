@@ -11,9 +11,9 @@ use brickrail_core::hardware::puppet::{
 };
 use brickrail_core::hardware::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hardware::{HardwareOutput, HubState};
+use brickrail_core::hardware::{HardwareOutput, HubState, HubStatus};
 use brickrail_core::layout::train::{MarkerRecognition, SpeedConfiguration, assumed_hue};
-use brickrail_core::primitives::{Facing, MarkerColor, Port, PulseState, TrainSpeed};
+use brickrail_core::primitives::{Facing, HubID, MarkerColor, Port, PulseState, TrainSpeed};
 use brickrail_host::ble::{self, BleTransport};
 use brickrail_host::hardware::HardwareHost;
 use brickrail_host::record::DownloadRecord;
@@ -135,6 +135,9 @@ enum Command {
 }
 
 type Failure = Box<dyn std::error::Error>;
+
+/// The one hub hubctl holds.
+const HUB: HubID = HubID(1);
 
 /// How long the radio gets to let go of a hub before hubctl ends anyway.
 const RELEASE_WITHIN: Duration = Duration::from_secs(8);
@@ -581,14 +584,13 @@ fn show(host: &HardwareHost, outputs: Vec<HardwareOutput>, captured: &mut Captur
     let seconds = host.now().as_millis() as f32 / 1000.0;
     for output in outputs {
         match output {
-            HardwareOutput::State {
-                state,
-                failure: Some(failure),
-                ..
-            } => {
-                println!("{seconds:8.2}  {state:?}: {failure:?}")
-            }
-            HardwareOutput::State { state, .. } => println!("{seconds:8.2}  {state:?}"),
+            HardwareOutput::HubStatusChanged(change) => match change.status {
+                HubStatus {
+                    state,
+                    failure: Some(failure),
+                } => println!("{seconds:8.2}  {state:?}: {failure:?}"),
+                HubStatus { state, .. } => println!("{seconds:8.2}  {state:?}"),
+            },
             HardwareOutput::Log { line, .. } => match (line.strip_prefix('~'), captured.as_mut()) {
                 (Some(sample), Some(file)) => {
                     if let Err(error) = writeln!(file, "{seconds:.2}{sample}") {
@@ -619,13 +621,13 @@ async fn keep(
     }
     let mut host = HardwareHost::start(record).await?;
     let program = bench.program();
-    host.set_hub(&hub, program, bench.config())
+    host.set_hub(HUB, &hub, program, bench.config())
         .map_err(rejected)?;
     println!(
         "program {} build digest {:08x}; ctrl-c disconnects",
         program.name, program.build_digest
     );
-    let outputs = host.connect(&hub).map_err(rejected)?;
+    let outputs = host.connect(HUB).map_err(rejected)?;
     show(&host, outputs, &mut captured);
 
     // Typed lines come from a thread of their own: a read of the terminal
@@ -653,9 +655,9 @@ async fn keep(
             }
             _ = tokio::signal::ctrl_c() => break,
         }
-        let state = host.hardware().hub_state(&hub).map(|(state, _)| state);
+        let state = host.hardware().hub_status(HUB).map(|status| status.state);
         if state == Some(HubState::Ready)
-            && let Some(report) = host.hardware().latest_report(&hub)
+            && let Some(report) = host.hardware().latest_report(HUB)
         {
             let report = report.to_vec();
             bench.report(&report);
@@ -663,7 +665,7 @@ async fn keep(
         if bench.desired() != desired {
             desired = bench.desired();
             let outputs = host
-                .set_desired_state(&hub, desired.clone())
+                .set_desired_state(HUB, desired.clone())
                 .map_err(rejected)?;
             show(&host, outputs, &mut captured);
         }
@@ -672,7 +674,7 @@ async fn keep(
             break;
         }
     }
-    let outputs = host.disconnect(&hub).map_err(rejected)?;
+    let outputs = host.disconnect(HUB).map_err(rejected)?;
     show(&host, outputs, &mut captured);
     // The radio lets go before the process ends; a second ctrl-c does not
     // wait for it.

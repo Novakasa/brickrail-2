@@ -2,37 +2,40 @@
 //! state and speaks the hub protocol; bytes and time go in, bytes come out.
 //! See `docs/design/hubs.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout::Layout;
+use crate::primitives::HubID;
 use crate::time::Time;
 
 pub mod link;
+pub mod mirror;
 pub mod pilot;
 pub mod programs;
 pub mod puppet;
 pub mod pybricks;
+pub mod setup;
 pub mod transport;
 
 use link::HubLink;
 pub use link::{HubFailure, HubState};
+pub use mirror::{HardwareMirror, HubStatus, HubStatusChange};
 use programs::HubProgram;
+use setup::hub_setups_of_layout;
 use transport::{TransportEvent, TransportRequest};
 
-/// What the user asks of a hub. Valid in edit mode and in control mode.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What the user asks of a hub. Valid in every mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HubCommand {
-    /// Connect the hub and bring it to ready. `download_recorded` is the
-    /// host's record of whether this component downloaded a program to the hub:
-    /// a program is started only then.
+    /// Connect the hub and bring it to ready.
     Connect {
-        hub: String,
-        download_recorded: bool,
+        hub: HubID,
     },
     Disconnect {
-        hub: String,
+        hub: HubID,
     },
 }
 
@@ -41,6 +44,9 @@ pub enum HubCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HardwareInput {
     Command(HubCommand),
+    /// Connect every hub with a binding that is disconnected, as
+    /// `HubCommand::Connect` does.
+    MakeBoundHardwareReady,
     Transport(TransportEvent),
     /// Nothing happened but time.
     AdvanceTime,
@@ -50,22 +56,19 @@ pub enum HardwareInput {
 pub enum HardwareOutput {
     /// For the transport to carry out.
     Transport(TransportRequest),
-    /// Hardware state changed: the hub is now in this state.
-    State {
-        hub: String,
-        state: HubState,
-        failure: Option<HubFailure>,
-    },
-    /// A download to the hub completed, for the host's record.
-    Downloaded { hub: String },
+    /// Hardware state changed, for every hardware mirror.
+    HubStatusChanged(HubStatusChange),
+    /// A download to the hub of this name completed, for the host's record.
+    Downloaded { hub_name: String },
     /// A line the hub's program printed, or a remark on the hub.
-    Log { hub: String, line: String },
+    Log { hub: HubID, line: String },
 }
 
 /// Why an input was not carried out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HardwareRejection {
-    /// The component holds no hub of that name.
+    /// The component holds no such hub.
     UnknownHub,
 }
 
@@ -80,64 +83,128 @@ pub struct HardwareOutcome {
 }
 
 /// The hubs of the open layout, each with its link.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Hardware {
-    links: BTreeMap<String, HubLink>,
+    links: BTreeMap<HubID, HubLink>,
+    /// The hubs the layout binds a part to.
+    hubs_with_binding: BTreeSet<HubID>,
+    /// The Bluetooth names of the hubs a program was downloaded to: a
+    /// program is started only on these.
+    download_record: BTreeSet<String>,
 }
-
-/// The state of each hub by its name and, where it became disconnected
-/// unasked, why.
-type HubStates = BTreeMap<String, (HubState, Option<HubFailure>)>;
 
 impl Hardware {
     pub fn new() -> Hardware {
         Hardware::default()
     }
 
-    /// Holds a hub of this name, running `program` with `config`. Until the
-    /// layout holds hubs and bindings, this stands in for deriving both from
-    /// them. A hub already held keeps its connection and takes the
-    /// configuration in place; its program does not change.
+    /// Takes the host's record of the hubs that were downloaded to, by
+    /// Bluetooth name. The component adds to it with every download it
+    /// completes, and tells the host of each.
+    pub fn set_download_record(&mut self, hub_names: BTreeSet<String>) {
+        self.download_record = hub_names;
+    }
+
+    pub fn download_record(&self) -> &BTreeSet<String> {
+        &self.download_record
+    }
+
+    /// Replaces the component's hubs with those of a valid layout, each with
+    /// the program and the configuration that follow from its bindings. A
+    /// hub the component already has keeps its connection and takes its
+    /// configuration in place. One whose name or program is no longer the
+    /// same is disconnected.
+    pub fn set_layout(&mut self, now: Time, layout: &Layout) -> HardwareOutcome {
+        let before = self.mirror();
+        let mut outputs = vec![];
+        let setups = hub_setups_of_layout(layout);
+        let gone: Vec<HubID> = self
+            .links
+            .iter()
+            .filter(|(hub, link)| {
+                setups.get(hub).is_none_or(|setup| {
+                    setup.hub_name != link.hub_name() || setup.config.program() != link.program()
+                })
+            })
+            .map(|(hub, _)| *hub)
+            .collect();
+        for hub in gone {
+            self.disconnect_and_remove_hub(hub, &mut outputs);
+        }
+        self.hubs_with_binding.clear();
+        for (hub, setup) in setups {
+            if setup.has_binding {
+                self.hubs_with_binding.insert(hub);
+            }
+            self.add_or_reconfigure_hub(
+                hub,
+                &setup.hub_name,
+                setup.config.program(),
+                setup.config.encode(),
+            );
+        }
+        self.run_links_and_report_changes(now, before, outputs, Ok(()))
+    }
+
+    /// Adds a hub running `program` with `config`, by hand: what a bench
+    /// does that has no layout. The hub counts as one without a binding. A
+    /// hub the component already has keeps its connection and takes the
+    /// configuration in place; its name and program do not change.
     pub fn set_hub(
         &mut self,
         now: Time,
+        hub: HubID,
         hub_name: &str,
         program: &'static HubProgram,
         config: Vec<u8>,
     ) -> HardwareOutcome {
-        let states_before = self.hub_states();
-        match self.links.get_mut(hub_name) {
+        let before = self.mirror();
+        self.add_or_reconfigure_hub(hub, hub_name, program, config);
+        self.run_links_and_report_changes(now, before, vec![], Ok(()))
+    }
+
+    fn add_or_reconfigure_hub(
+        &mut self,
+        hub: HubID,
+        hub_name: &str,
+        program: &'static HubProgram,
+        config: Vec<u8>,
+    ) {
+        match self.links.get_mut(&hub) {
             Some(link) => {
+                assert!(link.hub_name() == hub_name, "a held hub's name is fixed");
                 assert!(link.program() == program, "a held hub's program is fixed");
                 link.set_config(config);
             }
             None => {
-                let link = HubLink::new(hub_name.to_string(), program, config);
-                self.links.insert(hub_name.to_string(), link);
+                assert!(
+                    self.hub_named(hub_name).is_none(),
+                    "two hubs are named {hub_name}"
+                );
+                let link = HubLink::new(hub, hub_name.to_string(), program, config);
+                self.links.insert(hub, link);
             }
         }
-        self.run_links_and_report_state_changes(now, states_before, vec![], Ok(()))
     }
 
     /// Lets go of a hub and forgets it.
-    pub fn remove_hub(&mut self, now: Time, hub_name: &str) -> HardwareOutcome {
-        let states_before = self.hub_states();
+    pub fn remove_hub(&mut self, now: Time, hub: HubID) -> HardwareOutcome {
+        let before = self.mirror();
         let mut outputs = vec![];
-        let reply = match self.links.remove(hub_name) {
-            Some(mut link) => {
-                if link.hub_state() != HubState::Disconnected {
-                    link.disconnect(&mut outputs);
-                    outputs.push(HardwareOutput::State {
-                        hub: hub_name.to_string(),
-                        state: HubState::Disconnected,
-                        failure: None,
-                    });
-                }
-                Ok(())
-            }
-            None => Err(HardwareRejection::UnknownHub),
+        let reply = if self.links.contains_key(&hub) {
+            self.disconnect_and_remove_hub(hub, &mut outputs);
+            self.hubs_with_binding.remove(&hub);
+            Ok(())
+        } else {
+            Err(HardwareRejection::UnknownHub)
         };
-        self.run_links_and_report_state_changes(now, states_before, outputs, reply)
+        self.run_links_and_report_changes(now, before, outputs, reply)
+    }
+
+    fn disconnect_and_remove_hub(&mut self, hub: HubID, outputs: &mut Vec<HardwareOutput>) {
+        if let Some(mut link) = self.links.remove(&hub) {
+            link.disconnect(outputs);
+        }
     }
 
     /// Sets the desired state of a hub, as its program's protocol encodes
@@ -145,104 +212,160 @@ impl Hardware {
     pub fn set_desired_state(
         &mut self,
         now: Time,
-        hub_name: &str,
+        hub: HubID,
         desired_state: Vec<u8>,
     ) -> HardwareOutcome {
-        let states_before = self.hub_states();
+        let before = self.mirror();
         let reply = self
-            .link_mut(hub_name)
+            .link_mut(hub)
             .map(|link| link.set_desired_state(desired_state));
-        self.run_links_and_report_state_changes(now, states_before, vec![], reply)
+        self.run_links_and_report_changes(now, before, vec![], reply)
     }
 
     pub fn handle_input(&mut self, now: Time, input: HardwareInput) -> HardwareOutcome {
-        let states_before = self.hub_states();
+        let before = self.mirror();
         let mut outputs = vec![];
         let reply = match input {
-            HardwareInput::Command(HubCommand::Connect {
-                hub,
-                download_recorded,
-            }) => self
-                .link_mut(&hub)
-                .map(|link| link.connect(download_recorded, &mut outputs)),
-            HardwareInput::Command(HubCommand::Disconnect { hub }) => self
-                .link_mut(&hub)
-                .map(|link| link.disconnect(&mut outputs)),
+            HardwareInput::Command(HubCommand::Connect { hub }) => {
+                let download_record = &self.download_record;
+                self.links
+                    .get_mut(&hub)
+                    .ok_or(HardwareRejection::UnknownHub)
+                    .map(|link| {
+                        let download_recorded = download_record.contains(link.hub_name());
+                        link.connect(download_recorded, &mut outputs)
+                    })
+            }
+            HardwareInput::Command(HubCommand::Disconnect { hub }) => {
+                self.link_mut(hub).map(|link| link.disconnect(&mut outputs))
+            }
+            HardwareInput::MakeBoundHardwareReady => {
+                for hub in &self.hubs_with_binding {
+                    let link = self.links.get_mut(hub).expect("a bound hub is held");
+                    // A link that is not disconnected takes no connect.
+                    let download_recorded = self.download_record.contains(link.hub_name());
+                    link.connect(download_recorded, &mut outputs);
+                }
+                Ok(())
+            }
             HardwareInput::Transport(event) => {
                 // What the transport says of a hub no longer held is late.
-                if let Some(link) = self.links.get_mut(event.hub()) {
+                if let Some(hub) = self.hub_named(event.hub()) {
+                    let link = self.links.get_mut(&hub).expect("a named hub is held");
                     link.handle_transport_event(now, event, &mut outputs);
                 }
                 Ok(())
             }
             HardwareInput::AdvanceTime => Ok(()),
         };
-        self.run_links_and_report_state_changes(now, states_before, outputs, reply)
+        self.run_links_and_report_changes(now, before, outputs, reply)
     }
 
-    /// The state of a hub and, where it became disconnected unasked, why.
-    pub fn hub_state(&self, hub_name: &str) -> Option<(HubState, Option<HubFailure>)> {
-        self.links
-            .get(hub_name)
-            .map(|link| (link.hub_state(), link.failure()))
+    /// The status of a hub the component holds.
+    pub fn hub_status(&self, hub: HubID) -> Option<HubStatus> {
+        self.links.get(&hub).map(status_of_link)
+    }
+
+    /// Hardware state, as a mirror that every status change since keeps up
+    /// to date.
+    pub fn mirror(&self) -> HardwareMirror {
+        let mut mirror = HardwareMirror::default();
+        for (&hub, link) in &self.links {
+            let status = status_of_link(link);
+            mirror.apply_hub_status_change(&HubStatusChange { hub, status });
+        }
+        mirror
+    }
+
+    /// Whether every hub the layout binds a part to is ready.
+    pub fn is_bound_hardware_ready(&self) -> bool {
+        self.hubs_with_binding
+            .iter()
+            .all(|hub| self.links[hub].hub_state() == HubState::Ready)
     }
 
     /// The report of a ready hub's latest status.
-    pub fn latest_report(&self, hub_name: &str) -> Option<&[u8]> {
-        self.links.get(hub_name)?.latest_report()
+    pub fn latest_report(&self, hub: HubID) -> Option<&[u8]> {
+        self.links.get(&hub)?.latest_report()
     }
 
-    pub fn hub_names(&self) -> impl Iterator<Item = &str> {
-        self.links.keys().map(String::as_str)
+    pub fn hubs(&self) -> impl Iterator<Item = HubID> + '_ {
+        self.links.keys().copied()
     }
 
-    fn link_mut(&mut self, hub_name: &str) -> Result<&mut HubLink, HardwareRejection> {
+    /// The Bluetooth name of a hub the component holds.
+    pub fn hub_name(&self, hub: HubID) -> Option<&str> {
+        self.links.get(&hub).map(HubLink::hub_name)
+    }
+
+    /// The hub the component holds under a Bluetooth name.
+    pub fn hub_named(&self, hub_name: &str) -> Option<HubID> {
         self.links
-            .get_mut(hub_name)
+            .iter()
+            .find(|(_, link)| link.hub_name() == hub_name)
+            .map(|(hub, _)| *hub)
+    }
+
+    fn link_mut(&mut self, hub: HubID) -> Result<&mut HubLink, HardwareRejection> {
+        self.links
+            .get_mut(&hub)
             .ok_or(HardwareRejection::UnknownHub)
     }
 
-    fn hub_states(&self) -> HubStates {
-        self.links
-            .iter()
-            .map(|(hub_name, link)| (hub_name.clone(), (link.hub_state(), link.failure())))
-            .collect()
-    }
-
     /// Ends every input: lets each link run its timeouts and writes at the
-    /// time, adds a `State` output for each hub whose state is no longer what
-    /// it was before the input, and says when the component next wants to be
+    /// time, adds an output for each hub whose status is no longer what it
+    /// was before the input, and says when the component next wants to be
     /// woken.
-    fn run_links_and_report_state_changes(
+    fn run_links_and_report_changes(
         &mut self,
         now: Time,
-        states_before: HubStates,
+        mut mirror_before: HardwareMirror,
         mut outputs: Vec<HardwareOutput>,
         reply: Result<(), HardwareRejection>,
     ) -> HardwareOutcome {
-        for (hub_name, link) in &mut self.links {
+        for link in self.links.values_mut() {
             link.run_timeouts_and_writes(now, &mut outputs);
-            let state_after = (link.hub_state(), link.failure());
-            let state_before = states_before
-                .get(hub_name)
-                .copied()
-                .unwrap_or((HubState::Disconnected, None));
-            if state_after != state_before {
-                outputs.push(HardwareOutput::State {
-                    hub: hub_name.clone(),
-                    state: state_after.0,
-                    failure: state_after.1,
-                });
+        }
+        for output in &outputs {
+            if let HardwareOutput::Downloaded { hub_name } = output {
+                self.download_record.insert(hub_name.clone());
+            }
+        }
+        let mirror_after = self.mirror();
+        // A hub that was removed is in neither map afterwards.
+        let hubs: BTreeSet<HubID> = mirror_before
+            .hubs
+            .keys()
+            .chain(mirror_after.hubs.keys())
+            .copied()
+            .collect();
+        for hub in hubs {
+            let status = mirror_after.hub_status(hub);
+            if status != mirror_before.hub_status(hub) {
+                let change = HubStatusChange { hub, status };
+                mirror_before.apply_hub_status_change(&change);
+                outputs.push(HardwareOutput::HubStatusChanged(change));
             }
         }
         HardwareOutcome {
             outputs,
             reply,
-            wake_at: self
-                .links
-                .values()
-                .filter_map(HubLink::next_wake_time)
-                .min(),
+            wake_at: self.next_wake_time(),
         }
+    }
+
+    /// When the component next has something to do without an input.
+    pub fn next_wake_time(&self) -> Option<Time> {
+        self.links
+            .values()
+            .filter_map(HubLink::next_wake_time)
+            .min()
+    }
+}
+
+fn status_of_link(link: &HubLink) -> HubStatus {
+    HubStatus {
+        state: link.hub_state(),
+        failure: link.failure(),
     }
 }

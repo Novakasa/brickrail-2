@@ -4,21 +4,56 @@
 //! passes it inputs with the current time and delivers what comes out. See
 //! "The session" in `docs/design/architecture.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::driver::{DriverInstruction, MarkerHit};
 use crate::editing::{self, EditResponse, LayoutCommand, LayoutEditor};
+use crate::hardware::transport::{TransportEvent, TransportRequest};
+use crate::hardware::{
+    Hardware, HardwareInput, HardwareMirror, HardwareOutput, HardwareRejection, HubCommand,
+    HubStatusChange,
+};
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
-use crate::primitives::{LogicalBlockID, TrainID};
+use crate::primitives::{HubID, LogicalBlockID, TrainID};
 use crate::simulation::{
     ControlCommand, ControlCommandError, LayoutChangeRefusal, MarkerHitError, Simulation,
     SimulationOutput, SimulationState, StateEvent,
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::{SpeedProfile, VirtualDriver};
+
+/// Whether a run drives the hardware the layout binds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum RunKind {
+    /// Bound trains and accessories are moved by hardware.
+    Real,
+    /// No hardware is driven and the bindings are ignored.
+    Virtual,
+}
+
+/// The mode the application is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum SessionMode {
+    Edit,
+    /// A real run waits for the bound hardware to become ready.
+    Connecting,
+    Control {
+        run: RunKind,
+    },
+}
+
+/// A line a hub's program printed, or a remark on the hub.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HubLogLine {
+    pub hub: HubID,
+    pub line: String,
+}
 
 /// Something that reaches the session from outside. Every input carries the
 /// current time beside it.
@@ -30,11 +65,18 @@ pub enum SessionInput {
     LayoutCommand(LayoutCommand),
     /// Ask the simulation for something. Valid in control mode.
     ControlCommand(ControlCommand),
-    /// Enter control mode on the layout as it stands.
-    BeginControl,
-    /// Leave control mode. A train that drives comes to stand where its
-    /// committed legs end.
+    /// Enter control mode on the layout as it stands. A real run whose
+    /// bound hardware is not ready enters connecting mode first, and control
+    /// begins by itself once the hardware is ready.
+    BeginControl { run: RunKind },
+    /// Leave control mode, where a train that drives comes to stand where
+    /// its committed legs end, or leave connecting mode.
     EndControl,
+    /// Ask the hardware component for something. Valid in every mode, on a
+    /// host with a transport.
+    HubCommand(HubCommand),
+    /// What the host's transport did or heard.
+    Transport(TransportEvent),
     /// Record that a train stands in a block, as the user says it does on
     /// the table: a change to persistent state alone. Valid in edit mode;
     /// control mode has a control command for it.
@@ -57,9 +99,18 @@ pub enum SessionUpdate {
     LayoutChanges(Vec<LayoutChange>),
     /// State events, for state mirrors.
     StateEvents(Vec<StateEvent>),
+    /// A hub's status changed, for hardware mirrors.
+    HubStatusChanged(HubStatusChange),
+    /// Connecting mode began.
+    ConnectingBegan,
+    /// Connecting mode ended without control beginning.
+    ConnectingEnded,
     /// Control mode began with this control state: a state mirror starts
-    /// from it.
-    ControlBegan(Box<SimulationState>),
+    /// from it. Connecting mode, if the session was in it, has ended.
+    ControlBegan {
+        run: RunKind,
+        state: Box<SimulationState>,
+    },
     /// Control mode ended: there is no control state any more.
     ControlEnded,
     /// Persistent state is now this. Sent in edit mode, where no control
@@ -92,6 +143,13 @@ pub enum SessionRejection {
     AlreadyInControlMode,
     /// The input is valid in edit mode only.
     NotInEditMode,
+    /// Connecting mode takes neither a layout command nor a second
+    /// beginning of control.
+    InConnectingMode,
+    /// The host has no transport, so no hub is reached and no real run
+    /// begins.
+    NoTransport,
+    HubCommandRejected(HardwareRejection),
 }
 
 /// What one input produced.
@@ -104,9 +162,16 @@ pub struct SessionOutcome {
     /// For the sender of the input.
     pub reply: Result<SessionReply, SessionRejection>,
     /// The next time at which something happens without an input: a virtual
-    /// train passes a marker or a deadline of the simulation falls. The host
-    /// calls back with `AdvanceTime` then, or sooner.
+    /// train passes a marker, a deadline of the simulation falls or the
+    /// hardware component has something to do. The host calls back with
+    /// `AdvanceTime` then, or sooner.
     pub wake_at: Option<Time>,
+    /// For the host's transport to carry out, in order.
+    pub transport_requests: Vec<TransportRequest>,
+    /// The Bluetooth names of the hubs a download completed to, for the
+    /// host's record.
+    pub downloaded_hub_names: Vec<String>,
+    pub hub_log_lines: Vec<HubLogLine>,
     /// Whether persistent state differs from what it was before the input:
     /// the host's cue to write it.
     pub persistent_state_changed: bool,
@@ -123,6 +188,8 @@ pub struct SessionSnapshot {
     pub layout: Layout,
     /// Whether the layout differs from what was last saved.
     pub has_unsaved_changes: bool,
+    pub mode: SessionMode,
+    pub hardware_state: HardwareMirror,
     pub control_state: Option<SimulationState>,
     /// Persistent state: in edit mode, where the trains stand and how the
     /// switches are set.
@@ -132,6 +199,7 @@ pub struct SessionSnapshot {
 /// What exists only while control runs.
 #[derive(Clone, Debug)]
 struct ControlRun {
+    run: RunKind,
     simulation: Simulation,
     virtual_drivers: BTreeMap<TrainID, VirtualDriver>,
     /// The time the simulation has been brought up to.
@@ -152,6 +220,9 @@ enum SessionModeState {
     /// Persistent state is held as it is: what the last run left, changed
     /// since only by relocating trains.
     Edit { persistent_state: PersistentState },
+    /// Persistent state is held as in edit mode, for the real run that
+    /// begins once the bound hardware is ready.
+    Connecting { persistent_state: PersistentState },
     /// Persistent state is what control state says, and is not held apart
     /// from it.
     Control(Box<ControlRun>),
@@ -161,16 +232,39 @@ enum SessionModeState {
 pub struct Session {
     layout_editor: LayoutEditor,
     mode_state: SessionModeState,
+    /// The hubs of the layout, as the layout stands.
+    hardware: Hardware,
+    /// Whether the host carries out transport requests.
+    has_transport: bool,
 }
 
 /// Collects what an input produces while it is handled.
 #[derive(Default)]
 struct PendingOutcome {
     updates: Vec<SessionUpdate>,
+    transport_requests: Vec<TransportRequest>,
+    downloaded_hub_names: Vec<String>,
+    hub_log_lines: Vec<HubLogLine>,
     virtual_marker_hit_errors: Vec<MarkerHitError>,
 }
 
 impl PendingOutcome {
+    /// Takes what the hardware component produced.
+    fn push_hardware_outputs(&mut self, outputs: Vec<HardwareOutput>) {
+        for output in outputs {
+            match output {
+                HardwareOutput::Transport(request) => self.transport_requests.push(request),
+                HardwareOutput::HubStatusChanged(change) => {
+                    self.updates.push(SessionUpdate::HubStatusChanged(change))
+                }
+                HardwareOutput::Downloaded { hub_name } => self.downloaded_hub_names.push(hub_name),
+                HardwareOutput::Log { hub, line } => {
+                    self.hub_log_lines.push(HubLogLine { hub, line })
+                }
+            }
+        }
+    }
+
     fn push_layout_changes(&mut self, changes: &[LayoutChange]) {
         if !changes.is_empty() {
             self.updates
@@ -306,21 +400,42 @@ impl ControlRun {
 }
 
 impl Session {
-    /// Opens `layout` in edit mode with the persistent state kept beside it.
+    /// Opens `layout` in edit mode with the persistent state kept beside it,
+    /// on a host without a transport.
     pub fn new(layout: Layout, persistent_state: PersistentState) -> Self {
-        Session {
-            layout_editor: LayoutEditor::new(layout),
-            mode_state: SessionModeState::Edit { persistent_state },
-        }
+        Session::with_layout_editor(LayoutEditor::new(layout), persistent_state)
     }
 
     /// Opens a working copy that differs from its saved copy: the layout
     /// counts as unsaved until it is saved.
     pub fn new_with_unsaved_layout(layout: Layout, persistent_state: PersistentState) -> Self {
+        let layout_editor = LayoutEditor::new_with_unsaved_layout(layout);
+        Session::with_layout_editor(layout_editor, persistent_state)
+    }
+
+    fn with_layout_editor(layout_editor: LayoutEditor, persistent_state: PersistentState) -> Self {
+        let mut hardware = Hardware::new();
+        // Every hub is disconnected, so there is nothing to carry out.
+        hardware.set_layout(Time::ZERO, layout_editor.layout());
         Session {
-            layout_editor: LayoutEditor::new_with_unsaved_layout(layout),
+            layout_editor,
             mode_state: SessionModeState::Edit { persistent_state },
+            hardware,
+            has_transport: false,
         }
+    }
+
+    /// The session on a host whose transport carries out the session's
+    /// transport requests. `download_record` is the host's record of the
+    /// hubs that were downloaded to, by Bluetooth name.
+    pub fn with_transport(mut self, download_record: BTreeSet<String>) -> Self {
+        self.has_transport = true;
+        self.hardware.set_download_record(download_record);
+        self
+    }
+
+    pub fn hardware(&self) -> &Hardware {
+        &self.hardware
     }
 
     /// Whether the layout differs from what was last saved.
@@ -345,8 +460,19 @@ impl Session {
     /// in control mode what control state says.
     pub fn persistent_state(&self) -> PersistentState {
         match &self.mode_state {
-            SessionModeState::Edit { persistent_state } => persistent_state.clone(),
+            SessionModeState::Edit { persistent_state }
+            | SessionModeState::Connecting { persistent_state } => persistent_state.clone(),
             SessionModeState::Control(control_run) => control_run.persistent_state(),
+        }
+    }
+
+    pub fn mode(&self) -> SessionMode {
+        match &self.mode_state {
+            SessionModeState::Edit { .. } => SessionMode::Edit,
+            SessionModeState::Connecting { .. } => SessionMode::Connecting,
+            SessionModeState::Control(control_run) => SessionMode::Control {
+                run: control_run.run,
+            },
         }
     }
 
@@ -369,6 +495,8 @@ impl Session {
         SessionSnapshot {
             layout: self.layout().clone(),
             has_unsaved_changes: self.has_unsaved_changes(),
+            mode: self.mode(),
+            hardware_state: self.hardware.mirror(),
             control_state: self
                 .simulation()
                 .map(|simulation| simulation.state().clone()),
@@ -379,14 +507,14 @@ impl Session {
     fn control_run(&self) -> Option<&ControlRun> {
         match &self.mode_state {
             SessionModeState::Control(control_run) => Some(control_run),
-            SessionModeState::Edit { .. } => None,
+            SessionModeState::Edit { .. } | SessionModeState::Connecting { .. } => None,
         }
     }
 
     fn control_run_mut(&mut self) -> Option<&mut ControlRun> {
         match &mut self.mode_state {
             SessionModeState::Control(control_run) => Some(control_run),
-            SessionModeState::Edit { .. } => None,
+            SessionModeState::Edit { .. } | SessionModeState::Connecting { .. } => None,
         }
     }
 
@@ -402,11 +530,29 @@ impl Session {
                 control_run.advance_virtual_drivers(&mut pending_outcome);
             }
         }
+        self.handle_hardware_input(now, HardwareInput::AdvanceTime, &mut pending_outcome)
+            .expect("time passing is not rejected");
         let reply = self.dispatch_input(now, input, &mut pending_outcome);
+        if let SessionModeState::Connecting { persistent_state } = &self.mode_state
+            && self.hardware.is_bound_hardware_ready()
+        {
+            let persistent_state = persistent_state.clone();
+            self.begin_control(now, RunKind::Real, &persistent_state, &mut pending_outcome);
+        }
+        let wake_at = [
+            self.control_run().and_then(ControlRun::next_event_time),
+            self.hardware.next_wake_time(),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         SessionOutcome {
             updates: pending_outcome.updates,
             reply,
-            wake_at: self.control_run().and_then(ControlRun::next_event_time),
+            wake_at,
+            transport_requests: pending_outcome.transport_requests,
+            downloaded_hub_names: pending_outcome.downloaded_hub_names,
+            hub_log_lines: pending_outcome.hub_log_lines,
             persistent_state_changed: self.persistent_state() != persistent_state_before,
             virtual_marker_hit_errors: pending_outcome.virtual_marker_hit_errors,
         }
@@ -421,40 +567,66 @@ impl Session {
         match input {
             SessionInput::AdvanceTime => Ok(SessionReply::Done),
             SessionInput::LayoutCommand(command) => {
-                self.apply_layout_command(command, pending_outcome)
+                self.apply_layout_command(now, command, pending_outcome)
             }
-            SessionInput::BeginControl => {
-                let SessionModeState::Edit { persistent_state } = &self.mode_state else {
-                    return Err(SessionRejection::AlreadyInControlMode);
+            SessionInput::HubCommand(command) => {
+                if !self.has_transport {
+                    return Err(SessionRejection::NoTransport);
+                }
+                self.handle_hardware_input(now, HardwareInput::Command(command), pending_outcome)
+                    .map_err(SessionRejection::HubCommandRejected)?;
+                Ok(SessionReply::Done)
+            }
+            SessionInput::Transport(event) => {
+                self.handle_hardware_input(now, HardwareInput::Transport(event), pending_outcome)
+                    .expect("what the transport says is not rejected");
+                Ok(SessionReply::Done)
+            }
+            SessionInput::BeginControl { run } => {
+                let persistent_state = match &self.mode_state {
+                    SessionModeState::Edit { persistent_state } => persistent_state.clone(),
+                    SessionModeState::Connecting { .. } => {
+                        return Err(SessionRejection::InConnectingMode);
+                    }
+                    SessionModeState::Control(_) => {
+                        return Err(SessionRejection::AlreadyInControlMode);
+                    }
                 };
-                let simulation =
-                    Simulation::new(self.layout_editor.layout().clone(), persistent_state);
-                pending_outcome
-                    .updates
-                    .push(SessionUpdate::ControlBegan(Box::new(
-                        simulation.state().clone(),
-                    )));
-                self.mode_state = SessionModeState::Control(Box::new(ControlRun {
-                    simulation,
-                    virtual_drivers: BTreeMap::new(),
-                    simulation_time: now,
-                    virtual_drivers_time: now,
-                    simulation_deadline: None,
-                }));
+                if run == RunKind::Real && !self.has_transport {
+                    return Err(SessionRejection::NoTransport);
+                }
+                if run == RunKind::Real && !self.hardware.is_bound_hardware_ready() {
+                    self.mode_state = SessionModeState::Connecting { persistent_state };
+                    pending_outcome.updates.push(SessionUpdate::ConnectingBegan);
+                    let make_ready = HardwareInput::MakeBoundHardwareReady;
+                    self.handle_hardware_input(now, make_ready, pending_outcome)
+                        .expect("making hardware ready is not rejected");
+                } else {
+                    self.begin_control(now, run, &persistent_state, pending_outcome);
+                }
                 Ok(SessionReply::Done)
             }
             SessionInput::EndControl => {
-                let Some(control_run) = self.control_run() else {
-                    return Err(SessionRejection::NotInControlMode);
+                let persistent_state = match &self.mode_state {
+                    SessionModeState::Edit { .. } => {
+                        return Err(SessionRejection::NotInControlMode);
+                    }
+                    SessionModeState::Connecting { persistent_state } => {
+                        pending_outcome.updates.push(SessionUpdate::ConnectingEnded);
+                        persistent_state.clone()
+                    }
+                    SessionModeState::Control(control_run) => {
+                        let persistent_state = control_run.persistent_state_as_control_ends();
+                        pending_outcome.updates.push(SessionUpdate::ControlEnded);
+                        pending_outcome
+                            .updates
+                            .push(SessionUpdate::PersistentStateChanged(
+                                persistent_state.clone(),
+                            ));
+                        persistent_state
+                    }
                 };
-                let persistent_state = control_run.persistent_state_as_control_ends();
-                self.mode_state = SessionModeState::Edit {
-                    persistent_state: persistent_state.clone(),
-                };
-                pending_outcome.updates.push(SessionUpdate::ControlEnded);
-                pending_outcome
-                    .updates
-                    .push(SessionUpdate::PersistentStateChanged(persistent_state));
+                self.mode_state = SessionModeState::Edit { persistent_state };
                 Ok(SessionReply::Done)
             }
             SessionInput::RelocateTrain { train, block } => {
@@ -501,14 +673,52 @@ impl Session {
         }
     }
 
+    /// Hands the hardware component an input and takes what it produces.
+    fn handle_hardware_input(
+        &mut self,
+        now: Time,
+        input: HardwareInput,
+        pending_outcome: &mut PendingOutcome,
+    ) -> Result<(), HardwareRejection> {
+        let outcome = self.hardware.handle_input(now, input);
+        pending_outcome.push_hardware_outputs(outcome.outputs);
+        outcome.reply
+    }
+
+    fn begin_control(
+        &mut self,
+        now: Time,
+        run: RunKind,
+        persistent_state: &PersistentState,
+        pending_outcome: &mut PendingOutcome,
+    ) {
+        let simulation = Simulation::new(self.layout_editor.layout().clone(), persistent_state);
+        pending_outcome.updates.push(SessionUpdate::ControlBegan {
+            run,
+            state: Box::new(simulation.state().clone()),
+        });
+        self.mode_state = SessionModeState::Control(Box::new(ControlRun {
+            run,
+            simulation,
+            virtual_drivers: BTreeMap::new(),
+            simulation_time: now,
+            virtual_drivers_time: now,
+            simulation_deadline: None,
+        }));
+    }
+
     /// Carries a layout command through the editor and, in control mode,
     /// the simulation: resolved and asked about first, applied by the editor,
     /// then taken by the simulation, as one sequence.
     fn apply_layout_command(
         &mut self,
+        now: Time,
         command: LayoutCommand,
         pending_outcome: &mut PendingOutcome,
     ) -> Result<SessionReply, SessionRejection> {
+        if let SessionModeState::Connecting { .. } = &self.mode_state {
+            return Err(SessionRejection::InConnectingMode);
+        }
         if let SessionModeState::Control(control_run) = &self.mode_state {
             let changes = self
                 .layout_editor
@@ -524,6 +734,8 @@ impl Session {
             .apply_command(command)
             .map_err(SessionRejection::LayoutCommandRejected)?;
         pending_outcome.push_layout_changes(&response.changes);
+        let outcome = self.hardware.set_layout(now, self.layout_editor.layout());
+        pending_outcome.push_hardware_outputs(outcome.outputs);
         if let SessionModeState::Control(control_run) = &mut self.mode_state {
             let output = control_run
                 .simulation

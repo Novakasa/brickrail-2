@@ -4,7 +4,7 @@
 use brickrail_core::hardware::link::{BEAT_INTERVAL, STATUS_OVERDUE};
 use brickrail_core::hardware::programs::PUPPET_HUB;
 use brickrail_core::hardware::transport::TransportRequest;
-use brickrail_core::hardware::{HardwareOutput, HubFailure, HubState};
+use brickrail_core::hardware::{HardwareMirror, HardwareOutput, HubFailure, HubState};
 use brickrail_core::testing::hardware::{
     END_BEAT_SILENT, END_HOST_GONE, FakeHub, HardwareHarness, program_with_build_digest,
 };
@@ -368,8 +368,7 @@ fn a_configuration_changed_while_ready_is_sent_in_place() {
     let mut h = ready();
     h.outputs.clear();
 
-    let outcome = h.hardware.set_hub(h.now, HUB, &PUPPET_HUB, vec![1, 2, 3]);
-    h.carry_out_outcome(outcome);
+    h.set_hub(HUB, &PUPPET_HUB, vec![1, 2, 3]);
     h.run_for(secs(1));
 
     assert_eq!(h.reported_states(HUB), [], "the hub stays ready");
@@ -399,8 +398,7 @@ fn a_ready_hub_that_stops_showing_a_new_configuration_goes_back_to_configuring()
     h.air.hub_mut(HUB).ignores_config = true;
     h.outputs.clear();
 
-    let outcome = h.hardware.set_hub(h.now, HUB, &PUPPET_HUB, vec![9]);
-    h.carry_out_outcome(outcome);
+    h.set_hub(HUB, &PUPPET_HUB, vec![9]);
     h.run_for(STATUS_OVERDUE - ms(100));
     assert_eq!(h.hub_state(HUB), Ready, "it has as long as a status has");
     h.run_for(ms(200));
@@ -427,8 +425,7 @@ fn the_desired_state_reaches_the_hub_at_once_and_stays() {
     let mut h = ready();
     h.run_for(ms(50));
 
-    let outcome = h.hardware.set_desired_state(h.now, HUB, vec![7, 8, 9]);
-    h.carry_out_outcome(outcome);
+    h.set_desired_state(HUB, vec![7, 8, 9]);
     // One write, not the wait for the next beat.
     h.run_for(ms(250));
     assert_eq!(&h.air.hub(HUB).desired_state().unwrap()[..4], [7, 8, 9, 0]);
@@ -456,8 +453,7 @@ fn what_the_program_prints_is_logged_line_by_line() {
 fn hubs_are_brought_up_side_by_side() {
     let mut h = HardwareHarness::with_hub("a", FakeHub::default());
     h.air.add_hub("b", FakeHub::default());
-    let outcome = h.hardware.set_hub(h.now, "b", &PUPPET_HUB, vec![5]);
-    h.carry_out_outcome(outcome);
+    h.set_hub("b", &PUPPET_HUB, vec![5]);
 
     h.connect("a");
     h.connect("b");
@@ -473,11 +469,11 @@ fn hubs_are_brought_up_side_by_side() {
 #[test]
 fn a_removed_hub_is_let_go() {
     let mut h = ready();
-    let outcome = h.hardware.remove_hub(h.now, HUB);
-    h.carry_out_outcome(outcome);
+    let hub = h.hub_id(HUB);
+    h.remove_hub(HUB);
     h.run_for(secs(1));
 
-    assert_eq!(h.hardware.hub_state(HUB), None);
+    assert_eq!(h.hardware.hub_status(hub), None);
     assert!(!h.air.hub(HUB).is_connected());
-    assert_eq!(h.reported_states(HUB).last(), Some(&Disconnected));
+    assert_eq!(h.mirror, HardwareMirror::default());
 }

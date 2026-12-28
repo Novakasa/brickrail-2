@@ -24,6 +24,11 @@ impl DownloadRecord {
         Ok(DownloadRecord { path, hubs })
     }
 
+    /// The names of the hubs that were downloaded to.
+    pub fn hub_names(&self) -> &BTreeSet<String> {
+        &self.hubs
+    }
+
     pub fn contains(&self, hub: &str) -> bool {
         self.hubs.contains(hub)
     }

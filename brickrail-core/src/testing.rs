@@ -14,7 +14,9 @@ use crate::layout::train::TrainData;
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
 use crate::primitives::*;
-use crate::session::{Session, SessionInput, SessionRejection, SessionReply, SessionUpdate};
+use crate::session::{
+    RunKind, Session, SessionInput, SessionRejection, SessionReply, SessionUpdate,
+};
 use crate::simulation::{
     ControlCommand, ControlCommandError, LayoutChangeRefusal, MarkerHitError, Simulation,
     SimulationState, StateEvent, TrainState,
@@ -351,8 +353,11 @@ impl Harness {
     /// Begins control with the persistent state of an earlier run.
     pub fn with_persistent_state(layout: Layout, persistent: PersistentState) -> Self {
         let mut session = Session::new(layout, persistent);
-        let outcome = session.handle_input(Time::ZERO, SessionInput::BeginControl);
-        let [SessionUpdate::ControlBegan(initial)] = &outcome.updates[..] else {
+        let begin = SessionInput::BeginControl {
+            run: RunKind::Virtual,
+        };
+        let outcome = session.handle_input(Time::ZERO, begin);
+        let [SessionUpdate::ControlBegan { state: initial, .. }] = &outcome.updates[..] else {
             panic!("control did not begin: {outcome:?}");
         };
         Harness {

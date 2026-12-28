@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Hardware component → transport. A hub is named by its Bluetooth name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TransportRequest {
     /// Look for the hub until it is found or `StopFinding` arrives. Looking
     /// does not fail.
@@ -36,6 +37,7 @@ pub enum TransportRequest {
 
 /// Transport → hardware component.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum TransportEvent {
     Found {
         hub: String,
@@ -77,6 +79,7 @@ impl TransportEvent {
 
 /// What a hub says of itself on connecting, as the transport read it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HubInfo {
     /// The firmware revision string, such as `4.1.3`.
     pub firmware: Vec<u8>,

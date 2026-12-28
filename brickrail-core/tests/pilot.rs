@@ -59,8 +59,7 @@ impl Train {
     fn with(config: PilotConfig) -> Train {
         let mut h = HardwareHarness::new();
         h.air.add_hub(HUB, FakeHub::default());
-        let outcome = h.hardware.set_hub(h.now, HUB, &PILOT_HUB, config.encode());
-        h.carry_out_outcome(outcome);
+        h.set_hub(HUB, &PILOT_HUB, config.encode());
         h.connect(HUB);
         h.run_until_state(HUB, Ready, secs(10));
         Train {
@@ -72,18 +71,9 @@ impl Train {
     /// Sends the window, lets the hub act on it, and returns what its
     /// report shows that is new.
     fn exchange(&mut self) -> PilotProgress {
-        let outcome =
-            self.h
-                .hardware
-                .set_desired_state(self.h.now, HUB, self.window.desired_state());
-        self.h.carry_out_outcome(outcome);
+        self.h.set_desired_state(HUB, self.window.desired_state());
         self.h.run_for(ms(700));
-        let report = self
-            .h
-            .hardware
-            .latest_report(HUB)
-            .expect("a report")
-            .to_vec();
+        let report = self.h.latest_report(HUB).expect("a report").to_vec();
         self.window.take_report(&report)
     }
 

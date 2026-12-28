@@ -10,6 +10,7 @@ use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
 use brickrail_core::hardware::{
     Hardware, HardwareInput, HardwareOutcome, HardwareOutput, HardwareRejection, HubCommand,
 };
+use brickrail_core::primitives::HubID;
 use brickrail_core::time::Time;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -30,8 +31,10 @@ pub struct HardwareHost {
 impl HardwareHost {
     pub async fn start(record: DownloadRecord) -> Result<HardwareHost, ble::Error> {
         let (transport, events) = BleTransport::start().await?;
+        let mut hardware = Hardware::new();
+        hardware.set_download_record(record.hub_names().clone());
         Ok(HardwareHost {
-            hardware: Hardware::new(),
+            hardware,
             transport,
             events,
             record,
@@ -69,9 +72,9 @@ impl HardwareHost {
                     }
                     self.transport.send_request(request)
                 }
-                HardwareOutput::Downloaded { hub } => {
-                    if let Err(error) = self.record.insert(&hub) {
-                        log::warn!("{hub}: the download was not recorded: {error}");
+                HardwareOutput::Downloaded { hub_name } => {
+                    if let Err(error) = self.record.insert(&hub_name) {
+                        log::warn!("{hub_name}: the download was not recorded: {error}");
                     }
                 }
                 output => rest.push(output),
@@ -85,22 +88,25 @@ impl HardwareHost {
         self.carry_out(outcome)
     }
 
-    /// Holds a hub of this name, running `program` with `config`; a hub
-    /// already held takes the configuration in place.
+    /// Adds a hub by hand, running `program` with `config`; a hub the
+    /// component already has takes the configuration in place.
     pub fn set_hub(
         &mut self,
-        hub: &str,
+        hub: HubID,
+        hub_name: &str,
         program: &'static HubProgram,
         config: Vec<u8>,
     ) -> Result<Vec<HardwareOutput>, HardwareRejection> {
-        let outcome = self.hardware.set_hub(self.now(), hub, program, config);
+        let outcome = self
+            .hardware
+            .set_hub(self.now(), hub, hub_name, program, config);
         self.carry_out(outcome)
     }
 
     /// Sets the desired state of a hub, as its program's protocol encodes it.
     pub fn set_desired_state(
         &mut self,
-        hub: &str,
+        hub: HubID,
         desired: Vec<u8>,
     ) -> Result<Vec<HardwareOutput>, HardwareRejection> {
         let outcome = self.hardware.set_desired_state(self.now(), hub, desired);
@@ -109,19 +115,13 @@ impl HardwareHost {
 
     /// The user connects a hub. The record says whether it was downloaded
     /// to.
-    pub fn connect(&mut self, hub: &str) -> Result<Vec<HardwareOutput>, HardwareRejection> {
-        let command = HubCommand::Connect {
-            hub: hub.to_string(),
-            download_recorded: self.record.contains(hub),
-        };
+    pub fn connect(&mut self, hub: HubID) -> Result<Vec<HardwareOutput>, HardwareRejection> {
+        let command = HubCommand::Connect { hub };
         self.handle(HardwareInput::Command(command))
     }
 
-    pub fn disconnect(&mut self, hub: &str) -> Result<Vec<HardwareOutput>, HardwareRejection> {
-        let command = HubCommand::Disconnect {
-            hub: hub.to_string(),
-        };
-        self.handle(HardwareInput::Command(command))
+    pub fn disconnect(&mut self, hub: HubID) -> Result<Vec<HardwareOutput>, HardwareRejection> {
+        self.handle(HardwareInput::Command(HubCommand::Disconnect { hub }))
     }
 
     /// Waits for the next thing to happen, a transport event or the time

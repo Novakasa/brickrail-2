@@ -256,6 +256,12 @@ export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "
 export type HandleShape = { handle: Handle, shape: Shape, };
 
 /**
+ * The status of each hub. A hub it holds nothing of is disconnected
+ * without a failure.
+ */
+export type HardwareMirror = { hubs: { [key in HubID]: HubStatus }, };
+
+/**
  * The two headings of a block as the user sees them: the way a train
  * points that stands there with each.
  */
@@ -277,6 +283,11 @@ export type HighlightRole = "selected" | "hovered" | "candidate" | "engaged" | "
 export type Hint = { "Request": Request } | { "Carry": Pick } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
 
 /**
+ * What the user asks of a hub. Valid in every mode.
+ */
+export type HubCommand = { "Connect": { hub: HubID, } } | { "Disconnect": { hub: HubID, } };
+
+/**
  * A hub's entry in the layout. What the hub does follows from what is bound
  * to it.
  */
@@ -287,10 +298,53 @@ export type HubData = {
 name: string, };
 
 /**
+ * Why a hub became disconnected without the user asking for it.
+ */
+export type HubFailure = "FirmwareTooOld" | "HubUnfit" | "DownloadRejected" | "ProgramFailed" | "ConfigurationNotTaken" | "StatusOverdue" | "ProgramEnded" | "Unresponsive" | "ConnectionLost";
+
+/**
  * Numeric identifier of a hub defined in the layout. Its name, which is its
  * Bluetooth name, is stored in `HubData`.
  */
 export type HubID = number;
+
+/**
+ * What a hub says of itself on connecting, as the transport read it.
+ */
+export type HubInfo = { 
+/**
+ * The firmware revision string, such as `4.1.3`.
+ */
+firmware: Array<number>, 
+/**
+ * The software revision string, which is the version of the Pybricks
+ * profile, such as `1.7.0`.
+ */
+profile: Array<number>, 
+/**
+ * The hub capabilities characteristic.
+ */
+capabilities: Array<number>, };
+
+/**
+ * A line a hub's program printed, or a remark on the hub.
+ */
+export type HubLogLine = { hub: HubID, line: string, };
+
+/**
+ * How far a hub is toward being ready to drive.
+ */
+export type HubState = "Disconnected" | "Connecting" | "Downloading" | "Starting" | "Configuring" | "Ready";
+
+/**
+ * A hub's state and, where it became disconnected unasked, why.
+ */
+export type HubStatus = { state: HubState, failure: HubFailure | null, };
+
+/**
+ * Hardware state changed: the hub now has this status.
+ */
+export type HubStatusChange = { hub: HubID, status: HubStatus, };
 
 /**
  * Something for the UI to carry out: the interaction changes nothing but
@@ -571,6 +625,11 @@ export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy
 export type Request = { "Pick": Pick } | { "Place": Place };
 
 /**
+ * Whether a run drives the hardware the layout binds.
+ */
+export type RunKind = "Real" | "Virtual";
+
+/**
  * What the user has chosen to inspect or act on.
  */
 export type Selection = { "Subject": Subject } | { "Tracks": Array<TrackID> };
@@ -606,7 +665,12 @@ related: Array<Related>, };
  * Something that reaches the session from outside. Every input carries the
  * current time beside it.
  */
-export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | "EndControl" | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
+export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | { "BeginControl": { run: RunKind, } } | "EndControl" | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
+
+/**
+ * The mode the application is in.
+ */
+export type SessionMode = "Edit" | "Connecting" | { "Control": { run: RunKind, } };
 
 /**
  * What one input produced.
@@ -623,10 +687,20 @@ updates: Array<SessionUpdate>,
 reply: { Ok : SessionReply } | { Err : SessionRejection }, 
 /**
  * The next time at which something happens without an input: a virtual
- * train passes a marker or a deadline of the simulation falls. The host
- * calls back with `AdvanceTime` then, or sooner.
+ * train passes a marker, a deadline of the simulation falls or the
+ * hardware component has something to do. The host calls back with
+ * `AdvanceTime` then, or sooner.
  */
 wake_at: Time | null, 
+/**
+ * For the host's transport to carry out, in order.
+ */
+transport_requests: Array<TransportRequest>, 
+/**
+ * The Bluetooth names of the hubs a download completed to, for the
+ * host's record.
+ */
+downloaded_hub_names: Array<string>, hub_log_lines: Array<HubLogLine>, 
 /**
  * Whether persistent state differs from what it was before the input:
  * the host's cue to write it.
@@ -656,7 +730,7 @@ export type SessionSnapshot = { layout: Layout,
 /**
  * Whether the layout differs from what was last saved.
  */
-has_unsaved_changes: boolean, control_state: SimulationState | null, 
+has_unsaved_changes: boolean, mode: SessionMode, hardware_state: HardwareMirror, control_state: SimulationState | null, 
 /**
  * Persistent state: in edit mode, where the trains stand and how the
  * switches are set.
@@ -666,7 +740,7 @@ persistent_state: PersistentState, };
 /**
  * One step of what every holder of the mirrors has to follow, in order.
  */
-export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "ControlBegan": SimulationState } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
+export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "HubStatusChanged": HubStatusChange } | "ConnectingBegan" | "ConnectingEnded" | { "ControlBegan": { run: RunKind, state: SimulationState, } } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
 
 /**
  * The area a handle takes on the canvas, in layout coordinates: what is
@@ -1044,6 +1118,16 @@ export type TrainView = { id: TrainID, name: string, home: DirectedBlockID,
  * home block's canonical enter marker.
  */
 body: Array<[number, number]>, };
+
+/**
+ * Transport → hardware component.
+ */
+export type TransportEvent = { "Found": { hub: string, } } | { "Connected": { hub: string, info: HubInfo, } } | { "WriteAccepted": { hub: string, } } | { "WriteRejected": { hub: string, } } | { "Notification": { hub: string, bytes: Array<number>, } } | { "Disconnected": { hub: string, } };
+
+/**
+ * Hardware component → transport. A hub is named by its Bluetooth name.
+ */
+export type TransportRequest = { "Find": { hub: string, } } | { "StopFinding": { hub: string, } } | { "Connect": { hub: string, } } | { "Write": { hub: string, bytes: Array<number>, } } | { "Disconnect": { hub: string, } };
 
 /**
  * Where a branch of a switch leads from the shared slot: what the branch is

@@ -106,18 +106,22 @@ export class Session {
 
   private apply(updates: SessionUpdate[]) {
     for (const update of updates) {
-      if (update === "ControlEnded") {
+      if (update === "ConnectingBegan" || update === "ConnectingEnded") {
+        // The browser host begins virtual runs only, which wait for nothing.
+      } else if (update === "ControlEnded") {
         this.state?.free();
         this.state = null;
       } else if ("LayoutChanges" in update) {
         this.mirror.apply(JSON.stringify(update.LayoutChanges));
       } else if ("StateEvents" in update) {
         this.state?.apply(JSON.stringify(update.StateEvents));
+      } else if ("HubStatusChanged" in update) {
+        // The browser host has no transport, so no hub changes its status.
       } else if ("PersistentStateChanged" in update) {
         this.persistent = JSON.stringify(update.PersistentStateChanged);
       } else {
         this.state?.free();
-        this.state = new StateMirror(JSON.stringify(update.ControlBegan));
+        this.state = new StateMirror(JSON.stringify(update.ControlBegan.state));
       }
     }
     this.resting?.free();
@@ -226,7 +230,10 @@ export class Session {
 
   /** Begins or ends control mode. Answers whether it did. */
   async setControl(on: boolean): Promise<boolean> {
-    return (await this.send(on ? "BeginControl" : "EndControl")) !== null;
+    const input: SessionInput = on
+      ? { BeginControl: { run: "Virtual" } }
+      : "EndControl";
+    return (await this.send(input)) !== null;
   }
 
   /** Sends an input. Answers the reply, or `null` if it was rejected. */

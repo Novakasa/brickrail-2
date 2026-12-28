@@ -1,0 +1,349 @@
+//! The session with hubs at its boundary: transport events in, transport
+//! requests and hub status changes out, against fake hubs. What a real run
+//! waits for, and what the hardware does as the layout changes.
+
+use std::collections::BTreeSet;
+
+use brickrail_core::editing::LayoutCommand;
+use brickrail_core::hardware::transport::TransportRequest;
+use brickrail_core::hardware::{HardwareMirror, HubCommand, HubFailure, HubState, HubStatus};
+use brickrail_core::layout::Layout;
+use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
+use brickrail_core::layout::train::TrainMotor;
+use brickrail_core::persistent::PersistentState;
+use brickrail_core::primitives::{HubID, Port, PulseMotorID};
+use brickrail_core::session::{
+    RunKind, Session, SessionInput, SessionMode, SessionRejection, SessionReply, SessionUpdate,
+};
+use brickrail_core::testing::hardware::{FakeAir, FakeHub};
+use brickrail_core::testing::*;
+use brickrail_core::time::{Duration, Time};
+
+const TRAIN_HUB: HubID = HubID(1);
+const SWITCH_HUB: HubID = HubID(2);
+const PULSE_MOTOR: PulseMotorID = PulseMotorID(1);
+
+const BEGIN_REAL: SessionInput = SessionInput::BeginControl { run: RunKind::Real };
+const BEGIN_VIRTUAL: SessionInput = SessionInput::BeginControl {
+    run: RunKind::Virtual,
+};
+const REAL_RUN: SessionMode = SessionMode::Control { run: RunKind::Real };
+const READY: HubStatus = HubStatus {
+    state: HubState::Ready,
+    failure: None,
+};
+
+fn secs(secs: u64) -> Duration {
+    Duration::from_secs(secs)
+}
+
+fn binding(hub: HubID, letter: char) -> Binding {
+    Binding {
+        hub,
+        port: Port::from_letter(letter).unwrap(),
+    }
+}
+
+fn pulse_motor(binding: Option<Binding>) -> PulseMotorData {
+    PulseMotorData {
+        name: "points".to_string(),
+        binding,
+        inverted: false,
+        pulse_length: Duration::from_millis(200),
+        pulse_strength: 80,
+    }
+}
+
+/// The straight with its train at home, the train's sensor and motor on a
+/// train hub and a pulse motor on a switch hub.
+fn layout() -> Layout {
+    let mut f = straight_two_blocks();
+    home(&mut f.layout, f.train, aligned(f.a));
+    let mut layout = f.layout;
+    for (hub, name) in [(TRAIN_HUB, "train hub"), (SWITCH_HUB, "switch hub")] {
+        let name = name.to_string();
+        layout.hubs.insert(hub, HubData { name });
+    }
+    let hardware = &mut layout.trains.get_mut(&f.train).unwrap().hardware;
+    hardware.sensor_binding = Some(binding(TRAIN_HUB, 'B'));
+    hardware.motors = vec![TrainMotor {
+        binding: Some(binding(TRAIN_HUB, 'A')),
+        inverted: false,
+    }];
+    let points = pulse_motor(Some(binding(SWITCH_HUB, 'A')));
+    layout.pulse_motors.insert(PULSE_MOTOR, points);
+    layout.validate().expect("a valid layout");
+    layout
+}
+
+/// An in-memory host with a transport: a session, and fake hubs that its
+/// transport requests reach and whose events come back.
+struct Table {
+    session: Session,
+    air: FakeAir,
+    now: Time,
+    wake_at: Option<Time>,
+    updates: Vec<SessionUpdate>,
+    /// A hardware mirror that took every hub status change.
+    mirror: HardwareMirror,
+    downloaded_hub_names: Vec<String>,
+}
+
+impl Table {
+    /// The layout open in edit mode, with each of its hubs on the air.
+    fn new(layout: Layout) -> Table {
+        let mut air = FakeAir::default();
+        for data in layout.hubs.values() {
+            air.add_hub(&data.name, FakeHub::default());
+        }
+        let session =
+            Session::new(layout, PersistentState::default()).with_transport(BTreeSet::new());
+        Table {
+            session,
+            air,
+            now: Time::ZERO,
+            wake_at: None,
+            updates: vec![],
+            mirror: HardwareMirror::default(),
+            downloaded_hub_names: vec![],
+        }
+    }
+
+    fn send(&mut self, input: SessionInput) -> Result<SessionReply, SessionRejection> {
+        let outcome = self.session.handle_input(self.now, input);
+        for request in outcome.transport_requests {
+            self.air.handle_request(self.now, request);
+        }
+        for update in &outcome.updates {
+            if let SessionUpdate::HubStatusChanged(change) = update {
+                self.mirror.apply_hub_status_change(change);
+            }
+        }
+        self.updates.extend(outcome.updates);
+        self.downloaded_hub_names
+            .extend(outcome.downloaded_hub_names);
+        self.wake_at = outcome.wake_at;
+        outcome.reply
+    }
+
+    /// Lets time pass, delivering everything that falls within it at its
+    /// own instant.
+    fn run_for(&mut self, duration: Duration) {
+        let end = self.now + duration;
+        loop {
+            let next = [self.wake_at, self.air.next_event_time()]
+                .into_iter()
+                .flatten()
+                .min();
+            let Some(next) = next.filter(|next| *next <= end) else {
+                break;
+            };
+            self.now = self.now.max(next);
+            let events = self.air.advance_to_time(self.now);
+            if events.is_empty() {
+                self.send(SessionInput::AdvanceTime).unwrap();
+            }
+            for event in events {
+                self.send(SessionInput::Transport(event)).unwrap();
+            }
+        }
+        self.now = end;
+    }
+
+    fn hub_status(&self, hub: HubID) -> HubStatus {
+        self.mirror.hub_status(hub)
+    }
+}
+
+#[test]
+fn a_host_without_a_transport_reaches_no_hub_and_begins_no_real_run() {
+    let mut session = Session::new(layout(), PersistentState::default());
+    let connect = SessionInput::HubCommand(HubCommand::Connect { hub: TRAIN_HUB });
+    for input in [connect, BEGIN_REAL] {
+        let outcome = session.handle_input(Time::ZERO, input);
+        assert_eq!(outcome.reply, Err(SessionRejection::NoTransport));
+        assert!(outcome.transport_requests.is_empty());
+    }
+    assert_eq!(session.mode(), SessionMode::Edit);
+
+    let outcome = session.handle_input(Time::ZERO, BEGIN_VIRTUAL);
+    assert_eq!(outcome.reply, Ok(SessionReply::Done));
+}
+
+#[test]
+fn a_hub_command_connects_a_hub_in_edit_mode() {
+    let mut t = Table::new(layout());
+    t.send(SessionInput::HubCommand(HubCommand::Connect {
+        hub: SWITCH_HUB,
+    }))
+    .unwrap();
+    t.run_for(secs(15));
+
+    assert_eq!(t.hub_status(SWITCH_HUB), READY);
+    assert_eq!(t.hub_status(TRAIN_HUB), HubStatus::DISCONNECTED);
+    assert_eq!(t.session.snapshot().hardware_state, t.mirror);
+    assert_eq!(t.downloaded_hub_names, ["switch hub"]);
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+}
+
+#[test]
+fn a_real_run_with_nothing_bound_begins_at_once() {
+    let mut f = straight_two_blocks();
+    home(&mut f.layout, f.train, aligned(f.a));
+    let mut t = Table::new(f.layout);
+
+    t.send(BEGIN_REAL).unwrap();
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert!(t.air.requests.is_empty());
+}
+
+#[test]
+fn a_real_run_waits_in_connecting_mode_until_the_bound_hardware_is_ready() {
+    let mut t = Table::new(layout());
+
+    t.send(BEGIN_REAL).unwrap();
+    assert_eq!(t.updates[0], SessionUpdate::ConnectingBegan);
+    assert_eq!(t.session.mode(), SessionMode::Connecting);
+    assert_eq!(t.session.snapshot().control_state, None);
+    let connecting = HubStatus {
+        state: HubState::Connecting,
+        failure: None,
+    };
+    assert_eq!(t.hub_status(TRAIN_HUB), connecting);
+    assert_eq!(t.hub_status(SWITCH_HUB), connecting);
+    let looked_for: Vec<_> = t.air.requests.iter().map(|(_, r)| r.clone()).collect();
+    let find = |hub: &str| TransportRequest::Find {
+        hub: hub.to_string(),
+    };
+    assert_eq!(looked_for, [find("train hub"), find("switch hub")]);
+
+    // Control begins by itself.
+    t.run_for(secs(15));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(t.hub_status(TRAIN_HUB), READY);
+    assert_eq!(t.hub_status(SWITCH_HUB), READY);
+    let state = t.session.simulation().unwrap().state().clone();
+    let began = SessionUpdate::ControlBegan {
+        run: RunKind::Real,
+        state: Box::new(state),
+    };
+    assert_eq!(t.updates.last(), Some(&began));
+}
+
+#[test]
+fn a_real_run_begins_at_once_when_the_bound_hardware_is_ready() {
+    let mut t = Table::new(layout());
+    for hub in [TRAIN_HUB, SWITCH_HUB] {
+        t.send(SessionInput::HubCommand(HubCommand::Connect { hub }))
+            .unwrap();
+    }
+    t.run_for(secs(15));
+    t.updates.clear();
+
+    t.send(BEGIN_REAL).unwrap();
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert!(matches!(
+        t.updates[..],
+        [SessionUpdate::ControlBegan { .. }]
+    ));
+}
+
+#[test]
+fn a_virtual_run_waits_for_no_hardware() {
+    let mut t = Table::new(layout());
+    t.send(BEGIN_VIRTUAL).unwrap();
+
+    let virtual_run = SessionMode::Control {
+        run: RunKind::Virtual,
+    };
+    assert_eq!(t.session.mode(), virtual_run);
+    assert!(t.air.requests.is_empty());
+}
+
+#[test]
+fn connecting_mode_takes_no_edit_and_ends_with_the_command_that_ends_control() {
+    let mut t = Table::new(layout());
+    t.send(BEGIN_REAL).unwrap();
+    let persistent_state = t.session.persistent_state();
+    t.updates.clear();
+
+    let edit = SessionInput::LayoutCommand(LayoutCommand::Undo);
+    for input in [edit, BEGIN_REAL, BEGIN_VIRTUAL] {
+        assert_eq!(t.send(input), Err(SessionRejection::InConnectingMode));
+    }
+    assert_eq!(t.updates, []);
+
+    t.send(SessionInput::EndControl).unwrap();
+    assert_eq!(t.updates, [SessionUpdate::ConnectingEnded]);
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert_eq!(t.session.persistent_state(), persistent_state);
+
+    // The hubs go on to ready, and that begins nothing.
+    t.run_for(secs(15));
+    assert_eq!(t.hub_status(TRAIN_HUB), READY);
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+}
+
+#[test]
+fn a_hub_that_fails_keeps_the_session_connecting_until_the_user_connects_it() {
+    let mut t = Table::new(layout());
+    t.air.hub_mut("switch hub").ignores_config = true;
+
+    t.send(BEGIN_REAL).unwrap();
+    t.run_for(secs(60));
+    assert_eq!(t.session.mode(), SessionMode::Connecting);
+    assert_eq!(t.hub_status(TRAIN_HUB), READY);
+    let failed = HubStatus {
+        state: HubState::Disconnected,
+        failure: Some(HubFailure::ConfigurationNotTaken),
+    };
+    assert_eq!(t.hub_status(SWITCH_HUB), failed);
+
+    t.air.hub_mut("switch hub").ignores_config = false;
+    t.send(SessionInput::HubCommand(HubCommand::Connect {
+        hub: SWITCH_HUB,
+    }))
+    .unwrap();
+    t.run_for(secs(15));
+    assert_eq!(t.session.mode(), REAL_RUN);
+}
+
+#[test]
+fn hubs_stay_connected_when_control_ends() {
+    let mut t = Table::new(layout());
+    t.send(BEGIN_REAL).unwrap();
+    t.run_for(secs(15));
+
+    t.send(SessionInput::EndControl).unwrap();
+    t.run_for(secs(5));
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert_eq!(t.hub_status(TRAIN_HUB), READY);
+    assert_eq!(t.hub_status(SWITCH_HUB), READY);
+}
+
+#[test]
+fn an_edit_of_a_binding_reaches_the_hub() {
+    let mut t = Table::new(layout());
+    t.send(SessionInput::HubCommand(HubCommand::Connect {
+        hub: SWITCH_HUB,
+    }))
+    .unwrap();
+    t.run_for(secs(15));
+    let config_before = t.air.hub("switch hub").config().unwrap().to_vec();
+    t.updates.clear();
+
+    let moved = LayoutCommand::SetPulseMotor {
+        pulse_motor: PULSE_MOTOR,
+        data: Some(pulse_motor(Some(binding(SWITCH_HUB, 'D')))),
+    };
+    t.send(SessionInput::LayoutCommand(moved)).unwrap();
+    t.run_for(secs(2));
+
+    assert_ne!(t.air.hub("switch hub").config().unwrap(), config_before);
+    assert_eq!(t.hub_status(SWITCH_HUB), READY, "configured in place");
+    let hub_status_changes = t
+        .updates
+        .iter()
+        .filter(|update| matches!(update, SessionUpdate::HubStatusChanged(_)));
+    assert_eq!(hub_status_changes.count(), 0);
+}

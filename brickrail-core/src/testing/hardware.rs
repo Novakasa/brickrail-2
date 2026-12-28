@@ -15,8 +15,11 @@ use crate::hardware::puppet;
 use crate::hardware::pybricks::StatusFlags;
 use crate::hardware::transport::{HubInfo, TransportEvent, TransportRequest};
 use crate::hardware::{
-    Hardware, HardwareInput, HardwareOutcome, HardwareOutput, HubCommand, HubFailure, HubState,
+    Hardware, HardwareInput, HardwareMirror, HardwareOutcome, HardwareOutput, HubCommand,
+    HubFailure, HubState, HubStatus,
 };
+use crate::layout::Layout;
+use crate::primitives::HubID;
 use crate::time::{Duration, Time};
 
 const fn ms(millis: u64) -> Duration {
@@ -689,6 +692,9 @@ pub struct HardwareHarness {
     pub download_record: BTreeSet<String>,
     /// Everything the component emitted, with its time.
     pub outputs: Vec<(Time, HardwareOutput)>,
+    /// A hardware mirror that took every status change the component
+    /// emitted.
+    pub mirror: HardwareMirror,
     wake_at: Option<Time>,
 }
 
@@ -702,11 +708,59 @@ impl HardwareHarness {
     pub fn with_hub(name: &str, hub: FakeHub) -> HardwareHarness {
         let mut harness = HardwareHarness::new();
         harness.air.add_hub(name, hub);
-        let outcome = harness
-            .hardware
-            .set_hub(harness.now, name, &PUPPET_HUB, vec![]);
-        harness.carry_out_outcome(outcome);
+        harness.set_hub(name, &PUPPET_HUB, vec![]);
         harness
+    }
+
+    /// The hub the component holds under a Bluetooth name.
+    pub fn hub_id(&self, hub_name: &str) -> HubID {
+        self.hardware
+            .hub_named(hub_name)
+            .expect("a hub the component holds")
+    }
+
+    /// Adds a hub by hand, under an id of its own, or gives a hub the
+    /// component already has another configuration.
+    pub fn set_hub(&mut self, hub_name: &str, program: &'static HubProgram, config: Vec<u8>) {
+        let hub = self.hardware.hub_named(hub_name).unwrap_or_else(|| {
+            let greatest = self.hardware.hubs().last().map_or(0, |hub| hub.0);
+            HubID(greatest + 1)
+        });
+        let outcome = self
+            .hardware
+            .set_hub(self.now, hub, hub_name, program, config);
+        self.carry_out_outcome(outcome);
+    }
+
+    pub fn remove_hub(&mut self, hub_name: &str) {
+        let outcome = self.hardware.remove_hub(self.now, self.hub_id(hub_name));
+        self.carry_out_outcome(outcome);
+    }
+
+    pub fn set_layout(&mut self, layout: &Layout) {
+        let outcome = self.hardware.set_layout(self.now, layout);
+        self.carry_out_outcome(outcome);
+    }
+
+    pub fn set_desired_state(&mut self, hub_name: &str, desired_state: Vec<u8>) {
+        let hub = self.hub_id(hub_name);
+        let outcome = self
+            .hardware
+            .set_desired_state(self.now, hub, desired_state);
+        self.carry_out_outcome(outcome);
+    }
+
+    /// The report of a ready hub's latest status.
+    pub fn latest_report(&self, hub_name: &str) -> Option<&[u8]> {
+        self.hardware.latest_report(self.hub_id(hub_name))
+    }
+
+    /// Asks for the bound hardware to be made ready, with the record of
+    /// downloads as it is.
+    pub fn make_bound_hardware_ready(&mut self) {
+        self.hardware
+            .set_download_record(self.download_record.clone());
+        self.handle_input(HardwareInput::MakeBoundHardwareReady);
     }
 
     pub fn carry_out_outcome(&mut self, outcome: HardwareOutcome) {
@@ -717,10 +771,13 @@ impl HardwareHarness {
                 HardwareOutput::Transport(request) => {
                     self.air.handle_request(self.now, request.clone())
                 }
-                HardwareOutput::Downloaded { hub } => {
-                    self.download_record.insert(hub.clone());
+                HardwareOutput::Downloaded { hub_name } => {
+                    self.download_record.insert(hub_name.clone());
                 }
-                HardwareOutput::State { .. } | HardwareOutput::Log { .. } => {}
+                HardwareOutput::HubStatusChanged(change) => {
+                    self.mirror.apply_hub_status_change(change)
+                }
+                HardwareOutput::Log { .. } => {}
             }
             self.outputs.push((self.now, output));
         }
@@ -734,16 +791,16 @@ impl HardwareHarness {
     /// The user connects the hub; the record says whether it was downloaded
     /// to.
     pub fn connect(&mut self, hub: &str) {
-        let download_recorded = self.download_record.contains(hub);
+        self.hardware
+            .set_download_record(self.download_record.clone());
         self.handle_input(HardwareInput::Command(HubCommand::Connect {
-            hub: hub.to_string(),
-            download_recorded,
+            hub: self.hub_id(hub),
         }));
     }
 
     pub fn disconnect(&mut self, hub: &str) {
         self.handle_input(HardwareInput::Command(HubCommand::Disconnect {
-            hub: hub.to_string(),
+            hub: self.hub_id(hub),
         }));
     }
 
@@ -791,38 +848,40 @@ impl HardwareHarness {
     }
 
     pub fn hub_state(&self, hub: &str) -> HubState {
-        self.hardware
-            .hub_state(hub)
-            .expect("a hub the component holds")
-            .0
+        self.hub_status(hub).state
     }
 
     pub fn hub_failure(&self, hub: &str) -> Option<HubFailure> {
+        self.hub_status(hub).failure
+    }
+
+    pub fn hub_status(&self, hub: &str) -> HubStatus {
         self.hardware
-            .hub_state(hub)
+            .hub_status(self.hub_id(hub))
             .expect("a hub the component holds")
-            .1
     }
 
     /// The states the hub went through, in order, as the component reported
     /// them.
     pub fn reported_states(&self, hub: &str) -> Vec<HubState> {
+        let hub = self.hub_id(hub);
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                HardwareOutput::State {
-                    hub: name, state, ..
-                } if name == hub => Some(*state),
+                HardwareOutput::HubStatusChanged(change) if change.hub == hub => {
+                    Some(change.status.state)
+                }
                 _ => None,
             })
             .collect()
     }
 
     pub fn log_lines(&self, hub: &str) -> Vec<&str> {
+        let hub = self.hub_id(hub);
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                HardwareOutput::Log { hub: name, line } if name == hub => Some(line.as_str()),
+                HardwareOutput::Log { hub: id, line } if *id == hub => Some(line.as_str()),
                 _ => None,
             })
             .collect()

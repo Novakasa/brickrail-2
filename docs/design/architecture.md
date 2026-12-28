@@ -21,11 +21,12 @@ WebAssembly as readily as to native code. Its components:
 - the **state mirror**: simulation state together with the one function that
   applies a state event to it;
 - the [virtual driver](drivers.md#virtual-driver);
-- the [session](#the-session), which holds the editor, the simulation and the
-  virtual drivers of one open layout and routes between them;
 - the [hardware component](hubs.md), which owns
   [hardware state](#layout-and-state): it keeps the layout's hardware ready
-  to drive, and holds the [hub drivers](drivers.md#hub-driver).
+  to drive, and holds the [hub drivers](drivers.md#hub-driver);
+- the [session](#the-session), which holds the editor, the simulation, the
+  virtual drivers and the hardware component of one open layout and routes
+  between them.
 
 A **host** is a program that embeds some of the core's components, passes them
 time and performs all I/O: external happenings become core inputs, core
@@ -33,8 +34,9 @@ outputs go to their consumers. A host that owns a layout embeds a session; a
 client embeds the mirrors and interaction. Three hosts exist: the daemon, the
 desktop app's native side (the same code as the daemon, in one process), and
 the browser, which loads the core as WebAssembly. The radio that reaches the
-hardware is I/O like any other: the host runs it and relays bytes between it
-and the hardware component.
+hardware is I/O like any other: the host runs it as the session's
+[transport](hubs.md#the-hardware-component) and relays bytes between it and
+the session. A host without a radio, such as the browser, has no transport.
 
 The daemon and the desktop app share one host library; the browser reaches
 the core through a thin WebAssembly wrapper. Arrows point at what is depended
@@ -84,8 +86,8 @@ accessory takes its state from persistent state, and is
 **Hardware state** is what is known of the hardware the layout
 [binds](layout.md#hubs-and-what-they-drive): how far it is toward being
 [ready](hubs.md#hardware-state) to drive. The hardware is physical and stays
-as it is whatever the application does, so hardware state has a lifetime
-independent of the modes.
+as it is whatever the application does, so hardware state lasts as long as
+the layout is open and no mode changes it.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show
@@ -114,8 +116,8 @@ and a bound accessory are moved by hardware. Trains and accessories without a
 binding are virtual in the same run. A real run begins only when all the
 hardware the layout binds is [ready](hubs.md#hardware-state). When it is not,
 the command that begins control puts the session in connecting mode: the
-session asks the hardware component to make the bound hardware ready, and
-control begins by itself once it is. The command that ends control ends
+hardware component makes the bound hardware ready, and control begins by
+itself once it is. The command that ends control ends
 connecting mode too, back to edit mode. As a real run begins, the hardware is
 told the state of each bound accessory.
 
@@ -165,8 +167,10 @@ whether it comes from the UI, a script or a test. A [layout
 command](editing.md) edits the layout and is undoable; in control mode it is
 accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
-with a response. A **hub command** asks the hardware component for something, such
-as connecting a hub, and is valid in every mode.
+with a response. A **hub command** asks the hardware component for
+something, such as connecting a hub, and is valid in every mode. On a host
+without a transport a hub command is rejected, and so is the command that
+begins a real run.
 
 A **mirror** is a piece of state together with the one function that applies
 its change stream, and nothing else: any holder that applies the same stream
@@ -193,31 +197,32 @@ The simulation may ask to be woken at a deadline; it is never shown a clock.
 ## The session
 
 The **session** is the core component that holds one layout for as long as it
-is open. It always holds the editor. In edit mode and in connecting mode it
-holds persistent state; in control mode it holds the simulation and the
-virtual drivers, and persistent state is read from control state. Its inputs
-are commands, what the hardware component reports and the current time. Its outputs
-are layout changes, state events, what it asks of the hardware component and the
-time at which it next wants to be woken. Everything between those inputs and
-outputs is internal to the session.
+is open. It always holds the editor and the
+[hardware component](hubs.md). In edit mode and in connecting mode it holds
+persistent state; in control mode it holds the simulation and the virtual
+drivers, and persistent state is read from control state. Its inputs are
+commands, what the host's transport did or heard and the current time. Its
+outputs are layout changes, state events, changes of hub state, requests to
+the transport and the time at which it next wants to be woken. Everything
+between those inputs and outputs is internal to the session.
 
 The session gates commands by mode, begins and ends control, and passes an
-edit made in control mode through the editor and the simulation. It routes
-each driver instruction to the [driver](drivers.md) of the train it is for,
-and each marker hit to the simulation. A train's driver is either a virtual
-driver, which the session holds, or a hub driver, which the hardware component
-holds; the simulation does not know which kind it is.
+edit made in control mode through the editor and the simulation. After every
+edit it hands the layout to the hardware component, which follows it. It
+routes each driver instruction to the [driver](drivers.md) of the train it is
+for, and each marker hit to the simulation. A train's driver is either a
+virtual driver, which the session holds, or a hub driver, which the hardware
+component holds; the simulation does not know which kind it is.
 
-The [hardware component](hubs.md) stands outside the session, because hardware
-state belongs to no run. The host holds both and relays between them. The
-session asks three things of the hardware component: that the bound hardware
-be made ready, the driver instructions of the trains that hardware drives,
-and the state each bound accessory is to be in. The hardware component
-reports four: whether the bound hardware is ready, marker hits,
+Hardware state belongs to no run, so the hardware component sits beside the
+simulation in the session, not inside a run. The session asks three things
+of it: that the bound hardware be made ready, the driver instructions of the
+trains that hardware drives, and the state each bound accessory is to be in.
+It learns four from it: whether the bound hardware is ready, marker hits,
 [faults](drivers.md#pilot-hub-protocol) and that hardware was
-[lost](hubs.md#hardware-state). All of this names trains and accessories; a
-hub, a port or a protocol is never named to the session. In a real run a
-fault or lost hardware leads to an
+[lost](hubs.md#hardware-state). Toward the simulation all of this names
+trains and accessories; a hub, a port or a protocol is never named to it. In
+a real run a fault or lost hardware leads to an
 [emergency stop](train-simulation.md#emergency-stop).
 
 The session brings what it holds up to the time on an input before handling

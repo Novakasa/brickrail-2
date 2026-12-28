@@ -511,7 +511,7 @@ mod tests {
                 } else if let Some(events) = update.get("StateEvents") {
                     self.state.apply(&events.to_string()).unwrap();
                 } else if let Some(began) = update.get("ControlBegan") {
-                    self.state = StateMirror::new(&began.to_string()).unwrap();
+                    self.state = StateMirror::new(&began["state"].to_string()).unwrap();
                 }
             }
             if !self.control {
@@ -649,7 +649,7 @@ mod tests {
         assert_eq!(definitions["trains"]["0"]["name"], "Train 1");
         assert_eq!(definitions["trains"]["0"]["home"]["block"], a);
 
-        client.send(json!("BeginControl"));
+        client.send(json!({ "BeginControl": { "run": "Virtual" } }));
         client.control = true;
         let standing = value(&client.mirror.control_view(&client.state));
         assert_eq!(standing["trains"][0]["driving"], false);
