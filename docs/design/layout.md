@@ -159,7 +159,7 @@ part by part, a part being a motor or a sensor. A part lives with its owner,
 a train, or is a layout entry of its own, and each part is bound to a hub
 separately.
 
-A **hub** is a programmable brick with a Bluetooth radio and numbered ports.
+A **hub** is a programmable brick with a Bluetooth radio and lettered ports.
 Its layout entry holds a name, which is the Bluetooth name the hub is
 discovered by. The entry does not say what the hub does: that
 [follows from its bindings](hubs.md).
@@ -170,24 +170,34 @@ binding is driven by no hardware and is otherwise the same.
 Of the hardware, a train definition holds:
 
 - its **motors**, any number, each with its binding and an inverted flag;
-- its **sensor**, exactly one, with its binding, which detects
-  [markers](train-simulation.md#markers);
 - its **speed configuration**: what each simulation speed
   ([Slow, Cruise, Fast](train-simulation.md#marker-speed)) means on this
-  train's motors, and how the sensor recognizes a marker.
+  train's motors;
+- its **sensor**, exactly one, with its binding, which detects
+  [markers](train-simulation.md#markers);
+- its **marker recognition**: how the sensor tells a marker from the track
+  and one marker colour from another.
 
 The parts of one train may be spread over several hubs, such as a second
-motor on a hub of its own.
+motor on a hub of its own. The hub a train's sensor is bound to rides on
+that train, so nothing but that train's parts can be bound to it.
 
 An **accessory** is a part beside the track with a state that the simulation
 sets. It is a layout entry of its own, with its binding. The one kind of
 accessory is the pulse motor.
 
 A **pulse motor** is a motor that is powered briefly to throw something over
-and is unpowered afterwards. It has two **states**, a pulse length and a
-pulse strength.
+and is unpowered afterwards. It has two **states**, a pulse length, a pulse
+strength and an inverted flag. The flag swaps the two states, for a motor
+mounted the other way round, and leaves every switch entry's mapping as it
+is.
 
-A [switch](#switches) entry lists the pulse motors that move the switch: one
-for a switch with two branches, two for a switch with three, none for a
-switch that nothing moves. One pulse motor may be listed in several switch
-entries, and those switches then move as one.
+A [switch](#switches) entry lists the pulse motors that move the switch. A
+switch with two branches needs one and a switch with three needs two; a
+switch that nothing moves lists none. One pulse motor may be listed in
+several switch entries, and those switches then move as one.
+
+Switches come and go with the connections, so an entry can fall short of its
+switch: a connection that gives a switch its third branch leaves the entry
+with one pulse motor and no mapping for the new branch. A branch without a
+mapping cannot be set.
