@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use brickrail_core::hubs::programs::HubProgram;
-use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hubs::{
+use brickrail_core::hardware::programs::HubProgram;
+use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
+use brickrail_core::hardware::{
     Hardware, HardwareInput, HardwareOutcome, HardwareOutput, HardwareRejection, HubCommand,
 };
 use brickrail_core::time::Time;

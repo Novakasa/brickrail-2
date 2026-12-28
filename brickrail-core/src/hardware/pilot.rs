@@ -13,8 +13,8 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::driver::DriverLeg;
-use crate::hubs::link::DESIRED_SIZE;
-use crate::hubs::puppet::{PORTS, Port};
+use crate::hardware::link::DESIRED_SIZE;
+use crate::hardware::puppet::{PORTS, Port};
 use crate::primitives::{Facing, MarkerColor, TrainSpeed};
 
 const KIND_TRAIN_MOTOR: u8 = 1;

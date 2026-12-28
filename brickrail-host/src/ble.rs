@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::time::Duration;
 
-use brickrail_core::hubs::pybricks;
-use brickrail_core::hubs::transport::{HubInfo, TransportEvent, TransportRequest};
+use brickrail_core::hardware::pybricks;
+use brickrail_core::hardware::transport::{HubInfo, TransportEvent, TransportRequest};
 use btleplug::api::{
     Central, CentralEvent, Characteristic, Manager as _, Peripheral as _, ScanFilter,
     ValueNotification, WriteType,

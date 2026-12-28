@@ -9,12 +9,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::hubs::link::{self, ProgramStatus};
-use crate::hubs::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
-use crate::hubs::puppet;
-use crate::hubs::pybricks::StatusFlags;
-use crate::hubs::transport::{HubInfo, TransportEvent, TransportRequest};
-use crate::hubs::{
+use crate::hardware::link::{self, ProgramStatus};
+use crate::hardware::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
+use crate::hardware::puppet;
+use crate::hardware::pybricks::StatusFlags;
+use crate::hardware::transport::{HubInfo, TransportEvent, TransportRequest};
+use crate::hardware::{
     Hardware, HardwareInput, HardwareOutcome, HardwareOutput, HubCommand, HubFailure, HubState,
 };
 use crate::time::{Duration, Time};

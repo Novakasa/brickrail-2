@@ -2,7 +2,7 @@
 # "Puppet hub protocol" in docs/design/hubs.md.
 #
 # The byte layouts here are also in the core, in
-# brickrail-core/src/hubs/puppet.rs. Change both together.
+# brickrail-core/src/hardware/puppet.rs. Change both together.
 
 from pybricks.parameters import Port
 

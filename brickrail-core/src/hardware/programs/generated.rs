@@ -2,7 +2,7 @@
 
 use super::HubProgram;
 
-pub const SOURCES_DIGEST: u64 = 0x4a2176da562302ed;
+pub const SOURCES_DIGEST: u64 = 0x55813fd9ff660ff9;
 
 pub const PUPPET_HUB: HubProgram = HubProgram {
     name: "puppet_hub",

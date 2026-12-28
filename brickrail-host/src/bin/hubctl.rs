@@ -4,19 +4,19 @@
 use std::time::Duration;
 
 use brickrail_core::driver::{DriverLeg, DriverMarker};
-use brickrail_core::hubs::pilot::{
+use brickrail_core::hardware::pilot::{
     self, LegWindow, MAX_MARKERS, MarkerRecognition, PilotConfig, PilotSpeeds,
 };
-use brickrail_core::hubs::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
-use brickrail_core::hubs::puppet::{
+use brickrail_core::hardware::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
+use brickrail_core::hardware::puppet::{
     Port, PortDesiredState, PulseState, PuppetConfig, PuppetDesiredState, PuppetDevice,
 };
-use brickrail_core::hubs::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
-use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hubs::{HardwareOutput, HubState};
+use brickrail_core::hardware::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
+use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
+use brickrail_core::hardware::{HardwareOutput, HubState};
 use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
 use brickrail_host::ble::{self, BleTransport};
-use brickrail_host::hubs::HardwareHost;
+use brickrail_host::hardware::HardwareHost;
 use brickrail_host::record::DownloadRecord;
 use clap::{Parser, Subcommand};
 

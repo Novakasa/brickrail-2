@@ -1,12 +1,12 @@
 //! Boundary tests of the puppet hub protocol against a fake hub: what a
 //! puppet hub does with the configuration and desired state it is sent.
 
-use brickrail_core::hubs::HubState::*;
-use brickrail_core::hubs::programs::PUPPET_HUB;
-use brickrail_core::hubs::puppet::{
+use brickrail_core::hardware::HubState::*;
+use brickrail_core::hardware::programs::PUPPET_HUB;
+use brickrail_core::hardware::puppet::{
     Port, PortDesiredState, PulseState, PuppetConfig, PuppetDesiredState, PuppetDevice,
 };
-use brickrail_core::testing::hubs::{FakeHub, HardwareHarness};
+use brickrail_core::testing::hardware::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
 
 const HUB: &str = "switch hub";

@@ -3,7 +3,7 @@
 # Python with no hub calls, so it also runs in the tests off the hub.
 #
 # The byte layouts here are also in the core, in
-# brickrail-core/src/hubs/pilot.rs. Change both together.
+# brickrail-core/src/hardware/pilot.rs. Change both together.
 #
 # The leg window: [sequence number of the first leg, u16][count of legs] and
 # then each leg as [count of markers, with 0x80 set for facing backward] and

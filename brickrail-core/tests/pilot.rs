@@ -3,14 +3,14 @@
 //! what the host's leg window makes of its reports.
 
 use brickrail_core::driver::{DriverLeg, DriverMarker};
-use brickrail_core::hubs::HubState::*;
-use brickrail_core::hubs::pilot::{
+use brickrail_core::hardware::HubState::*;
+use brickrail_core::hardware::pilot::{
     LegWindow, MarkerRecognition, PilotConfig, PilotDevice, PilotFault, PilotProgress,
 };
-use brickrail_core::hubs::programs::PILOT_HUB;
-use brickrail_core::hubs::puppet::Port;
+use brickrail_core::hardware::programs::PILOT_HUB;
+use brickrail_core::hardware::puppet::Port;
 use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
-use brickrail_core::testing::hubs::{FakeHub, HardwareHarness};
+use brickrail_core::testing::hardware::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
 
 const HUB: &str = "train hub";

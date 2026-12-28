@@ -1,11 +1,11 @@
 //! Boundary tests of the hardware component against fake hubs: what it takes a
 //! hub through on the way to ready, and what it makes of a hub that fails.
 
-use brickrail_core::hubs::link::{BEAT_INTERVAL, STATUS_OVERDUE};
-use brickrail_core::hubs::programs::PUPPET_HUB;
-use brickrail_core::hubs::transport::TransportRequest;
-use brickrail_core::hubs::{HardwareOutput, HubFailure, HubState};
-use brickrail_core::testing::hubs::{
+use brickrail_core::hardware::link::{BEAT_INTERVAL, STATUS_OVERDUE};
+use brickrail_core::hardware::programs::PUPPET_HUB;
+use brickrail_core::hardware::transport::TransportRequest;
+use brickrail_core::hardware::{HardwareOutput, HubFailure, HubState};
+use brickrail_core::testing::hardware::{
     END_BEAT_SILENT, END_HOST_GONE, FakeHub, HardwareHarness, program_with_build_digest,
 };
 use brickrail_core::time::Duration;

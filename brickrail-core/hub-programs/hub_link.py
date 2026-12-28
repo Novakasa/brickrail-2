@@ -4,7 +4,7 @@
 # protocol" in docs/design/hubs.md.
 #
 # The numbers and byte layouts here are also in the core, in
-# brickrail-core/src/hubs/link.rs. Change both together.
+# brickrail-core/src/hardware/link.rs. Change both together.
 
 from pybricks.hubs import ThisHub
 from pybricks.messaging import AppData

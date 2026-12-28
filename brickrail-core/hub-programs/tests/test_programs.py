@@ -93,7 +93,7 @@ PILOT_CONFIG = ports(("A", [1, 1]), ("B", [3])) + bytes(
     [40, 70, 100, 0, 0, 1, 0xAC, 0x0D, 30, 2, 1, 0x67, 0x01, 4, 219, 0]
 )
 # The byte strings named GOLDEN are also in the tests of the core's
-# `hubs/pilot.rs`, which checks that the core writes and reads exactly them.
+# `hardware/pilot.rs`, which checks that the core writes and reads exactly them.
 #
 # Epoch 3, first sequence number 0, two legs: forward over any at cruise,
 # red at cruise, blue at slow; then backward over blue at slow, blue at fast.

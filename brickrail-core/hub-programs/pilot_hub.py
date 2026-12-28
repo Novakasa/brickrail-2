@@ -4,7 +4,7 @@
 # markers in marker.py and the motors in motors.py.
 #
 # The byte layouts here are also in the core, in
-# brickrail-core/src/hubs/pilot.rs. Change both together.
+# brickrail-core/src/hardware/pilot.rs. Change both together.
 #
 # The desired state: [epoch] and then the leg window, as legs.py has it.
 # The report: [epoch] and then what the leg queue reports.
