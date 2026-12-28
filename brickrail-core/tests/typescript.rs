@@ -16,7 +16,7 @@ use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
 use brickrail_core::layout::strategy::Strategy;
 use brickrail_core::layout::train::TrainData;
-use brickrail_core::session::{Input, Outcome, Snapshot};
+use brickrail_core::session::{SessionInput, SessionOutcome, SessionSnapshot};
 use ts_rs::{Config, TS, TypeVisitor};
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../web/src/core.ts");
@@ -55,9 +55,9 @@ fn write_the_declarations() {
         declarations: BTreeMap::new(),
     };
     // What the session takes and gives.
-    found.visit::<Input>();
-    found.visit::<Outcome>();
-    found.visit::<Snapshot>();
+    found.visit::<SessionInput>();
+    found.visit::<SessionOutcome>();
+    found.visit::<SessionSnapshot>();
     // What the mirrors show.
     found.visit::<LayoutView>();
     found.visit::<ControlView>();

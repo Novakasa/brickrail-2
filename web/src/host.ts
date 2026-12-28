@@ -6,20 +6,20 @@ import {
 import { browserStorage, LayoutStore } from "./store";
 import { given, t } from "./text";
 import type {
-  Input,
+  SessionInput,
   Listing,
   Opened,
-  Outcome,
-  Rejection,
-  Reply,
+  SessionOutcome,
+  SessionRejection,
+  SessionReply,
   Result,
-  Update,
+  SessionUpdate,
 } from "./types";
 
 /** What a client hears from its host. */
 export type Listener = {
   /** Everything that changes the layout or control state, in order. */
-  updates(updates: Update[]): void;
+  updates(updates: SessionUpdate[]): void;
   /**
    * The host opened a layout, another or the same one anew: everything the
    * client held is void and starts again from this.
@@ -42,7 +42,7 @@ export interface Host {
    */
   connect(listener: Listener): Promise<Opened>;
   /** Sends an input and answers its reply. */
-  send(input: Input): Promise<Result<Reply, Rejection>>;
+  send(input: SessionInput): Promise<Result<SessionReply, SessionRejection>>;
 
   /** The layouts in the store and which of them is open. */
   layouts(): Promise<Listing>;
@@ -96,7 +96,7 @@ export class BrowserHost implements Host {
     return this.openAny();
   }
 
-  async send(input: Input): Promise<Result<Reply, Rejection>> {
+  async send(input: SessionInput): Promise<Result<SessionReply, SessionRejection>> {
     return this.handle(input).reply;
   }
 
@@ -242,14 +242,14 @@ export class BrowserHost implements Host {
     return Math.round(performance.now());
   }
 
-  private handle(input: Input): Outcome {
-    const outcome: Outcome = JSON.parse(
+  private handle(input: SessionInput): SessionOutcome {
+    const outcome: SessionOutcome = JSON.parse(
       this.session.handle(this.now(), JSON.stringify(input)),
     );
-    if (outcome.faults.length > 0) {
-      console.error("marker hits the simulation could not account for", outcome.faults);
+    if (outcome.virtual_marker_hit_errors.length > 0) {
+      console.error("marker hits the simulation could not account for", outcome.virtual_marker_hit_errors);
     }
-    if (outcome.updates.some((update) => typeof update === "object" && "Changes" in update)) {
+    if (outcome.updates.some((update) => typeof update === "object" && "LayoutChanges" in update)) {
       // A layout undone back to its saved copy has no unsaved changes.
       if (this.session.dirty()) {
         this.store.writeWorking(this.name, this.session.layout());
@@ -257,7 +257,7 @@ export class BrowserHost implements Host {
         this.store.dropWorking(this.name);
       }
     }
-    if (outcome.persistent_changed) {
+    if (outcome.persistent_state_changed) {
       this.store.writeState(this.name, this.session.state());
     }
     if (this.timer !== null) clearTimeout(this.timer);
@@ -265,7 +265,7 @@ export class BrowserHost implements Host {
       outcome.wake_at === null
         ? null
         : setTimeout(
-            () => this.handle("Advance"),
+            () => this.handle("AdvanceTime"),
             Math.max(0, outcome.wake_at - this.now()),
           );
     if (outcome.updates.length > 0) this.listener.updates(outcome.updates);

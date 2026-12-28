@@ -142,7 +142,7 @@ impl HardwareHost {
                 // The transport lives as long as this host.
                 None => std::future::pending().await,
             },
-            _ = wake => HardwareInput::Advance,
+            _ = wake => HardwareInput::AdvanceTime,
         };
         if let HardwareInput::Transport(TransportEvent::Disconnected { hub }) = &input {
             self.held.remove(hub);

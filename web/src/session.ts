@@ -6,20 +6,20 @@ import type {
   Definitions,
   History,
   Subject,
-  Input,
+  SessionInput,
   LayoutCommand,
   LayoutView,
   LogicalBlockID,
   Listing,
   Opened,
   Refusal,
-  Rejection,
-  Reply,
+  SessionRejection,
+  SessionReply,
   Result,
   TrainControl,
   TrainData,
   TrainID,
-  Update,
+  SessionUpdate,
 } from "./types";
 
 /**
@@ -35,7 +35,7 @@ export class Session {
   canUndo = false;
   canRedo = false;
   /** The host's last rejection, for the UI to show. */
-  rejection: Rejection | null = null;
+  rejection: SessionRejection | null = null;
   /** Counts the updates applied: what was asked of the layout or of control state before one may no longer hold. */
   version = 0;
   /** Called whenever what the UI shows may have changed. */
@@ -67,7 +67,7 @@ export class Session {
 
   static async connect(host: Host): Promise<Session> {
     let connected: Session | null = null;
-    const pending: Update[][] = [];
+    const pending: SessionUpdate[][] = [];
     const session = new Session(host);
     const opened = await host.connect({
       updates: (updates) => {
@@ -89,9 +89,9 @@ export class Session {
     this.mirror?.free();
     this.state = this.resting = null;
     this.mirror = new LayoutMirror(JSON.stringify(snapshot.layout));
-    this.persistent = JSON.stringify(snapshot.persistent);
-    if (snapshot.state !== null) {
-      this.state = new StateMirror(JSON.stringify(snapshot.state));
+    this.persistent = JSON.stringify(snapshot.persistent_state);
+    if (snapshot.control_state !== null) {
+      this.state = new StateMirror(JSON.stringify(snapshot.control_state));
     }
     this.name = name;
     this.dirty = snapshot.dirty;
@@ -104,17 +104,17 @@ export class Session {
     this.onChange();
   }
 
-  private apply(updates: Update[]) {
+  private apply(updates: SessionUpdate[]) {
     for (const update of updates) {
       if (update === "ControlEnded") {
         this.state?.free();
         this.state = null;
-      } else if ("Changes" in update) {
-        this.mirror.apply(JSON.stringify(update.Changes));
-      } else if ("Events" in update) {
-        this.state?.apply(JSON.stringify(update.Events));
-      } else if ("Recorded" in update) {
-        this.persistent = JSON.stringify(update.Recorded);
+      } else if ("LayoutChanges" in update) {
+        this.mirror.apply(JSON.stringify(update.LayoutChanges));
+      } else if ("StateEvents" in update) {
+        this.state?.apply(JSON.stringify(update.StateEvents));
+      } else if ("PersistentStateChanged" in update) {
+        this.persistent = JSON.stringify(update.PersistentStateChanged);
       } else {
         this.state?.free();
         this.state = new StateMirror(JSON.stringify(update.ControlBegan));
@@ -196,18 +196,18 @@ export class Session {
    * if it was rejected.
    */
   async command(command: LayoutCommand): Promise<Subject[] | null> {
-    const reply = await this.send({ Layout: command });
+    const reply = await this.send({ LayoutCommand: command });
     if (reply === null || reply === "Done") return null;
-    this.canUndo = reply.Edit.can_undo;
-    this.canRedo = reply.Edit.can_redo;
-    this.dirty = reply.Edit.dirty;
+    this.canUndo = reply.LayoutEdited.can_undo;
+    this.canRedo = reply.LayoutEdited.can_redo;
+    this.dirty = reply.LayoutEdited.dirty;
     this.onChange();
-    return reply.Edit.created;
+    return reply.LayoutEdited.created;
   }
 
   /** Sends a control command. Answers whether it was carried out. */
   async control(command: ControlCommand): Promise<boolean> {
-    return (await this.send({ Control: command })) !== null;
+    return (await this.send({ ControlCommand: command })) !== null;
   }
 
   /**
@@ -215,7 +215,7 @@ export class Session {
    * persistent state, not to the layout. Answers whether it was carried out.
    */
   async relocate(train: TrainID, block: LogicalBlockID): Promise<boolean> {
-    return (await this.send({ Relocate: { train, block } })) !== null;
+    return (await this.send({ RelocateTrain: { train, block } })) !== null;
   }
 
   /** Puts the host's last rejection away, once the user has seen it. */
@@ -230,7 +230,7 @@ export class Session {
   }
 
   /** Sends an input. Answers the reply, or `null` if it was rejected. */
-  private async send(input: Input): Promise<Reply | null> {
+  private async send(input: SessionInput): Promise<SessionReply | null> {
     this.rejection = null;
     const result = await this.host.send(input);
     if ("Err" in result) this.rejection = result.Err;

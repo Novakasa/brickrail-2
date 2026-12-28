@@ -7,7 +7,9 @@ use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::strategy::{Policy, Strategy};
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
-use brickrail_core::session::{Input, Outcome, Rejection, Reply, Session, Update};
+use brickrail_core::session::{
+    Session, SessionInput, SessionOutcome, SessionRejection, SessionReply, SessionUpdate,
+};
 use brickrail_core::simulation::{ChangeRefusal, ControlCommand, StateEvent};
 use brickrail_core::testing::*;
 use brickrail_core::time::{Duration, Time};
@@ -20,18 +22,18 @@ fn open(layout: Layout) -> Session {
     Session::new(layout, PersistentState::default())
 }
 
-fn begin(session: &mut Session, now: Time) -> Outcome {
-    let outcome = session.handle(now, Input::BeginControl);
-    assert_eq!(outcome.reply, Ok(Reply::Done));
+fn begin(session: &mut Session, now: Time) -> SessionOutcome {
+    let outcome = session.handle_input(now, SessionInput::BeginControl);
+    assert_eq!(outcome.reply, Ok(SessionReply::Done));
     outcome
 }
 
-fn events(outcome: &Outcome) -> Vec<StateEvent> {
+fn events(outcome: &SessionOutcome) -> Vec<StateEvent> {
     outcome
         .updates
         .iter()
         .filter_map(|update| match update {
-            Update::Events(events) => Some(events.clone()),
+            SessionUpdate::StateEvents(events) => Some(events.clone()),
             _ => None,
         })
         .flatten()
@@ -45,15 +47,15 @@ fn straight() -> StraightTwoBlocks {
     f
 }
 
-fn send(session: &mut Session, now: Time, train: TrainID, block: BlockID) -> Outcome {
-    let outcome = session.handle(
+fn send(session: &mut Session, now: Time, train: TrainID, block: BlockID) -> SessionOutcome {
+    let outcome = session.handle_input(
         now,
-        Input::Control(ControlCommand::SetDestination {
+        SessionInput::ControlCommand(ControlCommand::SetDestination {
             train,
             destination: Destination::block(block),
         }),
     );
-    assert_eq!(outcome.reply, Ok(Reply::Done));
+    assert_eq!(outcome.reply, Ok(SessionReply::Done));
     outcome
 }
 
@@ -61,24 +63,26 @@ fn send(session: &mut Session, now: Time, train: TrainID, block: BlockID) -> Out
 fn control_inputs_wait_for_control_mode() {
     let f = straight();
     let mut session = open(f.layout);
-    let command = Input::Control(ControlCommand::ClearDestination { train: f.train });
-    for input in [command, Input::EndControl] {
-        let outcome = session.handle(at(0), input);
-        assert_eq!(outcome.reply, Err(Rejection::NotInControl));
+    let command = SessionInput::ControlCommand(ControlCommand::ClearDestination { train: f.train });
+    for input in [command, SessionInput::EndControl] {
+        let outcome = session.handle_input(at(0), input);
+        assert_eq!(outcome.reply, Err(SessionRejection::NotInControlMode));
         assert!(outcome.updates.is_empty());
     }
-    assert_eq!(session.snapshot().state, None);
+    assert_eq!(session.snapshot().control_state, None);
 
     let outcome = begin(&mut session, at(0));
     let state = session.simulation().unwrap().state().clone();
     assert_eq!(
         outcome.updates,
-        vec![Update::ControlBegan(Box::new(state.clone()))]
+        vec![SessionUpdate::ControlBegan(Box::new(state.clone()))]
     );
-    assert_eq!(session.snapshot().state, Some(state));
+    assert_eq!(session.snapshot().control_state, Some(state));
     assert_eq!(
-        session.handle(at(0), Input::BeginControl).reply,
-        Err(Rejection::AlreadyInControl)
+        session
+            .handle_input(at(0), SessionInput::BeginControl)
+            .reply,
+        Err(SessionRejection::AlreadyInControlMode)
     );
 }
 
@@ -95,45 +99,60 @@ fn control_that_ends_leaves_a_driving_train_where_its_committed_legs_end() {
     let goal = train.plan_root();
     assert_eq!(goal.block, f.b);
 
-    let outcome = session.handle(at(1), Input::EndControl);
-    assert_eq!(outcome.reply, Ok(Reply::Done));
-    assert!(outcome.persistent_changed);
-    assert_eq!(session.persistent().trains.get(&f.train), Some(&goal));
+    let outcome = session.handle_input(at(1), SessionInput::EndControl);
+    assert_eq!(outcome.reply, Ok(SessionReply::Done));
+    assert!(outcome.persistent_state_changed);
+    assert_eq!(session.persistent_state().trains.get(&f.train), Some(&goal));
     // Edit mode has no control state: it is told what was recorded.
-    let recorded = Update::Recorded(session.persistent().clone());
-    assert!(outcome.updates.ends_with(&[Update::ControlEnded, recorded]));
-    assert!(!session.in_control());
-    assert!(outcome.faults.is_empty());
+    let recorded = SessionUpdate::PersistentStateChanged(session.persistent_state().clone());
+    assert!(
+        outcome
+            .updates
+            .ends_with(&[SessionUpdate::ControlEnded, recorded])
+    );
+    assert!(!session.is_in_control_mode());
+    assert!(outcome.virtual_marker_hit_errors.is_empty());
 }
 
 #[test]
 fn a_train_is_relocated_in_edit_mode_by_a_change_to_persistent_state_alone() {
     let f = straight();
     let mut session = open(f.layout);
-    let to_b = Input::Relocate {
+    let to_b = SessionInput::RelocateTrain {
         train: f.train,
         block: aligned_forward(f.b),
     };
 
-    let outcome = session.handle(at(0), to_b.clone());
-    assert_eq!(outcome.reply, Ok(Reply::Done));
-    assert!(outcome.persistent_changed);
-    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.b));
+    let outcome = session.handle_input(at(0), to_b.clone());
+    assert_eq!(outcome.reply, Ok(SessionReply::Done));
+    assert!(outcome.persistent_state_changed);
+    assert_eq!(
+        session.persistent_state().trains[&f.train],
+        aligned_forward(f.b)
+    );
     assert_eq!(
         outcome.updates,
-        [Update::Recorded(session.persistent().clone())]
+        [SessionUpdate::PersistentStateChanged(
+            session.persistent_state().clone()
+        )]
     );
-    assert_eq!(session.snapshot().persistent, *session.persistent());
+    assert_eq!(
+        session.snapshot().persistent_state,
+        *session.persistent_state()
+    );
     assert!(!session.is_dirty(), "the layout is as it was");
 
     // What control would refuse is refused: a train that is not placed.
-    let nobody = Input::Relocate {
+    let nobody = SessionInput::RelocateTrain {
         train: TrainID(99),
         block: aligned_forward(f.a),
     };
-    let outcome = session.handle(at(1), nobody);
-    assert!(matches!(outcome.reply, Err(Rejection::Control(_))));
-    assert!(!outcome.persistent_changed);
+    let outcome = session.handle_input(at(1), nobody);
+    assert!(matches!(
+        outcome.reply,
+        Err(SessionRejection::ControlCommandRejected(_))
+    ));
+    assert!(!outcome.persistent_state_changed);
 
     // Control begins with the train where it was put, and has its own
     // command for moving it.
@@ -143,7 +162,10 @@ fn a_train_is_relocated_in_edit_mode_by_a_change_to_persistent_state_alone() {
         simulation.state().train(f.train).unwrap().position(),
         aligned_forward(f.b)
     );
-    assert_eq!(session.handle(at(3), to_b).reply, Err(Rejection::InControl));
+    assert_eq!(
+        session.handle_input(at(3), to_b).reply,
+        Err(SessionRejection::NotInEditMode)
+    );
 }
 
 #[test]
@@ -151,18 +173,34 @@ fn trains_are_found_where_the_last_run_left_them() {
     let f = straight();
     let mut session = open(f.layout);
     let outcome = begin(&mut session, at(0));
-    assert!(outcome.persistent_changed);
-    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.a));
+    assert!(outcome.persistent_state_changed);
+    assert_eq!(
+        session.persistent_state().trains[&f.train],
+        aligned_forward(f.a)
+    );
 
     send(&mut session, at(0), f.train, f.b);
-    let outcome = session.handle(at(60), Input::Advance);
-    assert!(outcome.persistent_changed);
-    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.b));
-    assert!(!session.handle(at(61), Input::Advance).persistent_changed);
+    let outcome = session.handle_input(at(60), SessionInput::AdvanceTime);
+    assert!(outcome.persistent_state_changed);
+    assert_eq!(
+        session.persistent_state().trains[&f.train],
+        aligned_forward(f.b)
+    );
+    assert!(
+        !session
+            .handle_input(at(61), SessionInput::AdvanceTime)
+            .persistent_state_changed
+    );
 
     // Edit mode keeps the record, and control begins from it.
-    session.handle(at(62), Input::EndControl).reply.unwrap();
-    assert_eq!(session.persistent().trains[&f.train], aligned_forward(f.b));
+    session
+        .handle_input(at(62), SessionInput::EndControl)
+        .reply
+        .unwrap();
+    assert_eq!(
+        session.persistent_state().trains[&f.train],
+        aligned_forward(f.b)
+    );
     begin(&mut session, at(70));
     let simulation = session.simulation().unwrap();
     assert_eq!(
@@ -178,17 +216,20 @@ fn switches_are_found_as_the_last_run_left_them() {
     let branches = f.layout.branches(switch);
     let mut session = open(f.layout);
     begin(&mut session, at(0));
-    let outcome = session.handle(
+    let outcome = session.handle_input(
         at(0),
-        Input::Control(ControlCommand::SetSwitch {
+        SessionInput::ControlCommand(ControlCommand::SetSwitch {
             switch,
             position: branches[1],
         }),
     );
-    assert!(outcome.persistent_changed);
-    assert_eq!(session.persistent().switches[&switch], branches[1]);
+    assert!(outcome.persistent_state_changed);
+    assert_eq!(session.persistent_state().switches[&switch], branches[1]);
 
-    session.handle(at(1), Input::EndControl).reply.unwrap();
+    session
+        .handle_input(at(1), SessionInput::EndControl)
+        .reply
+        .unwrap();
     begin(&mut session, at(2));
     let simulation = session.simulation().unwrap();
     assert_eq!(simulation.switch_position(switch), Some(branches[1]));
@@ -208,7 +249,7 @@ fn a_recorded_switch_position_that_is_no_branch_is_ignored() {
     begin(&mut session, at(0));
     let simulation = session.simulation().unwrap();
     assert_eq!(simulation.switch_position(switch), Some(branches[0]));
-    assert!(session.persistent().switches.is_empty());
+    assert!(session.persistent_state().switches.is_empty());
 }
 
 /// A train circling the oval on a schedule with a dwell at each stop.
@@ -228,8 +269,8 @@ fn circling() -> (Session, TrainID) {
     home(&mut f.layout, f.train_1, aligned(f.bottom));
     let mut session = open(f.layout);
     begin(&mut session, at(0));
-    let start = Input::Control(ControlCommand::StartStrategy { train: f.train_1 });
-    session.handle(at(0), start).reply.unwrap();
+    let start = SessionInput::ControlCommand(ControlCommand::StartStrategy { train: f.train_1 });
+    session.handle_input(at(0), start).reply.unwrap();
     (session, f.train_1)
 }
 
@@ -242,8 +283,8 @@ fn how_often_the_host_calls_changes_nothing() {
         let mut now = Time::ZERO;
         while now < end {
             now = (now + Duration::from_millis(step)).min(end);
-            let outcome = session.handle(now, Input::Advance);
-            assert!(outcome.faults.is_empty());
+            let outcome = session.handle_input(now, SessionInput::AdvanceTime);
+            assert!(outcome.virtual_marker_hit_errors.is_empty());
             seen.extend(events(&outcome));
         }
         (seen, session.snapshot())
@@ -262,13 +303,13 @@ fn the_session_asks_to_be_woken_at_the_next_happening() {
     let mut happenings = 0;
     // Called only when it asked, the session never wakes for nothing.
     while happenings < 40 {
-        let wake = session.handle(now, Input::Advance).wake_at;
+        let wake = session.handle_input(now, SessionInput::AdvanceTime).wake_at;
         now = wake.expect("a running strategy always has a next happening");
-        let outcome = session.handle(now, Input::Advance);
+        let outcome = session.handle_input(now, SessionInput::AdvanceTime);
         assert!(!events(&outcome).is_empty(), "woken at {now:?} for nothing");
         happenings += 1;
     }
-    assert!(session.driver(train).is_some());
+    assert!(session.virtual_driver(train).is_some());
 }
 
 #[test]
@@ -279,32 +320,40 @@ fn an_edit_in_control_mode_passes_the_simulation_first() {
     send(&mut session, at(0), f.train, f.b);
 
     // A track change is refused; the time that passed still shows.
-    let remove = Input::Layout(LayoutCommand::RemoveTracks(vec![ew(5, 0)]));
-    let outcome = session.handle(at(6), remove.clone());
+    let remove = SessionInput::LayoutCommand(LayoutCommand::RemoveTracks(vec![ew(5, 0)]));
+    let outcome = session.handle_input(at(6), remove.clone());
     assert!(matches!(
         outcome.reply,
-        Err(Rejection::Refused(ChangeRefusal::Structural(_)))
+        Err(SessionRejection::LayoutChangeRefused(
+            ChangeRefusal::Structural(_)
+        ))
     ));
     assert!(!events(&outcome).is_empty());
     assert!(session.layout().tracks.contains(&ew(5, 0)));
 
     // A train change is taken: changes first, then what the simulation
     // made of them.
-    let rename = Input::Layout(LayoutCommand::SetTrain {
+    let rename = SessionInput::LayoutCommand(LayoutCommand::SetTrain {
         train: f.train,
         data: Some(brickrail_core::layout::train::TrainData {
             name: "green".to_string(),
             ..session.layout().trains[&f.train].clone()
         }),
     });
-    let outcome = session.handle(at(6), rename);
-    assert!(matches!(outcome.reply, Ok(Reply::Edit(_))));
-    assert!(matches!(outcome.updates[..], [Update::Changes(_)]));
+    let outcome = session.handle_input(at(6), rename);
+    assert!(matches!(outcome.reply, Ok(SessionReply::LayoutEdited(_))));
+    assert!(matches!(
+        outcome.updates[..],
+        [SessionUpdate::LayoutChanges(_)]
+    ));
     let simulation = session.simulation().unwrap();
     assert_eq!(simulation.layout().trains[&f.train].name, "green");
 
     // In edit mode the same track change goes through.
-    session.handle(at(60), Input::EndControl).reply.unwrap();
-    let outcome = session.handle(at(60), remove);
-    assert!(matches!(outcome.reply, Ok(Reply::Edit(_))));
+    session
+        .handle_input(at(60), SessionInput::EndControl)
+        .reply
+        .unwrap();
+    let outcome = session.handle_input(at(60), remove);
+    assert!(matches!(outcome.reply, Ok(SessionReply::LayoutEdited(_))));
 }

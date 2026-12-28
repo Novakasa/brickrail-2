@@ -14,7 +14,7 @@ use crate::layout::train::TrainData;
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
 use crate::primitives::*;
-use crate::session::{Input, Rejection, Reply, Session, Update};
+use crate::session::{Session, SessionInput, SessionRejection, SessionReply, SessionUpdate};
 use crate::simulation::{
     ChangeRefusal, CommandError, ControlCommand, MarkerHitError, Simulation, SimulationState,
     StateEvent, TrainState,
@@ -348,8 +348,8 @@ impl Harness {
     /// Begins control with the persistent state of an earlier run.
     pub fn with_persistent(layout: Layout, persistent: PersistentState) -> Self {
         let mut session = Session::new(layout, persistent);
-        let outcome = session.handle(Time::ZERO, Input::BeginControl);
-        let [Update::ControlBegan(initial)] = &outcome.updates[..] else {
+        let outcome = session.handle_input(Time::ZERO, SessionInput::BeginControl);
+        let [SessionUpdate::ControlBegan(initial)] = &outcome.updates[..] else {
             panic!("control did not begin: {outcome:?}");
         };
         Harness {
@@ -363,14 +363,14 @@ impl Harness {
     }
 
     /// Sends an input at the harness's time and records what comes out.
-    pub fn input(&mut self, input: Input) -> Result<Reply, Rejection> {
-        let outcome = self.session.handle(self.now, input);
+    pub fn input(&mut self, input: SessionInput) -> Result<SessionReply, SessionRejection> {
+        let outcome = self.session.handle_input(self.now, input);
         for update in outcome.updates {
-            if let Update::Events(events) = update {
+            if let SessionUpdate::StateEvents(events) = update {
                 self.events.extend(events);
             }
         }
-        self.faults.extend(outcome.faults);
+        self.faults.extend(outcome.virtual_marker_hit_errors);
         self.wake_at = outcome.wake_at;
         outcome.reply
     }
@@ -384,14 +384,14 @@ impl Harness {
     /// Whether a train's virtual driver has a leg to drive.
     pub fn is_moving(&self, train: TrainID) -> bool {
         self.session
-            .driver(train)
+            .virtual_driver(train)
             .is_some_and(VirtualDriver::is_moving)
     }
 
     pub fn command(&mut self, command: ControlCommand) -> Result<(), CommandError> {
-        match self.input(Input::Control(command)) {
+        match self.input(SessionInput::ControlCommand(command)) {
             Ok(_) => Ok(()),
-            Err(Rejection::Control(error)) => Err(error),
+            Err(SessionRejection::ControlCommandRejected(error)) => Err(error),
             Err(other) => panic!("unexpected rejection: {other:?}"),
         }
     }
@@ -399,9 +399,9 @@ impl Harness {
     /// Edits the layout while control runs. A command the resolver rejects
     /// is a bug in the test.
     pub fn edit(&mut self, command: &LayoutCommand) -> Result<Vec<LayoutChange>, ChangeRefusal> {
-        match self.input(Input::Layout(command.clone())) {
-            Ok(Reply::Edit(response)) => Ok(response.changes),
-            Err(Rejection::Refused(refusal)) => Err(refusal),
+        match self.input(SessionInput::LayoutCommand(command.clone())) {
+            Ok(SessionReply::LayoutEdited(response)) => Ok(response.changes),
+            Err(SessionRejection::LayoutChangeRefused(refusal)) => Err(refusal),
             other => panic!("{command:?}: {other:?}"),
         }
     }
@@ -409,9 +409,9 @@ impl Harness {
     /// Injects a marker hit from outside, as a hub would send it. One the
     /// simulation cannot account for is recorded as a fault.
     pub fn marker_hit(&mut self, hit: MarkerHit) {
-        match self.input(Input::MarkerHit(hit)) {
+        match self.input(SessionInput::MarkerHit(hit)) {
             Ok(_) => {}
-            Err(Rejection::MarkerHit(fault)) => self.faults.push(fault),
+            Err(SessionRejection::MarkerHitRejected(fault)) => self.faults.push(fault),
             Err(other) => panic!("unexpected rejection: {other:?}"),
         }
     }
@@ -419,7 +419,7 @@ impl Harness {
     /// Advances time by `dt`.
     pub fn step(&mut self, dt: Duration) {
         self.now = self.now + dt;
-        self.input(Input::Advance)
+        self.input(SessionInput::AdvanceTime)
             .expect("time passing is never rejected");
     }
 

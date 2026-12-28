@@ -43,7 +43,7 @@ pub enum HardwareInput {
     Command(HubCommand),
     Transport(TransportEvent),
     /// Nothing happened but time.
-    Advance,
+    AdvanceTime,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,7 +75,7 @@ pub struct HardwareOutcome {
     pub outputs: Vec<HardwareOutput>,
     pub reply: Result<(), HardwareRejection>,
     /// When the component next has something to do without an input. The
-    /// host calls back with `Advance` then, or sooner.
+    /// host calls back with `AdvanceTime` then, or sooner.
     pub wake_at: Option<Time>,
 }
 
@@ -175,7 +175,7 @@ impl Hardware {
                 }
                 Ok(())
             }
-            HardwareInput::Advance => Ok(()),
+            HardwareInput::AdvanceTime => Ok(()),
         };
         self.run_links_and_report_state_changes(now, states_before, outputs, reply)
     }

@@ -766,7 +766,7 @@ impl HardwareHarness {
             let events = self.air.advance_to_time(self.now);
             let woken = self.wake_at.is_some_and(|time| time <= self.now);
             if events.is_empty() && woken {
-                self.handle_input(HardwareInput::Advance);
+                self.handle_input(HardwareInput::AdvanceTime);
             }
             for event in events {
                 self.handle_input(HardwareInput::Transport(event));

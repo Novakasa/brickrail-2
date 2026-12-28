@@ -236,12 +236,6 @@ export type History = { can_undo: boolean, can_redo: boolean,
 dirty: boolean, };
 
 /**
- * Something that reaches the session from outside. Every input carries the
- * current time beside it.
- */
-export type Input = { "Layout": LayoutCommand } | { "Control": ControlCommand } | "BeginControl" | "EndControl" | { "Relocate": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "Advance";
-
-/**
  * Something that reaches the interaction from outside. The pointer comes
  * as gestures the UI has recognised: it tells a tap from a drag.
  */
@@ -382,36 +376,6 @@ count: number | null, };
 export type OrientedHandle = { handle: Handle, shape: Shape, along: [number, number], };
 
 /**
- * What one input produced.
- */
-export type Outcome = { 
-/**
- * For every client, in order. Time that passed before the input was
- * handled may have produced updates even where the input is rejected.
- */
-updates: Array<Update>, 
-/**
- * For the sender of the input.
- */
-reply: { Ok : Reply } | { Err : Rejection }, 
-/**
- * The next time at which something happens without an input: a virtual
- * train passes a marker or a deadline of the simulation falls. The host
- * calls back with `Advance` then, or sooner.
- */
-wake_at: Time | null, 
-/**
- * Whether persistent state differs from what it was before the input:
- * the host's cue to write it.
- */
-persistent_changed: boolean, 
-/**
- * Marker hits from virtual drivers that the simulation could not
- * account for. Always a defect in the core.
- */
-faults: Array<MarkerHitError>, };
-
-/**
  * Feedback of a gesture or a request that stands for no subject.
  */
 export type Overlay = { 
@@ -477,11 +441,6 @@ export type Reason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrate
 export type Refusal = { "Rejected": EditRejection } | "ControlRuns";
 
 /**
- * Why an input was not carried out. Nothing it asked for has happened.
- */
-export type Rejection = unknown;
-
-/**
  * A subject one relation away from another, with what it is to that one.
  */
 export type Related = { relation: Relation, subject: Subject, };
@@ -491,11 +450,6 @@ export type Related = { relation: Relation, subject: Subject, };
  * has an inverse, which the first subject is to the related one.
  */
 export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy" | "Names" | "NamedBy" | "Stop" | "StopOf";
-
-/**
- * What the sender of an accepted input is answered with.
- */
-export type Reply = "Done" | { "Edit": EditResponse };
 
 /**
  * An action asking for one more choice on the canvas.
@@ -535,6 +489,72 @@ section: Array<DirectedTrackID> | null,
  * is to the covered subject, grouped by that.
  */
 related: Array<Related>, };
+
+/**
+ * Something that reaches the session from outside. Every input carries the
+ * current time beside it.
+ */
+export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | "EndControl" | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
+
+/**
+ * What one input produced.
+ */
+export type SessionOutcome = { 
+/**
+ * For every client, in order. Time that passed before the input was
+ * handled may have produced updates even where the input is rejected.
+ */
+updates: Array<SessionUpdate>, 
+/**
+ * For the sender of the input.
+ */
+reply: { Ok : SessionReply } | { Err : SessionRejection }, 
+/**
+ * The next time at which something happens without an input: a virtual
+ * train passes a marker or a deadline of the simulation falls. The host
+ * calls back with `AdvanceTime` then, or sooner.
+ */
+wake_at: Time | null, 
+/**
+ * Whether persistent state differs from what it was before the input:
+ * the host's cue to write it.
+ */
+persistent_state_changed: boolean, 
+/**
+ * Marker hits from virtual drivers that the simulation could not
+ * account for. Always a defect in the core.
+ */
+virtual_marker_hit_errors: Array<MarkerHitError>, };
+
+/**
+ * Why an input was not carried out. Nothing it asked for has happened.
+ */
+export type SessionRejection = unknown;
+
+/**
+ * What the sender of an accepted input is answered with.
+ */
+export type SessionReply = "Done" | { "LayoutEdited": EditResponse };
+
+/**
+ * The layout, whether it has unsaved changes and, in control mode, the
+ * control state: what a client that connects starts from.
+ */
+export type SessionSnapshot = { layout: Layout, 
+/**
+ * Whether the layout differs from what was last saved.
+ */
+dirty: boolean, control_state: SimulationState | null, 
+/**
+ * Persistent state: in edit mode, where the trains stand and how the
+ * switches are set.
+ */
+persistent_state: PersistentState, };
+
+/**
+ * One step of what every holder of the mirrors has to follow, in order.
+ */
+export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "ControlBegan": SimulationState } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
 
 /**
  * The area a handle takes on the canvas, in layout coordinates: what is
@@ -588,21 +608,6 @@ export type SimulationState = unknown;
  * to the north or east side of its cell, so one slot has one identity.
  */
 export type SlotID = { cell: CellID, side: Cardinal, };
-
-/**
- * The layout, whether it has unsaved changes and, in control mode, the
- * control state: what a client that connects starts from.
- */
-export type Snapshot = { layout: Layout, 
-/**
- * Whether the layout differs from what was last saved.
- */
-dirty: boolean, state: SimulationState | null, 
-/**
- * Persistent state: in edit mode, where the trains stand and how the
- * switches are set.
- */
-persistent: PersistentState, };
 
 /**
  * A train's symbol as it would lie in the panel of the block it is dragged
@@ -907,8 +912,3 @@ body: Array<[number, number]>, };
  * named by. See "Switches" in `docs/design/layout.md`.
  */
 export type Turn = "Straight" | "Left" | "Right";
-
-/**
- * One step of what every holder of the mirrors has to follow, in order.
- */
-export type Update = { "Changes": Array<LayoutChange> } | { "Events": Array<StateEvent> } | { "ControlBegan": SimulationState } | "ControlEnded" | { "Recorded": PersistentState };

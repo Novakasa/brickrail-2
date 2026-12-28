@@ -12,7 +12,7 @@ use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
 use brickrail_core::persistent::PersistentState;
-use brickrail_core::session::{self, Input};
+use brickrail_core::session::{self, SessionInput};
 use brickrail_core::simulation::{SimulationState, StateEvent};
 use brickrail_core::stored;
 use brickrail_core::time::Time;
@@ -51,25 +51,25 @@ impl Session {
             .and_then(|state| stored::decode_state(&state).ok())
             .unwrap_or_default();
         let inner = if unsaved {
-            session::Session::unsaved(layout, state)
+            session::Session::new_with_unsaved_layout(layout, state)
         } else {
             session::Session::new(layout, state)
         };
         Ok(Session { inner })
     }
 
-    /// The `Snapshot` a client starts from: the layout, whether it has
+    /// The `SessionSnapshot` a client starts from: the layout, whether it has
     /// unsaved changes and, in control mode, the control state.
     pub fn snapshot(&self) -> String {
         json(&self.inner.snapshot())
     }
 
-    /// Handles an `Input` at `now`, in milliseconds on the host's clock.
-    /// Answers the `Outcome`.
+    /// Handles an `SessionInput` at `now`, in milliseconds on the host's clock.
+    /// Answers the `SessionOutcome`.
     pub fn handle(&mut self, now: f64, input: &str) -> Result<String, String> {
-        let input: Input = parse(input)?;
+        let input: SessionInput = parse(input)?;
         let now = Time::from_millis(now.max(0.0) as u64);
-        Ok(json(&self.inner.handle(now, input)))
+        Ok(json(&self.inner.handle_input(now, input)))
     }
 
     /// The layout in its stored form, for the host's layout store.
@@ -79,13 +79,13 @@ impl Session {
 
     /// Persistent state in its stored form, for the host's layout store.
     pub fn state(&self) -> String {
-        stored::encode_state(self.inner.persistent())
+        stored::encode_state(self.inner.persistent_state())
     }
 
     /// Whether control runs.
     #[wasm_bindgen(js_name = inControl)]
     pub fn in_control(&self) -> bool {
-        self.inner.in_control()
+        self.inner.is_in_control_mode()
     }
 
     /// Whether the layout differs from what was last saved.
@@ -96,7 +96,7 @@ impl Session {
     /// Records that the layout as it stands has been saved.
     #[wasm_bindgen(js_name = markSaved)]
     pub fn mark_saved(&mut self) {
-        self.inner.mark_saved();
+        self.inner.mark_layout_saved();
     }
 }
 
@@ -416,12 +416,12 @@ mod tests {
             "name": "Shuttle",
             "policy": { "Schedule": { "destinations": [], "dwell": { "secs": 5, "nanos": 0 } } },
         });
-        let commands = json!({ "Layout": { "Batch": [
+        let commands = json!({ "LayoutCommand": { "Batch": [
             { "SetStrategy": { "strategy": 3, "data": strategy } },
             { "SetDefaultStrategy": 3 },
         ] } });
         let outcome = handle(&mut session, 0.0, commands);
-        let changes = &outcome["reply"]["Ok"]["Edit"]["changes"];
+        let changes = &outcome["reply"]["Ok"]["LayoutEdited"]["changes"];
         mirror.apply(&changes.to_string()).unwrap();
 
         let definitions = value(&mirror.definitions());
@@ -464,7 +464,7 @@ mod tests {
             let session = Session::new(&empty_layout(), None, false).unwrap();
             let layout = value(&session.snapshot())["layout"].to_string();
             let mirror = LayoutMirror::new(&layout).unwrap();
-            let persistent = value(&session.snapshot())["persistent"].to_string();
+            let persistent = value(&session.snapshot())["persistent_state"].to_string();
             Client {
                 state: mirror.resting(&persistent).unwrap(),
                 persistent,
@@ -490,9 +490,9 @@ mod tests {
         fn send(&mut self, input: Value) -> Value {
             let outcome = handle(&mut self.session, 0.0, input);
             for update in outcome["updates"].as_array().unwrap() {
-                if let Some(changes) = update.get("Changes") {
+                if let Some(changes) = update.get("LayoutChanges") {
                     self.mirror.apply(&changes.to_string()).unwrap();
-                } else if let Some(events) = update.get("Events") {
+                } else if let Some(events) = update.get("StateEvents") {
                     self.state.apply(&events.to_string()).unwrap();
                 } else if let Some(began) = update.get("ControlBegan") {
                     self.state = StateMirror::new(&began.to_string()).unwrap();
@@ -510,15 +510,15 @@ mod tests {
             let effects = self.input(input);
             for effect in effects.as_array().unwrap() {
                 if let Some(layout) = effect.get("Layout") {
-                    let outcome = self.send(json!({ "Layout": layout["command"] }));
-                    let edit = &outcome["reply"]["Ok"]["Edit"];
+                    let outcome = self.send(json!({ "LayoutCommand": layout["command"] }));
+                    let edit = &outcome["reply"]["Ok"]["LayoutEdited"];
                     assert!(edit.is_object(), "{outcome}");
                     if !layout["then"].is_null() {
                         let applied = json!({ "created": edit["created"], "then": layout["then"] });
                         self.input(json!({ "Applied": applied }));
                     }
                 } else if let Some(control) = effect.get("Control") {
-                    let outcome = self.send(json!({ "Control": control }));
+                    let outcome = self.send(json!({ "ControlCommand": control }));
                     assert_eq!(outcome["reply"]["Ok"], "Done", "{outcome}");
                 }
             }
@@ -582,8 +582,11 @@ mod tests {
     #[test]
     fn a_rejection_is_an_answer() {
         let mut session = Session::new(&empty_layout(), None, false).unwrap();
-        let outcome = handle(&mut session, 0.0, json!({ "Layout": "Undo" }));
-        assert_eq!(outcome["reply"]["Err"]["Layout"], "NothingToUndo");
+        let outcome = handle(&mut session, 0.0, json!({ "LayoutCommand": "Undo" }));
+        assert_eq!(
+            outcome["reply"]["Err"]["LayoutCommandRejected"],
+            "NothingToUndo"
+        );
     }
 
     /// A train sent to a block in control mode, by the interaction's
@@ -594,7 +597,7 @@ mod tests {
         let mut client = Client::new();
         let track = |x: i32| json!(format!("{x},0,0|EW"));
         let tracks: Vec<Value> = (0..10).map(track).collect();
-        client.send(json!({ "Layout": { "AddTracks": tracks } }));
+        client.send(json!({ "LayoutCommand": { "AddTracks": tracks } }));
         let mut block = |from: usize, to: usize| {
             let selection = json!({ "Tracks": tracks[from..=to] });
             client.input(json!({ "Select": selection }));
@@ -637,8 +640,11 @@ mod tests {
         let remove = json!({ "RemoveTracks": [tracks[5]] });
         let refusal = client.mirror.refusal(&remove.to_string(), true).unwrap();
         assert_eq!(value(&refusal), "ControlRuns");
-        let refused = handle(&mut client.session, 0.0, json!({ "Layout": remove }));
-        assert!(refused["reply"]["Err"]["Refused"].is_object(), "{refused}");
+        let refused = handle(&mut client.session, 0.0, json!({ "LayoutCommand": remove }));
+        assert!(
+            refused["reply"]["Err"]["LayoutChangeRefused"].is_object(),
+            "{refused}"
+        );
 
         assert_eq!(client.act(json!({ "Run": "TrainSend" })), json!([]));
         assert_eq!(client.shown()["request"]["Pick"]["Send"]["train"], 0);
@@ -653,8 +659,8 @@ mod tests {
         // Its stretch is the connections between two markers of its leg.
         assert_eq!(driving["trains"][0]["stretch"].as_array().unwrap().len(), 5);
 
-        let arrived = handle(&mut client.session, 60_000.0, json!("Advance"));
-        let events = arrived["updates"][0]["Events"].to_string();
+        let arrived = handle(&mut client.session, 60_000.0, json!("AdvanceTime"));
+        let events = arrived["updates"][0]["StateEvents"].to_string();
         client.state.apply(&events).unwrap();
         // The train is picked where it stands now: in the panel of block b.
         client.input(json!({ "Tap": pointer(8.0, 0.27) }));
@@ -669,8 +675,8 @@ mod tests {
     fn a_session_opens_from_the_documents_another_wrote() {
         let mut first = Session::new(&empty_layout(), None, false).unwrap();
         let command = json!({ "AddTracks": ["0,0,0|EW", "1,0,0|EW"] });
-        let outcome = handle(&mut first, 0.0, json!({ "Layout": command }));
-        assert_eq!(outcome["reply"]["Ok"]["Edit"]["dirty"], true);
+        let outcome = handle(&mut first, 0.0, json!({ "LayoutCommand": command }));
+        assert_eq!(outcome["reply"]["Ok"]["LayoutEdited"]["dirty"], true);
 
         let mut second = Session::new(&first.layout(), Some(first.state()), true).unwrap();
         let snapshot = value(&second.snapshot());
