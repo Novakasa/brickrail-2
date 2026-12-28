@@ -93,25 +93,31 @@ control state, and a client derives it from the layout and persistent state.
 
 ## Modes and runs
 
-The application is in one of two modes. In **edit mode** the user changes the
-layout through layout commands and no simulation runs. In **control mode** the
-simulation runs on the layout; the user issues control commands and watches
-state events arrive. The layout may still change while control runs, but only
+The application is in one of three modes. In **edit mode** the user changes
+the layout through layout commands and no simulation runs. In **control mode**
+the simulation runs on the layout; the user issues control commands and
+watches state events arrive. In **connecting mode** the session waits for the
+hardware of a real run to become ready: no simulation runs and the layout
+does not change. The layout may still change while control runs, but only
 by changes the simulation can take: it holds a mirror of the layout, is asked
 before any change is applied, and takes each accepted change as an input.
 Which changes it takes, and how an edit flows in control mode, are in the
 [editing design](editing.md).
 
 Control mode begins with a command and ends with a command. A **run** is one
-stretch of control mode, from its beginning to its end. Whether a run is real
-or virtual is decided when control begins.
+stretch of control mode, from its beginning to its end. The command that
+begins control says whether the run is real or virtual.
 
 A **real run** drives the hardware that the layout
 [binds](layout.md#hubs-and-what-they-drive): a train whose sensor is bound
 and a bound accessory are moved by hardware. Trains and accessories without a
-binding are virtual in the same run. A real run can begin only when all the
-hardware the layout binds is [ready](hubs.md#hardware-state). As it begins,
-the hardware is told the state of each bound accessory.
+binding are virtual in the same run. A real run begins only when all the
+hardware the layout binds is [ready](hubs.md#hardware-state). When it is not,
+the command that begins control puts the session in connecting mode: the
+session asks the hardware component to make the bound hardware ready, and
+control begins by itself once it is. The command that ends control ends
+connecting mode too, back to edit mode. As a real run begins, the hardware is
+told the state of each bound accessory.
 
 A **virtual run** drives no hardware: it ignores the bindings and needs no
 hardware to be ready.
@@ -160,13 +166,14 @@ command](editing.md) edits the layout and is undoable; in control mode it is
 accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
 with a response. A **hub command** asks the hardware component for something, such
-as connecting a hub, and is valid in edit mode and in control mode.
+as connecting a hub, and is valid in every mode.
 
 A **mirror** is a piece of state together with the one function that applies
 its change stream, and nothing else: any holder that applies the same stream
-holds the same state. The layout and simulation state each have one, the
-[layout mirror](editing.md) fed by layout changes and the state mirror fed by
-state events.
+holds the same state. The layout, simulation state and hardware state each
+have one: the [layout mirror](editing.md) fed by layout changes, the state
+mirror fed by state events and the
+[hardware mirror](hubs.md#hardware-state) fed by the changes of hub state.
 
 The simulation's inputs are control commands, marker hits and, while control
 runs, the layout changes it has accepted; its outputs are
@@ -186,10 +193,10 @@ The simulation may ask to be woken at a deadline; it is never shown a clock.
 ## The session
 
 The **session** is the core component that holds one layout for as long as it
-is open. It always holds the editor. In edit mode it holds persistent state;
-in control mode it holds the simulation and the virtual drivers, and
-persistent state is read from control state. Its inputs are
-commands, what the hardware component reports and the current time. Its outputs
+is open. It always holds the editor. In edit mode and in connecting mode it
+holds persistent state; in control mode it holds the simulation and the
+virtual drivers, and persistent state is read from control state. Its inputs
+are commands, what the hardware component reports and the current time. Its outputs
 are layout changes, state events, what it asks of the hardware component and the
 time at which it next wants to be woken. Everything between those inputs and
 outputs is internal to the session.
@@ -203,9 +210,10 @@ holds; the simulation does not know which kind it is.
 
 The [hardware component](hubs.md) stands outside the session, because hardware
 state belongs to no run. The host holds both and relays between them. The
-session asks two things of the hardware component: the driver instructions of
-the trains that hardware drives, and the state each bound accessory is to be
-in. The hardware component reports three: marker hits,
+session asks three things of the hardware component: that the bound hardware
+be made ready, the driver instructions of the trains that hardware drives,
+and the state each bound accessory is to be in. The hardware component
+reports four: whether the bound hardware is ready, marker hits,
 [faults](drivers.md#pilot-hub-protocol) and that hardware was
 [lost](hubs.md#hardware-state). All of this names trains and accessories; a
 hub, a port or a protocol is never named to the session. In a real run a
@@ -235,8 +243,8 @@ sends it as control ends and whenever it changes after.
 
 A client and its host's session exchange commands, layout changes, state
 events and responses over a single socket. On connect the client receives a
-snapshot of the layout, of persistent state and of simulation state, then the
-live stream. The UI
+snapshot of the layout, of persistent state, of simulation state and of
+hardware state, then the live stream. The UI
 and the host it talks to always ship as one build, so the socket's protocol
 is not versioned; only the stored form of a layout is.
 

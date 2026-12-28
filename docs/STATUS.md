@@ -142,10 +142,8 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-23 | One write is 152 bytes and one status 19 bytes on a City hub; other hub types are unmeasured | Hubs |
 | 2026-12-23 | Framed stdin is the fallback channel should AppData fail on a hub type | Hubs |
 | 2026-12-23 | Whether the user may change configured values, such as a train's speeds or a pulse length, while control runs is open | Hubs |
-| 2026-12-23 | How hardware state reaches clients, a mirror of its own or otherwise, and what a hub reports of its battery, is open | Hubs |
 | 2026-12-23 | Broadcast to puppet hubs from a Pico 2 W on USB serial, to free connections for sensor hubs; measure the latency first, with several train hubs connected | Hubs |
 | 2026-12-23 | A puppet hub that only observes a broadcast: how it is started, reports its battery and counts as ready is open | Hubs |
-| 2026-12-23 | Where the user says whether a run is real or virtual is open | Session |
 | 2026-12-23 | Persistent state is shared by real and virtual runs, so where the trains stand can be stale after a virtual run | Layout and persistent-state files |
 | 2026-12-23 | Two switches on one pulse motor: whether a leg may be committed that needs the motor against a switch another train holds, and how a direct request is refused, is open | Locking and planner |
 | 2026-12-23 | A switch without motors has no position and is never set; whether a leg may cross it from its branching side, and what the control view shows there, is open | Simulation (leg queue, position, state events) |
@@ -179,3 +177,8 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-28 | Changes to hubs, pulse motors and bindings are taken while control runs, as changes to trains are; a change to a switch entry is refused there with the changes to the track | Layout model and layout commands |
 | 2026-12-28 | A switch entry may list more pulse motors than its branches need, as after a third branch is removed; whether the editor should say so is open | Layout model and layout commands |
 | 2026-12-28 | Binding a part to a port another part has is rejected; whether the UI offers to move the other part away in one batch is for the panels | Web UI |
+| 2026-12-28 | Connecting mode, the real-or-virtual choice on the command that begins control, and what the session asks and hears of bound hardware being ready are designed and not built | Session |
+| 2026-12-28 | The hardware mirror is not built: hub state changes name hubs by Bluetooth name, not by `HubID`, clients get no snapshot of hardware state, and `HubState` and `HubFailure` have no TypeScript declarations | Hubs |
+| 2026-12-28 | The component retries no hub that failed while bound hardware is made ready; which failures are typical on the table decides whether some are retried | Hubs |
+| 2026-12-28 | What a hub reports of its battery is open | Hubs |
+| 2026-12-28 | Whether a downloading hub shows how far the download is | Hubs |

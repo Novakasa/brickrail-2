@@ -91,7 +91,9 @@ has completed.
 ## Hardware state
 
 [Hardware state](architecture.md#layout-and-state) is the hub state of each
-hub.
+hub. Clients hold it in the **hardware mirror**, which is fed by each change
+of a hub's state. No mode changes it: a hub stays connected when control
+ends, whatever ended it.
 
 A hub can be found while it advertises, and it advertises only while no
 program runs on it. A program that has lost its host cannot be reconnected to
@@ -120,6 +122,15 @@ otherwise shows a configuration other than the expected one, or none, as it
 does after the program restarted, the hub goes back to configuring.
 
 A hub that leaves ready is **lost**.
+
+The bound hardware is ready when every hub with a binding is ready. Asked to
+make it ready, the component connects each of these hubs that is
+disconnected, as the user's connecting does. A hub that fails on the way
+stays disconnected with its failure, and the component does not try it
+again: the user connects it. So
+[connecting mode](architecture.md#modes-and-runs) lasts until the last hub is
+ready or the user ends it, and the hubs that are not ready are what it waits
+for.
 
 ## The hub protocol
 
