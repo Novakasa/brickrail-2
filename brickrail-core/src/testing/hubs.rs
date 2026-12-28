@@ -1,5 +1,5 @@
 //! Hubs without hardware: a fake of the transport and of the hubs behind
-//! it, and a harness that runs the hubs component against them on a clock of
+//! it, and a harness that runs the hardware component against them on a clock of
 //! its own.
 //!
 //! A fake hub follows the rules the hubs design relies on. It advertises
@@ -14,7 +14,9 @@ use crate::hubs::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
 use crate::hubs::puppet;
 use crate::hubs::pybricks::StatusFlags;
 use crate::hubs::transport::{HubInfo, TransportEvent, TransportRequest};
-use crate::hubs::{HubCommand, HubFailure, HubState, Hubs, HubsInput, HubsOutcome, HubsOutput};
+use crate::hubs::{
+    Hardware, HardwareInput, HardwareOutcome, HardwareOutput, HubCommand, HubFailure, HubState,
+};
 use crate::time::{Duration, Time};
 
 const fn ms(millis: u64) -> Duration {
@@ -676,54 +678,56 @@ impl FakeAir {
     }
 }
 
-/// An in-memory host of the hubs component: it carries requests to the fake
+/// An in-memory host of the hardware component: it carries requests to the fake
 /// air and events back, keeps the record of downloads, and holds the clock.
 #[derive(Debug, Default)]
-pub struct HubsHarness {
-    pub hubs: Hubs,
+pub struct HardwareHarness {
+    pub hardware: Hardware,
     pub air: FakeAir,
     pub now: Time,
     /// The host's record of the hubs that were downloaded to.
     pub download_record: BTreeSet<String>,
     /// Everything the component emitted, with its time.
-    pub outputs: Vec<(Time, HubsOutput)>,
+    pub outputs: Vec<(Time, HardwareOutput)>,
     wake_at: Option<Time>,
 }
 
-impl HubsHarness {
-    pub fn new() -> HubsHarness {
-        HubsHarness::default()
+impl HardwareHarness {
+    pub fn new() -> HardwareHarness {
+        HardwareHarness::default()
     }
 
     /// A harness with one hub on the air and held by the component, as a
     /// puppet hub with an empty configuration.
-    pub fn with_hub(name: &str, hub: FakeHub) -> HubsHarness {
-        let mut harness = HubsHarness::new();
+    pub fn with_hub(name: &str, hub: FakeHub) -> HardwareHarness {
+        let mut harness = HardwareHarness::new();
         harness.air.add_hub(name, hub);
-        let outcome = harness.hubs.set_hub(harness.now, name, &PUPPET_HUB, vec![]);
+        let outcome = harness
+            .hardware
+            .set_hub(harness.now, name, &PUPPET_HUB, vec![]);
         harness.carry_out_outcome(outcome);
         harness
     }
 
-    pub fn carry_out_outcome(&mut self, outcome: HubsOutcome) {
+    pub fn carry_out_outcome(&mut self, outcome: HardwareOutcome) {
         outcome.reply.expect("an input the component carries out");
         self.wake_at = outcome.wake_at;
         for output in outcome.outputs {
             match &output {
-                HubsOutput::Transport(request) => {
+                HardwareOutput::Transport(request) => {
                     self.air.handle_request(self.now, request.clone())
                 }
-                HubsOutput::Downloaded { hub } => {
+                HardwareOutput::Downloaded { hub } => {
                     self.download_record.insert(hub.clone());
                 }
-                HubsOutput::State { .. } | HubsOutput::Log { .. } => {}
+                HardwareOutput::State { .. } | HardwareOutput::Log { .. } => {}
             }
             self.outputs.push((self.now, output));
         }
     }
 
-    pub fn handle_input(&mut self, input: HubsInput) {
-        let outcome = self.hubs.handle_input(self.now, input);
+    pub fn handle_input(&mut self, input: HardwareInput) {
+        let outcome = self.hardware.handle_input(self.now, input);
         self.carry_out_outcome(outcome);
     }
 
@@ -731,14 +735,14 @@ impl HubsHarness {
     /// to.
     pub fn connect(&mut self, hub: &str) {
         let download_recorded = self.download_record.contains(hub);
-        self.handle_input(HubsInput::Command(HubCommand::Connect {
+        self.handle_input(HardwareInput::Command(HubCommand::Connect {
             hub: hub.to_string(),
             download_recorded,
         }));
     }
 
     pub fn disconnect(&mut self, hub: &str) {
-        self.handle_input(HubsInput::Command(HubCommand::Disconnect {
+        self.handle_input(HardwareInput::Command(HubCommand::Disconnect {
             hub: hub.to_string(),
         }));
     }
@@ -762,10 +766,10 @@ impl HubsHarness {
             let events = self.air.advance_to_time(self.now);
             let woken = self.wake_at.is_some_and(|time| time <= self.now);
             if events.is_empty() && woken {
-                self.handle_input(HubsInput::Advance);
+                self.handle_input(HardwareInput::Advance);
             }
             for event in events {
-                self.handle_input(HubsInput::Transport(event));
+                self.handle_input(HardwareInput::Transport(event));
             }
         }
         self.now = end;
@@ -787,14 +791,14 @@ impl HubsHarness {
     }
 
     pub fn hub_state(&self, hub: &str) -> HubState {
-        self.hubs
+        self.hardware
             .hub_state(hub)
             .expect("a hub the component holds")
             .0
     }
 
     pub fn hub_failure(&self, hub: &str) -> Option<HubFailure> {
-        self.hubs
+        self.hardware
             .hub_state(hub)
             .expect("a hub the component holds")
             .1
@@ -806,7 +810,7 @@ impl HubsHarness {
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                HubsOutput::State {
+                HardwareOutput::State {
                     hub: name, state, ..
                 } if name == hub => Some(*state),
                 _ => None,
@@ -818,7 +822,7 @@ impl HubsHarness {
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                HubsOutput::Log { hub: name, line } if name == hub => Some(line.as_str()),
+                HardwareOutput::Log { hub: name, line } if name == hub => Some(line.as_str()),
                 _ => None,
             })
             .collect()

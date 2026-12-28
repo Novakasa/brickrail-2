@@ -1,4 +1,4 @@
-//! The hubs component: the hardware as the core sees it. It owns hardware
+//! The hardware component: the hardware as the core sees it. It owns hardware
 //! state and speaks the hub protocol; bytes and time go in, bytes come out.
 //! See `docs/design/hubs.md`.
 
@@ -36,10 +36,10 @@ pub enum HubCommand {
     },
 }
 
-/// Something that reaches the hubs component from outside. Every input
+/// Something that reaches the hardware component from outside. Every input
 /// carries the current time beside it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HubsInput {
+pub enum HardwareInput {
     Command(HubCommand),
     Transport(TransportEvent),
     /// Nothing happened but time.
@@ -47,7 +47,7 @@ pub enum HubsInput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HubsOutput {
+pub enum HardwareOutput {
     /// For the transport to carry out.
     Transport(TransportRequest),
     /// Hardware state changed: the hub is now in this state.
@@ -64,16 +64,16 @@ pub enum HubsOutput {
 
 /// Why an input was not carried out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HubsRejection {
+pub enum HardwareRejection {
     /// The component holds no hub of that name.
     UnknownHub,
 }
 
 /// What one input produced.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HubsOutcome {
-    pub outputs: Vec<HubsOutput>,
-    pub reply: Result<(), HubsRejection>,
+pub struct HardwareOutcome {
+    pub outputs: Vec<HardwareOutput>,
+    pub reply: Result<(), HardwareRejection>,
     /// When the component next has something to do without an input. The
     /// host calls back with `Advance` then, or sooner.
     pub wake_at: Option<Time>,
@@ -81,7 +81,7 @@ pub struct HubsOutcome {
 
 /// The hubs of the open layout, each with its link.
 #[derive(Debug, Default)]
-pub struct Hubs {
+pub struct Hardware {
     links: BTreeMap<String, HubLink>,
 }
 
@@ -89,9 +89,9 @@ pub struct Hubs {
 /// unasked, why.
 type HubStates = BTreeMap<String, (HubState, Option<HubFailure>)>;
 
-impl Hubs {
-    pub fn new() -> Hubs {
-        Hubs::default()
+impl Hardware {
+    pub fn new() -> Hardware {
+        Hardware::default()
     }
 
     /// Holds a hub of this name, running `program` with `config`. Until the
@@ -104,7 +104,7 @@ impl Hubs {
         hub_name: &str,
         program: &'static HubProgram,
         config: Vec<u8>,
-    ) -> HubsOutcome {
+    ) -> HardwareOutcome {
         let states_before = self.hub_states();
         match self.links.get_mut(hub_name) {
             Some(link) => {
@@ -120,14 +120,14 @@ impl Hubs {
     }
 
     /// Lets go of a hub and forgets it.
-    pub fn remove_hub(&mut self, now: Time, hub_name: &str) -> HubsOutcome {
+    pub fn remove_hub(&mut self, now: Time, hub_name: &str) -> HardwareOutcome {
         let states_before = self.hub_states();
         let mut outputs = vec![];
         let reply = match self.links.remove(hub_name) {
             Some(mut link) => {
                 if link.hub_state() != HubState::Disconnected {
                     link.disconnect(&mut outputs);
-                    outputs.push(HubsOutput::State {
+                    outputs.push(HardwareOutput::State {
                         hub: hub_name.to_string(),
                         state: HubState::Disconnected,
                         failure: None,
@@ -135,7 +135,7 @@ impl Hubs {
                 }
                 Ok(())
             }
-            None => Err(HubsRejection::UnknownHub),
+            None => Err(HardwareRejection::UnknownHub),
         };
         self.run_links_and_report_state_changes(now, states_before, outputs, reply)
     }
@@ -147,7 +147,7 @@ impl Hubs {
         now: Time,
         hub_name: &str,
         desired_state: Vec<u8>,
-    ) -> HubsOutcome {
+    ) -> HardwareOutcome {
         let states_before = self.hub_states();
         let reply = self
             .link_mut(hub_name)
@@ -155,27 +155,27 @@ impl Hubs {
         self.run_links_and_report_state_changes(now, states_before, vec![], reply)
     }
 
-    pub fn handle_input(&mut self, now: Time, input: HubsInput) -> HubsOutcome {
+    pub fn handle_input(&mut self, now: Time, input: HardwareInput) -> HardwareOutcome {
         let states_before = self.hub_states();
         let mut outputs = vec![];
         let reply = match input {
-            HubsInput::Command(HubCommand::Connect {
+            HardwareInput::Command(HubCommand::Connect {
                 hub,
                 download_recorded,
             }) => self
                 .link_mut(&hub)
                 .map(|link| link.connect(download_recorded, &mut outputs)),
-            HubsInput::Command(HubCommand::Disconnect { hub }) => self
+            HardwareInput::Command(HubCommand::Disconnect { hub }) => self
                 .link_mut(&hub)
                 .map(|link| link.disconnect(&mut outputs)),
-            HubsInput::Transport(event) => {
+            HardwareInput::Transport(event) => {
                 // What the transport says of a hub no longer held is late.
                 if let Some(link) = self.links.get_mut(event.hub()) {
                     link.handle_transport_event(now, event, &mut outputs);
                 }
                 Ok(())
             }
-            HubsInput::Advance => Ok(()),
+            HardwareInput::Advance => Ok(()),
         };
         self.run_links_and_report_state_changes(now, states_before, outputs, reply)
     }
@@ -196,10 +196,10 @@ impl Hubs {
         self.links.keys().map(String::as_str)
     }
 
-    fn link_mut(&mut self, hub_name: &str) -> Result<&mut HubLink, HubsRejection> {
+    fn link_mut(&mut self, hub_name: &str) -> Result<&mut HubLink, HardwareRejection> {
         self.links
             .get_mut(hub_name)
-            .ok_or(HubsRejection::UnknownHub)
+            .ok_or(HardwareRejection::UnknownHub)
     }
 
     fn hub_states(&self) -> HubStates {
@@ -217,9 +217,9 @@ impl Hubs {
         &mut self,
         now: Time,
         states_before: HubStates,
-        mut outputs: Vec<HubsOutput>,
-        reply: Result<(), HubsRejection>,
-    ) -> HubsOutcome {
+        mut outputs: Vec<HardwareOutput>,
+        reply: Result<(), HardwareRejection>,
+    ) -> HardwareOutcome {
         for (hub_name, link) in &mut self.links {
             link.run_timeouts_and_writes(now, &mut outputs);
             let state_after = (link.hub_state(), link.failure());
@@ -228,14 +228,14 @@ impl Hubs {
                 .copied()
                 .unwrap_or((HubState::Disconnected, None));
             if state_after != state_before {
-                outputs.push(HubsOutput::State {
+                outputs.push(HardwareOutput::State {
                     hub: hub_name.clone(),
                     state: state_after.0,
                     failure: state_after.1,
                 });
             }
         }
-        HubsOutcome {
+        HardwareOutcome {
             outputs,
             reply,
             wake_at: self

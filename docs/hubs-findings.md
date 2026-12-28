@@ -254,5 +254,5 @@ filtered on an 8-bit checksum of their name.
 - DCC fits "legs in, marker hits out" if the leg executor runs in the host
   and occupancy detectors stand in for markers. It asks only that nothing
   Pybricks-specific enters the device boundary.
-- Web Bluetooth is a transport under the hubs component. Pairing needs a
+- Web Bluetooth is a transport under the hardware component. Pairing needs a
   user gesture and the browser's chooser, and it cannot advertise.

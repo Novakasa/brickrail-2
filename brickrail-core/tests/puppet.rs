@@ -6,7 +6,7 @@ use brickrail_core::hubs::programs::PUPPET_HUB;
 use brickrail_core::hubs::puppet::{
     Port, PortDesiredState, PulseState, PuppetConfig, PuppetDesiredState, PuppetDevice,
 };
-use brickrail_core::testing::hubs::{FakeHub, HubsHarness};
+use brickrail_core::testing::hubs::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
 
 const HUB: &str = "switch hub";
@@ -42,26 +42,26 @@ fn pulse_motor() -> PuppetDevice {
 
 /// A ready puppet hub with a train motor on A, an inverted one on B and
 /// pulse motors on C and D.
-fn ready() -> HubsHarness {
+fn ready() -> HardwareHarness {
     let config = PuppetConfig::default()
         .with_device(port('A'), train_motor(false))
         .with_device(port('B'), train_motor(true))
         .with_device(port('C'), pulse_motor())
         .with_device(port('D'), pulse_motor());
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     configure(&mut h, config);
     h.connect(HUB);
     h.run_until_state(HUB, Ready, secs(10));
     h
 }
 
-fn configure(h: &mut HubsHarness, config: PuppetConfig) {
-    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET_HUB, config.encode());
+fn configure(h: &mut HardwareHarness, config: PuppetConfig) {
+    let outcome = h.hardware.set_hub(h.now, HUB, &PUPPET_HUB, config.encode());
     h.carry_out_outcome(outcome);
 }
 
-fn set(h: &mut HubsHarness, desired: PuppetDesiredState) {
-    let outcome = h.hubs.set_desired_state(h.now, HUB, desired.encode());
+fn set(h: &mut HardwareHarness, desired: PuppetDesiredState) {
+    let outcome = h.hardware.set_desired_state(h.now, HUB, desired.encode());
     h.carry_out_outcome(outcome);
     h.run_for(ms(300));
 }
@@ -142,10 +142,10 @@ fn a_program_that_restarted_pulses_every_motor_it_has_a_state_for() {
 
 #[test]
 fn nothing_moves_before_the_hub_has_its_configuration() {
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     let config = PuppetConfig::default().with_device(port('A'), train_motor(false));
     configure(&mut h, config);
-    let outcome = h.hubs.set_desired_state(
+    let outcome = h.hardware.set_desired_state(
         h.now,
         HUB,
         PuppetDesiredState::default()

@@ -1,12 +1,12 @@
-//! Boundary tests of the hubs component against fake hubs: what it takes a
+//! Boundary tests of the hardware component against fake hubs: what it takes a
 //! hub through on the way to ready, and what it makes of a hub that fails.
 
 use brickrail_core::hubs::link::{BEAT_INTERVAL, STATUS_OVERDUE};
 use brickrail_core::hubs::programs::PUPPET_HUB;
 use brickrail_core::hubs::transport::TransportRequest;
-use brickrail_core::hubs::{HubFailure, HubState, HubsOutput};
+use brickrail_core::hubs::{HardwareOutput, HubFailure, HubState};
 use brickrail_core::testing::hubs::{
-    END_BEAT_SILENT, END_HOST_GONE, FakeHub, HubsHarness, program_with_build_digest,
+    END_BEAT_SILENT, END_HOST_GONE, FakeHub, HardwareHarness, program_with_build_digest,
 };
 use brickrail_core::time::Duration;
 
@@ -23,14 +23,14 @@ fn secs(secs: u64) -> Duration {
 }
 
 /// A harness whose hub is ready, downloaded to and recorded as such.
-fn ready() -> HubsHarness {
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+fn ready() -> HardwareHarness {
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     h.connect(HUB);
     h.run_until_state(HUB, Ready, secs(10));
     h
 }
 
-fn writes(h: &HubsHarness) -> usize {
+fn writes(h: &HardwareHarness) -> usize {
     h.air
         .requests
         .iter()
@@ -40,7 +40,7 @@ fn writes(h: &HubsHarness) -> usize {
 
 #[test]
 fn a_new_hub_is_downloaded_to_started_configured_and_ready() {
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     assert_eq!(h.hub_state(HUB), Disconnected);
 
     h.connect(HUB);
@@ -81,7 +81,7 @@ fn a_hub_downloaded_to_before_is_only_started() {
 fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
     // The hub holds the current program, but nothing records who put it
     // there.
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::holding_program(&PUPPET_HUB));
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::holding_program(&PUPPET_HUB));
     h.connect(HUB);
     h.run_until_state(HUB, Ready, secs(10));
 
@@ -96,7 +96,7 @@ fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
 fn a_hub_holding_another_build_is_downloaded_to_again() {
     let mut hub = FakeHub::default();
     hub.stored_program = Some(program_with_build_digest(PUPPET_HUB.build_digest ^ 1));
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
     h.download_record.insert(HUB.to_string());
 
     h.connect(HUB);
@@ -123,7 +123,7 @@ fn a_hub_holding_another_build_is_downloaded_to_again() {
 fn a_hub_whose_program_reports_nothing_is_downloaded_to_again() {
     let mut hub = FakeHub::default();
     hub.stored_program = Some(b"somebody else's program".to_vec());
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
     h.download_record.insert(HUB.to_string());
 
     h.connect(HUB);
@@ -144,7 +144,7 @@ fn a_hub_whose_program_reports_nothing_is_downloaded_to_again() {
 
 #[test]
 fn a_recorded_hub_that_holds_no_program_is_downloaded_to_again() {
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     h.download_record.insert(HUB.to_string());
 
     h.connect(HUB);
@@ -160,7 +160,7 @@ fn a_recorded_hub_that_holds_no_program_is_downloaded_to_again() {
 fn a_program_that_reports_nothing_after_its_download_has_failed() {
     let mut hub = FakeHub::default();
     hub.sends_no_status = true;
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
 
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(15));
@@ -177,7 +177,7 @@ fn a_program_that_reports_nothing_after_its_download_has_failed() {
 fn a_firmware_without_app_data_is_a_failure() {
     let mut hub = FakeHub::default();
     hub.profile_version = "1.3.0";
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
 
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
@@ -191,7 +191,7 @@ fn a_firmware_without_app_data_is_a_failure() {
 fn a_hub_with_writes_too_short_for_the_protocol_is_unfit() {
     let mut hub = FakeHub::default();
     hub.max_write_size = 100;
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
 
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
@@ -203,7 +203,7 @@ fn a_hub_with_writes_too_short_for_the_protocol_is_unfit() {
 fn a_refused_download_is_a_failure() {
     let mut hub = FakeHub::default();
     hub.refuses_writes = true;
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
 
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
@@ -214,7 +214,7 @@ fn a_refused_download_is_a_failure() {
 
 #[test]
 fn a_download_cut_short_leaves_no_program_and_is_done_over() {
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     h.connect(HUB);
     h.run_until_state(HUB, Downloading, secs(5));
     h.run_for(ms(500));
@@ -252,7 +252,7 @@ fn the_beat_keeps_a_ready_hub_alive() {
     assert!(
         h.outputs
             .iter()
-            .all(|(_, o)| matches!(o, HubsOutput::Transport(_)))
+            .all(|(_, o)| matches!(o, HardwareOutput::Transport(_)))
     );
     assert_eq!(h.air.hub(HUB).program_start_count, 1);
     // Several times a second, and never faster than a write is answered.
@@ -345,7 +345,7 @@ fn a_disconnect_the_user_asks_for_is_no_failure_and_frees_the_hub() {
 
 #[test]
 fn giving_up_the_search_stops_it() {
-    let mut h = HubsHarness::with_hub(HUB, FakeHub::default());
+    let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
     h.air.power_off(h.now, HUB);
     h.connect(HUB);
     h.run_for(secs(120));
@@ -368,7 +368,7 @@ fn a_configuration_changed_while_ready_is_sent_in_place() {
     let mut h = ready();
     h.outputs.clear();
 
-    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET_HUB, vec![1, 2, 3]);
+    let outcome = h.hardware.set_hub(h.now, HUB, &PUPPET_HUB, vec![1, 2, 3]);
     h.carry_out_outcome(outcome);
     h.run_for(secs(1));
 
@@ -381,7 +381,7 @@ fn a_configuration_changed_while_ready_is_sent_in_place() {
 fn a_hub_that_never_shows_its_configuration_is_a_failure() {
     let mut hub = FakeHub::default();
     hub.ignores_config = true;
-    let mut h = HubsHarness::with_hub(HUB, hub);
+    let mut h = HardwareHarness::with_hub(HUB, hub);
 
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(15));
@@ -399,7 +399,7 @@ fn a_ready_hub_that_stops_showing_a_new_configuration_goes_back_to_configuring()
     h.air.hub_mut(HUB).ignores_config = true;
     h.outputs.clear();
 
-    let outcome = h.hubs.set_hub(h.now, HUB, &PUPPET_HUB, vec![9]);
+    let outcome = h.hardware.set_hub(h.now, HUB, &PUPPET_HUB, vec![9]);
     h.carry_out_outcome(outcome);
     h.run_for(STATUS_OVERDUE - ms(100));
     assert_eq!(h.hub_state(HUB), Ready, "it has as long as a status has");
@@ -427,7 +427,7 @@ fn the_desired_state_reaches_the_hub_at_once_and_stays() {
     let mut h = ready();
     h.run_for(ms(50));
 
-    let outcome = h.hubs.set_desired_state(h.now, HUB, vec![7, 8, 9]);
+    let outcome = h.hardware.set_desired_state(h.now, HUB, vec![7, 8, 9]);
     h.carry_out_outcome(outcome);
     // One write, not the wait for the next beat.
     h.run_for(ms(250));
@@ -454,9 +454,9 @@ fn what_the_program_prints_is_logged_line_by_line() {
 
 #[test]
 fn hubs_are_brought_up_side_by_side() {
-    let mut h = HubsHarness::with_hub("a", FakeHub::default());
+    let mut h = HardwareHarness::with_hub("a", FakeHub::default());
     h.air.add_hub("b", FakeHub::default());
-    let outcome = h.hubs.set_hub(h.now, "b", &PUPPET_HUB, vec![5]);
+    let outcome = h.hardware.set_hub(h.now, "b", &PUPPET_HUB, vec![5]);
     h.carry_out_outcome(outcome);
 
     h.connect("a");
@@ -473,11 +473,11 @@ fn hubs_are_brought_up_side_by_side() {
 #[test]
 fn a_removed_hub_is_let_go() {
     let mut h = ready();
-    let outcome = h.hubs.remove_hub(h.now, HUB);
+    let outcome = h.hardware.remove_hub(h.now, HUB);
     h.carry_out_outcome(outcome);
     h.run_for(secs(1));
 
-    assert_eq!(h.hubs.hub_state(HUB), None);
+    assert_eq!(h.hardware.hub_state(HUB), None);
     assert!(!h.air.hub(HUB).is_connected());
     assert_eq!(h.reported_states(HUB).last(), Some(&Disconnected));
 }

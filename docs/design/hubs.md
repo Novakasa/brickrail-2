@@ -8,9 +8,9 @@ the protocol a host and a hub speak. What a
 the layout design. What a hub is told in order to drive a train or a pulse
 motor is in the [drivers](drivers.md) design.
 
-## The hubs component
+## The hardware component
 
-The **hubs component** is the core component that stands for the hardware. It
+The **hardware component** is the core component that reaches the hubs. It
 owns [hardware state](architecture.md#layout-and-state), for the hubs of the
 open layout and of no other, and it implements the hub protocol. Like every
 core component it is pure: bytes and time go in, bytes come out.

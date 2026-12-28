@@ -74,7 +74,7 @@ stops its train. The fault goes to the session, not to the simulation, and
 the outcome is an [emergency stop](train-simulation.md#emergency-stop). A hub
 that has lost its host stops its train on its own.
 
-The hub driver is part of the [hubs component](hubs.md#the-hubs-component).
+The hub driver is part of the [hardware component](hubs.md#the-hardware-component).
 The simulation names a train; the hub driver knows, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout, which hubs and
 ports that is. What it exchanges with a hub travels by the

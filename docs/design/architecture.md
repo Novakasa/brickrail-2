@@ -23,7 +23,7 @@ WebAssembly as readily as to native code. Its components:
 - the [virtual driver](drivers.md#virtual-driver);
 - the [session](#the-session), which holds the editor, the simulation and the
   virtual drivers of one open layout and routes between them;
-- the [hubs component](hubs.md), which owns
+- the [hardware component](hubs.md), which owns
   [hardware state](#layout-and-state): it keeps the layout's hardware ready
   to drive, and holds the [hub drivers](drivers.md#hub-driver).
 
@@ -34,7 +34,7 @@ client embeds the mirrors and interaction. Three hosts exist: the daemon, the
 desktop app's native side (the same code as the daemon, in one process), and
 the browser, which loads the core as WebAssembly. The radio that reaches the
 hardware is I/O like any other: the host runs it and relays bytes between it
-and the hubs component.
+and the hardware component.
 
 The daemon and the desktop app share one host library; the browser reaches
 the core through a thin WebAssembly wrapper. Arrows point at what is depended
@@ -61,7 +61,7 @@ the component that owns them and in how long they last.
 | Layout | what the user authors | the editor | stored; saved by the user |
 | Control state | what the simulation is doing | the simulation | one run |
 | Persistent state | where things stand on the table | the session | stored; across runs |
-| Hardware state | what is known of the hardware | the hubs component | while the layout is open; never stored |
+| Hardware state | what is known of the hardware | the hardware component | while the layout is open; never stored |
 
 The **layout** is everything the user authors: the [model of the physical
 track](layout.md), tracks, connections, switches, markers and blocks, the
@@ -159,7 +159,7 @@ whether it comes from the UI, a script or a test. A [layout
 command](editing.md) edits the layout and is undoable; in control mode it is
 accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
-with a response. A **hub command** asks the hubs component for something, such
+with a response. A **hub command** asks the hardware component for something, such
 as connecting a hub, and is valid in edit mode and in control mode.
 
 A **mirror** is a piece of state together with the one function that applies
@@ -188,8 +188,8 @@ The simulation may ask to be woken at a deadline; it is never shown a clock.
 The **session** is the core component that holds one layout for as long as it
 is open. It always holds the editor and persistent state; it holds the
 simulation and the virtual drivers in control mode only. Its inputs are
-commands, what the hubs component reports and the current time. Its outputs
-are layout changes, state events, what it asks of the hubs component and the
+commands, what the hardware component reports and the current time. Its outputs
+are layout changes, state events, what it asks of the hardware component and the
 time at which it next wants to be woken. Everything between those inputs and
 outputs is internal to the session.
 
@@ -197,14 +197,14 @@ The session gates commands by mode, begins and ends control, and passes an
 edit made in control mode through the editor and the simulation. It routes
 each driver instruction to the [driver](drivers.md) of the train it is for,
 and each marker hit to the simulation. A train's driver is either a virtual
-driver, which the session holds, or a hub driver, which the hubs component
+driver, which the session holds, or a hub driver, which the hardware component
 holds; the simulation does not know which kind it is.
 
-The [hubs component](hubs.md) stands outside the session, because hardware
+The [hardware component](hubs.md) stands outside the session, because hardware
 state belongs to no run. The host holds both and relays between them. The
-session asks two things of the hubs component: the driver instructions of
+session asks two things of the hardware component: the driver instructions of
 the trains that hardware drives, and the state each bound accessory is to be
-in. The hubs component reports three: marker hits,
+in. The hardware component reports three: marker hits,
 [faults](drivers.md#pilot-hub-protocol) and that hardware was
 [lost](hubs.md#hardware-state). All of this names trains and accessories; a
 hub, a port or a protocol is never named to the session. In a real run a

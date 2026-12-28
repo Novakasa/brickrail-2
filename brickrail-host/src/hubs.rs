@@ -1,4 +1,4 @@
-//! Hosting the hubs component: gives it the time, carries its requests to
+//! Hosting the hardware component: gives it the time, carries its requests to
 //! the Bluetooth transport and the transport's events back, and keeps the
 //! download record. See "Core and hosts" in `docs/design/architecture.md`.
 
@@ -7,15 +7,17 @@ use std::time::{Duration, Instant};
 
 use brickrail_core::hubs::programs::HubProgram;
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hubs::{HubCommand, Hubs, HubsInput, HubsOutcome, HubsOutput, HubsRejection};
+use brickrail_core::hubs::{
+    Hardware, HardwareInput, HardwareOutcome, HardwareOutput, HardwareRejection, HubCommand,
+};
 use brickrail_core::time::Time;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::ble::{self, BleTransport};
 use crate::record::DownloadRecord;
 
-pub struct HubsHost {
-    hubs: Hubs,
+pub struct HardwareHost {
+    hardware: Hardware,
     transport: BleTransport,
     events: UnboundedReceiver<TransportEvent>,
     record: DownloadRecord,
@@ -25,11 +27,11 @@ pub struct HubsHost {
     held: BTreeSet<String>,
 }
 
-impl HubsHost {
-    pub async fn start(record: DownloadRecord) -> Result<HubsHost, ble::Error> {
+impl HardwareHost {
+    pub async fn start(record: DownloadRecord) -> Result<HardwareHost, ble::Error> {
         let (transport, events) = BleTransport::start().await?;
-        Ok(HubsHost {
-            hubs: Hubs::new(),
+        Ok(HardwareHost {
+            hardware: Hardware::new(),
             transport,
             events,
             record,
@@ -43,8 +45,8 @@ impl HubsHost {
         Time::from_millis(self.began.elapsed().as_millis() as u64)
     }
 
-    pub fn hubs(&self) -> &Hubs {
-        &self.hubs
+    pub fn hardware(&self) -> &Hardware {
+        &self.hardware
     }
 
     pub fn record_mut(&mut self) -> &mut DownloadRecord {
@@ -53,18 +55,21 @@ impl HubsHost {
 
     /// Carries out what the component asked for. Returns what is left for the
     /// caller: state changes and logs.
-    fn carry_out(&mut self, outcome: HubsOutcome) -> Result<Vec<HubsOutput>, HubsRejection> {
+    fn carry_out(
+        &mut self,
+        outcome: HardwareOutcome,
+    ) -> Result<Vec<HardwareOutput>, HardwareRejection> {
         self.wake_at = outcome.wake_at;
         let mut rest = vec![];
         for output in outcome.outputs {
             match output {
-                HubsOutput::Transport(request) => {
+                HardwareOutput::Transport(request) => {
                     if let TransportRequest::Connect { hub } = &request {
                         self.held.insert(hub.clone());
                     }
                     self.transport.send_request(request)
                 }
-                HubsOutput::Downloaded { hub } => {
+                HardwareOutput::Downloaded { hub } => {
                     if let Err(error) = self.record.insert(&hub) {
                         log::warn!("{hub}: the download was not recorded: {error}");
                     }
@@ -75,8 +80,8 @@ impl HubsHost {
         outcome.reply.map(|()| rest)
     }
 
-    fn handle(&mut self, input: HubsInput) -> Result<Vec<HubsOutput>, HubsRejection> {
-        let outcome = self.hubs.handle_input(self.now(), input);
+    fn handle(&mut self, input: HardwareInput) -> Result<Vec<HardwareOutput>, HardwareRejection> {
+        let outcome = self.hardware.handle_input(self.now(), input);
         self.carry_out(outcome)
     }
 
@@ -87,8 +92,8 @@ impl HubsHost {
         hub: &str,
         program: &'static HubProgram,
         config: Vec<u8>,
-    ) -> Result<Vec<HubsOutput>, HubsRejection> {
-        let outcome = self.hubs.set_hub(self.now(), hub, program, config);
+    ) -> Result<Vec<HardwareOutput>, HardwareRejection> {
+        let outcome = self.hardware.set_hub(self.now(), hub, program, config);
         self.carry_out(outcome)
     }
 
@@ -97,31 +102,31 @@ impl HubsHost {
         &mut self,
         hub: &str,
         desired: Vec<u8>,
-    ) -> Result<Vec<HubsOutput>, HubsRejection> {
-        let outcome = self.hubs.set_desired_state(self.now(), hub, desired);
+    ) -> Result<Vec<HardwareOutput>, HardwareRejection> {
+        let outcome = self.hardware.set_desired_state(self.now(), hub, desired);
         self.carry_out(outcome)
     }
 
     /// The user connects a hub. The record says whether it was downloaded
     /// to.
-    pub fn connect(&mut self, hub: &str) -> Result<Vec<HubsOutput>, HubsRejection> {
+    pub fn connect(&mut self, hub: &str) -> Result<Vec<HardwareOutput>, HardwareRejection> {
         let command = HubCommand::Connect {
             hub: hub.to_string(),
             download_recorded: self.record.contains(hub),
         };
-        self.handle(HubsInput::Command(command))
+        self.handle(HardwareInput::Command(command))
     }
 
-    pub fn disconnect(&mut self, hub: &str) -> Result<Vec<HubsOutput>, HubsRejection> {
+    pub fn disconnect(&mut self, hub: &str) -> Result<Vec<HardwareOutput>, HardwareRejection> {
         let command = HubCommand::Disconnect {
             hub: hub.to_string(),
         };
-        self.handle(HubsInput::Command(command))
+        self.handle(HardwareInput::Command(command))
     }
 
     /// Waits for the next thing to happen, a transport event or the time
     /// the component asked to be woken at, and hands it to the component.
-    pub async fn next_outputs(&mut self) -> Vec<HubsOutput> {
+    pub async fn next_outputs(&mut self) -> Vec<HardwareOutput> {
         let wake = async {
             match self.wake_at {
                 Some(wake) => {
@@ -133,13 +138,13 @@ impl HubsHost {
         };
         let input = tokio::select! {
             event = self.events.recv() => match event {
-                Some(event) => HubsInput::Transport(event),
+                Some(event) => HardwareInput::Transport(event),
                 // The transport lives as long as this host.
                 None => std::future::pending().await,
             },
-            _ = wake => HubsInput::Advance,
+            _ = wake => HardwareInput::Advance,
         };
-        if let HubsInput::Transport(TransportEvent::Disconnected { hub }) = &input {
+        if let HardwareInput::Transport(TransportEvent::Disconnected { hub }) = &input {
             self.held.remove(hub);
         }
         self.handle(input)
@@ -149,7 +154,7 @@ impl HubsHost {
     /// Runs until the radio has let go of every hub, or `within` has passed.
     /// A host does this before it ends: a connect made while the radio still
     /// holds a hub fails, also from the next process.
-    pub async fn wait_until_released(&mut self, within: Duration) -> Vec<HubsOutput> {
+    pub async fn wait_until_released(&mut self, within: Duration) -> Vec<HardwareOutput> {
         let mut outputs = vec![];
         let wait = async {
             while !self.held.is_empty() {

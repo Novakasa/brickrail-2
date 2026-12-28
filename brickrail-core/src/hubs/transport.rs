@@ -1,11 +1,11 @@
-//! The transport: what the hubs component asks of the radio and what it
+//! The transport: what the hardware component asks of the radio and what it
 //! hears back. A host carries out each request and feeds in each event; the
-//! bytes mean nothing to it. See "The hubs component" in
+//! bytes mean nothing to it. See "The hardware component" in
 //! `docs/design/hubs.md`.
 
 use serde::{Deserialize, Serialize};
 
-/// Hubs component → transport. A hub is named by its Bluetooth name.
+/// Hardware component → transport. A hub is named by its Bluetooth name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransportRequest {
     /// Look for the hub until it is found or `StopFinding` arrives. Looking
@@ -34,7 +34,7 @@ pub enum TransportRequest {
     },
 }
 
-/// Transport → hubs component.
+/// Transport → hardware component.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransportEvent {
     Found {

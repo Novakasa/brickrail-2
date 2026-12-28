@@ -10,7 +10,7 @@ use brickrail_core::hubs::pilot::{
 use brickrail_core::hubs::programs::PILOT_HUB;
 use brickrail_core::hubs::puppet::Port;
 use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
-use brickrail_core::testing::hubs::{FakeHub, HubsHarness};
+use brickrail_core::testing::hubs::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
 
 const HUB: &str = "train hub";
@@ -47,7 +47,7 @@ fn config() -> PilotConfig {
 
 /// A train on a ready pilot hub, with the host's leg window for it.
 struct Train {
-    h: HubsHarness,
+    h: HardwareHarness,
     window: LegWindow,
 }
 
@@ -57,9 +57,9 @@ impl Train {
     }
 
     fn with(config: PilotConfig) -> Train {
-        let mut h = HubsHarness::new();
+        let mut h = HardwareHarness::new();
         h.air.add_hub(HUB, FakeHub::default());
-        let outcome = h.hubs.set_hub(h.now, HUB, &PILOT_HUB, config.encode());
+        let outcome = h.hardware.set_hub(h.now, HUB, &PILOT_HUB, config.encode());
         h.carry_out_outcome(outcome);
         h.connect(HUB);
         h.run_until_state(HUB, Ready, secs(10));
@@ -72,13 +72,18 @@ impl Train {
     /// Sends the window, lets the hub act on it, and returns what its
     /// report shows that is new.
     fn exchange(&mut self) -> PilotProgress {
-        let outcome = self
-            .h
-            .hubs
-            .set_desired_state(self.h.now, HUB, self.window.desired_state());
+        let outcome =
+            self.h
+                .hardware
+                .set_desired_state(self.h.now, HUB, self.window.desired_state());
         self.h.carry_out_outcome(outcome);
         self.h.run_for(ms(700));
-        let report = self.h.hubs.latest_report(HUB).expect("a report").to_vec();
+        let report = self
+            .h
+            .hardware
+            .latest_report(HUB)
+            .expect("a report")
+            .to_vec();
         self.window.take_report(&report)
     }
 

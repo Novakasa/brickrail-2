@@ -13,10 +13,10 @@ use brickrail_core::hubs::puppet::{
 };
 use brickrail_core::hubs::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
 use brickrail_core::hubs::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hubs::{HubState, HubsOutput};
+use brickrail_core::hubs::{HardwareOutput, HubState};
 use brickrail_core::primitives::{Facing, MarkerColor, TrainSpeed};
 use brickrail_host::ble::{self, BleTransport};
-use brickrail_host::hubs::HubsHost;
+use brickrail_host::hubs::HardwareHost;
 use brickrail_host::record::DownloadRecord;
 use clap::{Parser, Subcommand};
 
@@ -577,20 +577,20 @@ fn color(text: &str) -> Result<MarkerColor, Failure> {
 /// Where the lines a capturing hub prints go, when they are kept.
 type Captured = Option<std::fs::File>;
 
-fn show(host: &HubsHost, outputs: Vec<HubsOutput>, captured: &mut Captured) {
+fn show(host: &HardwareHost, outputs: Vec<HardwareOutput>, captured: &mut Captured) {
     use std::io::Write;
     let seconds = host.now().as_millis() as f32 / 1000.0;
     for output in outputs {
         match output {
-            HubsOutput::State {
+            HardwareOutput::State {
                 state,
                 failure: Some(failure),
                 ..
             } => {
                 println!("{seconds:8.2}  {state:?}: {failure:?}")
             }
-            HubsOutput::State { state, .. } => println!("{seconds:8.2}  {state:?}"),
-            HubsOutput::Log { line, .. } => match (line.strip_prefix('~'), captured.as_mut()) {
+            HardwareOutput::State { state, .. } => println!("{seconds:8.2}  {state:?}"),
+            HardwareOutput::Log { line, .. } => match (line.strip_prefix('~'), captured.as_mut()) {
                 (Some(sample), Some(file)) => {
                     if let Err(error) = writeln!(file, "{seconds:.2}{sample}") {
                         println!("the capture could not be written: {error}");
@@ -598,7 +598,7 @@ fn show(host: &HubsHost, outputs: Vec<HubsOutput>, captured: &mut Captured) {
                 }
                 _ => println!("{seconds:8.2}  | {line}"),
             },
-            HubsOutput::Transport(_) | HubsOutput::Downloaded { .. } => {}
+            HardwareOutput::Transport(_) | HardwareOutput::Downloaded { .. } => {}
         }
     }
 }
@@ -618,7 +618,7 @@ async fn keep(
     if download {
         record.remove(&hub)?;
     }
-    let mut host = HubsHost::start(record).await?;
+    let mut host = HardwareHost::start(record).await?;
     let program = bench.program();
     host.set_hub(&hub, program, bench.config())
         .map_err(rejected)?;
@@ -654,9 +654,9 @@ async fn keep(
             }
             _ = tokio::signal::ctrl_c() => break,
         }
-        let state = host.hubs().hub_state(&hub).map(|(state, _)| state);
+        let state = host.hardware().hub_state(&hub).map(|(state, _)| state);
         if state == Some(HubState::Ready)
-            && let Some(report) = host.hubs().latest_report(&hub)
+            && let Some(report) = host.hardware().latest_report(&hub)
         {
             let report = report.to_vec();
             bench.report(&report);

@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::HubsOutput;
+use super::HardwareOutput;
 use super::programs::{HubProgram, fnv1a32};
 use super::pybricks::{self, HubCapabilities, ProfileVersion, PybricksEvent, command};
 use super::transport::{HubInfo, TransportEvent, TransportRequest};
@@ -295,7 +295,7 @@ impl HubLink {
 
     /// The user asks for the hub. `download_recorded` is the host's record of
     /// whether this hub was downloaded to.
-    pub fn connect(&mut self, download_recorded: bool, outputs: &mut Vec<HubsOutput>) {
+    pub fn connect(&mut self, download_recorded: bool, outputs: &mut Vec<HardwareOutput>) {
         if !matches!(self.phase, LinkPhase::Disconnected) {
             return;
         }
@@ -311,17 +311,17 @@ impl HubLink {
     }
 
     /// The user lets the hub go.
-    pub fn disconnect(&mut self, outputs: &mut Vec<HubsOutput>) {
+    pub fn disconnect(&mut self, outputs: &mut Vec<HardwareOutput>) {
         self.release_hub(outputs);
         self.failure = None;
     }
 
-    fn disconnect_with_failure(&mut self, failure: HubFailure, outputs: &mut Vec<HubsOutput>) {
+    fn disconnect_with_failure(&mut self, failure: HubFailure, outputs: &mut Vec<HardwareOutput>) {
         self.release_hub(outputs);
         self.failure = Some(failure);
     }
 
-    fn release_hub(&mut self, outputs: &mut Vec<HubsOutput>) {
+    fn release_hub(&mut self, outputs: &mut Vec<HardwareOutput>) {
         let hub = self.hub_name.clone();
         match self.phase {
             LinkPhase::Disconnected => {}
@@ -334,12 +334,12 @@ impl HubLink {
         self.connection.unanswered_write = None;
     }
 
-    fn push_transport_request(&self, request: TransportRequest, outputs: &mut Vec<HubsOutput>) {
-        outputs.push(HubsOutput::Transport(request));
+    fn push_transport_request(&self, request: TransportRequest, outputs: &mut Vec<HardwareOutput>) {
+        outputs.push(HardwareOutput::Transport(request));
     }
 
-    fn push_log_line(&self, line: String, outputs: &mut Vec<HubsOutput>) {
-        outputs.push(HubsOutput::Log {
+    fn push_log_line(&self, line: String, outputs: &mut Vec<HardwareOutput>) {
+        outputs.push(HardwareOutput::Log {
             hub: self.hub_name.clone(),
             line,
         });
@@ -350,7 +350,7 @@ impl HubLink {
         &mut self,
         now: Time,
         event: TransportEvent,
-        outputs: &mut Vec<HubsOutput>,
+        outputs: &mut Vec<HardwareOutput>,
     ) {
         match event {
             TransportEvent::Found { hub } => {
@@ -389,7 +389,7 @@ impl HubLink {
         now: Time,
         download_recorded: bool,
         info: &HubInfo,
-        outputs: &mut Vec<HubsOutput>,
+        outputs: &mut Vec<HardwareOutput>,
     ) {
         if !ProfileVersion::decode(&info.profile).is_ok_and(ProfileVersion::has_app_data) {
             return self.disconnect_with_failure(HubFailure::FirmwareTooOld, outputs);
@@ -411,7 +411,7 @@ impl HubLink {
         }
     }
 
-    fn begin_download(&mut self, outputs: &mut Vec<HubsOutput>) {
+    fn begin_download(&mut self, outputs: &mut Vec<HardwareOutput>) {
         let capabilities = self.connection.capabilities.expect("connected");
         match pybricks::download_writes(self.program.blob, &capabilities) {
             Ok(chunks) => {
@@ -425,7 +425,7 @@ impl HubLink {
     }
 
     /// The started program reported nothing, or another build digest.
-    fn handle_unusable_program(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+    fn handle_unusable_program(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         if self.connection.downloaded_on_this_connection {
             self.disconnect_with_failure(HubFailure::ProgramFailed, outputs);
         } else {
@@ -436,7 +436,7 @@ impl HubLink {
         }
     }
 
-    fn handle_write_taken(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+    fn handle_write_taken(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         let Some((write, _)) = self.connection.unanswered_write.take() else {
             return;
         };
@@ -445,7 +445,7 @@ impl HubLink {
                 *next_chunk += 1;
                 if *next_chunk == chunks.len() {
                     self.connection.downloaded_on_this_connection = true;
-                    outputs.push(HubsOutput::Downloaded {
+                    outputs.push(HardwareOutput::Downloaded {
                         hub: self.hub_name.clone(),
                     });
                     self.phase = LinkPhase::Starting {
@@ -470,7 +470,7 @@ impl HubLink {
         }
     }
 
-    fn handle_write_refused(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+    fn handle_write_refused(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         let Some((write, _)) = self.connection.unanswered_write.take() else {
             return;
         };
@@ -488,7 +488,7 @@ impl HubLink {
         }
     }
 
-    fn handle_notification(&mut self, now: Time, bytes: &[u8], outputs: &mut Vec<HubsOutput>) {
+    fn handle_notification(&mut self, now: Time, bytes: &[u8], outputs: &mut Vec<HardwareOutput>) {
         match PybricksEvent::decode(bytes) {
             Ok(PybricksEvent::Status { flags }) => {
                 self.connection.program_running = Some(flags.program_running());
@@ -525,7 +525,7 @@ impl HubLink {
         &mut self,
         now: Time,
         status: ProgramStatus,
-        outputs: &mut Vec<HubsOutput>,
+        outputs: &mut Vec<HardwareOutput>,
     ) {
         let current = status.build_digest == self.program.build_digest;
         match self.phase {
@@ -572,7 +572,7 @@ impl HubLink {
     /// Acts on what time and the inputs so far have brought: gives up where
     /// something is overdue and writes what is due. Called after every
     /// input.
-    pub fn run_timeouts_and_writes(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+    pub fn run_timeouts_and_writes(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         if let Some((_, sent)) = self.connection.unanswered_write
             && now >= sent + WRITE_TIMEOUT
         {
@@ -625,7 +625,7 @@ impl HubLink {
     }
 
     /// Sends the next write, if the hub has answered the one before.
-    fn send_next_write(&mut self, now: Time, outputs: &mut Vec<HubsOutput>) {
+    fn send_next_write(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         if self.connection.unanswered_write.is_some() {
             return;
         }

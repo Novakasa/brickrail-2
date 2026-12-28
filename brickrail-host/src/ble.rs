@@ -1,7 +1,7 @@
-//! The transport over Bluetooth: carries out the hubs component's
+//! The transport over Bluetooth: carries out the hardware component's
 //! `TransportRequest`s with btleplug and turns what the radio does into
 //! `TransportEvent`s. It reaches the Pybricks profile and gives the bytes no
-//! meaning. See "The hubs component" in `docs/design/hubs.md`.
+//! meaning. See "The hardware component" in `docs/design/hubs.md`.
 
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
