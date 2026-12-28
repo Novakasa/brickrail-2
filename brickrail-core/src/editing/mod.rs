@@ -36,7 +36,7 @@ pub struct HistoryEntry {
 /// The core component that holds the authoritative layout and its history.
 /// It resolves commands, applies their changes and emits them.
 #[derive(Clone, Debug)]
-pub struct Editor {
+pub struct LayoutEditor {
     layout: Layout,
     history: Vec<HistoryEntry>,
     /// Entries before `position` are applied; those at and after it have
@@ -47,11 +47,11 @@ pub struct Editor {
     saved_position: Option<usize>,
 }
 
-impl Editor {
+impl LayoutEditor {
     /// Starts editing `layout` with an empty history, as loading a layout
     /// does.
     pub fn new(layout: Layout) -> Self {
-        Editor {
+        LayoutEditor {
             layout,
             history: Vec::new(),
             position: 0,
@@ -62,9 +62,9 @@ impl Editor {
     /// Starts editing a layout that differs from what was last saved: a
     /// working copy with unsaved changes. It stays dirty until it is saved.
     pub fn unsaved(layout: Layout) -> Self {
-        Editor {
+        LayoutEditor {
             saved_position: None,
-            ..Editor::new(layout)
+            ..LayoutEditor::new(layout)
         }
     }
 

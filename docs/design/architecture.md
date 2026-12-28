@@ -186,8 +186,9 @@ The simulation may ask to be woken at a deadline; it is never shown a clock.
 ## The session
 
 The **session** is the core component that holds one layout for as long as it
-is open. It always holds the editor and persistent state; it holds the
-simulation and the virtual drivers in control mode only. Its inputs are
+is open. It always holds the editor. In edit mode it holds persistent state;
+in control mode it holds the simulation and the virtual drivers, and
+persistent state is read from control state. Its inputs are
 commands, what the hardware component reports and the current time. Its outputs
 are layout changes, state events, what it asks of the hardware component and the
 time at which it next wants to be woken. Everything between those inputs and

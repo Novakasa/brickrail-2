@@ -102,9 +102,12 @@ fn control_that_ends_leaves_a_driving_train_where_its_committed_legs_end() {
     let outcome = session.handle_input(at(1), SessionInput::EndControl);
     assert_eq!(outcome.reply, Ok(SessionReply::Done));
     assert!(outcome.persistent_state_changed);
-    assert_eq!(session.persistent_state().trains.get(&f.train), Some(&goal));
+    assert_eq!(
+        session.persistent_state().trains.get(&f.train).copied(),
+        Some(goal)
+    );
     // Edit mode has no control state: it is told what was recorded.
-    let recorded = SessionUpdate::PersistentStateChanged(session.persistent_state().clone());
+    let recorded = SessionUpdate::PersistentStateChanged(session.persistent_state());
     assert!(
         outcome
             .updates
@@ -133,12 +136,12 @@ fn a_train_is_relocated_in_edit_mode_by_a_change_to_persistent_state_alone() {
     assert_eq!(
         outcome.updates,
         [SessionUpdate::PersistentStateChanged(
-            session.persistent_state().clone()
+            session.persistent_state()
         )]
     );
     assert_eq!(
         session.snapshot().persistent_state,
-        *session.persistent_state()
+        session.persistent_state()
     );
     assert!(!session.is_dirty(), "the layout is as it was");
 

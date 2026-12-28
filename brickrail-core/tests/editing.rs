@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use brickrail_core::editing::{Editor, LayoutCommand, Rejection, resolve};
+use brickrail_core::editing::{LayoutCommand, LayoutEditor, Rejection, resolve};
 use brickrail_core::layout::block::{BlockData, DirectedBlockConfig};
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::marker::MarkerData;
@@ -819,7 +819,7 @@ fn a_save_that_new_edits_overwrote_is_out_of_reach() {
 #[test]
 fn an_unsaved_layout_stays_dirty_until_it_is_saved() {
     let mut client = EditClient::new(Layout::default());
-    client.editor = Editor::unsaved(Layout::default());
+    client.editor = LayoutEditor::unsaved(Layout::default());
     assert!(client.editor.is_dirty());
     client.must(LayoutCommand::AddTracks(vec![ew(0, 0)]));
     assert!(client.undo().dirty, "back where it was opened");
@@ -846,7 +846,7 @@ fn resolving_is_a_query_and_a_preview_leaves_the_layout_alone() {
     preview.validate().unwrap();
 
     // The editor answers the same query without touching its history.
-    let editor = Editor::new(fixture.layout.clone());
+    let editor = LayoutEditor::new(fixture.layout.clone());
     assert_eq!(
         editor.resolve(&LayoutCommand::RemoveTracks(vec![ew(1, 0)])),
         Ok(changes)

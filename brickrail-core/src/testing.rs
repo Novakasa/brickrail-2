@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::driver::MarkerHit;
-use crate::editing::{self, EditResponse, Editor, LayoutCommand};
+use crate::editing::{self, EditResponse, LayoutCommand, LayoutEditor};
 use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
 use crate::layout::strategy::Strategy;
@@ -524,7 +524,7 @@ impl Harness {
 /// layout and the layout must be valid; a client that is not the editor's
 /// host sees nothing else. Records every emitted change in order.
 pub struct EditClient {
-    pub editor: Editor,
+    pub editor: LayoutEditor,
     pub mirror: Layout,
     pub changes: Vec<LayoutChange>,
 }
@@ -534,7 +534,7 @@ impl EditClient {
         layout.validate().expect("a fixture is a valid layout");
         EditClient {
             mirror: layout.clone(),
-            editor: Editor::new(layout),
+            editor: LayoutEditor::new(layout),
             changes: Vec::new(),
         }
     }

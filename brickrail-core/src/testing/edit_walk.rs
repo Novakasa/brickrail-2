@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::editing::{Editor, LayoutCommand};
+use crate::editing::{LayoutCommand, LayoutEditor};
 use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};
 use crate::layout::destination::Destination;
@@ -470,7 +470,7 @@ impl Drop for Repro<'_> {
 /// Applies a batch's parts one by one to a fresh editor over `before`. The
 /// layout they leave, or none if one of them is rejected.
 fn one_by_one(before: &Layout, parts: &[LayoutCommand]) -> Option<Layout> {
-    let mut editor = Editor::new(before.clone());
+    let mut editor = LayoutEditor::new(before.clone());
     for part in parts {
         if matches!(part, LayoutCommand::Undo | LayoutCommand::Redo) {
             return None;

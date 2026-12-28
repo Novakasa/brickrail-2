@@ -79,7 +79,7 @@ impl Session {
 
     /// Persistent state in its stored form, for the host's layout store.
     pub fn state(&self) -> String {
-        stored::encode_state(self.inner.persistent_state())
+        stored::encode_state(&self.inner.persistent_state())
     }
 
     /// Whether control runs.

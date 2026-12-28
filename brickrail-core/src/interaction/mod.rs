@@ -1683,8 +1683,8 @@ mod tests {
 
     #[test]
     fn a_portal_is_a_handle_at_both_track_ends_it_joins() {
-        use crate::editing::{Editor, LayoutCommand};
-        let mut editor = Editor::new(Layout::default());
+        use crate::editing::{LayoutCommand, LayoutEditor};
+        let mut editor = LayoutEditor::new(Layout::default());
         for tracks in [vec![ew(0, 0), ew(1, 0)], vec![ew(5, 3)]] {
             editor.command(LayoutCommand::AddTracks(tracks)).unwrap();
         }
@@ -1822,9 +1822,9 @@ mod tests {
 
     #[test]
     fn created_subjects_are_those_a_change_sets_from_nothing() {
-        use crate::editing::{Editor, LayoutCommand};
+        use crate::editing::{LayoutCommand, LayoutEditor};
         use crate::layout::block::BlockData;
-        let mut editor = Editor::new(Layout::default());
+        let mut editor = LayoutEditor::new(Layout::default());
         let tracks = vec![ew(0, 0), ew(1, 0), ew(2, 0)];
         let laid = editor
             .command(LayoutCommand::AddTracks(tracks.clone()))

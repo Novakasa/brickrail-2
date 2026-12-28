@@ -1,5 +1,5 @@
 //! The session: the core component that holds one layout while it is open.
-//! It owns the editor, the persistent state and, in control mode, the
+//! It owns the editor and, by mode, either the persistent state or the
 //! simulation and the virtual drivers, and routes between them. A host
 //! passes it inputs with the current time and delivers what comes out. See
 //! "The session" in `docs/design/architecture.md`.
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::driver::{DriverInstruction, MarkerHit};
-use crate::editing::{self, EditResponse, Editor, LayoutCommand};
+use crate::editing::{self, EditResponse, LayoutCommand, LayoutEditor};
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
 use crate::primitives::{LogicalBlockID, TrainID};
@@ -145,11 +145,22 @@ struct ControlRun {
     simulation_deadline: Option<Time>,
 }
 
+/// What the session holds only in one mode: the state that belongs to the
+/// mode the application is in.
+#[derive(Clone, Debug)]
+enum SessionModeState {
+    /// Persistent state is held as it is: what the last run left, changed
+    /// since only by relocating trains.
+    Edit { persistent_state: PersistentState },
+    /// Persistent state is what control state says, and is not held apart
+    /// from it.
+    Control(Box<ControlRun>),
+}
+
 #[derive(Clone, Debug)]
 pub struct Session {
-    editor: Editor,
-    persistent_state: PersistentState,
-    control_run: Option<ControlRun>,
+    layout_editor: LayoutEditor,
+    mode_state: SessionModeState,
 }
 
 /// Collects what an input produces while it is handled.
@@ -243,6 +254,35 @@ impl ControlRun {
         }
     }
 
+    /// Persistent state as control state has it: where each placed train
+    /// stands and how the switches are set.
+    fn persistent_state(&self) -> PersistentState {
+        let state = self.simulation.state();
+        PersistentState {
+            trains: state
+                .train_states
+                .iter()
+                .map(|(&train, train_state)| (train, train_state.position_block()))
+                .collect(),
+            switches: state.switch_positions.clone(),
+        }
+    }
+
+    /// Persistent state as control ends. Every train is driven virtually,
+    /// so one that drives is taken to have driven on: it stands where its
+    /// committed legs end, in a block it holds.
+    fn persistent_state_as_control_ends(&self) -> PersistentState {
+        let state = self.simulation.state();
+        PersistentState {
+            trains: state
+                .train_states
+                .iter()
+                .map(|(&train, train_state)| (train, train_state.plan_root()))
+                .collect(),
+            switches: state.switch_positions.clone(),
+        }
+    }
+
     /// Brings the simulation up to `target_time`, delivering each marker hit and each
     /// deadline at the time it falls, in order.
     fn advance_to_time(&mut self, target_time: Time, pending_outcome: &mut PendingOutcome) {
@@ -269,9 +309,8 @@ impl Session {
     /// Opens `layout` in edit mode with the persistent state kept beside it.
     pub fn new(layout: Layout, persistent_state: PersistentState) -> Self {
         Session {
-            editor: Editor::new(layout),
-            persistent_state,
-            control_run: None,
+            layout_editor: LayoutEditor::new(layout),
+            mode_state: SessionModeState::Edit { persistent_state },
         }
     }
 
@@ -279,48 +318,51 @@ impl Session {
     /// counts as unsaved until it is saved.
     pub fn new_with_unsaved_layout(layout: Layout, persistent_state: PersistentState) -> Self {
         Session {
-            editor: Editor::unsaved(layout),
-            persistent_state,
-            control_run: None,
+            layout_editor: LayoutEditor::unsaved(layout),
+            mode_state: SessionModeState::Edit { persistent_state },
         }
     }
 
     /// Whether the layout differs from what was last saved.
     pub fn is_dirty(&self) -> bool {
-        self.editor.is_dirty()
+        self.layout_editor.is_dirty()
     }
 
     pub fn layout(&self) -> &Layout {
-        self.editor.layout()
+        self.layout_editor.layout()
     }
 
-    pub fn editor(&self) -> &Editor {
-        &self.editor
+    pub fn layout_editor(&self) -> &LayoutEditor {
+        &self.layout_editor
     }
 
     /// Records that the layout as it stands has been saved.
     pub fn mark_layout_saved(&mut self) {
-        self.editor.mark_saved();
+        self.layout_editor.mark_saved();
     }
 
-    pub fn persistent_state(&self) -> &PersistentState {
-        &self.persistent_state
+    /// Persistent state as it is now: in edit mode what the session holds,
+    /// in control mode what control state says.
+    pub fn persistent_state(&self) -> PersistentState {
+        match &self.mode_state {
+            SessionModeState::Edit { persistent_state } => persistent_state.clone(),
+            SessionModeState::Control(control_run) => control_run.persistent_state(),
+        }
     }
 
     pub fn is_in_control_mode(&self) -> bool {
-        self.control_run.is_some()
+        self.control_run().is_some()
     }
 
     /// The simulation, while control runs.
     pub fn simulation(&self) -> Option<&Simulation> {
-        self.control_run
-            .as_ref()
+        self.control_run()
             .map(|control_run| &control_run.simulation)
     }
 
     /// A train's virtual driver, once it has been handed a leg.
     pub fn virtual_driver(&self, train: TrainID) -> Option<&VirtualDriver> {
-        self.control_run.as_ref()?.virtual_drivers.get(&train)
+        self.control_run()?.virtual_drivers.get(&train)
     }
 
     pub fn snapshot(&self) -> SessionSnapshot {
@@ -330,7 +372,21 @@ impl Session {
             control_state: self
                 .simulation()
                 .map(|simulation| simulation.state().clone()),
-            persistent_state: self.persistent_state.clone(),
+            persistent_state: self.persistent_state(),
+        }
+    }
+
+    fn control_run(&self) -> Option<&ControlRun> {
+        match &self.mode_state {
+            SessionModeState::Control(control_run) => Some(control_run),
+            SessionModeState::Edit { .. } => None,
+        }
+    }
+
+    fn control_run_mut(&mut self) -> Option<&mut ControlRun> {
+        match &mut self.mode_state {
+            SessionModeState::Control(control_run) => Some(control_run),
+            SessionModeState::Edit { .. } => None,
         }
     }
 
@@ -338,28 +394,20 @@ impl Session {
     /// is played out first, so the input meets the state it would have met
     /// had the host called at every instant in between.
     pub fn handle_input(&mut self, now: Time, input: SessionInput) -> SessionOutcome {
-        let persistent_state_before = self.persistent_state.clone();
+        let persistent_state_before = self.persistent_state();
         let mut pending_outcome = PendingOutcome::default();
-        if let Some(control_run) = &mut self.control_run {
+        if let Some(control_run) = self.control_run_mut() {
             control_run.advance_to_time(now, &mut pending_outcome);
-        }
-        if let Some(control_run) = self
-            .control_run
-            .as_mut()
-            .filter(|_| input != SessionInput::AdvanceTime)
-        {
-            control_run.advance_virtual_drivers(&mut pending_outcome);
+            if input != SessionInput::AdvanceTime {
+                control_run.advance_virtual_drivers(&mut pending_outcome);
+            }
         }
         let reply = self.dispatch_input(now, input, &mut pending_outcome);
-        self.update_persistent_state_from_control_state();
         SessionOutcome {
             updates: pending_outcome.updates,
             reply,
-            wake_at: self
-                .control_run
-                .as_ref()
-                .and_then(ControlRun::next_event_time),
-            persistent_state_changed: self.persistent_state != persistent_state_before,
+            wake_at: self.control_run().and_then(ControlRun::next_event_time),
+            persistent_state_changed: self.persistent_state() != persistent_state_before,
             virtual_marker_hit_errors: pending_outcome.virtual_marker_hit_errors,
         }
     }
@@ -376,69 +424,61 @@ impl Session {
                 self.apply_layout_command(command, pending_outcome)
             }
             SessionInput::BeginControl => {
-                if self.control_run.is_some() {
+                let SessionModeState::Edit { persistent_state } = &self.mode_state else {
                     return Err(SessionRejection::AlreadyInControlMode);
-                }
-                let simulation = Simulation::new(self.layout().clone(), &self.persistent_state);
+                };
+                let simulation =
+                    Simulation::new(self.layout_editor.layout().clone(), persistent_state);
                 pending_outcome
                     .updates
                     .push(SessionUpdate::ControlBegan(Box::new(
                         simulation.state().clone(),
                     )));
-                self.control_run = Some(ControlRun {
+                self.mode_state = SessionModeState::Control(Box::new(ControlRun {
                     simulation,
                     virtual_drivers: BTreeMap::new(),
                     simulation_time: now,
                     virtual_drivers_time: now,
                     simulation_deadline: None,
-                });
+                }));
                 Ok(SessionReply::Done)
             }
             SessionInput::EndControl => {
-                if self.control_run.is_none() {
+                let Some(control_run) = self.control_run() else {
                     return Err(SessionRejection::NotInControlMode);
-                }
-                self.update_persistent_state_from_control_state();
-                // Every train is driven virtually, so one that drives is
-                // taken to have driven on: it stands where its committed
-                // legs end, in a block it holds.
-                if let Some(control_run) = self.control_run.take() {
-                    for (&train, state) in &control_run.simulation.state().train_states {
-                        self.persistent_state
-                            .trains
-                            .insert(train, state.plan_root());
-                    }
-                }
+                };
+                let persistent_state = control_run.persistent_state_as_control_ends();
+                self.mode_state = SessionModeState::Edit {
+                    persistent_state: persistent_state.clone(),
+                };
                 pending_outcome.updates.push(SessionUpdate::ControlEnded);
                 pending_outcome
                     .updates
-                    .push(SessionUpdate::PersistentStateChanged(
-                        self.persistent_state.clone(),
-                    ));
+                    .push(SessionUpdate::PersistentStateChanged(persistent_state));
                 Ok(SessionReply::Done)
             }
             SessionInput::RelocateTrain { train, block } => {
-                if self.control_run.is_some() {
+                let SessionModeState::Edit { persistent_state } = &mut self.mode_state else {
                     return Err(SessionRejection::NotInEditMode);
-                }
+                };
                 // The train is moved as control would move it, from where
                 // control would begin with it: what that refuses is refused.
-                let mut resting = Simulation::new(self.layout().clone(), &self.persistent_state);
+                let mut resting =
+                    Simulation::new(self.layout_editor.layout().clone(), persistent_state);
                 resting
                     .handle_command(now, ControlCommand::RelocateTrain { train, block })
                     .map_err(SessionRejection::ControlCommandRejected)?;
-                self.persistent_state.trains.insert(train, block);
+                persistent_state.trains.insert(train, block);
                 pending_outcome
                     .updates
                     .push(SessionUpdate::PersistentStateChanged(
-                        self.persistent_state.clone(),
+                        persistent_state.clone(),
                     ));
                 Ok(SessionReply::Done)
             }
             SessionInput::ControlCommand(command) => {
                 let control_run = self
-                    .control_run
-                    .as_mut()
+                    .control_run_mut()
                     .ok_or(SessionRejection::NotInControlMode)?;
                 let output = control_run
                     .simulation
@@ -449,8 +489,7 @@ impl Session {
             }
             SessionInput::MarkerHit(hit) => {
                 let control_run = self
-                    .control_run
-                    .as_mut()
+                    .control_run_mut()
                     .ok_or(SessionRejection::NotInControlMode)?;
                 let output = control_run
                     .simulation
@@ -470,9 +509,9 @@ impl Session {
         command: LayoutCommand,
         pending_outcome: &mut PendingOutcome,
     ) -> Result<SessionReply, SessionRejection> {
-        if let Some(control_run) = &self.control_run {
+        if let SessionModeState::Control(control_run) = &self.mode_state {
             let changes = self
-                .editor
+                .layout_editor
                 .resolve(&command)
                 .map_err(SessionRejection::LayoutCommandRejected)?;
             control_run
@@ -481,37 +520,20 @@ impl Session {
                 .map_err(SessionRejection::LayoutChangeRefused)?;
         }
         let response = self
-            .editor
+            .layout_editor
             .command(command)
             .map_err(SessionRejection::LayoutCommandRejected)?;
         pending_outcome.push_layout_changes(&response.changes);
-        if let Some(control_run) = &mut self.control_run {
+        if let SessionModeState::Control(control_run) = &mut self.mode_state {
             let output = control_run
                 .simulation
                 .handle_layout_changes(control_run.simulation_time, &response.changes);
             control_run.route_simulation_output(output, pending_outcome);
-            let trains = &self.editor.layout().trains;
+            let trains = &self.layout_editor.layout().trains;
             control_run
                 .virtual_drivers
                 .retain(|train, _| trains.contains_key(train));
         }
         Ok(SessionReply::LayoutEdited(response))
-    }
-
-    /// Brings persistent state up to what control state says. Outside
-    /// control mode it keeps what the last run left.
-    fn update_persistent_state_from_control_state(&mut self) {
-        let Some(control_run) = &self.control_run else {
-            return;
-        };
-        let state = control_run.simulation.state();
-        self.persistent_state = PersistentState {
-            trains: state
-                .train_states
-                .iter()
-                .map(|(&train, train_state)| (train, train_state.position_block()))
-                .collect(),
-            switches: state.switch_positions.clone(),
-        };
     }
 }
