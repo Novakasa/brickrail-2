@@ -95,8 +95,8 @@ export type Field = { label: Text } & (
   | {
       kind: "list";
       rows: Row[];
-      /** The field that adds a row once it is set. */
-      add: Field | null;
+      /** What adds a row: a field, once it is set, or a command. */
+      add: Field | RowAddition | null;
       /**
        * The command that takes out every row that names `subject`, or
        * `null` where none does.
@@ -156,13 +156,21 @@ export function asks(field: Field, request: Request | null): boolean {
   }
   if (field.kind !== "list") return false;
   return [...field.rows.flatMap((row) => row.fields), field.add].some(
-    (one) => one !== null && asks(one, request),
+    (one) => one !== null && one.kind !== "command" && asks(one, request),
   );
 }
+
+/** The command that adds a row to a list, where the new row needs no value to begin with. */
+export type RowAddition = { kind: "command"; label: Text; command: LayoutCommand };
 
 /** A row of a list: its fields, and the commands that take it out or move it. */
 export type Row = {
   key: string;
+  /**
+   * What the row is called, where its fields do not say it. Such a row
+   * shows as a group: its title, then each field under its own label.
+   */
+  title?: Text;
   fields: Field[];
   remove: LayoutCommand | null;
   up?: LayoutCommand | null;
@@ -615,9 +623,10 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
       label: t("field.train.motors"),
       rows: hardware.motors.map((motor, at) => ({
         key: String(at),
+        title: t("field.train.motor.title", String(at + 1)),
         fields: [
           ...bindingFields(
-            { hub: NO_TEXT, port: NO_TEXT },
+            { hub: t("field.binding.hub"), port: t("field.binding.port") },
             motor.binding,
             (binding) => setMotor(at, { binding }),
             session,
@@ -640,26 +649,11 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
               ),
             })
           : null,
+      // A new motor is plugged in nowhere: its row asks for the hub.
       add: {
-        kind: "reference",
-        of: "Hub",
+        kind: "command",
         label: t("field.train.motors.add"),
-        value: null,
-        options: hubsOf(session),
-        unavailable: t("field.binding.no_hubs"),
-        optional: false,
-        set: (subject) =>
-          subject && "Hub" in subject
-            ? set({
-                motors: [
-                  ...hardware.motors,
-                  {
-                    binding: { hub: subject.Hub, port: freePort(subject.Hub, session) },
-                    inverted: false,
-                  },
-                ],
-              })
-            : null,
+        command: set({ motors: [...hardware.motors, { binding: null, inverted: false }] }),
       },
     },
   ];
@@ -732,6 +726,24 @@ function switchFields(id: SwitchID, session: Session): Field[] {
     return set({ pulse_motors: motors.filter((one) => one !== motor), branch_mappings: told });
   };
   const all = Object.keys(pulse_motors).map(Number);
+  // Another pulse motor where one is listed, as a switch that shares the
+  // motor of another has it: it takes over the states of the one it replaces.
+  // One the switch lists already cannot be listed again.
+  const inPlaceOf = (listed: PulseMotorID, other: PulseMotorID) =>
+    motors.includes(other)
+      ? null
+      : set({
+          pulse_motors: motors.map((one) => (one === listed ? other : one)),
+          branch_mappings: data.branch_mappings.map((mapping) => ({
+            ...mapping,
+            pulse_motor_states: Object.fromEntries(
+              Object.entries(mapping.pulse_motor_states).map(([key, state]) => [
+                Number(key) === listed ? other : key,
+                state,
+              ]),
+            ),
+          })),
+        });
   const motor = (id: PulseMotorID): Field => ({
     kind: "reference",
     of: "PulseMotor",
@@ -747,41 +759,26 @@ function switchFields(id: SwitchID, session: Session): Field[] {
       label: t("field.switch.pulse_motors"),
       rows: motors.map((one) => ({
         key: String(one),
-        fields: [motor(one)],
+        fields: [
+          {
+            kind: "reference",
+            of: "PulseMotor",
+            label: t("field.switch.pulse_motors.other"),
+            value: { PulseMotor: one },
+            options: all.map((each) => ({ PulseMotor: each })),
+            optional: false,
+            set: (subject) =>
+              subject && "PulseMotor" in subject ? inPlaceOf(one, subject.PulseMotor) : null,
+          },
+        ],
         remove: without(one),
       })),
       without: (subject) =>
         "PulseMotor" in subject && motors.includes(subject.PulseMotor)
           ? without(subject.PulseMotor)
           : null,
-      add: {
-        kind: "reference",
-        of: "PulseMotor",
-        label: t("field.switch.pulse_motors.add"),
-        value: null,
-        options: all
-          .filter((one) => !motors.includes(one))
-          .map((one) => ({ PulseMotor: one })),
-        unavailable:
-          all.length === 0
-            ? t("field.switch.pulse_motors.add.none")
-            : t("field.switch.pulse_motors.add.all"),
-        optional: false,
-        // The branches mapped already keep their states of the others.
-        set: (subject) =>
-          subject && "PulseMotor" in subject
-            ? set({
-                pulse_motors: [...motors, subject.PulseMotor],
-                branch_mappings: data.branch_mappings.map((mapping) => ({
-                  ...mapping,
-                  pulse_motor_states: {
-                    ...mapping.pulse_motor_states,
-                    [subject.PulseMotor]: "A",
-                  },
-                })),
-              })
-            : null,
-      },
+      // The action that creates a switch's pulse motors adds them.
+      add: null,
     },
     ...(motors.length === 0 ? [] : (switch_branches[id] ?? [])).map(
       ({ branch, turn }): Field => {

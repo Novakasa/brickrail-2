@@ -75,6 +75,8 @@ const words = {
       block,
       given(`compass.${toward.toLowerCase() as Lowercase<Compass>}`),
     ),
+  pulseMotorForSwitch: (switchId: string, n: number): string =>
+    given("pulse_motor.name_for_switch", switchId, n),
   again: (name: string, n: number): string => given("destination.block_name.again", name, n),
 };
 
@@ -125,6 +127,8 @@ export class Interaction {
   private async carryOut(effect: InteractionEffect) {
     if (effect === "EndControl") {
       await this.session.endControl();
+    } else if (effect === "BeginControl") {
+      await this.session.beginControl();
     } else if ("SendLayoutCommand" in effect) {
       const { command, select_after } = effect.SendLayoutCommand;
       const created = await this.session.command(command);
@@ -133,8 +137,8 @@ export class Interaction {
       await this.session.control(effect.SendControlCommand);
     } else if ("RelocateTrain" in effect) {
       await this.session.relocate(effect.RelocateTrain.train, effect.RelocateTrain.block);
-    } else if ("BeginControl" in effect) {
-      await this.session.beginControl(effect.BeginControl.run);
+    } else if ("SetLayoutVirtualOnly" in effect) {
+      await this.session.setLayoutVirtualOnly(effect.SetLayoutVirtualOnly);
     } else if ("SendHubCommand" in effect) {
       await this.session.hubCommand(effect.SendHubCommand);
     } else if (effect.AskLayoutStore === "Save") {

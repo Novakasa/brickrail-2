@@ -259,10 +259,9 @@ fn another_layout_is_opened_in_edit_mode_only_and_its_hubs_are_disconnected() {
     let outcome = host.handle_input(NOW, connect);
     assert_eq!(outcome.transport_requests.len(), 1, "the hub is looked for");
 
-    let begin = SessionInput::BeginControl {
-        run: RunKind::Virtual,
-    };
-    host.handle_input(NOW, begin).reply.unwrap();
+    host.handle_input(NOW, SessionInput::BeginControl)
+        .reply
+        .unwrap();
     let open = StoreRequest::Open {
         name: "Loop".to_string(),
     };
@@ -363,7 +362,7 @@ async fn clients_edit_one_layout_and_a_real_run_begins_once_the_fake_hub_is_read
     assert_eq!(opened.snapshot.layout.hubs[&HUB].name, "train hub");
 
     // A real run waits for the hub, which every client watches come up.
-    let begin = SessionInput::BeginControl { run: RunKind::Real };
+    let begin = SessionInput::BeginControl;
     let (updates, reply) = first.send(begin).await;
     assert_eq!(reply, Ok(SessionReply::Done));
     assert_eq!(updates[0], SessionUpdate::ConnectingBegan);

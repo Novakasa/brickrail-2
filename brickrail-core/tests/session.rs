@@ -14,10 +14,6 @@ use brickrail_core::simulation::{ControlCommand, LayoutChangeRefusal, StateEvent
 use brickrail_core::testing::*;
 use brickrail_core::time::{Duration, Time};
 
-const BEGIN_VIRTUAL: SessionInput = SessionInput::BeginControl {
-    run: RunKind::Virtual,
-};
-
 fn at(seconds: u64) -> Time {
     Time::from_millis(seconds * 1000)
 }
@@ -27,7 +23,7 @@ fn open(layout: Layout) -> Session {
 }
 
 fn begin(session: &mut Session, now: Time) -> SessionOutcome {
-    let outcome = session.handle_input(now, BEGIN_VIRTUAL);
+    let outcome = session.handle_input(now, SessionInput::BeginControl);
     assert_eq!(outcome.reply, Ok(SessionReply::Done));
     outcome
 }
@@ -86,7 +82,9 @@ fn control_inputs_wait_for_control_mode() {
     );
     assert_eq!(session.snapshot().control_state, Some(state));
     assert_eq!(
-        session.handle_input(at(0), BEGIN_VIRTUAL).reply,
+        session
+            .handle_input(at(0), SessionInput::BeginControl)
+            .reply,
         Err(SessionRejection::AlreadyInControlMode)
     );
 }

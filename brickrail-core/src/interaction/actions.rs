@@ -3,6 +3,8 @@
 //! What an action is called, the key that runs it and where its control sits
 //! are the UI's. See "Actions" in `docs/design/interaction.md`.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
@@ -19,10 +21,11 @@ use crate::layout::destination::Destination;
 use crate::layout::hub::{HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::{Strategy, StrategyPolicy};
+use crate::layout::switch::{BranchMapping, SwitchData};
 use crate::layout::train::TrainData;
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, HubID, MarkerColor, PulseMotorID,
-    StrategyID, SwitchID, TrackID, TrainID,
+    PulseState, StrategyID, SwitchID, TrackID, TrainID, Turn,
 };
 use crate::session::{RunKind, SessionMode};
 use crate::simulation::{ControlCommand, StrategyStatus};
@@ -49,8 +52,8 @@ macro_rules! actions {
 actions! {
     ModeEdit,
     ModeControl,
-    /// Whether the next run is a real one is set the other way.
-    RealRunToggle,
+    /// Whether the layout is virtual only is set the other way.
+    VirtualOnlyToggle,
     StrategiesStart,
     StrategiesPause,
     TrainsStop,
@@ -87,6 +90,11 @@ actions! {
     /// The hubs that advertise are discovered, for a selected hub to take
     /// its name from.
     HubsDiscover,
+    /// A switch that lists fewer pulse motors than its branches need takes
+    /// new ones for the rest, and each of its branches a mapping.
+    SwitchPulseMotorsCreate,
+    /// A switch takes one new pulse motor beside those it lists.
+    SwitchPulseMotorAdd,
     DeleteTracks,
     DeleteBlocks,
     DeleteMarkers,
@@ -123,7 +131,7 @@ impl Action {
             self,
             Action::ModeEdit
                 | Action::ModeControl
-                | Action::RealRunToggle
+                | Action::VirtualOnlyToggle
                 | Action::StrategiesStart
                 | Action::StrategiesPause
                 | Action::TrainsStop
@@ -156,10 +164,12 @@ impl Action {
             | Action::SwitchThrow => Some(ActionMode::Control),
             Action::ModeEdit
             | Action::ModeControl
-            | Action::RealRunToggle
+            | Action::VirtualOnlyToggle
             | Action::HubConnect
             | Action::HubDisconnect
             | Action::HubsDiscover
+            | Action::SwitchPulseMotorsCreate
+            | Action::SwitchPulseMotorAdd
             | Action::DeleteHub
             | Action::DeletePulseMotor
             | Action::HubAdd
@@ -238,8 +248,6 @@ pub struct ActionContext<'a> {
     pub environment: &'a InteractionEnvironment<'a>,
     pub selection: Option<&'a Selection>,
     pub context: Option<&'a SelectionContext>,
-    /// Whether the next run is to be a real one.
-    pub next_run_is_real: bool,
 }
 
 fn batch(mut commands: Vec<LayoutCommand>) -> LayoutCommand {
@@ -345,6 +353,97 @@ impl ActionContext<'_> {
         }
     }
 
+    /// A new pulse motor named as the `n`th of a switch, with the command
+    /// that creates it. `created` are the commands that create others
+    /// before it: it takes neither an id nor a name of theirs.
+    fn new_pulse_motor_for_switch(
+        &self,
+        switch: SwitchID,
+        n: usize,
+        created: &[LayoutCommand],
+    ) -> (PulseMotorID, LayoutCommand) {
+        let layout = self.layout();
+        let created = created.iter().filter_map(|command| match command {
+            LayoutCommand::SetPulseMotor {
+                pulse_motor,
+                data: Some(data),
+            } => Some((pulse_motor.0, &*data.name)),
+            _ => None,
+        });
+        let existing = layout.pulse_motors.iter();
+        let existing = existing.map(|(id, data)| (id.0, &*data.name));
+        let (ids, names): (BTreeSet<u32>, BTreeSet<&str>) = existing.chain(created).unzip();
+        let wording = self.environment.name_wording;
+        let own = wording.pulse_motor_name_for_switch(&switch.to_string(), n);
+        let name = std::iter::once(own.clone())
+            .chain((2..).map(|again| wording.repeated_name(&own, again)))
+            .find(|name| !names.contains(&**name))
+            .expect("some number is free");
+        let pulse_motor = PulseMotorID(fresh(ids.iter()));
+        let data = Some(PulseMotorData::unbound(name));
+        (
+            pulse_motor,
+            LayoutCommand::SetPulseMotor { pulse_motor, data },
+        )
+    }
+
+    /// The command that gives a switch the pulse motors its branches need,
+    /// new ones beside those it lists, and maps its branches to their
+    /// states, or `None` where it lists that many already. One pulse motor
+    /// tells two branches apart and two tell three: by the way they turn,
+    /// the first branch has every motor at A, the last has every motor at
+    /// B, and the one between has the first motor alone at B.
+    fn pulse_motors_for_switch(&self, switch: SwitchID) -> Option<LayoutCommand> {
+        let layout = self.layout();
+        let entry = layout.switches.get(&switch)?;
+        let mut branches = layout.branches(switch);
+        branches.sort_by_key(|branch| match branch.turn_from(switch.0.track) {
+            Some(Turn::Left) => 0,
+            Some(Turn::Straight) | None => 1,
+            Some(Turn::Right) => 2,
+        });
+        let needed = match branches.len() {
+            2 => 1,
+            3 => 2,
+            _ => return None,
+        };
+        let listed = entry.pulse_motors.len();
+        if listed >= needed {
+            return None;
+        }
+        let mut commands = Vec::new();
+        let mut pulse_motors: Vec<PulseMotorID> = entry.pulse_motors.iter().copied().collect();
+        for n in listed + 1..=needed {
+            let (pulse_motor, create) = self.new_pulse_motor_for_switch(switch, n, &commands);
+            pulse_motors.push(pulse_motor);
+            commands.push(create);
+        }
+        let last = branches.len() - 1;
+        let state_of = |branch_number: usize, motor_number: usize| {
+            if branch_number == last || (branch_number > 0 && motor_number == 0) {
+                PulseState::B
+            } else {
+                PulseState::A
+            }
+        };
+        let branch_mappings = branches.iter().enumerate().map(|(branch_number, branch)| {
+            let states = pulse_motors.iter().enumerate();
+            BranchMapping {
+                branch: *branch,
+                pulse_motor_states: states
+                    .map(|(motor_number, motor)| (*motor, state_of(branch_number, motor_number)))
+                    .collect(),
+            }
+        });
+        let data = SwitchData {
+            branch_mappings: branch_mappings.collect(),
+            pulse_motors: pulse_motors.iter().copied().collect(),
+        }
+        .with_mappings_in_branch_order();
+        commands.push(LayoutCommand::SetSwitch { switch, data });
+        Some(LayoutCommand::Batch(commands))
+    }
+
     fn controlled_train(&self, id: TrainID) -> Option<ControlledTrain> {
         let ClientWorld {
             layout,
@@ -389,7 +488,7 @@ impl ActionContext<'_> {
         let world = &self.environment.world;
         let unless = |fine: bool, reason: ActionUnavailableReason| (!fine).then_some(reason);
         match action {
-            Action::RealRunToggle => match world.mode {
+            Action::VirtualOnlyToggle => match world.mode {
                 _ if !world.has_transport => Some(ActionUnavailableReason::NoTransport),
                 SessionMode::Edit => None,
                 SessionMode::Connecting => Some(ActionUnavailableReason::Connecting),
@@ -527,20 +626,42 @@ impl ActionContext<'_> {
         let ask = |pick: Pick| Some(InteractionStep::Ask(Request::Pick(pick)));
         match action {
             Action::ModeEdit => Some(InteractionStep::Do(InteractionEffect::EndControl)),
-            Action::ModeControl => {
-                let run = if self.next_run_is_real {
-                    RunKind::Real
-                } else {
-                    RunKind::Virtual
-                };
-                Some(InteractionStep::Do(InteractionEffect::BeginControl { run }))
-            }
-            Action::RealRunToggle => Some(InteractionStep::SetNextRunReal(!self.next_run_is_real)),
+            Action::ModeControl => Some(InteractionStep::Do(InteractionEffect::BeginControl)),
+            Action::VirtualOnlyToggle => Some(InteractionStep::Do(
+                InteractionEffect::SetLayoutVirtualOnly(!world.layout_is_virtual_only),
+            )),
             Action::HubsDiscover => {
                 self.hub()?;
                 Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
                     HubCommand::DiscoverHubs,
                 )))
+            }
+            Action::SwitchPulseMotorsCreate => {
+                let switch = self.switch()?;
+                Some(InteractionStep::command(
+                    self.pulse_motors_for_switch(switch)?,
+                    None,
+                ))
+            }
+            Action::SwitchPulseMotorAdd => {
+                let switch = self.switch()?;
+                let entry = layout.switches.get(&switch)?;
+                let (pulse_motor, create) =
+                    self.new_pulse_motor_for_switch(switch, entry.pulse_motors.len() + 1, &[]);
+                // The branches mapped already keep their states of the
+                // others, and have the new one at its first.
+                let mut data = entry.clone();
+                data.pulse_motors.insert(pulse_motor);
+                for mapping in &mut data.branch_mappings {
+                    mapping
+                        .pulse_motor_states
+                        .insert(pulse_motor, PulseState::A);
+                }
+                let list = LayoutCommand::SetSwitch { switch, data };
+                Some(InteractionStep::command(
+                    LayoutCommand::Batch(vec![create, list]),
+                    None,
+                ))
             }
             Action::HubConnect | Action::HubDisconnect => {
                 let hub = self.hub().filter(|hub| layout.hubs.contains_key(hub))?;
@@ -801,13 +922,8 @@ impl ActionContext<'_> {
             }
             Action::PulseMotorAdd => {
                 let pulse_motor = PulseMotorID(fresh(layout.pulse_motors.keys().map(|id| &id.0)));
-                let data = Some(PulseMotorData {
-                    name: environment.new_name(SubjectKind::PulseMotor),
-                    binding: None,
-                    inverted: false,
-                    pulse_length: Duration::from_millis(200),
-                    pulse_strength: 80,
-                });
+                let name = environment.new_name(SubjectKind::PulseMotor);
+                let data = Some(PulseMotorData::unbound(name));
                 Some(InteractionStep::command(
                     LayoutCommand::SetPulseMotor { pulse_motor, data },
                     select(Subject::PulseMotor(pulse_motor)),
@@ -858,10 +974,13 @@ impl ActionContext<'_> {
             Action::ModeEdit => mode == SessionMode::Edit,
             Action::ModeControl => matches!(mode, SessionMode::Control { .. }),
             // The run there is, or else the one there is to be.
-            Action::RealRunToggle => match mode {
-                SessionMode::Edit => self.next_run_is_real,
-                SessionMode::Connecting => true,
-                SessionMode::Control { run } => run == RunKind::Real,
+            Action::VirtualOnlyToggle => match mode {
+                SessionMode::Edit => {
+                    let world = &self.environment.world;
+                    world.layout_is_virtual_only || !world.has_transport
+                }
+                SessionMode::Connecting => false,
+                SessionMode::Control { run } => run == RunKind::Virtual,
             },
             _ => false,
         };

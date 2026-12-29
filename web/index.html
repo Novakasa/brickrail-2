@@ -92,6 +92,9 @@
       #inspector .field > input, #inspector .field > select { width: 100%; }
       #inspector .field > input[type=checkbox] { width: auto; align-self: flex-start; }
       #inspector .list { display: flex; flex-direction: column; gap: 4px; }
+      /* A row with a title is a group of its own fields, set apart from its neighbours. */
+      #inspector .list > .group { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border: 1px solid var(--edge); border-radius: 4px; }
+      #inspector .group .title { flex: 9999 1 auto; font-weight: 600; }
       /* A dropdown in a row takes the room that is left. */
       #inspector .rest select { flex: 1 1 auto; width: 8em; }
       #inspector p { margin: 0 0 8px; color: var(--muted); }

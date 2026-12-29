@@ -57,8 +57,8 @@ const showings: Record<Action, Showing> = {
   ModeEdit: { label: t("action.mode.edit"), bar: "mode" },
   ModeControl: { label: t("action.mode.control"), bar: "mode" },
   // In control mode it says what kind of run this is.
-  RealRunToggle: {
-    label: t("action.run.real"),
+  VirtualOnlyToggle: {
+    label: t("action.run.virtual_only"),
     bar: "run",
     showsInEveryMode: true,
     checkbox: true,
@@ -96,6 +96,8 @@ const showings: Record<Action, Showing> = {
   HubConnect: { label: t("action.hub.connect") },
   HubDisconnect: { label: t("action.hub.disconnect") },
   HubsDiscover: { label: t("action.hubs.discover") },
+  SwitchPulseMotorsCreate: { label: t("action.switch.pulse_motors.create") },
+  SwitchPulseMotorAdd: { label: t("action.switch.pulse_motor.add") },
   BlockAdd: { label: t("action.block.add") },
   MarkerAdd: { label: t("action.marker.add") },
   PortalAdd: { label: t("action.portal.add") },

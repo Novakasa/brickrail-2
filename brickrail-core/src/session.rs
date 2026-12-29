@@ -65,10 +65,15 @@ pub enum SessionInput {
     LayoutCommand(LayoutCommand),
     /// Ask the simulation for something. Valid in control mode.
     ControlCommand(ControlCommand),
-    /// Enter control mode on the layout as it stands. A real run whose
-    /// bound hardware is not ready enters connecting mode first, and control
-    /// begins by itself once the hardware is ready.
-    BeginControl { run: RunKind },
+    /// Enter control mode on the layout as it stands. The run is a real
+    /// one unless persistent state has the layout virtual only or the host has no
+    /// transport. A real run whose bound hardware is not ready enters
+    /// connecting mode first, and control begins by itself once the
+    /// hardware is ready.
+    BeginControl,
+    /// Set whether the layout is virtual only: a change to persistent state
+    /// alone. Valid in edit mode.
+    SetLayoutVirtualOnly(bool),
     /// Leave control mode, where a train that drives comes to stand where
     /// its committed legs end, or leave connecting mode.
     EndControl,
@@ -146,8 +151,7 @@ pub enum SessionRejection {
     /// Connecting mode takes neither a layout command nor a second
     /// beginning of control.
     InConnectingMode,
-    /// The host has no transport, so no hub is reached and no real run
-    /// begins.
+    /// The host has no transport, so no hub is reached.
     NoTransport,
     HubCommandRejected(HardwareRejection),
 }
@@ -191,7 +195,7 @@ pub struct SessionSnapshot {
     pub mode: SessionMode,
     pub hardware_state: HardwareMirror,
     /// Whether the host has a transport: without one it rejects hub commands
-    /// and real runs.
+    /// and every run is a virtual one.
     pub has_transport: bool,
     pub control_state: Option<SimulationState>,
     /// Persistent state: in edit mode, where the trains stand and how the
@@ -203,6 +207,8 @@ pub struct SessionSnapshot {
 #[derive(Clone, Debug)]
 struct ControlRun {
     run: RunKind,
+    /// What persistent state had as the run began, which no run changes.
+    layout_is_virtual_only: bool,
     simulation: Simulation,
     virtual_drivers: BTreeMap<TrainID, VirtualDriver>,
     /// The time the simulation has been brought up to.
@@ -362,6 +368,7 @@ impl ControlRun {
                 .map(|(&train, train_state)| (train, train_state.position_block()))
                 .collect(),
             switches: state.switch_positions.clone(),
+            layout_is_virtual_only: self.layout_is_virtual_only,
         }
     }
 
@@ -377,6 +384,7 @@ impl ControlRun {
                 .map(|(&train, train_state)| (train, train_state.plan_root()))
                 .collect(),
             switches: state.switch_positions.clone(),
+            layout_is_virtual_only: self.layout_is_virtual_only,
         }
     }
 
@@ -586,7 +594,7 @@ impl Session {
                     .expect("what the transport says is not rejected");
                 Ok(SessionReply::Done)
             }
-            SessionInput::BeginControl { run } => {
+            SessionInput::BeginControl => {
                 let persistent_state = match &self.mode_state {
                     SessionModeState::Edit { persistent_state } => persistent_state.clone(),
                     SessionModeState::Connecting { .. } => {
@@ -596,9 +604,11 @@ impl Session {
                         return Err(SessionRejection::AlreadyInControlMode);
                     }
                 };
-                if run == RunKind::Real && !self.has_transport {
-                    return Err(SessionRejection::NoTransport);
-                }
+                let run = if persistent_state.layout_is_virtual_only || !self.has_transport {
+                    RunKind::Virtual
+                } else {
+                    RunKind::Real
+                };
                 if run == RunKind::Real && !self.hardware.is_bound_hardware_ready() {
                     self.mode_state = SessionModeState::Connecting { persistent_state };
                     pending_outcome.updates.push(SessionUpdate::ConnectingBegan);
@@ -631,6 +641,18 @@ impl Session {
                     }
                 };
                 self.mode_state = SessionModeState::Edit { persistent_state };
+                Ok(SessionReply::Done)
+            }
+            SessionInput::SetLayoutVirtualOnly(layout_is_virtual_only) => {
+                let SessionModeState::Edit { persistent_state } = &mut self.mode_state else {
+                    return Err(SessionRejection::NotInEditMode);
+                };
+                persistent_state.layout_is_virtual_only = layout_is_virtual_only;
+                pending_outcome
+                    .updates
+                    .push(SessionUpdate::PersistentStateChanged(
+                        persistent_state.clone(),
+                    ));
                 Ok(SessionReply::Done)
             }
             SessionInput::RelocateTrain { train, block } => {
@@ -703,6 +725,7 @@ impl Session {
         });
         self.mode_state = SessionModeState::Control(Box::new(ControlRun {
             run,
+            layout_is_virtual_only: persistent_state.layout_is_virtual_only,
             simulation,
             virtual_drivers: BTreeMap::new(),
             simulation_time: now,

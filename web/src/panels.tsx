@@ -466,6 +466,7 @@ function ReferenceField({
  */
 function ListRow({ row, ...props }: Props & { row: Row }) {
   const [first, ...others] = row.fields;
+  if (row.title !== undefined) return <RowGroup row={row} title={row.title} {...props} />;
   return (
     <div className="row">
       {first && <FieldControl field={first} {...props} />}
@@ -502,6 +503,31 @@ function ListRow({ row, ...props }: Props & { row: Row }) {
   );
 }
 
+/**
+ * A row that has a title: the title with the commands on the row, then its
+ * fields, each under its label as the fields of a subject are.
+ */
+function RowGroup({ row, title, ...props }: Props & { row: Row; title: Text }) {
+  return (
+    <div className="group">
+      <div className="row">
+        <span className="title">{title}</span>
+        <span className="rest">
+          {row.remove && (
+            <CommandButton
+              {...props}
+              command={row.remove}
+              label={t("row.remove.symbol")}
+              title={t("row.remove")}
+            />
+          )}
+        </span>
+      </div>
+      <LabelledFields fields={row.fields} {...props} />
+    </div>
+  );
+}
+
 /** The control a field shows as, by its kind. */
 function FieldControl({ field, ...props }: Props & { field: Field }) {
   switch (field.kind) {
@@ -521,7 +547,16 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
             <ListRow key={row.key} row={row} {...props} />
           ))}
           {field.add &&
-            (field.add.kind === "reference" ? (
+            (field.add.kind === "command" ? (
+              <div className="row">
+                <CommandButton
+                  {...props}
+                  command={field.add.command}
+                  label={field.add.label}
+                  title={field.add.label}
+                />
+              </div>
+            ) : field.add.kind === "reference" ? (
               <ReferenceField field={field.add} adds {...props} />
             ) : (
               <div className="row">
@@ -536,7 +571,11 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
 
 /** The fields of a subject, each under its label. */
 function Fields({ subject, ...props }: Props & { subject: Subject }) {
-  const fields = fieldsOf(subject, props.session);
+  return <LabelledFields fields={fieldsOf(subject, props.session)} {...props} />;
+}
+
+/** Fields, each under its label. */
+function LabelledFields({ fields, ...props }: Props & { fields: Field[] }) {
   return (
     <div className="fields">
       {fields.map((field) => (

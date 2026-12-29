@@ -36,3 +36,17 @@ pub struct PulseMotorData {
     /// The duty of a pulse, in percent.
     pub pulse_strength: u8,
 }
+
+impl PulseMotorData {
+    /// A pulse motor as it is first made: plugged in nowhere, with a pulse
+    /// that throws a switch.
+    pub fn unbound(name: String) -> PulseMotorData {
+        PulseMotorData {
+            name,
+            binding: None,
+            inverted: false,
+            pulse_length: Duration::from_millis(200),
+            pulse_strength: 80,
+        }
+    }
+}

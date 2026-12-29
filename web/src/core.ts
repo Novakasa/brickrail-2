@@ -3,7 +3,7 @@
 /**
  * Every action there is.
  */
-export type Action = "ModeEdit" | "ModeControl" | "RealRunToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
+export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorsCreate" | "SwitchPulseMotorAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
  * An action as a context offers it.
@@ -379,7 +379,7 @@ export type HubStatusChange = { hub: HubID, status: HubStatus, };
  * Something for the UI to carry out: the interaction changes nothing but
  * itself.
  */
-export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "BeginControl": { run: RunKind, } } | "EndControl" | { "SendHubCommand": HubCommand } | { "AskLayoutStore": LayoutStoreRequest };
+export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | { "SendHubCommand": HubCommand } | { "AskLayoutStore": LayoutStoreRequest };
 
 /**
  * Something that reaches the interaction from outside. The pointer comes
@@ -417,11 +417,7 @@ request: Request | null,
 /**
  * Why the edit pointed at cannot be previewed.
  */
-refusal: LayoutCommandRefusal | null, hint: Hint | null, 
-/**
- * Whether the next run is to be a real one.
- */
-next_run_is_real: boolean, };
+refusal: LayoutCommandRefusal | null, hint: Hint | null, };
 
 /**
  * Everything the user authors: the model of the physical track, tracks,
@@ -590,8 +586,9 @@ guides?: StrokeGuides | null,
 box?: [[number, number], [number, number]] | null, link?: CarryLink | null, };
 
 /**
- * Where each train stands and how each switch is set. A cache: a record
- * that no longer fits the layout is ignored when control begins.
+ * Where each train stands, how each switch is set and whether the layout
+ * is virtual only. A cache: a record that no longer fits the layout is
+ * ignored when control begins.
  */
 export type PersistentState = unknown;
 
@@ -708,7 +705,7 @@ related: Array<Related>, };
  * Something that reaches the session from outside. Every input carries the
  * current time beside it.
  */
-export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | { "BeginControl": { run: RunKind, } } | "EndControl" | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
+export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
 
 /**
  * The mode the application is in.
@@ -776,7 +773,7 @@ export type SessionSnapshot = { layout: Layout,
 has_unsaved_changes: boolean, mode: SessionMode, hardware_state: HardwareMirror, 
 /**
  * Whether the host has a transport: without one it rejects hub commands
- * and real runs.
+ * and every run is a virtual one.
  */
 has_transport: boolean, control_state: SimulationState | null, 
 /**

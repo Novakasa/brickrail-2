@@ -23,8 +23,8 @@ const TRAIN_HUB: HubID = HubID(1);
 const SWITCH_HUB: HubID = HubID(2);
 const PULSE_MOTOR: PulseMotorID = PulseMotorID(1);
 
-const BEGIN_REAL: SessionInput = SessionInput::BeginControl { run: RunKind::Real };
-const BEGIN_VIRTUAL: SessionInput = SessionInput::BeginControl {
+const BEGIN: SessionInput = SessionInput::BeginControl;
+const VIRTUAL_RUN: SessionMode = SessionMode::Control {
     run: RunKind::Virtual,
 };
 const REAL_RUN: SessionMode = SessionMode::Control { run: RunKind::Real };
@@ -159,15 +159,18 @@ impl Table {
 fn a_host_without_a_transport_reaches_no_hub_and_begins_no_real_run() {
     let mut session = Session::new(layout(), PersistentState::default());
     let connect = SessionInput::HubCommand(HubCommand::Connect { hub: TRAIN_HUB });
-    for input in [connect, BEGIN_REAL] {
-        let outcome = session.handle_input(Time::ZERO, input);
-        assert_eq!(outcome.reply, Err(SessionRejection::NoTransport));
-        assert!(outcome.transport_requests.is_empty());
-    }
+    let outcome = session.handle_input(Time::ZERO, connect);
+    assert_eq!(outcome.reply, Err(SessionRejection::NoTransport));
+    assert!(outcome.transport_requests.is_empty());
     assert_eq!(session.mode(), SessionMode::Edit);
 
-    let outcome = session.handle_input(Time::ZERO, BEGIN_VIRTUAL);
+    // Its runs are virtual, whatever persistent state has.
+    assert!(!session.persistent_state().layout_is_virtual_only);
+    let outcome = session.handle_input(Time::ZERO, BEGIN);
     assert_eq!(outcome.reply, Ok(SessionReply::Done));
+    assert!(outcome.transport_requests.is_empty());
+    assert_eq!(session.mode(), VIRTUAL_RUN);
+    assert!(!session.persistent_state().layout_is_virtual_only);
 }
 
 #[test]
@@ -192,7 +195,7 @@ fn a_real_run_with_nothing_bound_begins_at_once() {
     home(&mut f.layout, f.train, aligned(f.a));
     let mut t = Table::new(f.layout);
 
-    t.send(BEGIN_REAL).unwrap();
+    t.send(BEGIN).unwrap();
     assert_eq!(t.session.mode(), REAL_RUN);
     assert!(t.air.requests.is_empty());
 }
@@ -201,7 +204,7 @@ fn a_real_run_with_nothing_bound_begins_at_once() {
 fn a_real_run_waits_in_connecting_mode_until_the_bound_hardware_is_ready() {
     let mut t = Table::new(layout());
 
-    t.send(BEGIN_REAL).unwrap();
+    t.send(BEGIN).unwrap();
     assert_eq!(t.updates[0], SessionUpdate::ConnectingBegan);
     assert_eq!(t.session.mode(), SessionMode::Connecting);
     assert_eq!(t.session.snapshot().control_state, None);
@@ -240,7 +243,7 @@ fn a_real_run_begins_at_once_when_the_bound_hardware_is_ready() {
     t.run_for(secs(15));
     t.updates.clear();
 
-    t.send(BEGIN_REAL).unwrap();
+    t.send(BEGIN).unwrap();
     assert_eq!(t.session.mode(), REAL_RUN);
     assert!(matches!(
         t.updates[..],
@@ -251,24 +254,32 @@ fn a_real_run_begins_at_once_when_the_bound_hardware_is_ready() {
 #[test]
 fn a_virtual_run_waits_for_no_hardware() {
     let mut t = Table::new(layout());
-    t.send(BEGIN_VIRTUAL).unwrap();
+    t.send(SessionInput::SetLayoutVirtualOnly(true)).unwrap();
+    let persistent_state = t.session.persistent_state();
+    assert!(persistent_state.layout_is_virtual_only);
+    let changed = SessionUpdate::PersistentStateChanged(persistent_state);
+    assert_eq!(t.updates, [changed]);
 
-    let virtual_run = SessionMode::Control {
-        run: RunKind::Virtual,
-    };
-    assert_eq!(t.session.mode(), virtual_run);
+    t.send(BEGIN).unwrap();
+    assert_eq!(t.session.mode(), VIRTUAL_RUN);
     assert!(t.air.requests.is_empty());
+
+    // The run leaves it as it is, and it is set in edit mode only.
+    let real_again = SessionInput::SetLayoutVirtualOnly(false);
+    assert_eq!(t.send(real_again), Err(SessionRejection::NotInEditMode));
+    t.send(SessionInput::EndControl).unwrap();
+    assert!(t.session.persistent_state().layout_is_virtual_only);
 }
 
 #[test]
 fn connecting_mode_takes_no_edit_and_ends_with_the_command_that_ends_control() {
     let mut t = Table::new(layout());
-    t.send(BEGIN_REAL).unwrap();
+    t.send(BEGIN).unwrap();
     let persistent_state = t.session.persistent_state();
     t.updates.clear();
 
     let edit = SessionInput::LayoutCommand(LayoutCommand::Undo);
-    for input in [edit, BEGIN_REAL, BEGIN_VIRTUAL] {
+    for input in [edit, BEGIN] {
         assert_eq!(t.send(input), Err(SessionRejection::InConnectingMode));
     }
     assert_eq!(t.updates, []);
@@ -289,7 +300,7 @@ fn a_hub_that_fails_keeps_the_session_connecting_until_the_user_connects_it() {
     let mut t = Table::new(layout());
     t.air.hub_mut("switch hub").ignores_config = true;
 
-    t.send(BEGIN_REAL).unwrap();
+    t.send(BEGIN).unwrap();
     t.run_for(secs(60));
     assert_eq!(t.session.mode(), SessionMode::Connecting);
     assert_eq!(t.hub_status(TRAIN_HUB), READY);
@@ -311,7 +322,7 @@ fn a_hub_that_fails_keeps_the_session_connecting_until_the_user_connects_it() {
 #[test]
 fn hubs_stay_connected_when_control_ends() {
     let mut t = Table::new(layout());
-    t.send(BEGIN_REAL).unwrap();
+    t.send(BEGIN).unwrap();
     t.run_for(secs(15));
 
     t.send(SessionInput::EndControl).unwrap();

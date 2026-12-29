@@ -85,7 +85,7 @@ function frame(now: number) {
     shown.request,
     shown.refusal,
     shown.hint,
-    shown.next_run_is_real,
+    session.layoutIsVirtualOnly,
     session.canUndo,
     session.canRedo,
     session.rejection,

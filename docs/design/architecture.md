@@ -62,7 +62,7 @@ the component that owns them and in how long they last.
 |---|---|---|---|
 | Layout | what the user authors | the editor | stored; saved by the user |
 | Control state | what the simulation is doing | the simulation | one run |
-| Persistent state | where things stand on the table | the session | stored; across runs |
+| Persistent state | what is known of the table | the session | stored; across runs |
 | Hardware state | what is known of the hardware | the hardware component | while the layout is open; never stored |
 
 The **layout** is everything the user authors: the [model of the physical
@@ -75,9 +75,13 @@ positions, each train's commitments and the state of each
 [accessory](layout.md#hubs-and-what-they-drive). It lives inside the
 simulation and is new every time control mode begins.
 
-**Persistent state** is the part of control state that stays true on the
-table across runs: the position of each train and the state of each
-accessory. It is stored with its layout, and it is a cache, not a save file.
+**Persistent state** is what the session knows of the table across runs. It
+holds the part of control state that stays true on the table, the position
+of each train and the state of each accessory. It also holds whether the
+layout is **virtual only**: detached from the table, so that every
+[run](#modes-and-runs) is a virtual one and what persistent state holds is
+no longer about the table. It is stored with its layout, and it is a cache,
+not a save file.
 When control begins, a placed train takes its position from persistent state,
 and stands in its [home block](train-simulation.md) when none is recorded. An
 accessory takes its state from persistent state, and is
@@ -108,8 +112,9 @@ Which changes it takes, and how an edit flows in control mode, are in the
 [editing design](editing.md).
 
 Control mode begins with a command and ends with a command. A **run** is one
-stretch of control mode, from its beginning to its end. The command that
-begins control says whether the run is real or virtual.
+stretch of control mode, from its beginning to its end. A run is real or
+virtual: it is real unless the layout is
+[virtual only](#layout-and-state) or the host has no transport.
 
 A **real run** drives the hardware that the layout
 [binds](layout.md#hubs-and-what-they-drive): a train whose sensor is bound
@@ -135,7 +140,8 @@ holds each train's position as far as it is known.
 In edit mode the user can say where a train stands on the table: the train is
 **relocated**, a change to persistent state alone that leaves the layout as it
 is. It is accepted where control, beginning then, would accept the same of a
-standing train.
+standing train. Whether the layout is virtual only is set the same way, by a
+command of its own in edit mode.
 
 ## The layout store
 
@@ -170,8 +176,7 @@ accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
 with a response. A **hub command** asks the hardware component for
 something, such as connecting a hub, and is valid in every mode. On a host
-without a transport a hub command is rejected, and so is the command that
-begins a real run.
+without a transport a hub command is rejected.
 
 A **mirror** is a piece of state together with the one function that applies
 its change stream, and nothing else: any holder that applies the same stream

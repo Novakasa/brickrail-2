@@ -34,6 +34,8 @@ pub trait NameWording {
     /// The name of a destination that is a block reached with the heading
     /// that points `toward`.
     fn headed_destination_name(&self, block: &str, toward: Compass) -> String;
+    /// The name of the `n`th pulse motor made for a switch.
+    fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String;
     /// The `n`th of several that would have the same name.
     fn repeated_name(&self, name: &str, n: usize) -> String;
 }
@@ -49,8 +51,11 @@ pub struct ClientWorld<'a> {
     pub mode: SessionMode,
     pub hardware_state: &'a HardwareMirror,
     /// Whether the host has a transport: without one it rejects hub commands
-    /// and real runs.
+    /// and every run is a virtual one.
     pub has_transport: bool,
+    /// Whether persistent state has the layout virtual only, as edit mode knows
+    /// it.
+    pub layout_is_virtual_only: bool,
 }
 
 /// What an input is decided from besides the interaction's own state: the

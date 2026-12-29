@@ -1,5 +1,5 @@
-//! Persistent state: what is true on the table from one run to the next that
-//! the layout does not say. See "Layout, state and modes" in
+//! Persistent state: what the session knows of the table from one run to the
+//! next that the layout does not say. See "Layout, state and modes" in
 //! `docs/design/architecture.md`.
 
 use std::collections::BTreeMap;
@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::layout::switch::SwitchPositions;
 use crate::primitives::{LogicalBlockID, TrainID};
 
-/// Where each train stands and how each switch is set. A cache: a record
-/// that no longer fits the layout is ignored when control begins.
+/// Where each train stands, how each switch is set and whether the layout
+/// is virtual only. A cache: a record that no longer fits the layout is
+/// ignored when control begins.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "unknown"))]
 pub struct PersistentState {
@@ -18,4 +19,8 @@ pub struct PersistentState {
     pub trains: BTreeMap<TrainID, LogicalBlockID>,
     /// The branch each switch that has been set is set to.
     pub switches: SwitchPositions,
+    /// Whether the layout is detached from the hardware on the table: control
+    /// then drives no hub.
+    #[serde(default)]
+    pub layout_is_virtual_only: bool,
 }

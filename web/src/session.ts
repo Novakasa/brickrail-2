@@ -9,7 +9,6 @@ import type {
   HubDiscovery,
   HubID,
   HubStatus,
-  RunKind,
   Subject,
   SessionInput,
   SessionMode,
@@ -46,6 +45,8 @@ export class Session {
   version = 0;
   /** Whether the host has a transport to reach hubs by. */
   hasTransport = false;
+  /** Whether persistent state has the layout virtual only. */
+  layoutIsVirtualOnly = false;
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
   /**
@@ -107,9 +108,10 @@ export class Session {
       JSON.stringify(snapshot.mode),
       JSON.stringify(snapshot.hardware_state),
       snapshot.has_transport,
+      false,
     );
     this.hasTransport = snapshot.has_transport;
-    this.persistent = JSON.stringify(snapshot.persistent_state);
+    this.holdPersistent(snapshot.persistent_state);
     if (snapshot.control_state !== null) {
       this.state = new StateMirror(JSON.stringify(snapshot.control_state));
     }
@@ -146,7 +148,7 @@ export class Session {
       } else if ("HardwareStateChanged" in update) {
         this.status.applyHardwareStateChange(JSON.stringify(update.HardwareStateChanged));
       } else if ("PersistentStateChanged" in update) {
-        this.persistent = JSON.stringify(update.PersistentStateChanged);
+        this.holdPersistent(update.PersistentStateChanged);
       } else {
         this.state?.free();
         this.state = new StateMirror(JSON.stringify(update.ControlBegan.state));
@@ -275,11 +277,27 @@ export class Session {
   }
 
   /**
-   * Begins control with a real or a virtual run. A real run whose hardware
-   * is not ready begins once it is. Answers whether the host took it.
+   * Begins control. A real run whose hardware is not ready begins once it
+   * is. Answers whether the host took it.
    */
-  async beginControl(run: RunKind): Promise<boolean> {
-    return (await this.send({ BeginControl: { run } })) !== null;
+  async beginControl(): Promise<boolean> {
+    return (await this.send("BeginControl")) !== null;
+  }
+
+  /**
+   * Sets whether the layout is virtual only, in persistent state. Answers
+   * whether the host took it.
+   */
+  async setLayoutVirtualOnly(virtualOnly: boolean): Promise<boolean> {
+    return (await this.send({ SetLayoutVirtualOnly: virtualOnly })) !== null;
+  }
+
+  /** Takes persistent state as the host now has it. */
+  private holdPersistent(persistent: unknown) {
+    this.persistent = JSON.stringify(persistent);
+    this.layoutIsVirtualOnly =
+      (persistent as { layout_is_virtual_only?: boolean }).layout_is_virtual_only ?? false;
+    this.status.setLayoutVirtualOnly(this.layoutIsVirtualOnly);
   }
 
   /** Ends control mode, or connecting mode. Answers whether it did. */

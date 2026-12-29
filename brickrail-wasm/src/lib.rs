@@ -256,30 +256,41 @@ impl LayoutMirror {
 }
 
 /// What a client holds of its host's session beside the layout and control
-/// state: the mode, whether the host has a transport, and hardware state,
-/// which changes only by applying hub status changes.
+/// state: the mode, whether the host has a transport, whether runs are
+/// virtual only, and hardware state, which changes only by applying its
+/// changes.
 #[wasm_bindgen]
 pub struct SessionStatus {
     mode: SessionMode,
     hardware_state: HardwareMirror,
     has_transport: bool,
+    layout_is_virtual_only: bool,
 }
 
 #[wasm_bindgen]
 impl SessionStatus {
-    /// Starts from a snapshot's `SessionMode` and `HardwareMirror`, and from
-    /// whether the host has a transport.
+    /// Starts from a snapshot's `SessionMode` and `HardwareMirror`, from
+    /// whether the host has a transport and from whether its persistent
+    /// state has the layout virtual only.
     #[wasm_bindgen(constructor)]
     pub fn new(
         mode: &str,
         hardware_state: &str,
         has_transport: bool,
+        layout_is_virtual_only: bool,
     ) -> Result<SessionStatus, String> {
         Ok(SessionStatus {
             mode: parse(mode)?,
             hardware_state: parse(hardware_state)?,
             has_transport,
+            layout_is_virtual_only,
         })
+    }
+
+    /// Persistent state now has the layout virtual only, or no longer.
+    #[wasm_bindgen(js_name = setLayoutVirtualOnly)]
+    pub fn set_layout_virtual_only(&mut self, layout_is_virtual_only: bool) {
+        self.layout_is_virtual_only = layout_is_virtual_only;
     }
 
     /// The session is in another `SessionMode`.
@@ -314,7 +325,8 @@ impl SessionStatus {
 extern "C" {
     /// The words that become the user's data, which the UI has as it has
     /// every text: an object with `newName(kind, n)`, `headed(block,
-    /// toward)` and `again(name, n)`, each answering a string.
+    /// toward)`, `pulseMotorForSwitch(switch, n)` and `again(name, n)`, each
+    /// answering a string.
     pub type NameWording;
 
     #[wasm_bindgen(method, js_name = newName)]
@@ -322,6 +334,9 @@ extern "C" {
 
     #[wasm_bindgen(method)]
     fn headed(this: &NameWording, block: &str, toward: &str) -> String;
+
+    #[wasm_bindgen(method, js_name = pulseMotorForSwitch)]
+    fn pulse_motor_for_switch(this: &NameWording, switch: &str, n: u32) -> String;
 
     #[wasm_bindgen(method)]
     fn again(this: &NameWording, name: &str, n: u32) -> String;
@@ -334,6 +349,10 @@ impl world::NameWording for NameWording {
 
     fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
         NameWording::headed(self, block, &format!("{toward:?}"))
+    }
+
+    fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String {
+        NameWording::pulse_motor_for_switch(self, switch, n as u32)
     }
 
     fn repeated_name(&self, name: &str, n: usize) -> String {
@@ -353,6 +372,7 @@ fn world_of<'a>(
         mode: status.mode,
         hardware_state: &status.hardware_state,
         has_transport: status.has_transport,
+        layout_is_virtual_only: status.layout_is_virtual_only,
     }
 }
 
@@ -603,6 +623,9 @@ mod tests {
         fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
             format!("{block} {toward:?}")
         }
+        fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String {
+            format!("{switch} motor {n}")
+        }
         fn repeated_name(&self, name: &str, n: usize) -> String {
             format!("{name} {n}")
         }
@@ -612,7 +635,7 @@ mod tests {
     /// transport.
     fn status(mode: Value) -> SessionStatus {
         let no_hubs = json!({ "hubs": {}, "discovery": { "is_under_way": false, "discovered_hub_names": [] } });
-        SessionStatus::new(&mode.to_string(), &no_hubs.to_string(), true).unwrap()
+        SessionStatus::new(&mode.to_string(), &no_hubs.to_string(), true, false).unwrap()
     }
 
     const NO_HISTORY: &str = r#"{"can_undo":false,"can_redo":false,"has_unsaved_changes":false}"#;
@@ -807,7 +830,7 @@ mod tests {
         assert_eq!(definitions["trains"]["0"]["name"], "Train 1");
         assert_eq!(definitions["trains"]["0"]["home"]["block"], a);
 
-        client.send(json!({ "BeginControl": { "run": "Virtual" } }));
+        client.send(json!("BeginControl"));
         let virtual_run = json!({ "Control": { "run": "Virtual" } });
         client.status.set_mode(&virtual_run.to_string()).unwrap();
         let standing = value(&client.mirror.control_view(&client.state));

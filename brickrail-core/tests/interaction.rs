@@ -41,6 +41,9 @@ impl NameWording for Plain {
     fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
         format!("{block} {toward:?}")
     }
+    fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String {
+        format!("{switch} motor {n}")
+    }
     fn repeated_name(&self, name: &str, n: usize) -> String {
         format!("{name} ({n})")
     }
@@ -54,6 +57,7 @@ struct Client {
     mode: SessionMode,
     hardware_state: HardwareMirror,
     has_transport: bool,
+    layout_is_virtual_only: bool,
     history: EditorHistoryStatus,
     ui: Interaction,
 }
@@ -83,6 +87,7 @@ impl Client {
             mode: SessionMode::Edit,
             hardware_state: HardwareMirror::default(),
             has_transport: true,
+            layout_is_virtual_only: false,
             history: EditorHistoryStatus::default(),
             ui: Interaction::new(),
         }
@@ -95,6 +100,7 @@ impl Client {
             mode: self.mode,
             hardware_state: &self.hardware_state,
             has_transport: self.has_transport,
+            layout_is_virtual_only: self.layout_is_virtual_only,
         }
     }
 
@@ -115,6 +121,7 @@ impl Client {
                 mode: self.mode,
                 hardware_state: &self.hardware_state,
                 has_transport: self.has_transport,
+                layout_is_virtual_only: self.layout_is_virtual_only,
             },
             history: self.history,
             name_wording: &Plain,
@@ -829,7 +836,7 @@ fn a_hub_is_connected_and_disconnected_as_hardware_state_has_it() {
 }
 
 #[test]
-fn a_host_without_a_transport_offers_no_hub_command_and_no_real_run() {
+fn a_host_without_a_transport_offers_no_hub_command_and_shows_the_layout_as_virtual_only() {
     let mut client = Client::new(straight_two_blocks().layout);
     client.has_transport = false;
     client.act(InteractionInput::Run(Action::HubAdd));
@@ -838,52 +845,45 @@ fn a_host_without_a_transport_offers_no_hub_command_and_no_real_run() {
         client.offer(Action::HubConnect).unwrap().reason,
         no_transport
     );
+    let toggle = client.offer(Action::VirtualOnlyToggle).unwrap();
+    assert!(toggle.pressed);
+    assert_eq!(toggle.reason, no_transport);
     assert_eq!(
-        client.offer(Action::RealRunToggle).unwrap().reason,
-        no_transport
-    );
-    assert_eq!(
-        client.input(InteractionInput::Run(Action::RealRunToggle)),
+        client.input(InteractionInput::Run(Action::VirtualOnlyToggle)),
         []
     );
     assert_eq!(
         client.input(InteractionInput::Run(Action::ModeControl)),
-        [InteractionEffect::BeginControl {
-            run: RunKind::Virtual
-        }]
+        [InteractionEffect::BeginControl]
     );
 }
 
 #[test]
-fn control_begins_with_the_run_kind_that_is_set() {
+fn whether_layout_is_virtual_only_is_set_the_other_way_and_shown() {
     let mut client = Client::new(straight_two_blocks().layout);
-    assert!(!client.offer(Action::RealRunToggle).unwrap().pressed);
+    assert!(!client.offer(Action::VirtualOnlyToggle).unwrap().pressed);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::VirtualOnlyToggle)),
+        [InteractionEffect::SetLayoutVirtualOnly(true)]
+    );
+    client.layout_is_virtual_only = true;
+    assert!(client.offer(Action::VirtualOnlyToggle).unwrap().pressed);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::VirtualOnlyToggle)),
+        [InteractionEffect::SetLayoutVirtualOnly(false)]
+    );
     assert_eq!(
         client.input(InteractionInput::Run(Action::ModeControl)),
-        [InteractionEffect::BeginControl {
-            run: RunKind::Virtual
-        }]
+        [InteractionEffect::BeginControl]
     );
-    assert_eq!(
-        client.input(InteractionInput::Run(Action::RealRunToggle)),
-        []
-    );
-    assert!(client.offer(Action::RealRunToggle).unwrap().pressed);
-    assert_eq!(
-        client.input(InteractionInput::Run(Action::ModeControl)),
-        [InteractionEffect::BeginControl { run: RunKind::Real }]
-    );
-    assert_eq!(
-        client.input(InteractionInput::Run(Action::RealRunToggle)),
-        []
-    );
-    assert!(!client.offer(Action::RealRunToggle).unwrap().pressed);
 
-    // A run shows its own kind, whatever the next one is to be.
+    // A run shows its own kind.
     client.mode = SessionMode::Control { run: RunKind::Real };
-    let toggle = client.offer(Action::RealRunToggle).unwrap();
-    assert!(toggle.pressed);
+    let toggle = client.offer(Action::VirtualOnlyToggle).unwrap();
+    assert!(!toggle.pressed);
     assert_eq!(toggle.reason, Some(ActionUnavailableReason::ControlRuns));
+    client.mode = VIRTUAL_RUN;
+    assert!(client.offer(Action::VirtualOnlyToggle).unwrap().pressed);
 }
 
 #[test]
@@ -909,8 +909,8 @@ fn connecting_mode_waits_for_control_and_takes_no_edit() {
         client.offer(Action::TrainsStop).unwrap().reason,
         Some(ActionUnavailableReason::ControlOnly)
     );
-    let toggle = client.offer(Action::RealRunToggle).unwrap();
-    assert!(toggle.pressed);
+    let toggle = client.offer(Action::VirtualOnlyToggle).unwrap();
+    assert!(!toggle.pressed);
     assert_eq!(toggle.reason, connecting);
 
     // No track is laid, and no train is set elsewhere.
@@ -941,4 +941,119 @@ fn a_set_of_tracks_makes_a_destination_of_the_blocks_it_covers() {
     assert_eq!(blocks, [fixture.a, fixture.b]);
     assert!(data.blocks.values().all(Option::is_none));
     assert_eq!(client.selection(), selected(Subject::Destination(made)));
+}
+
+/// The pulse motor states a switch's entry maps each branch to, by the way
+/// the branch turns.
+fn mapped_states(layout: &Layout, switch: SwitchID) -> Vec<(Turn, Vec<PulseState>)> {
+    let mappings = layout.switches[&switch].branch_mappings.iter();
+    let mut states: Vec<(Turn, Vec<PulseState>)> = mappings
+        .map(|mapping| {
+            let turn = mapping.branch.turn_from(switch.0.track).unwrap();
+            (turn, mapping.pulse_motor_states.values().copied().collect())
+        })
+        .collect();
+    states.sort_by_key(|(turn, _)| {
+        [Turn::Left, Turn::Straight, Turn::Right]
+            .iter()
+            .position(|one| one == turn)
+    });
+    states
+}
+
+#[test]
+fn a_switch_with_two_branches_takes_one_pulse_motor_named_after_it() {
+    let stem = track(0, 0, Orientation::NE);
+    let switch = SwitchID(toward(stem, Cardinal::E));
+    let mut client = Client::new(oval_with_siding().layout);
+    client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorsCreate));
+
+    let names: Vec<&str> = client
+        .layout
+        .pulse_motors
+        .values()
+        .map(|one| &*one.name)
+        .collect();
+    assert_eq!(names, [format!("{switch} motor 1")]);
+    assert_eq!(client.layout.switches[&switch].pulse_motors.len(), 1);
+    let states = mapped_states(&client.layout, switch);
+    let only_states: Vec<&[PulseState]> = states.iter().map(|(_, states)| &states[..]).collect();
+    assert_eq!(only_states, [[PulseState::A], [PulseState::B]]);
+    assert_eq!(client.selection(), selected(Subject::Switch(switch)));
+    assert_eq!(client.offer(Action::SwitchPulseMotorsCreate), None);
+}
+
+#[test]
+fn a_switch_with_three_branches_takes_two_pulse_motors() {
+    let mut layout = Layout::default();
+    add_chain(&mut layout, &[ew(0, 0), ew(1, 0)]);
+    add_chain(&mut layout, &[ew(0, 0), track(1, 0, Orientation::NW)]);
+    add_chain(&mut layout, &[ew(0, 0), track(1, 0, Orientation::SW)]);
+    let switch = SwitchID(toward(ew(0, 0), Cardinal::E));
+    let mut client = Client::new(layout);
+    client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
+    // A pulse motor that has the first name already: the new one is told
+    // from it.
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let taken = *client.layout.pulse_motors.keys().next().unwrap();
+    let data = brickrail_core::layout::hub::PulseMotorData::unbound(format!("{switch} motor 1"));
+    client.apply(&LayoutCommand::SetPulseMotor {
+        pulse_motor: taken,
+        data: Some(data),
+    });
+    client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorsCreate));
+
+    let entry = &client.layout.switches[&switch];
+    assert_eq!(entry.pulse_motors.len(), 2);
+    assert!(!entry.pulse_motors.contains(&taken));
+    let names: Vec<&str> = entry
+        .pulse_motors
+        .iter()
+        .map(|id| &*client.layout.pulse_motors[id].name)
+        .collect();
+    assert_eq!(
+        names,
+        [format!("{switch} motor 1 (2)"), format!("{switch} motor 2")]
+    );
+    use PulseState::{A, B};
+    assert_eq!(
+        mapped_states(&client.layout, switch),
+        [
+            (Turn::Left, vec![A, A]),
+            (Turn::Straight, vec![B, A]),
+            (Turn::Right, vec![B, B]),
+        ]
+    );
+}
+
+#[test]
+fn a_switch_takes_one_more_pulse_motor_that_its_mapped_branches_have_at_a() {
+    let stem = track(0, 0, Orientation::NE);
+    let switch = SwitchID(toward(stem, Cardinal::E));
+    let mut client = Client::new(oval_with_siding().layout);
+    client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorAdd));
+    assert_eq!(client.layout.switches[&switch].pulse_motors.len(), 1);
+    assert!(client.layout.switches[&switch].branch_mappings.is_empty());
+
+    let mut client = Client::new(oval_with_siding().layout);
+    client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorsCreate));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorAdd));
+    let entry = &client.layout.switches[&switch];
+    let names: Vec<&str> = entry
+        .pulse_motors
+        .iter()
+        .map(|id| &*client.layout.pulse_motors[id].name)
+        .collect();
+    assert_eq!(
+        names,
+        [format!("{switch} motor 1"), format!("{switch} motor 2")]
+    );
+    use PulseState::{A, B};
+    let states = mapped_states(&client.layout, switch);
+    let states: Vec<&[PulseState]> = states.iter().map(|(_, states)| &states[..]).collect();
+    assert_eq!(states, [[A, A], [B, A]]);
 }

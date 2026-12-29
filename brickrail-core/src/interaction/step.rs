@@ -9,7 +9,6 @@ use crate::hardware::HubCommand;
 use crate::interaction::request::Request;
 use crate::interaction::{Selection, Subject, SubjectKind};
 use crate::primitives::{LogicalBlockID, TrainID};
-use crate::session::RunKind;
 use crate::simulation::ControlCommand;
 
 /// What the host's layout store is asked for.
@@ -37,10 +36,10 @@ pub enum InteractionEffect {
         train: TrainID,
         block: LogicalBlockID,
     },
-    /// Begin control with a real or a virtual run.
-    BeginControl {
-        run: RunKind,
-    },
+    /// Begin control.
+    BeginControl,
+    /// Set whether the layout is virtual only, in edit mode.
+    SetLayoutVirtualOnly(bool),
     /// End control mode, or connecting mode.
     EndControl,
     SendHubCommand(HubCommand),
@@ -92,8 +91,6 @@ pub enum InteractionStep {
     Do(InteractionEffect),
     Select(Option<Selection>),
     Ask(Request),
-    /// Sets whether the next run is a real one.
-    SetNextRunReal(bool),
 }
 
 impl InteractionStep {

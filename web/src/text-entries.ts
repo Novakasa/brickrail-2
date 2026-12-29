@@ -934,10 +934,10 @@ export const entries = {
 
   // Hubs, what is bound to them, and real runs.
 
-  "action.run.real": {
-    where: "Toolbar, beside the mode switch: label of the checkbox that makes the next run a real one, checked while it is set and during a real run",
+  "action.run.virtual_only": {
+    where: "Toolbar, beside the mode switch: label of the checkbox that makes every run a virtual one, which drives no hub; checked while it is set, during a virtual run, and on a host that cannot reach hubs",
     placeholder: true,
-    text: "Real run",
+    text: "Virtual only",
   },
   "reason.connecting": {
     where: "Tooltip of an action or a field button that changes the layout, and under a field, in connecting mode",
@@ -945,7 +945,7 @@ export const entries = {
     text: "Disabled while connecting",
   },
   "reason.no_transport": {
-    where: "Tooltip of the real run checkbox and of a hub's Connect, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
+    where: "Tooltip of the virtual only checkbox and of a hub's Connect, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
     placeholder: true,
     text: "This host cannot reach hubs",
   },
@@ -1105,12 +1105,12 @@ export const entries = {
     text: "Connection lost",
   },
   "field.binding.hub": {
-    where: "Inspector: label of the hub a pulse motor is plugged into",
+    where: "Inspector: label of the hub a pulse motor or one of a train's motors is plugged into",
     placeholder: true,
     text: "Hub",
   },
   "field.binding.port": {
-    where: "Inspector: label of the port of its hub a pulse motor is plugged into",
+    where: "Inspector: label of the port of its hub a pulse motor or one of a train's motors is plugged into",
     placeholder: true,
     text: "Port",
   },
@@ -1118,11 +1118,6 @@ export const entries = {
     where: "Inspector: a part's hub while it is plugged into none, and that option of the hub's dropdown",
     placeholder: true,
     text: "Not bound",
-  },
-  "field.binding.no_hubs": {
-    where: "Inspector: tooltip of the disabled button that adds a motor to a train, while the layout has no hubs",
-    placeholder: true,
-    text: "No hubs available",
   },
   "field.train.sensor.hub": {
     where: "Inspector: label of the hub a train's sensor is plugged into",
@@ -1135,17 +1130,22 @@ export const entries = {
     text: "Sensor port",
   },
   "field.train.motors": {
-    where: "Inspector: label of a train's motors, each a row with its hub, its port and whether it is inverted",
+    where: "Inspector: label of a train's motors, each a titled group with its hub, its port and whether it is inverted",
     placeholder: true,
     text: "Motors",
   },
   "field.train.motors.add": {
-    where: "Inspector: in the dropdown that adds a motor to a train by the hub it is plugged into, before an ellipsis",
+    where: "Inspector: button under a train's motors that adds a motor, plugged in nowhere yet",
     placeholder: true,
-    text: "Add motor on",
+    text: "Add motor",
+  },
+  "field.train.motor.title": {
+    where: "Inspector: title of one motor in a train's motors, with its number counted from one",
+    placeholder: true,
+    text: (number: string) => `Motor ${number}`,
   },
   "field.motor.inverted": {
-    where: "Inspector: label of whether a pulse motor is inverted, and tooltip of the checkbox on a train's motor row",
+    where: "Inspector: label of whether a pulse motor or one of a train's motors is inverted",
     placeholder: true,
     text: "Inverted",
   },
@@ -1164,20 +1164,25 @@ export const entries = {
     placeholder: true,
     text: "Pulse motors",
   },
-  "field.switch.pulse_motors.add": {
-    where: "Inspector: in the dropdown that adds a pulse motor to a switch, before an ellipsis",
+  "field.switch.pulse_motors.other": {
+    where: "Inspector: accessible name of the dropdown on a switch's pulse motor that lists another pulse motor in its place",
+    placeholder: true,
+    text: "Pulse motor",
+  },
+  "action.switch.pulse_motors.create": {
+    where: "Inspector action on a switch that lists fewer pulse motors than its branches need: creates the missing ones and maps every branch",
+    placeholder: true,
+    text: "Create pulse motors",
+  },
+  "action.switch.pulse_motor.add": {
+    where: "Inspector action on a switch: creates one pulse motor and lists it on the switch, beside those it has",
     placeholder: true,
     text: "Add pulse motor",
   },
-  "field.switch.pulse_motors.add.none": {
-    where: "Inspector: tooltip of the disabled button that adds a pulse motor to a switch, while the layout has none",
+  "pulse_motor.name_for_switch": {
+    where: "The name a pulse motor created for a switch is given, with the switch's id and the motor's number among those of the switch",
     placeholder: true,
-    text: "No pulse motors available",
-  },
-  "field.switch.pulse_motors.add.all": {
-    where: "Inspector: tooltip of the disabled button that adds a pulse motor to a switch, while it already has every pulse motor",
-    placeholder: true,
-    text: "No pulse motors available",
+    text: (switchId: string, n: number) => `Switch ${switchId} motor ${n}`,
   },
   "pulse.state.none": {
     where: "Inspector: on a switch, the state of a pulse motor for a branch that has no mapping",

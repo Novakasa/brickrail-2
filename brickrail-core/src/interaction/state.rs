@@ -173,8 +173,6 @@ pub struct InteractionView {
     /// Why the edit pointed at cannot be previewed.
     pub refusal: Option<LayoutCommandRefusal>,
     pub hint: Option<Hint>,
-    /// Whether the next run is to be a real one.
-    pub next_run_is_real: bool,
 }
 
 /// The layout as an edit pointed at or under way would leave it.
@@ -290,8 +288,6 @@ pub struct Interaction {
     /// Counts the changes of the preview: the layout to draw is the same
     /// for as long as this and the layout are.
     revision: u32,
-    /// Whether the next run is to be a real one.
-    next_run_is_real: bool,
 }
 
 /// The command that lays runs of tracks.
@@ -578,10 +574,8 @@ impl Interaction {
         self.pointed_at.clear();
         match step {
             // The mode it is in already is no change to ask for.
-            InteractionStep::Do(InteractionEffect::BeginControl { .. })
-                if !world.in_edit_mode() => {}
+            InteractionStep::Do(InteractionEffect::BeginControl) if !world.in_edit_mode() => {}
             InteractionStep::Do(InteractionEffect::EndControl) if world.in_edit_mode() => {}
-            InteractionStep::SetNextRunReal(real) => self.next_run_is_real = real,
             InteractionStep::Do(effect) => {
                 self.set_preview(world, None, None);
                 effects.push(effect);
@@ -990,7 +984,6 @@ impl Interaction {
             environment,
             selection: context.as_ref().and(self.selection.as_ref()),
             context: context.as_ref(),
-            next_run_is_real: self.next_run_is_real,
         })
     }
 
@@ -1358,7 +1351,6 @@ impl Interaction {
             }),
             refusal: preview.and_then(|preview| preview.refusal.clone()),
             hint: self.hint(),
-            next_run_is_real: self.next_run_is_real,
         }
     }
 }
