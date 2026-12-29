@@ -278,17 +278,47 @@ impl CommandResolver {
             }
         }
         // A run lays what it can: a connection that would make a switch
-        // inside a block's section is left out, and the rest of the run
-        // stands.
+        // inside a block's section, or a portal a branch of a switch, is
+        // left out, and the rest of the run stands.
         for connection in connections {
-            if self
-                .switch_connection_would_make_in_block(connection)
-                .is_none()
-            {
+            if self.rejection_of_connection(connection).is_none() {
                 self.add_connection_and_switches(connection);
             }
         }
         Ok(())
+    }
+
+    /// Why a connection the layout does not have may not join it, if it may
+    /// not.
+    fn rejection_of_connection(
+        &self,
+        connection: TrackConnectionID,
+    ) -> Option<LayoutCommandRejection> {
+        if let Some((switch, block)) = self.switch_connection_would_make_in_block(connection) {
+            return Some(LayoutCommandRejection::SwitchInBlock { switch, block });
+        }
+        self.switch_connection_would_make_with_portal_branch(connection)
+            .map(LayoutCommandRejection::PortalBranch)
+    }
+
+    /// The switch a connection the layout does not have would make with a
+    /// portal among its branches: a track end that has a connection
+    /// already, where that one or the new one is a portal.
+    fn switch_connection_would_make_with_portal_branch(
+        &self,
+        connection: TrackConnectionID,
+    ) -> Option<SwitchID> {
+        if self.scratch_layout.connections.contains(&connection) {
+            return None;
+        }
+        [connection.track_a, connection.track_b]
+            .into_iter()
+            .map(SwitchID)
+            .find(|&switch| {
+                let branches = self.scratch_layout.branches(switch);
+                !branches.is_empty()
+                    && (connection.is_portal() || branches.iter().any(|branch| branch.is_portal()))
+            })
     }
 
     /// The switch a connection the layout does not have would make between
@@ -435,7 +465,8 @@ impl CommandResolver {
         // switches and its block, and
         // takes the moved track's connections. Like a run, a move lays what
         // it can: it leaves out a connection that would make a switch inside
-        // a block's section, and a block that no longer fits where it lands.
+        // a block's section or a portal a branch of a switch, and a block
+        // that no longer fits where it lands.
         let mut met: BTreeSet<TrackID> = BTreeSet::new();
         for &track in &moved {
             if self.scratch_layout.tracks.contains(&place(track)) {
@@ -445,10 +476,7 @@ impl CommandResolver {
             }
         }
         for connection in connections {
-            if self
-                .switch_connection_would_make_in_block(connection)
-                .is_none()
-            {
+            if self.rejection_of_connection(connection).is_none() {
                 self.add_connection_and_switches(connection);
             }
         }
@@ -556,8 +584,8 @@ impl CommandResolver {
                 return Err(LayoutCommandRejection::UnknownTrack(directed.track));
             }
         }
-        if let Some((switch, block)) = self.switch_connection_would_make_in_block(connection) {
-            return Err(LayoutCommandRejection::SwitchInBlock { switch, block });
+        if let Some(rejection) = self.rejection_of_connection(connection) {
+            return Err(rejection);
         }
         self.add_connection_and_switches(connection);
         Ok(())

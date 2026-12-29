@@ -196,6 +196,45 @@ fn a_portal_connects_tracks_that_are_not_adjacent() {
 }
 
 #[test]
+fn a_portal_is_the_only_connection_at_its_track_ends() {
+    let mut client = EditClient::new(Layout::default());
+    client.command_must_apply(LayoutCommand::AddTracks(vec![ew(0, 0)]));
+    client.command_must_apply(LayoutCommand::AddTracks(vec![ew(5, 5)]));
+    let portal = TrackConnectionID::new(east(0), toward(ew(5, 5), Cardinal::W));
+    client.command_must_apply(LayoutCommand::AddConnection(portal));
+
+    // A run on from the portal's track end lays its tracks and leaves out
+    // the connection that would make the portal a branch of a switch.
+    client.command_must_apply(LayoutCommand::AddTracks(vec![ew(0, 0), ew(1, 0), ew(2, 0)]));
+    let beside = ew(0, 0).get_connection_to(ew(1, 0)).unwrap();
+    assert!(client.layout().tracks.contains(&ew(1, 0)));
+    assert!(!client.layout().connections.contains(&beside));
+    let beyond = ew(1, 0).get_connection_to(ew(2, 0)).unwrap();
+    assert!(client.layout().connections.contains(&beyond));
+    // Asked for by itself the connection is refused.
+    assert_eq!(
+        client.command(LayoutCommand::AddConnection(beside)),
+        Err(LayoutCommandRejection::PortalBranch(SwitchID(east(0))))
+    );
+    // So is a portal to a track end that has a connection, and a second
+    // portal at the first one's.
+    let onto_connected = TrackConnectionID::new(toward(ew(5, 5), Cardinal::E), east(1));
+    assert_eq!(
+        client.command(LayoutCommand::AddConnection(onto_connected)),
+        Err(LayoutCommandRejection::PortalBranch(SwitchID(east(1))))
+    );
+    let second = TrackConnectionID::new(east(0), toward(ew(5, 5), Cardinal::E));
+    assert_eq!(
+        client.command(LayoutCommand::AddConnection(second)),
+        Err(LayoutCommandRejection::PortalBranch(SwitchID(east(0))))
+    );
+    assert!(client.layout().switches.is_empty());
+    // The other end of the portal's track is free.
+    client.command_must_apply(LayoutCommand::AddTracks(vec![ew(-1, 0), ew(0, 0)]));
+    assert_eq!(client.layout().connections.len(), 3);
+}
+
+#[test]
 fn moved_tracks_take_what_lies_wholly_on_them() {
     let fixture = straight_two_blocks();
     let mut client = EditClient::new(fixture.layout.clone());

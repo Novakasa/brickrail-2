@@ -21,7 +21,7 @@ pub enum LayoutCommand {
     /// Add a run of tracks, each connected to the one before it. Tracks the
     /// layout already has are kept; only the missing tracks and connections
     /// are added, and a connection that would make a switch inside a block's
-    /// section is left out.
+    /// section, or a portal a branch of a switch, is left out.
     AddTracks(Vec<TrackID>),
     /// Remove tracks, together with their connections, markers, prohibited
     /// directions, and every block whose section runs through them.
@@ -36,7 +36,8 @@ pub enum LayoutCommand {
     /// lands on one that stays is not laid: the track there stays as it is
     /// and takes the moved track's connections. Like a run, a move lays
     /// what it can: a connection that would make a switch inside a block's
-    /// section is left out, and so is a moved block that no longer fits.
+    /// section, or a portal a branch of a switch, is left out, and so is a
+    /// moved block that no longer fits.
     MoveTracks {
         tracks: Vec<TrackID>,
         dx: i32,
@@ -44,7 +45,9 @@ pub enum LayoutCommand {
     },
     /// Join two existing tracks end to end; a portal when they are not
     /// adjacent. The two track ends may be given either way round. Rejected
-    /// where it would make a switch inside a block's section.
+    /// where it would make a switch inside a block's section, or a switch
+    /// with a portal among its branches: a portal is the only connection at
+    /// either of its track ends.
     AddConnection(TrackConnectionID),
     /// Remove a connection, together with every block whose section crosses
     /// it.
@@ -165,6 +168,8 @@ pub enum LayoutCommandRejection {
         switch: SwitchID,
         block: BlockID,
     },
+    /// A connection would make the switch with a portal among its branches.
+    PortalBranch(SwitchID),
     /// A set block's section has to keep the block's endpoints.
     SectionChangesEndpoints {
         block: BlockID,
