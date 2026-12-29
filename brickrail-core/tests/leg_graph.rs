@@ -49,13 +49,13 @@ fn passthrough_speed_is_baked_into_marker_speeds() {
         .get_mut(&f.a)
         .unwrap()
         .aligned
-        .passthrough_speed = Some(TrainSpeed::Fast);
+        .passthrough_speed = TrainSpeed::Fast;
     f.layout
         .blocks
         .get_mut(&f.b)
         .unwrap()
         .aligned
-        .passthrough_speed = Some(TrainSpeed::Slow);
+        .passthrough_speed = TrainSpeed::Slow;
     let graph = LegGraph::build(&f.layout);
     let leg = graph
         .legs_from(aligned_forward(f.a))
@@ -269,5 +269,62 @@ fn no_leg_reverses_in_a_non_reversible_block() {
     assert_eq!(
         (reversals(&f.layout, f.a), reversals(&f.layout, f.b)),
         (4, 0)
+    );
+}
+
+/// The traversals of the straight line, each as the logical blocks it joins.
+fn traversals(graph: &LegGraph) -> Vec<(LogicalBlockID, LogicalBlockID)> {
+    graph
+        .legs()
+        .filter(|(_, leg)| !leg.is_reversal())
+        .map(|(_, leg)| (leg.start_logical_block_id(), leg.target_logical_block_id()))
+        .collect()
+}
+
+#[test]
+fn no_leg_travels_a_prohibited_direction_between_blocks() {
+    let mut f = straight_two_blocks();
+    f.layout
+        .prohibited_directions
+        .insert(toward(ew(5, 0), Cardinal::E));
+    let graph = LegGraph::build(&f.layout);
+
+    // Both facings travel west from b to a, and nothing travels east.
+    let found = traversals(&graph);
+    assert_eq!(found.len(), 2);
+    for (start, target) in found {
+        assert_eq!((start.block, target.block), (f.b, f.a));
+        assert_eq!(start.direction, BlockDirection::Against);
+    }
+    let reversals = graph.legs().filter(|(_, leg)| leg.is_reversal()).count();
+    assert_eq!(reversals, 8);
+}
+
+#[test]
+fn a_prohibited_direction_inside_a_block_closes_the_block_for_that_way_of_travelling() {
+    let mut f = straight_two_blocks();
+    // The middle track of b, which a train facing backward stops short of
+    // with its sensor and covers with its body.
+    f.layout
+        .prohibited_directions
+        .insert(toward(ew(8, 0), Cardinal::E));
+    let graph = LegGraph::build(&f.layout);
+
+    let found = traversals(&graph);
+    assert_eq!(found.len(), 2);
+    for (start, target) in found {
+        assert_eq!((start.block, target.block), (f.b, f.a));
+    }
+    // No train turns to head east in b; in a every reversal stays.
+    let reversals: Vec<_> = graph
+        .legs()
+        .filter(|(_, leg)| leg.is_reversal())
+        .map(|(_, leg)| leg.target_logical_block_id())
+        .collect();
+    assert_eq!(reversals.len(), 6);
+    assert!(
+        !reversals
+            .iter()
+            .any(|target| target.block == f.b && target.direction == BlockDirection::Aligned)
     );
 }

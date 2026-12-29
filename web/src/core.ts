@@ -215,7 +215,13 @@ export type DestinationID = number;
 /**
  * Per-travel-direction configuration for a block.
  */
-export type DirectedBlockConfig = { passthrough_speed: TrainSpeed | null, };
+export type DirectedBlockConfig = { 
+/**
+ * Read leniently: a passthrough speed once could be unset, stored as
+ * `null`, and a train then passed at cruise speed. See
+ * [`crate::stored`].
+ */
+passthrough_speed: TrainSpeed, };
 
 /**
  * A block with a travel direction: a train's home.
@@ -441,7 +447,7 @@ export type LayoutChange = unknown;
  * resolves it into layout changes or rejects it. While control runs, the
  * host accepts it only when the simulation can take its changes.
  */
-export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "SetSwitch": { switch: SwitchID, data: SwitchData, } } | { "SetHub": { hub: HubID, data: HubData | null, } } | { "SetPulseMotor": { pulse_motor: PulseMotorID, data: PulseMotorData | null, } } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
+export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": Array<TrackID> } | { "MoveTracks": { tracks: Array<TrackID>, dx: number, dy: number, } } | { "AddConnection": TrackConnectionID } | { "RemoveConnection": TrackConnectionID } | { "SetMarker": { track: TrackID, marker: MarkerData | null, } } | { "SetProhibitedDirections": { track: TrackID, directions: Array<TrackDirection>, } } | { "AddBlock": BlockData } | { "SetBlock": { block: BlockID, data: BlockData, } } | { "RemoveBlock": BlockID } | { "SetTrain": { train: TrainID, data: TrainData | null, } } | { "SetDestination": { destination: DestinationID, data: Destination | null, } } | { "SetStrategy": { strategy: StrategyID, data: Strategy | null, } } | { "SetDefaultStrategy": StrategyID | null } | { "SetSwitch": { switch: SwitchID, data: SwitchData, } } | { "SetHub": { hub: HubID, data: HubData | null, } } | { "SetPulseMotor": { pulse_motor: PulseMotorID, data: PulseMotorData | null, } } | { "Batch": Array<LayoutCommand> } | "Undo" | "Redo";
 
 /**
  * Why a layout command is not to be had as things stand.
@@ -991,7 +997,12 @@ export type TrackView = { id: TrackID, centre: [number, number],
 /**
  * The two ends of the chord.
  */
-ends: [[number, number], [number, number]], };
+ends: [[number, number], [number, number]], 
+/**
+ * The directions no train travels along the track: `First` is toward
+ * the first of `ends`, `Last` toward the second.
+ */
+prohibited_directions: Array<TrackDirection>, };
 
 /**
  * A placed train in control mode. Rails are lines along the track, one or

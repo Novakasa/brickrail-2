@@ -132,3 +132,30 @@ fn a_document_from_before_the_rule_for_names_is_read_with_names_that_fit_it() {
     assert_eq!(read.trains[&TrainID(train.0 + 1)].name, format!("{name} 2"));
     read.validate().unwrap();
 }
+
+#[test]
+fn a_document_with_an_unset_passthrough_speed_is_read_with_cruise() {
+    let fixture = straight_two_blocks();
+    let written = encode_layout(&fixture.layout);
+    let mut document: serde_json::Value = serde_json::from_str(&written).unwrap();
+    document["layout"]["blocks"][fixture.a.to_string()]["aligned"]["passthrough_speed"] =
+        serde_json::Value::Null;
+
+    let read = decode_layout(&document.to_string()).unwrap();
+    assert_eq!(read, fixture.layout);
+}
+
+#[test]
+fn a_document_from_before_prohibited_directions_is_read_with_none() {
+    let fixture = straight_two_blocks();
+    let written = encode_layout(&fixture.layout);
+    let mut document: serde_json::Value = serde_json::from_str(&written).unwrap();
+    document["layout"]
+        .as_object_mut()
+        .unwrap()
+        .remove("prohibited_directions")
+        .unwrap();
+
+    let read = decode_layout(&document.to_string()).unwrap();
+    assert_eq!(read, fixture.layout);
+}

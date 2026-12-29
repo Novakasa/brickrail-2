@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::primitives::{
     BlockID, CellID, DestinationID, DirectedBlockID, DirectedTrackID, HubID, PulseMotorID,
-    StrategyID, SwitchID, TrackConnectionID, TrackID,
+    StrategyID, SwitchID, TrackConnectionID, TrackDirection, TrackID,
 };
 
 use super::command::{LayoutCommand, LayoutCommandRejection};
@@ -102,6 +102,13 @@ impl CommandResolver {
                     }
                 }
                 self.set_entry(*track, marker.clone());
+                Ok(())
+            }
+            LayoutCommand::SetProhibitedDirections { track, directions } => {
+                if !self.scratch_layout.tracks.contains(track) {
+                    return Err(LayoutCommandRejection::UnknownTrack(*track));
+                }
+                self.set_prohibited_directions(*track, directions);
                 Ok(())
             }
             LayoutCommand::AddBlock(data) => {
@@ -350,6 +357,7 @@ impl CommandResolver {
         if self.scratch_layout.markers.contains_key(&track) {
             self.set_entry::<MarkerData>(track, None);
         }
+        self.set_prohibited_directions(track, &[]);
         let connections: Vec<TrackConnectionID> = self
             .scratch_layout
             .connections
@@ -423,7 +431,8 @@ impl CommandResolver {
             self.remove_track(track)?;
         }
         // A track that lands on one that stays is not laid: the track there
-        // stays as it is, with its marker, its switches and its block, and
+        // stays as it is, with its marker, its prohibited directions, its
+        // switches and its block, and
         // takes the moved track's connections. Like a run, a move lays what
         // it can: it leaves out a connection that would make a switch inside
         // a block's section, and a block that no longer fits where it lands.
@@ -466,6 +475,14 @@ impl CommandResolver {
         for (&track, data) in &before.markers {
             if moved.contains(&track) && !self.scratch_layout.markers.contains_key(&place(track)) {
                 self.set_entry(place(track), Some(data.clone()));
+            }
+        }
+        for &directed_track in &before.prohibited_directions {
+            let laid = in_move(directed_track) && !met.contains(&place(directed_track.track));
+            if laid {
+                self.apply_and_record_change(LayoutChange::ProhibitDirection(place_end(
+                    directed_track,
+                )));
             }
         }
         let mut renamed: BTreeMap<BlockID, BlockID> = BTreeMap::new();
@@ -686,6 +703,27 @@ impl CommandResolver {
             self.set_entry(switch, Some(remaining));
         }
         self.set_entry::<PulseMotorData>(pulse_motor, None);
+    }
+
+    /// Makes `directions` the prohibited directions of a track. Emits a
+    /// change for each direction that differs.
+    fn set_prohibited_directions(&mut self, track: TrackID, directions: &[TrackDirection]) {
+        for direction in [TrackDirection::First, TrackDirection::Last] {
+            let directed_track = DirectedTrackID::new(track, direction);
+            let is_prohibited = self
+                .scratch_layout
+                .prohibited_directions
+                .contains(&directed_track);
+            match (is_prohibited, directions.contains(&direction)) {
+                (false, true) => {
+                    self.apply_and_record_change(LayoutChange::ProhibitDirection(directed_track));
+                }
+                (true, false) => {
+                    self.apply_and_record_change(LayoutChange::AllowDirection(directed_track));
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Sets an entry of the collection `E` lives in, or removes it with

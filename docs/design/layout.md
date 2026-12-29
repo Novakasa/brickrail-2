@@ -34,6 +34,11 @@ on its own.
 A **directed track** is a track together with the end it is heading toward.
 Every track has exactly two directed variants, each the opposite of the other.
 
+A **prohibited direction** is a directed track that no train travels along.
+Either direction of a track can be prohibited, which makes the track one-way,
+or both. The [leg graph](train-simulation.md#leg-graph) is where a prohibited
+direction takes effect.
+
 ## Connections
 
 A **connection** joins two tracks end to end. A connection is **continuous**

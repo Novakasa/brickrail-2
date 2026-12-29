@@ -204,7 +204,8 @@ value, the layout command that sets it. A value whose command the editor
 would reject is not committed and shows the rejection as its reason.
 
 A field has a kind, which decides the control it shows as: a text, a choice,
-a toggle, a reference to another subject, a list whose rows are fields. A
+a toggle, a reference to another subject, a list whose rows are fields, a
+group of fields that belong together. A
 choice and a reference offer every value there is, and one whose command the
 editor would reject is offered disabled. A reference
 shows as a panel handle for the subject it names, and can be set by a pick

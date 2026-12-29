@@ -421,6 +421,26 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the tracks",
     text: "tracks",
   },
+  "field.track.travel": {
+    where: "Inspector: label of a track's field for which ways trains may travel along it",
+    placeholder: true,
+    text: "Travel allowed",
+  },
+  "field.track.travel.both": {
+    where: "Inspector: a track's travel field, trains travel along the track both ways",
+    placeholder: true,
+    text: "Both ways",
+  },
+  "field.track.travel.only": {
+    where: "Inspector: a track's travel field, trains travel along the track only toward the given compass direction",
+    placeholder: true,
+    text: (compass: string) => `Only ${compass.toLowerCase()}`,
+  },
+  "field.track.travel.neither": {
+    where: "Inspector: a track's travel field, no train travels along the track",
+    placeholder: true,
+    text: "Neither way",
+  },
   "action.move": {
     where: "Inspector action on tracks, blocks and trains, beside Delete",
     text: "Move",
@@ -467,6 +487,26 @@ export const entries = {
   "field.block.reversing": {
     where: "Inspector: label of a block's checkbox for whether a train may reverse in it",
     text: "Reversing allowed",
+  },
+  "field.block.passthrough_speed": {
+    where: "Inspector: label of a block's passthrough speed for one way of travelling, named by the compass direction it leads",
+    placeholder: true,
+    text: (compass: string) => `Passthrough speed ${compass.toLowerCase()}`,
+  },
+  "speed.slow": {
+    where: "Inspector: the slow speed, an option of a block's passthrough speed field",
+    placeholder: true,
+    text: "Slow",
+  },
+  "speed.cruise": {
+    where: "Inspector: the cruise speed, an option of a block's passthrough speed field",
+    placeholder: true,
+    text: "Cruise",
+  },
+  "speed.fast": {
+    where: "Inspector: the fast speed, an option of a block's passthrough speed field",
+    placeholder: true,
+    text: "Fast",
   },
   "action.block.remove": {
     where: "Inspector action on a selection of tracks that covers blocks",
@@ -1143,6 +1183,36 @@ export const entries = {
     where: "Inspector: title of one motor in a train's motors, with its number counted from one",
     placeholder: true,
     text: (number: string) => `Motor ${number}`,
+  },
+  "field.train.speeds": {
+    where: "Inspector: label of the group that holds a train's speed configuration",
+    placeholder: true,
+    text: "Speeds",
+  },
+  "field.train.speed.slow": {
+    where: "Inspector: in the group of a train's speeds, label of the duty of its motors at slow speed, in percent",
+    placeholder: true,
+    text: "Slow (%)",
+  },
+  "field.train.speed.cruise": {
+    where: "Inspector: in the group of a train's speeds, label of the duty of its motors at cruise speed, in percent",
+    placeholder: true,
+    text: "Cruise (%)",
+  },
+  "field.train.speed.fast": {
+    where: "Inspector: in the group of a train's speeds, label of the duty of its motors at fast speed, in percent",
+    placeholder: true,
+    text: "Fast (%)",
+  },
+  "field.train.acceleration": {
+    where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors rises, in percent per second, zero for at once",
+    placeholder: true,
+    text: "Acceleration (%/s)",
+  },
+  "field.train.deceleration": {
+    where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors falls, in percent per second, zero for at once",
+    placeholder: true,
+    text: "Deceleration (%/s)",
   },
   "field.motor.inverted": {
     where: "Inspector: label of whether a pulse motor or one of a train's motors is inverted",

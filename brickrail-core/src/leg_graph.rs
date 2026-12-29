@@ -30,7 +30,8 @@ pub struct LegGraph {
 impl LegGraph {
     /// Enumerates every leg of the layout: from each logical block's enter
     /// marker, every simple path through the logical graph that ends at the
-    /// next enter marker it meets. Parallel paths between two blocks yield
+    /// next enter marker it meets, but for those that would have a train
+    /// travel along a prohibited direction. Parallel paths between two blocks yield
     /// parallel edges. Enumeration order is deterministic.
     pub fn build(layout: &Layout) -> Self {
         let logical_graph = layout.logical_graph();
@@ -63,6 +64,19 @@ impl LegGraph {
                 else {
                     continue;
                 };
+                // A reversal moves the train nowhere, and leaves it heading
+                // along its target block's section.
+                let travelled_before_target: &[_] = if leg.is_reversal() {
+                    &[]
+                } else {
+                    &leg.start_block.section
+                };
+                if !layout.allows_travel_along(travelled_before_target)
+                    || !layout.allows_travel_along(&leg.travel_tracks)
+                    || !layout.allows_travel_along(&leg.target_block.section)
+                {
+                    continue;
+                }
                 let target_block = leg.target_logical_block_id();
                 let index = LegIndex(graph.legs.len() as u32);
                 graph.legs.push(leg);

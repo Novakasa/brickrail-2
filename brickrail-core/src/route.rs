@@ -199,12 +199,10 @@ impl RouteLeg {
 
         let start_speed = start_data
             .config_for_direction(start.direction)
-            .passthrough_speed
-            .unwrap_or(TrainSpeed::Cruise);
+            .passthrough_speed;
         let target_speed = target_data
             .config_for_direction(target.direction)
-            .passthrough_speed
-            .unwrap_or(TrainSpeed::Cruise);
+            .passthrough_speed;
         let markers = collect_markers(sensor_trajectory, layout, start_speed, target_speed);
         let is_reversal = start.block == target.block && travel.is_empty();
 

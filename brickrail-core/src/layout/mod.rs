@@ -49,6 +49,9 @@ pub struct Layout {
     /// One entry for every track end with several connections.
     pub switches: BTreeMap<SwitchID, SwitchData>,
     pub markers: BTreeMap<TrackID, MarkerData>,
+    /// The directed tracks no train travels along.
+    #[serde(default)]
+    pub prohibited_directions: BTreeSet<DirectedTrackID>,
     pub blocks: BTreeMap<BlockID, BlockData>,
     pub trains: BTreeMap<TrainID, TrainData>,
     pub destinations: BTreeMap<DestinationID, Destination>,
@@ -270,6 +273,7 @@ pub enum InvalidLayout {
     /// A track end with several connections and no switch entry.
     BranchesWithoutSwitch(SwitchID),
     MarkerWithoutTrack(TrackID),
+    ProhibitedDirectionWithoutTrack(DirectedTrackID),
     /// The section is empty or not a chain of existing, connected tracks.
     BlockSectionInvalid(BlockID),
     /// The section's endpoints do not name the block it is stored under.
@@ -469,7 +473,7 @@ impl Layout {
     }
 
     /// Checks the invariants every layout the editor emits satisfies:
-    /// connections and markers sit on existing tracks, the switches are the
+    /// connections, markers and prohibited directions sit on existing tracks, the switches are the
     /// track ends with several connections, every block's section is a chain
     /// of connected tracks that crosses no switch, names the block and runs
     /// from the lesser of its endpoint tracks to the greater, no two
@@ -504,6 +508,13 @@ impl Layout {
         for track in self.markers.keys() {
             if !self.tracks.contains(track) {
                 return Err(InvalidLayout::MarkerWithoutTrack(*track));
+            }
+        }
+        for directed_track in &self.prohibited_directions {
+            if !self.tracks.contains(&directed_track.track) {
+                return Err(InvalidLayout::ProhibitedDirectionWithoutTrack(
+                    *directed_track,
+                ));
             }
         }
         for (id, data) in &self.blocks {
@@ -788,6 +799,14 @@ impl Layout {
             }
         }
         Ok(())
+    }
+
+    /// Whether a train may travel along every one of `directed_tracks`:
+    /// none of them is a prohibited direction.
+    pub fn allows_travel_along(&self, directed_tracks: &[DirectedTrackID]) -> bool {
+        directed_tracks
+            .iter()
+            .all(|directed_track| !self.prohibited_directions.contains(directed_track))
     }
 
     /// The undirected connection graph over tracks.

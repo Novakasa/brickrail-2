@@ -16,8 +16,8 @@ use super::strategy::Strategy;
 use super::switch::SwitchData;
 use super::train::TrainData;
 use crate::primitives::{
-    BlockID, DestinationID, HubID, PulseMotorID, StrategyID, SwitchID, TrackConnectionID, TrackID,
-    TrainID,
+    BlockID, DestinationID, DirectedTrackID, HubID, PulseMotorID, StrategyID, SwitchID,
+    TrackConnectionID, TrackID, TrainID,
 };
 
 /// One entry of a keyed collection set from a previous value to a next one;
@@ -109,6 +109,10 @@ pub enum LayoutChange {
     RemoveConnection(TrackConnectionID),
     SetSwitch(SetEntry<SwitchID, SwitchData>),
     SetMarker(SetEntry<TrackID, MarkerData>),
+    /// A directed track becomes one no train travels along.
+    ProhibitDirection(DirectedTrackID),
+    /// A prohibited direction becomes one trains travel along again.
+    AllowDirection(DirectedTrackID),
     SetBlock(SetEntry<BlockID, BlockData>),
     SetTrain(SetEntry<TrainID, TrainData>),
     SetDestination(SetEntry<DestinationID, Destination>),
@@ -125,7 +129,8 @@ pub enum LayoutChange {
 
 impl LayoutChange {
     /// Whether the change is to the track itself: tracks, connections,
-    /// switches, markers or blocks, which the leg graph is built on. Trains,
+    /// switches, markers, prohibited directions or blocks, which the leg
+    /// graph is built on. Trains,
     /// destinations, strategies, hubs and pulse motors are not.
     pub fn is_structural(&self) -> bool {
         match self {
@@ -135,6 +140,8 @@ impl LayoutChange {
             | LayoutChange::RemoveConnection(_)
             | LayoutChange::SetSwitch(_)
             | LayoutChange::SetMarker(_)
+            | LayoutChange::ProhibitDirection(_)
+            | LayoutChange::AllowDirection(_)
             | LayoutChange::SetBlock(_) => true,
             LayoutChange::SetTrain(_)
             | LayoutChange::SetDestination(_)
@@ -154,6 +161,12 @@ impl LayoutChange {
             LayoutChange::RemoveConnection(connection) => LayoutChange::AddConnection(*connection),
             LayoutChange::SetSwitch(set) => LayoutChange::SetSwitch(set.inverse()),
             LayoutChange::SetMarker(set) => LayoutChange::SetMarker(set.inverse()),
+            LayoutChange::ProhibitDirection(directed_track) => {
+                LayoutChange::AllowDirection(*directed_track)
+            }
+            LayoutChange::AllowDirection(directed_track) => {
+                LayoutChange::ProhibitDirection(*directed_track)
+            }
             LayoutChange::SetBlock(set) => LayoutChange::SetBlock(set.inverse()),
             LayoutChange::SetTrain(set) => LayoutChange::SetTrain(set.inverse()),
             LayoutChange::SetDestination(set) => LayoutChange::SetDestination(set.inverse()),
@@ -185,6 +198,8 @@ pub enum LayoutChangeError {
     SwitchMismatch(SwitchID),
     /// The marker on the track is not the change's `from`.
     MarkerMismatch(TrackID),
+    DirectionAlreadyProhibited(DirectedTrackID),
+    DirectionNotProhibited(DirectedTrackID),
     /// The block entry is not the change's `from`.
     BlockMismatch(BlockID),
     /// The train entry is not the change's `from`.
@@ -230,6 +245,18 @@ impl Layout {
             }
             LayoutChange::SetSwitch(set) => self.apply_set_entry(set)?,
             LayoutChange::SetMarker(set) => self.apply_set_entry(set)?,
+            LayoutChange::ProhibitDirection(directed_track) => {
+                if !self.prohibited_directions.insert(*directed_track) {
+                    return Err(LayoutChangeError::DirectionAlreadyProhibited(
+                        *directed_track,
+                    ));
+                }
+            }
+            LayoutChange::AllowDirection(directed_track) => {
+                if !self.prohibited_directions.remove(directed_track) {
+                    return Err(LayoutChangeError::DirectionNotProhibited(*directed_track));
+                }
+            }
             LayoutChange::SetBlock(set) => self.apply_set_entry(set)?,
             LayoutChange::SetTrain(set) => self.apply_set_entry(set)?,
             LayoutChange::SetDestination(set) => self.apply_set_entry(set)?,

@@ -402,6 +402,44 @@ function drawHeld(
   ctx.lineJoin = "miter";
 }
 
+/** How far from a track's centre toward each of its ends a direction mark lies, of the way there. */
+const DIRECTION_MARK_AT = 0.5;
+
+/**
+ * The marks of the tracks that have a prohibited direction, one on the rail
+ * to either side of the track's centre, where a marker may sit: a chevron
+ * that points the way trains still travel, or a bar across the rail of a
+ * track no train travels along at all.
+ */
+function drawDirectionMarks(ctx: CanvasRenderingContext2D, view: LayoutView) {
+  ctx.strokeStyle = tone("ink");
+  ctx.lineWidth = MARK_WIDTH;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (const { centre, ends, prohibited_directions: prohibited } of view.tracks) {
+    if (prohibited.length === 0) continue;
+    // Toward the second end, unless that is the prohibited direction.
+    const way = prohibited.includes("Last") ? -1 : 1;
+    ends.forEach((end, at) => {
+      const [dx, dy] = [end[0] - centre[0], end[1] - centre[1]];
+      const length = Math.hypot(dx, dy);
+      const [x, y] = [centre[0] + dx * DIRECTION_MARK_AT, centre[1] + dy * DIRECTION_MARK_AT];
+      // Along the rail, toward the second end.
+      const toSecond = at === 1 ? 1 : -1;
+      const [ax, ay] = [(dx / length) * toSecond, (dy / length) * toSecond];
+      if (prohibited.length === 1) {
+        chevron(ctx, x, y, ax * way, ay * way);
+      } else {
+        ctx.moveTo(x - ay * 0.04, y + ax * 0.04);
+        ctx.lineTo(x + ay * 0.04, y - ax * 0.04);
+      }
+    });
+  }
+  ctx.stroke();
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
 /** How wide a switch's mark is: it lies within the inner part of the rail. */
 const SWITCH_MARK_WIDTH = 0.04;
 /** How strong the forks of a switch are, against its mark. */
@@ -1126,6 +1164,7 @@ export function draw(
   if (control) drawHeld(ctx, view, control, looks);
   // The switches' marks, over that.
   drawSwitchMarks(ctx, view);
+  drawDirectionMarks(ctx, view);
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.1;
   ctx.stroke(stops);

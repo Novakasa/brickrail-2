@@ -27,7 +27,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Layout model and layout commands | active | 2026-12-29 | The layout holds blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes and hardware, destinations, strategies, a default strategy, hubs, pulse motors and switch entries with pulse motors and branch mappings, each with commands, cascades and boundary tests; the hardware component reads the hubs and bindings, and nothing reads a switch entry's mappings yet. | [editing](design/editing.md), [layout](design/layout.md) |
+| Layout model and layout commands | active | 2026-12-29 | The layout holds prohibited directions on tracks, which the leg graph leaves out, blocks with a passthrough-only flag per heading and a non-reversible flag, trains with homes and hardware, destinations, strategies, a default strategy, hubs, pulse motors and switch entries with pulse motors and branch mappings, each with commands, cascades and boundary tests; the hardware component reads the hubs and bindings, and nothing reads a switch entry's mappings yet. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2026-12-17 | The layout view, handle shapes, picking, the selection context and the control view exist, and so does interaction state with its gestures, actions and requests, under boundary tests; interpolated train positions do not. | [architecture](design/architecture.md), [interaction](design/interaction.md) |
 | Simulation (leg queue, position, state events) | active | 2026-12-09 | State events carry all of control state to the mirror, and control begins with placed trains seeded from recorded positions or their home blocks. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
 | Locking and planner | active | 2026-12-16 | A pass runs the joint search of the planner design, without a bound, and commits each ready train's first move from its solution; a reversal costs one track of travel and a penalty of nine. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
@@ -126,7 +126,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-13 | Ending control waits for no train while all are virtual; once hubs drive trains it must refuse while one of theirs moves | Hubs |
 | 2026-12-13 | Standing conditions that resolve by themselves, derived from simulation state and shown in the notice box as a concept of their own beside notices | Web UI |
 | 2026-12-13 | A failed strategy stays failed when it or the layout is edited so that it could run again; whether such an edit should restart it is open | Plans, destinations, strategies |
-| 2026-12-15 | A block's passthrough speed has no field in the web UI yet | Web UI |
 | 2026-12-15 | A commit sets a switch that an earlier committed leg of the same train may yet come to from its branching side, where a loop leads back to it; whether to keep such legs apart is open | Locking and planner |
 | 2026-12-16 | The joint search takes at most 20 states on the fixtures; four trains sent to one block on a 16-block ring take 29,000 states and half a second | Locking and planner |
 | 2026-12-16 | A pass runs on every input while an unserved train stands ready, so a search that exhausts is repeated at every marker hit | Locking and planner |
@@ -188,7 +187,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-28 | The daemon names the first layout of an empty store `Untitled` itself, apart from the UI's text entry of the same wording | Host library and daemon |
 | 2026-12-28 | `brickrail-host` still has `HardwareHost`, a host of the hardware component alone, for `hubctl` and the hardware checks | Host library and daemon |
 | 2026-12-28 | The fake hubs of the daemon are the test harness's fake air, which the core compiles into every build | Host library and daemon |
-| 2026-12-29 | A train's speed configuration and marker recognition have no fields in the web UI; with the motors and the sensor they would make a train's inspector long, and fields have no groups | Web UI |
 | 2026-12-29 | The daemon's fake hubs never fail, so a hub's failed mark and failure status are untried in the UI; a fake that can be told to fail would show them | Host library and daemon |
 | 2026-12-29 | In connecting mode a field still looks editable and says only on commit that it is refused | Web UI |
 | 2026-12-29 | A switch's branch is given its pulse motor states one motor at a time, and a new mapping starts the other motors at A, which the editor rejects where another branch is mapped so | Web UI |
@@ -204,3 +202,7 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-29 | The layout menu asks through the browser's prompt and confirm, which a webview may not show on every system | Desktop app |
 | 2026-12-29 | Packaging the desktop app: installers, a real icon, the identifier `org.brickrail.app` and macOS and Windows builds | Desktop app |
 | 2026-12-29 | Two programs on the default port: a second daemon or app fails to start with the address in use and says no more | Host library and daemon |
+| 2026-12-29 | The desktop app draws at 60 frames a second on Wayland whatever the monitor: WebKitGTK 2.54 does it in its own test browser too, and reaches the monitor rate on X11 (`GDK_BACKEND=x11`) | Desktop app |
+| 2026-12-29 | A train's marker recognition has no fields in the web UI | Web UI |
+| 2026-12-29 | A prohibited direction is set on one track at a time, in its inspector; a one-way run of tracks takes no more than one of them, and nothing sets it for a selection | Web UI |
+| 2026-12-29 | The marks of a prohibited direction and the group of a train's speeds have not been looked at in the running UI | Web UI |

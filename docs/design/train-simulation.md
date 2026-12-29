@@ -266,8 +266,14 @@ connects, never on a larger path or plan it is part of.
 All possible legs together form the **leg graph**: its nodes are logical blocks
 and its edges are legs. Two nodes may be connected by several edges when parallel
 track paths exist between the blocks. The leg graph is derived purely from the
-layout's tracks, connections, markers and blocks, and changes only when they
-do.
+layout's tracks, connections, markers, prohibited directions and blocks, and
+changes only when they do.
+
+The leg graph has no leg that takes a train along a
+[prohibited direction](layout.md#tracks). A leg takes its train along the
+whole section of both its blocks, so a prohibited direction inside a block
+closes the block for that way of travelling, and no train reverses there to
+head that way.
 
 Planning operates on the leg graph, never on the track graph directly. Train
 movement, the leg queue, leg completion and the driver, sees only the legs in a

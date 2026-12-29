@@ -23,6 +23,7 @@ import type {
   PulseMotorData,
   PulseMotorID,
   PulseState,
+  SpeedConfiguration,
   StrategyPolicy,
   Request,
   Strategy,
@@ -31,12 +32,14 @@ import type {
   SwitchID,
   Subject,
   TrackConnectionID,
+  TrackDirection,
   TrackID,
   TrainControl,
   TrainData,
   TrainHardware,
   TrainID,
   TrainMotor,
+  TrainSpeed,
   Turn,
 } from "./types";
 
@@ -102,6 +105,11 @@ export type Field = { label: Text } & (
        * `null` where none does.
        */
       without(subject: Subject): LayoutCommand | null;
+    }
+  | {
+      /** Fields that belong together and show as one, none of them a reference. */
+      kind: "group";
+      fields: Field[];
     }
 );
 
@@ -297,6 +305,13 @@ const MARKER_COLOURS: { value: MarkerColor; label: Text }[] = [
   { value: "Black", label: t("colour.black") },
 ];
 
+/** The speed names, as a choice has them. */
+const SPEEDS: { value: TrainSpeed; label: Text }[] = [
+  { value: "Slow", label: t("speed.slow") },
+  { value: "Cruise", label: t("speed.cruise") },
+  { value: "Fast", label: t("speed.fast") },
+];
+
 const COMPASS: Record<Compass, Text> = {
   N: t("compass.n"),
   NE: t("compass.ne"),
@@ -337,7 +352,8 @@ function ways(block: BlockID, session: Session): { value: string; label: Text }[
  * Which way round a train may wait in a block: either, one of the block's
  * two headings, each named by the way a train standing there with it
  * points, or neither. The block is passthrough-only for the other headings.
- * And whether a train may reverse in it.
+ * And whether a train may reverse in it, and the speed of a train that
+ * passes through, for each way of travelling, named by the way it leads.
  */
 function blockFields(block: BlockID, session: Session): Field[] {
   const data = session.definitions().blocks[block];
@@ -354,6 +370,18 @@ function blockFields(block: BlockID, session: Session): Field[] {
           : "Neither";
   const set = (passthrough_only: BlockDirection[]): LayoutCommand => ({
     SetBlock: { block, data: { ...data, passthrough_only } },
+  });
+  const passthroughSpeed = (direction: "aligned" | "against"): Field => ({
+    kind: "choice",
+    label: t("field.block.passthrough_speed", COMPASS[headings[direction]]),
+    value: data[direction].passthrough_speed,
+    options: SPEEDS,
+    set: (speed) => ({
+      SetBlock: {
+        block,
+        data: { ...data, [direction]: { passthrough_speed: speed as TrainSpeed } },
+      },
+    }),
   });
   return [
     {
@@ -390,6 +418,50 @@ function blockFields(block: BlockID, session: Session): Field[] {
       set: (allowed) => ({
         SetBlock: { block, data: { ...data, non_reversible: !allowed } },
       }),
+    },
+    passthroughSpeed("against"),
+    passthroughSpeed("aligned"),
+  ];
+}
+
+/**
+ * Which ways trains may travel along a track: both, one of the two, each
+ * named by the side of its cell it leads to, or neither. The other
+ * directions are the track's prohibited directions.
+ */
+function trackFields(track: TrackID, session: Session): Field[] {
+  const found = session.view().tracks.find(({ id }) => id === track);
+  if (!found) return [];
+  // A track's id ends in the two sides of its cell it joins, the side its
+  // first direction leads to and then the side its last one does.
+  const [first, last] = track.slice(-2).split("") as Compass[];
+  const prohibited = found.prohibited_directions;
+  const value =
+    prohibited.length === 0 ? "Both" : prohibited.length === 2 ? "Neither" : prohibited[0];
+  const set = (directions: TrackDirection[]): LayoutCommand => ({
+    SetProhibitedDirections: { track, directions },
+  });
+  return [
+    {
+      kind: "choice",
+      label: t("field.track.travel"),
+      value: value === "First" ? "Last" : value === "Last" ? "First" : value,
+      options: [
+        { value: "Both", label: t("field.track.travel.both") },
+        { value: "First", label: t("field.track.travel.only", COMPASS[first]) },
+        { value: "Last", label: t("field.track.travel.only", COMPASS[last]) },
+        { value: "Neither", label: t("field.track.travel.neither") },
+      ],
+      set: (allowed) =>
+        set(
+          allowed === "Both"
+            ? []
+            : allowed === "First"
+              ? ["Last"]
+              : allowed === "Last"
+                ? ["First"]
+                : ["First", "Last"],
+        ),
     },
   ];
 }
@@ -600,9 +672,16 @@ function bindingFields(
   ];
 }
 
+/** A whole number from nothing to `most`, or `null` for anything else. */
+function wholeNumber(value: string, most: number): number | null {
+  const number = Number(value);
+  return /^\d+$/.test(value.trim()) && number <= most ? number : null;
+}
+
 /**
- * The hardware of a train: where its sensor is plugged in, and its motors,
- * each a row with where it is plugged in and whether it is inverted.
+ * The hardware of a train: where its sensor is plugged in, its motors,
+ * each a row with where it is plugged in and whether it is inverted, and
+ * its speed configuration.
  */
 function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Field[] {
   const hardware = data.hardware;
@@ -611,6 +690,12 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
   const setMotor = (at: number, change: Partial<TrainMotor>) =>
     set({ motors: hardware.motors.map((one, i) => (i === at ? { ...one, ...change } : one)) });
   const on = (hub: HubID) => (motor: TrainMotor) => motor.binding?.hub === hub;
+  const speeds = hardware.speed_configuration;
+  const speed = (label: Text, part: keyof SpeedConfiguration, most: number): Field =>
+    text(label, String(speeds[part]), (value) => {
+      const number = wholeNumber(value, most);
+      return number === null ? null : set({ speed_configuration: { ...speeds, [part]: number } });
+    });
   return [
     ...bindingFields(
       { hub: t("field.train.sensor.hub"), port: t("field.train.sensor.port") },
@@ -656,6 +741,17 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
         command: set({ motors: [...hardware.motors, { binding: null, inverted: false }] }),
       },
     },
+    {
+      kind: "group",
+      label: t("field.train.speeds"),
+      fields: [
+        speed(t("field.train.speed.slow"), "slow", 100),
+        speed(t("field.train.speed.cruise"), "cruise", 100),
+        speed(t("field.train.speed.fast"), "fast", 100),
+        speed(t("field.train.acceleration"), "acceleration", 255),
+        speed(t("field.train.deceleration"), "deceleration", 255),
+      ],
+    },
   ];
 }
 
@@ -681,9 +777,8 @@ function pulseMotorFields(id: PulseMotorID, session: Session): Field[] {
       return pulse_length && set({ pulse_length });
     }),
     text(t("field.pulse_motor.strength"), String(data.pulse_strength), (value) => {
-      const pulse_strength = Number(value);
-      const percent = /^\d+$/.test(value.trim()) && pulse_strength <= 100;
-      return percent ? set({ pulse_strength }) : null;
+      const pulse_strength = wholeNumber(value, 100);
+      return pulse_strength === null ? null : set({ pulse_strength });
     }),
   ];
 }
@@ -1053,6 +1148,8 @@ export const descriptions: Record<SubjectKind, Description> = {
   Track: {
     name: t("kind.track"),
     plural: t("kind.tracks"),
+    fields: (subject, session) =>
+      "Track" in subject ? trackFields(subject.Track, session) : [],
     listed: (session) => session.view().tracks.map(({ id }) => ({ Track: id })),
   },
   Block: {

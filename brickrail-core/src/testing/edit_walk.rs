@@ -42,7 +42,7 @@ const COLORS: [MarkerColor; 4] = [
     MarkerColor::Blue,
 ];
 
-const SPEEDS: [Option<TrainSpeed>; 3] = [None, Some(TrainSpeed::Slow), Some(TrainSpeed::Fast)];
+const SPEEDS: [TrainSpeed; 3] = [TrainSpeed::Slow, TrainSpeed::Cruise, TrainSpeed::Fast];
 
 /// Trains, destinations, strategies, hubs and pulse motors draw their IDs from a pool this
 /// small, so that commands keep landing on entries that exist.
@@ -416,7 +416,7 @@ fn default_strategy(layout: &Layout, draws: &mut Draws) -> Option<StrategyID> {
 
 /// The next command of a walk over `layout`.
 pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
-    match draws.below(25) {
+    match draws.below(26) {
         0..=2 => LayoutCommand::AddTracks(run(layout, draws)),
         3 => LayoutCommand::RemoveTracks(
             (0..=draws.below(2)).map(|_| track(layout, draws)).collect(),
@@ -483,19 +483,27 @@ pub fn command(layout: &Layout, draws: &mut Draws) -> LayoutCommand {
                 data: switch_data(layout, switch, draws),
             }
         }
+        24 => LayoutCommand::SetProhibitedDirections {
+            track: track(layout, draws),
+            directions: [TrackDirection::First, TrackDirection::Last]
+                .into_iter()
+                .filter(|_| draws.one_in(2))
+                .collect(),
+        },
         _ if draws.one_in(2) => LayoutCommand::Undo,
         _ => LayoutCommand::Redo,
     }
 }
 
 /// Every kind of command a walk generates.
-pub const KINDS: [&str; 19] = [
+pub const KINDS: [&str; 20] = [
     "AddTracks",
     "RemoveTracks",
     "MoveTracks",
     "AddConnection",
     "RemoveConnection",
     "SetMarker",
+    "SetProhibitedDirections",
     "AddBlock",
     "SetBlock",
     "RemoveBlock",
@@ -519,6 +527,7 @@ fn kind(command: &LayoutCommand) -> &'static str {
         LayoutCommand::AddConnection(_) => "AddConnection",
         LayoutCommand::RemoveConnection(_) => "RemoveConnection",
         LayoutCommand::SetMarker { .. } => "SetMarker",
+        LayoutCommand::SetProhibitedDirections { .. } => "SetProhibitedDirections",
         LayoutCommand::AddBlock(_) => "AddBlock",
         LayoutCommand::SetBlock { .. } => "SetBlock",
         LayoutCommand::RemoveBlock(_) => "RemoveBlock",

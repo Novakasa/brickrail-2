@@ -9,7 +9,7 @@ use crate::layout::switch::SwitchData;
 use crate::layout::train::TrainData;
 use crate::primitives::{
     BlockID, DestinationID, DirectedBlockID, DirectedTrackID, HubID, PulseMotorID, StrategyID,
-    SwitchID, TrackConnectionID, TrackID, TrainID,
+    SwitchID, TrackConnectionID, TrackDirection, TrackID, TrainID,
 };
 
 /// A user's intent to change the layout, as large as one gesture. The editor
@@ -23,12 +23,13 @@ pub enum LayoutCommand {
     /// are added, and a connection that would make a switch inside a block's
     /// section is left out.
     AddTracks(Vec<TrackID>),
-    /// Remove tracks, together with their connections, markers, and every
-    /// block whose section runs through them.
+    /// Remove tracks, together with their connections, markers, prohibited
+    /// directions, and every block whose section runs through them.
     RemoveTracks(Vec<TrackID>),
     /// Move tracks `dx` cells east and `dy` cells north: their removal and
     /// re-addition there. What lies wholly on them goes with them: the
-    /// connections between them, their markers, and every block whose whole
+    /// connections between them, their markers and prohibited directions,
+    /// and every block whose whole
     /// section they hold, with its place in destinations and as a train's
     /// home. A portal keeps the track end that stays. Everything else that
     /// depended on them is removed as `RemoveTracks` removes it. A track that
@@ -53,6 +54,12 @@ pub enum LayoutCommand {
     SetMarker {
         track: TrackID,
         marker: Option<MarkerData>,
+    },
+    /// Set which directions of travel along a track are prohibited: these
+    /// and no other.
+    SetProhibitedDirections {
+        track: TrackID,
+        directions: Vec<TrackDirection>,
     },
     /// Add a block; its section must be a chain of at least two connected
     /// tracks that crosses no switch and shares no track with another block. Endpoint

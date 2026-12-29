@@ -540,6 +540,14 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
       return <ToggleField field={field} {...props} />;
     case "reference":
       return <ReferenceField field={field} {...props} />;
+    case "group":
+      return (
+        <div className="list">
+          <div className="group">
+            <LabelledFields fields={field.fields} {...props} />
+          </div>
+        </div>
+      );
     case "list":
       return (
         <div className="list">

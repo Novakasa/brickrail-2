@@ -577,7 +577,7 @@ fn setting_a_block_changes_its_config_and_keeps_its_endpoints() {
     let a = BlockID::new(ew(0, 0), ew(2, 0));
     let mut data = client.layout().blocks[&a].clone();
     data.aligned = DirectedBlockConfig {
-        passthrough_speed: Some(TrainSpeed::Fast),
+        passthrough_speed: TrainSpeed::Fast,
     };
     let response = client.command_must_apply(LayoutCommand::SetBlock {
         block: a,
@@ -1334,7 +1334,7 @@ fn a_block_has_a_track_for_each_of_its_two_endpoint_markers() {
 #[test]
 fn a_block_is_stored_the_same_whichever_way_round_its_section_is_given() {
     let slow = DirectedBlockConfig {
-        passthrough_speed: Some(TrainSpeed::Slow),
+        passthrough_speed: TrainSpeed::Slow,
     };
     // Eastbound slow, westbound as it comes.
     let eastbound = BlockData {
@@ -1998,5 +1998,83 @@ fn a_moved_switch_keeps_its_entry() {
             ]
         )
         .with_mappings_in_branch_order()
+    );
+}
+
+#[test]
+fn the_prohibited_directions_of_a_track_are_set_and_cleared() {
+    let mut client = straight_by_commands();
+    let track = ew(5, 0);
+    let (first, last) = (
+        DirectedTrackID::new(track, TrackDirection::First),
+        DirectedTrackID::new(track, TrackDirection::Last),
+    );
+    let set = |directions: &[TrackDirection]| LayoutCommand::SetProhibitedDirections {
+        track,
+        directions: directions.to_vec(),
+    };
+
+    client.command_must_apply(set(&[TrackDirection::First]));
+    assert!(client.layout().prohibited_directions.contains(&first));
+    assert!(!client.layout().prohibited_directions.contains(&last));
+
+    // The command names every prohibited direction: the one it leaves out
+    // is allowed again.
+    let response = client.command_must_apply(set(&[TrackDirection::Last]));
+    assert_eq!(
+        response.changes,
+        vec![
+            LayoutChange::AllowDirection(first),
+            LayoutChange::ProhibitDirection(last)
+        ]
+    );
+    client.command_must_apply(set(&[TrackDirection::First, TrackDirection::Last]));
+    assert_eq!(client.layout().prohibited_directions.len(), 2);
+    client.undo();
+    assert!(!client.layout().prohibited_directions.contains(&first));
+    assert!(client.layout().prohibited_directions.contains(&last));
+
+    client.command_must_apply(set(&[]));
+    assert!(client.layout().prohibited_directions.is_empty());
+    assert!(client.command_must_apply(set(&[])).changes.is_empty());
+
+    assert_eq!(
+        client.command(LayoutCommand::SetProhibitedDirections {
+            track: ew(50, 0),
+            directions: vec![TrackDirection::First],
+        }),
+        Err(LayoutCommandRejection::UnknownTrack(ew(50, 0)))
+    );
+}
+
+#[test]
+fn prohibited_directions_go_with_a_removed_track_and_move_with_a_moved_one() {
+    let mut client = straight_by_commands();
+    for x in [4, 5] {
+        client.command_must_apply(LayoutCommand::SetProhibitedDirections {
+            track: ew(x, 0),
+            directions: vec![east(x).direction],
+        });
+    }
+
+    client.command_must_apply(LayoutCommand::RemoveTracks(vec![ew(4, 0)]));
+    assert_eq!(
+        client.layout().prohibited_directions,
+        [east(5)].into_iter().collect()
+    );
+
+    client.command_must_apply(LayoutCommand::MoveTracks {
+        tracks: vec![ew(5, 0)],
+        dx: 0,
+        dy: 3,
+    });
+    assert_eq!(
+        client.layout().prohibited_directions,
+        [toward(ew(5, 3), Cardinal::E)].into_iter().collect()
+    );
+    client.undo();
+    assert_eq!(
+        client.layout().prohibited_directions,
+        [east(5)].into_iter().collect()
     );
 }

@@ -5,10 +5,28 @@ use serde::{Deserialize, Serialize};
 use crate::primitives::{BlockDirection, DirectedTrackID, Facing, LogicalTrackID, TrainSpeed};
 
 /// Per-travel-direction configuration for a block.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct DirectedBlockConfig {
-    pub passthrough_speed: Option<TrainSpeed>,
+    /// Read leniently: a passthrough speed once could be unset, stored as
+    /// `null`, and a train then passed at cruise speed. See
+    /// [`crate::stored`].
+    #[serde(deserialize_with = "speed_or_cruise")]
+    pub passthrough_speed: TrainSpeed,
+}
+
+impl Default for DirectedBlockConfig {
+    fn default() -> Self {
+        DirectedBlockConfig {
+            passthrough_speed: TrainSpeed::Cruise,
+        }
+    }
+}
+
+fn speed_or_cruise<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<TrainSpeed, D::Error> {
+    Ok(Option::<TrainSpeed>::deserialize(deserializer)?.unwrap_or(TrainSpeed::Cruise))
 }
 
 /// Layout data for a block.

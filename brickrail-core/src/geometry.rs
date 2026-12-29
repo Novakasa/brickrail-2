@@ -14,7 +14,7 @@ use crate::layout::Layout;
 use crate::layout::switch::SwitchPositions;
 use crate::primitives::{
     BlockID, Cardinal, CellID, DirectedBlockID, DirectedTrackID, Facing, LogicalBlockID,
-    MarkerColor, Orientation, SwitchID, TrackConnectionID, TrackID, TrainID,
+    MarkerColor, Orientation, SwitchID, TrackConnectionID, TrackDirection, TrackID, TrainID,
 };
 
 pub type Point = [f32; 2];
@@ -337,6 +337,9 @@ pub struct TrackView {
     pub centre: Point,
     /// The two ends of the chord.
     pub ends: [Point; 2],
+    /// The directions no train travels along the track: `First` is toward
+    /// the first of `ends`, `Last` toward the second.
+    pub prohibited_directions: Vec<TrackDirection>,
 }
 
 /// A connection as a renderer draws it; a portal has no shape.
@@ -763,6 +766,13 @@ impl Layout {
                         id,
                         centre: track_centre(id).into(),
                         ends: [a.into(), b.into()],
+                        prohibited_directions: [TrackDirection::First, TrackDirection::Last]
+                            .into_iter()
+                            .filter(|&direction| {
+                                self.prohibited_directions
+                                    .contains(&DirectedTrackID::new(id, direction))
+                            })
+                            .collect(),
                     }
                 })
                 .collect(),
