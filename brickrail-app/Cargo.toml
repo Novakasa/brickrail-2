@@ -1,0 +1,21 @@
+[package]
+name = "brickrail-app"
+version = "0.1.0"
+edition = "2024"
+description = "The brickrail desktop app: the daemon with a window that is one more client of it."
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+brickrail-host = { path = "../brickrail-host" }
+clap = { version = "4", features = ["derive"] }
+env_logger = "0.11"
+log = "0.4"
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# The webview's own types on Linux, at the versions Tauri uses them.
+[target.'cfg(target_os = "linux")'.dependencies]
+gdk = "0.19"
+gtk = "0.19"

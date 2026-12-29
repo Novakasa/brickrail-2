@@ -1,11 +1,10 @@
-//! Serving clients: the built web UI over HTTP and, on the same port, the
+//! Serving clients: the embedded web UI over HTTP and, on the same port, the
 //! socket a client reaches the layout host through. One task owns the
 //! layout host and takes everything that happens in order: what clients
 //! send, what the transport hears, and the time the session asked to be
 //! woken at. See "Deployments" in `docs/design/architecture.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -23,10 +22,10 @@ use brickrail_core::time::Time;
 use futures::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tower_http::services::ServeDir;
 
 use crate::ble::{self, BleTransport};
 use crate::layout_host::LayoutHost;
+use crate::web_ui;
 
 /// The path of the socket on the server.
 /// The fake hubs there are before any is looked for: what a discovery hears.
@@ -128,13 +127,12 @@ struct ServerState {
     next_client: Arc<AtomicU64>,
 }
 
-/// Serves clients on `listener` until the process ends. `web_dir` is the
-/// built web UI, served to browsers; without it only the socket is served.
+/// Serves clients on `listener` until the process ends: the socket, and
+/// the embedded web UI to browsers.
 pub async fn serve(
     listener: TcpListener,
     host: LayoutHost,
     transport: Option<TransportLink>,
-    web_dir: Option<PathBuf>,
 ) -> std::io::Result<()> {
     let (to_host, from_clients) = unbounded_channel();
     tokio::spawn(run_layout_host(host, transport, from_clients));
@@ -142,10 +140,9 @@ pub async fn serve(
         to_host,
         next_client: Arc::new(AtomicU64::new(0)),
     };
-    let mut router = Router::new().route(SOCKET_PATH, get(upgrade_to_socket));
-    if let Some(web_dir) = web_dir {
-        router = router.fallback_service(ServeDir::new(web_dir));
-    }
+    let router = Router::new()
+        .route(SOCKET_PATH, get(upgrade_to_socket))
+        .fallback(web_ui::serve_web_ui_file);
     axum::serve(listener, router.with_state(state)).await
 }
 

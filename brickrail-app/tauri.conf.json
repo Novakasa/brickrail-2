@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Brickrail",
+  "version": "0.1.0",
+  "identifier": "org.brickrail.app",
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  }
+}

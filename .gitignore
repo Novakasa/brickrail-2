@@ -6,5 +6,8 @@ node_modules/
 web/dist/
 web/src/wasm/
 
-# The daemon's default layout store, when it is run from here.
+# A layout store kept here, with `--store layouts`.
 /layouts/
+
+# What tauri-build writes beside the desktop app.
+/brickrail-app/gen/

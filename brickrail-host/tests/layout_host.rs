@@ -338,7 +338,7 @@ async fn clients_edit_one_layout_and_a_real_run_begins_once_the_fake_hub_is_read
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let transport = Some(TransportLink::fake_hubs());
-    tokio::spawn(server::serve(listener, host, transport, None));
+    tokio::spawn(server::serve(listener, host, transport));
 
     let mut first = Client::connect(address).await;
     let HostMessage::Opened(opened) = first.next_message().await else {

@@ -31,23 +31,25 @@ WebAssembly as readily as to native code. Its components:
 A **host** is a program that embeds some of the core's components, passes them
 time and performs all I/O: external happenings become core inputs, core
 outputs go to their consumers. A host that owns a layout embeds a session; a
-client embeds the mirrors and interaction. Three hosts exist: the daemon, the
-desktop app's native side (the same code as the daemon, in one process), and
-the browser, which loads the core as WebAssembly. The radio that reaches the
+client embeds the mirrors and interaction. The **daemon** is the native host:
+it owns a layout and serves the UI and the client socket. The browser is a
+host too, and loads the core as WebAssembly. The radio that reaches the
 hardware is I/O like any other: the host runs it as the session's
 [transport](hubs.md#the-hardware-component) and relays bytes between it and
 the session. A host without a radio, such as the browser, has no transport.
 
-The daemon and the desktop app share one host library; the browser reaches
-the core through a thin WebAssembly wrapper. Arrows point at what is depended
-on; the dashed edge is the desktop app bundling the built UI into its webview.
+The daemon is the host library behind a command line. The **desktop app** is
+the daemon with a window: the same library behind the same command line, and
+a webview that is one more client of it. The browser reaches the core through
+a thin WebAssembly wrapper. Arrows point at what is depended on; the dashed
+edge is the host library carrying the built UI it serves.
 
 ```mermaid
 flowchart TD
     daemon[Daemon<br/>brickrail-daemon] --> host
-    app[Desktop app, native side<br/>brickrail-app] --> host
-    app -. bundles .-> web
+    app[Desktop app<br/>brickrail-app] --> host
     host[Host library<br/>brickrail-host] --> core
+    host -. carries .-> web
     web[Web UI<br/>web/] --> wasm
     wasm[WebAssembly wrapper<br/>brickrail-wasm] --> core
     core[Core<br/>brickrail-core]
@@ -147,11 +149,11 @@ command of its own in edit mode.
 
 The host that embeds the session keeps the **layout store**: the named
 layouts it knows, each with its persistent state. Where the store lives is
-the host's own: a folder of layout documents on disk for the daemon and the
-desktop app, the browser's storage in the browser. The UI knows layouts by
-name only: it manages them through the host and draws the picker itself. A
-host has one layout open at a time, the
-one its session holds, and opens another only in edit mode.
+the host's own: a folder of layout documents among the user's data for the
+daemon, the browser's storage in the browser. The UI knows layouts by name
+only: it manages them through the host and draws the picker itself. A host
+has one layout open at a time, the one its session holds, and opens another
+only in edit mode.
 
 The store holds two copies of the open layout. The **working copy** is the
 layout as the session holds it, written with its persistent state whenever
@@ -245,20 +247,22 @@ sends it as control ends and whenever it changes after.
 
 ## Deployments
 
-- **Desktop app**: UI, simulation and Bluetooth in one program on the machine
-  by the layout. The first target.
 - **Daemon and remote client**: the daemon runs by the layout and serves the
   UI over the local network; any browser on the network is a client. One URL,
   no accounts, no encryption.
+- **Desktop app**: the daemon and a client of it in one program on the
+  machine by the layout. It is configured as the daemon is, keeps the same
+  layout store and serves the network alike, so a browser can join the layout
+  it shows. The first target.
 - **Browser only**: the browser hosts the whole core and runs virtual trains
   without any daemon.
 
 A client and its host's session exchange commands, layout changes, state
 events and responses over a single socket. On connect the client receives a
 snapshot of the layout, of persistent state, of simulation state and of
-hardware state, then the live stream. The UI
-and the host it talks to always ship as one build, so the socket's protocol
-is not versioned; only the stored form of a layout is.
+hardware state, then the live stream. The daemon carries the built UI inside
+it, so the UI and the host it talks to always ship as one build and the
+socket's protocol is not versioned; only the stored form of a layout is.
 
 ## The UI
 

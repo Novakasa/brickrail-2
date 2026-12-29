@@ -315,10 +315,11 @@ canvas.addEventListener("pointercancel", (event) => {
 // A mouse wheel zooms. A touchpad pans with two fingers and zooms with a
 // pinch, which the browser reports as a wheel with the control key held.
 // Both arrive as wheel events and nothing says which device sent one, so it
-// is told from the numbers: a mouse wheel turns in whole notches, of 120 in
-// the legacy `wheelDeltaY`, and only vertically. A touchpad's movement now
-// and then looks like a notch, so once a run of events is a touchpad's it
-// stays one until the events pause.
+// is told from the numbers: a mouse wheel turns in notches, of 120 or more in
+// the legacy `wheelDeltaY`, and only vertically. A notch is 120 in a browser
+// and 180 in the desktop app's webview on Linux, so half notches count. A
+// touchpad's movement now and then looks like a notch, so once a run of
+// events is a touchpad's it stays one until the events pause.
 const WHEEL_RUN_GAP = 150;
 let wheelRun = { touchpad: false, last: -Infinity };
 function fromTouchpad(event: WheelEvent): boolean {
@@ -331,7 +332,7 @@ function fromTouchpad(event: WheelEvent): boolean {
       event.deltaY !== 0 &&
       (legacy === undefined
         ? Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 50
-        : legacy % 120 === 0));
+        : Math.abs(legacy) >= 120 && legacy % 60 === 0));
   if (!notches) wheelRun.touchpad = true;
   return wheelRun.touchpad;
 }

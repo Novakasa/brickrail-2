@@ -28,7 +28,12 @@ hubctl *args:
 # Build the web UI and serve it with the daemon on http://localhost:4810; extra args go to the daemon (e.g. `just daemon --hubs fake`).
 daemon *args: web-install
     npm --prefix web run build
-    cargo run -q -p brickrail-daemon -- --web web/dist {{ args }}
+    cargo run -q -p brickrail-daemon -- {{ args }}
+
+# Build the web UI and run the desktop app, the daemon with a window; extra args are the daemon's (e.g. `just app --hubs fake`).
+app *args: web-install
+    npm --prefix web run build
+    cargo run -q -p brickrail-app -- {{ args }}
 
 # Compile the hub programs the core carries; run after changing anything in brickrail-core/hub-programs.
 hub-programs:

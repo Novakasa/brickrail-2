@@ -21,7 +21,7 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Tech stack reset | active | 2026-12-28 | Edit and control mode run in the browser on the session, and the daemon hosts the same session natively behind a socket; the desktop app comes next. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
+| Tech stack reset | active | 2026-12-29 | Edit and control mode run in the browser on the session, the daemon hosts the same session natively behind a socket, and the desktop app is that daemon with a window. | [RFC-0001](rfc/0001-tech-stack-reset.md), [architecture](design/architecture.md) |
 
 ### Core
 
@@ -41,12 +41,12 @@ Full rules: the `driftless:conventions` skill.
 
 | Topic | Status | Updated | Now | Links |
 |---|---|---|---|---|
-| Host library and daemon | active | 2026-12-28 | The host library keeps a folder layout store, hosts a session on it and serves the built web UI and the client socket on one port, with Bluetooth, fake hubs or no hubs for a transport; the daemon is that behind a command line, tried with several browsers editing and running one layout, and never yet with a real hub. | [architecture](design/architecture.md) |
+| Host library and daemon | active | 2026-12-29 | The host library is the daemon but for its command line: it takes the daemon's options, keeps a folder layout store among the user's data, hosts a session on it and serves the web UI it carries and the client socket on one port, with Bluetooth, fake hubs or no hubs for a transport; tried with several browsers editing and running one layout, and never yet with a real hub. | [architecture](design/architecture.md) |
 | Hubs | active | 2026-12-29 | The hardware component takes its hubs from a layout, each with the program and configuration its bindings give it, reports each hub's status for the hardware mirror and whether the bound hardware is ready, connects the bound hubs when asked, and discovers the hubs that advertise for ten seconds at a time, untried on a real radio; it brings a City hub from disconnected to ready over btleplug and keeps it there by the hub protocol, under boundary tests on a fake hub and checks on a real one; a puppet hub runs a train motor on a real hub, with pulse motors tried on the fake hub only; the pilot hub program drove a train past a red and a blue marker on a real hub once, from legs typed into `hubctl drive`, and takes epochs and legs in the hardware checks with no motor configured. | [hubs](design/hubs.md), [drivers](design/drivers.md), [architecture](design/architecture.md), [findings](hubs-findings.md) |
-| Desktop app | deferred | 2026-11-24 | Tauri shell with the host library in-process; the first deployment target. | [architecture](design/architecture.md) |
+| Desktop app | active | 2026-12-29 | A Tauri window on the daemon it starts in its own process shows the UI on Linux, run from the dev shell with fake hubs; nothing is packaged and its icon is a stand-in. | [architecture](design/architecture.md) |
 | Web UI | active | 2026-12-29 | The UI tells taps from drags, hands them to the core's interaction state, draws what that derives and sends the commands it gives; it still defines how actions show, the fields the inspector edits and the inventory's sections and marks, among them hubs and pulse motors with their bindings, switch entries, each hub's status from the hardware mirror and the checkbox that makes the layout virtual only, with real runs beginning through connecting mode, tried against fake hubs only. | [interaction](design/interaction.md), [architecture](design/architecture.md) |
 | wasm wrapper | active | 2026-12-18 | Exposes the session, the mirrors with their views and the interaction, with JSON across and TypeScript declarations derived from the core's types. | [architecture](design/architecture.md) |
-| Dev shell | active | 2026-12-07 | Rust with the wasm32 target, Node and wasm-bindgen-cli are in, the last pinned to the crate version in brickrail-wasm; Tauri build deps follow its crate. | |
+| Dev shell | active | 2026-12-29 | Rust with the wasm32 target, Node, wasm-bindgen-cli pinned to the crate version in brickrail-wasm, and the webview libraries the desktop app links against are in. | |
 
 ## Inbox
 
@@ -200,3 +200,7 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-29 | A pulse motor created for a switch is named after the switch's id, which is long and says little; a switch has no name of its own | Web UI |
 | 2026-12-29 | Listing another pulse motor in place of one a switch created leaves the created one in the layout, bound to nothing | Web UI |
 | 2026-12-29 | Drawing a highlight while the canvas has no size throws, seen once in a headless browser as it took a clipped screenshot | Web UI |
+| 2026-12-29 | Export in the desktop app goes through the webview's own download, untried; the design gives it the system's file dialog | Desktop app |
+| 2026-12-29 | The layout menu asks through the browser's prompt and confirm, which a webview may not show on every system | Desktop app |
+| 2026-12-29 | Packaging the desktop app: installers, a real icon, the identifier `org.brickrail.app` and macOS and Windows builds | Desktop app |
+| 2026-12-29 | Two programs on the default port: a second daemon or app fails to start with the address in use and says no more | Host library and daemon |
