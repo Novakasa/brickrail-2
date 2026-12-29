@@ -1180,9 +1180,9 @@ export const entries = {
     text: "Add pulse motor",
   },
   "pulse_motor.name_for_switch": {
-    where: "The name a pulse motor created for a switch is given, with the switch's id and the motor's number among those of the switch",
+    where: "The name a pulse motor created for a switch is given: the switch's id, then a letter for the motor's number among those of the switch, a for the first",
     placeholder: true,
-    text: (switchId: string, n: number) => `Switch ${switchId} motor ${n}`,
+    text: (switchId: string, n: number) => `${switchId} ${String.fromCharCode(96 + n)}`,
   },
   "pulse.state.none": {
     where: "Inspector: on a switch, the state of a pulse motor for a branch that has no mapping",
