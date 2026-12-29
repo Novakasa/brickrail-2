@@ -1002,7 +1002,12 @@ ends: [[number, number], [number, number]],
  * The directions no train travels along the track: `First` is toward
  * the first of `ends`, `Last` toward the second.
  */
-prohibited_directions: Array<TrackDirection>, };
+prohibited_directions: Array<TrackDirection>, 
+/**
+ * The way a train points that travels along the track in each
+ * direction, along the chord: `First` and then `Last`.
+ */
+headings: [Compass, Compass], };
 
 /**
  * A placed train in control mode. Rails are lines along the track, one or

@@ -426,15 +426,13 @@ function blockFields(block: BlockID, session: Session): Field[] {
 
 /**
  * Which ways trains may travel along a track: both, one of the two, each
- * named by the side of its cell it leads to, or neither. The other
+ * named by the way a train heads that travels it, or neither. The other
  * directions are the track's prohibited directions.
  */
 function trackFields(track: TrackID, session: Session): Field[] {
   const found = session.view().tracks.find(({ id }) => id === track);
   if (!found) return [];
-  // A track's id ends in the two sides of its cell it joins, the side its
-  // first direction leads to and then the side its last one does.
-  const [first, last] = track.slice(-2).split("") as Compass[];
+  const [first, last] = found.headings;
   const prohibited = found.prohibited_directions;
   const value =
     prohibited.length === 0 ? "Both" : prohibited.length === 2 ? "Neither" : prohibited[0];

@@ -340,6 +340,9 @@ pub struct TrackView {
     /// The directions no train travels along the track: `First` is toward
     /// the first of `ends`, `Last` toward the second.
     pub prohibited_directions: Vec<TrackDirection>,
+    /// The way a train points that travels along the track in each
+    /// direction, along the chord: `First` and then `Last`.
+    pub headings: [Compass; 2],
 }
 
 /// A connection as a renderer draws it; a portal has no shape.
@@ -773,6 +776,9 @@ impl Layout {
                                     .contains(&DirectedTrackID::new(id, direction))
                             })
                             .collect(),
+                        headings: [TrackDirection::First, TrackDirection::Last].map(|direction| {
+                            Compass::from_direction(chord(DirectedTrackID::new(id, direction)))
+                        }),
                     }
                 })
                 .collect(),
@@ -1347,6 +1353,26 @@ mod tests {
         .unwrap();
         assert!((quarter.radius - ARC_TANGENT).abs() < 1e-4);
         assert_eq!(quarter.corner, [0.5, 0.0]);
+    }
+
+    #[test]
+    fn a_track_heads_along_its_chord_in_each_direction() {
+        // A diagonal between the north and east sides of its cell runs
+        // north-west to south-east, whichever side each direction leads to.
+        let diagonal = track(0, 0, Orientation::NE);
+        let mut layout = Layout::default();
+        layout.add_track(ew(1, 0));
+        layout.add_track(diagonal);
+        let view = layout.layout_view(&SwitchPositions::new());
+        let headings = |id| view.tracks.iter().find(|t| t.id == id).unwrap().headings;
+        let toward = |cardinal| {
+            let directed = crate::testing::toward(diagonal, cardinal);
+            headings(diagonal)[(directed.direction == TrackDirection::Last) as usize]
+        };
+        assert_eq!(toward(Cardinal::N), Compass::NW);
+        assert_eq!(toward(Cardinal::E), Compass::SE);
+        let straight = headings(ew(1, 0));
+        assert!(straight == [Compass::E, Compass::W] || straight == [Compass::W, Compass::E]);
     }
 
     #[test]
