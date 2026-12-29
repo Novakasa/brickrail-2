@@ -6,11 +6,17 @@ import type {
   BlockData,
   BlockID,
   Destination,
+  HubData,
   MarkerData,
+  PulseMotorData,
   Strategy,
   StrategyID,
+  SwitchData,
+  SwitchID,
+  TrackConnectionID,
   TrackID,
   TrainData,
+  Turn,
 } from "./core";
 
 export type * from "./core";
@@ -36,5 +42,10 @@ export type Definitions = {
   destinations: Record<string, Destination>;
   strategies: Record<string, Strategy>;
   default_strategy: StrategyID | null;
+  hubs: Record<string, HubData>;
+  pulse_motors: Record<string, PulseMotorData>;
+  switches: Record<SwitchID, SwitchData>;
+  /** The branches of each switch in their order, each with what it is named by. */
+  switch_branches: Record<SwitchID, { branch: TrackConnectionID; turn: Turn }[]>;
 };
 

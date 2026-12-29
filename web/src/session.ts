@@ -1,12 +1,18 @@
-import { LayoutMirror, StateMirror } from "./wasm/brickrail_wasm";
+import { LayoutMirror, SessionStatus, StateMirror } from "./wasm/brickrail_wasm";
 import type { Host } from "./host";
 import type {
   ControlCommand,
   ControlView,
   Definitions,
   EditorHistoryStatus,
+  HubCommand,
+  HubDiscovery,
+  HubID,
+  HubStatus,
+  RunKind,
   Subject,
   SessionInput,
+  SessionMode,
   LayoutCommand,
   LayoutView,
   LogicalBlockID,
@@ -23,9 +29,9 @@ import type {
 } from "./types";
 
 /**
- * The UI's side of a connection to a host: a layout mirror and, in control
- * mode, a state mirror, kept in step by the host's updates. The core answers
- * what is asked of them.
+ * The UI's side of a connection to a host: a layout mirror, in control mode
+ * a state mirror, and the session's mode and hardware state, kept in step by
+ * the host's updates. The core answers what is asked of them.
  */
 export class Session {
   /** The open layout's name in the host's layout store. */
@@ -38,6 +44,8 @@ export class Session {
   rejection: SessionRejection | null = null;
   /** Counts the updates applied: what was asked of the layout or of control state before one may no longer hold. */
   version = 0;
+  /** Whether the host has a transport to reach hubs by. */
+  hasTransport = false;
   /** Called whenever what the UI shows may have changed. */
   onChange: () => void = () => {};
   /**
@@ -51,6 +59,10 @@ export class Session {
   private mirror!: LayoutMirror;
   /** Control state, in control mode. */
   private state: StateMirror | null = null;
+  /** The mode the host's session is in. */
+  private sessionMode: SessionMode = "Edit";
+  /** The mode, hardware state and whether the host has a transport, as the core reads them. */
+  private status!: SessionStatus;
   /** Persistent state as the host last had it, in its JSON. */
   private persistent = "{}";
   /**
@@ -87,8 +99,16 @@ export class Session {
     this.state?.free();
     this.resting?.free();
     this.mirror?.free();
+    this.status?.free();
     this.state = this.resting = null;
     this.mirror = new LayoutMirror(JSON.stringify(snapshot.layout));
+    this.sessionMode = snapshot.mode;
+    this.status = new SessionStatus(
+      JSON.stringify(snapshot.mode),
+      JSON.stringify(snapshot.hardware_state),
+      snapshot.has_transport,
+    );
+    this.hasTransport = snapshot.has_transport;
     this.persistent = JSON.stringify(snapshot.persistent_state);
     if (snapshot.control_state !== null) {
       this.state = new StateMirror(JSON.stringify(snapshot.control_state));
@@ -104,24 +124,33 @@ export class Session {
     this.onChange();
   }
 
+  private setMode(mode: SessionMode) {
+    this.sessionMode = mode;
+    this.status.setMode(JSON.stringify(mode));
+  }
+
   private apply(updates: SessionUpdate[]) {
     for (const update of updates) {
-      if (update === "ConnectingBegan" || update === "ConnectingEnded") {
-        // The browser host begins virtual runs only, which wait for nothing.
+      if (update === "ConnectingBegan") {
+        this.setMode("Connecting");
+      } else if (update === "ConnectingEnded") {
+        this.setMode("Edit");
       } else if (update === "ControlEnded") {
         this.state?.free();
         this.state = null;
+        this.setMode("Edit");
       } else if ("LayoutChanges" in update) {
         this.mirror.apply(JSON.stringify(update.LayoutChanges));
       } else if ("StateEvents" in update) {
         this.state?.apply(JSON.stringify(update.StateEvents));
-      } else if ("HubStatusChanged" in update) {
-        // The browser host has no transport, so no hub changes its status.
+      } else if ("HardwareStateChanged" in update) {
+        this.status.applyHardwareStateChange(JSON.stringify(update.HardwareStateChanged));
       } else if ("PersistentStateChanged" in update) {
         this.persistent = JSON.stringify(update.PersistentStateChanged);
       } else {
         this.state?.free();
         this.state = new StateMirror(JSON.stringify(update.ControlBegan.state));
+        this.setMode({ Control: { run: update.ControlBegan.run } });
       }
     }
     this.resting?.free();
@@ -145,6 +174,21 @@ export class Session {
     return this.state !== null;
   }
 
+  /** The mode the host's session is in. */
+  get mode(): SessionMode {
+    return this.sessionMode;
+  }
+
+  /** What hardware state says of a hub. */
+  hubStatus(hub: HubID): HubStatus {
+    return JSON.parse(this.status.hubStatus(hub));
+  }
+
+  /** The hubs discovery has heard since the layout was opened, and whether one goes on. */
+  hubDiscovery(): HubDiscovery {
+    return JSON.parse(this.status.hubDiscovery());
+  }
+
   /** What the host has said of the editor's history. */
   get history(): EditorHistoryStatus {
     return { can_undo: this.canUndo, can_redo: this.canRedo, has_unsaved_changes: this.hasUnsavedChanges };
@@ -152,10 +196,12 @@ export class Session {
 
   /**
    * Hands the mirrors to a call on the core: the layout, control state as it
-   * is shown, and whether control runs.
+   * is shown, and the session's mode and hardware state.
    */
-  withMirrors<T>(call: (layout: LayoutMirror, state: StateMirror, control: boolean) => T): T {
-    return call(this.mirror, this.shown(), this.inControl);
+  withMirrors<T>(
+    call: (layout: LayoutMirror, state: StateMirror, status: SessionStatus) => T,
+  ): T {
+    return call(this.mirror, this.shown(), this.status);
   }
 
   /** Control state as it is drawn, or `null` in edit mode. */
@@ -189,10 +235,10 @@ export class Session {
   /**
    * Why `command` would be refused as the layout stands, or `null`. While
    * control runs a change to the track itself is refused here as the host
-   * would refuse it.
+   * would refuse it, and so is every change in connecting mode.
    */
   check(command: LayoutCommand): LayoutCommandRefusal | null {
-    return JSON.parse(this.mirror.refusal(JSON.stringify(command), this.inControl));
+    return JSON.parse(this.mirror.refusal(JSON.stringify(command), this.status));
   }
 
   /**
@@ -228,12 +274,22 @@ export class Session {
     this.onChange();
   }
 
-  /** Begins or ends control mode. Answers whether it did. */
-  async setControl(on: boolean): Promise<boolean> {
-    const input: SessionInput = on
-      ? { BeginControl: { run: "Virtual" } }
-      : "EndControl";
-    return (await this.send(input)) !== null;
+  /**
+   * Begins control with a real or a virtual run. A real run whose hardware
+   * is not ready begins once it is. Answers whether the host took it.
+   */
+  async beginControl(run: RunKind): Promise<boolean> {
+    return (await this.send({ BeginControl: { run } })) !== null;
+  }
+
+  /** Ends control mode, or connecting mode. Answers whether it did. */
+  async endControl(): Promise<boolean> {
+    return (await this.send("EndControl")) !== null;
+  }
+
+  /** Sends a hub command. Answers whether it was carried out. */
+  async hubCommand(command: HubCommand): Promise<boolean> {
+    return (await this.send({ HubCommand: command })) !== null;
   }
 
   /** Sends an input. Answers the reply, or `null` if it was rejected. */

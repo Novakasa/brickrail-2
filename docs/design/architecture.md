@@ -85,9 +85,10 @@ accessory takes its state from persistent state, and is
 
 **Hardware state** is what is known of the hardware the layout
 [binds](layout.md#hubs-and-what-they-drive): how far it is toward being
-[ready](hubs.md#hardware-state) to drive. The hardware is physical and stays
-as it is whatever the application does, so hardware state lasts as long as
-the layout is open and no mode changes it.
+[ready](hubs.md#hardware-state) to drive. With it goes what
+[discovery](hubs.md#hardware-state) has heard of the hubs within reach. The
+hardware is physical and stays as it is whatever the application does, so
+hardware state lasts as long as the layout is open and no mode changes it.
 
 The control state control would begin with is the **resting state**. It is
 what edit mode shows of the trains and the switches, by the queries that show
@@ -177,7 +178,8 @@ its change stream, and nothing else: any holder that applies the same stream
 holds the same state. The layout, simulation state and hardware state each
 have one: the [layout mirror](editing.md) fed by layout changes, the state
 mirror fed by state events and the
-[hardware mirror](hubs.md#hardware-state) fed by the changes of hub state.
+[hardware mirror](hubs.md#hardware-state) fed by the changes of hardware
+state.
 
 The simulation's inputs are control commands, marker hits and, while control
 runs, the layout changes it has accepted; its outputs are
@@ -202,8 +204,8 @@ is open. It always holds the editor and the
 persistent state; in control mode it holds the simulation and the virtual
 drivers, and persistent state is read from control state. Its inputs are
 commands, what the host's transport did or heard and the current time. Its
-outputs are layout changes, state events, changes of hub state, requests to
-the transport and the time at which it next wants to be woken. Everything
+outputs are layout changes, state events, changes of hardware state, requests
+to the transport and the time at which it next wants to be woken. Everything
 between those inputs and outputs is internal to the session.
 
 The session gates commands by mode, begins and ends control, and passes an

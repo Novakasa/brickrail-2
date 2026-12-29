@@ -343,6 +343,8 @@ pub struct FakeAir {
     hubs: BTreeMap<String, FakeHub>,
     /// The hubs being looked for.
     wanted_hub_names: BTreeSet<String>,
+    /// The hubs told of in the discovery under way, or `None` with none.
+    discovered_hub_names: Option<BTreeSet<String>>,
     /// What happens later, in the order it was scheduled.
     scheduled_steps: Vec<(Time, ScheduledStep)>,
     /// The hubs with a write the transport has not answered.
@@ -352,6 +354,17 @@ pub struct FakeAir {
 }
 
 impl FakeAir {
+    /// The hubs a discovery under way has yet to tell of: those that
+    /// advertise within reach.
+    fn undiscovered_hubs(&self) -> impl Iterator<Item = (&String, &FakeHub)> {
+        let told = self.discovered_hub_names.as_ref();
+        self.hubs.iter().filter(move |(name, hub)| {
+            told.is_some_and(|told| !told.contains(*name))
+                && hub.is_advertising()
+                && hub.is_reachable()
+        })
+    }
+
     pub fn add_hub(&mut self, name: &str, hub: FakeHub) {
         self.hubs.insert(name.to_string(), hub);
     }
@@ -443,6 +456,8 @@ impl FakeAir {
             TransportRequest::StopFinding { hub } => {
                 self.wanted_hub_names.remove(&hub);
             }
+            TransportRequest::Discover => self.discovered_hub_names = Some(BTreeSet::new()),
+            TransportRequest::StopDiscovering => self.discovered_hub_names = None,
             TransportRequest::Connect { hub } => {
                 self.schedule(now + CONNECT_TAKES, ScheduledStep::Connect(hub));
             }
@@ -482,7 +497,10 @@ impl FakeAir {
             .values()
             .filter_map(FakeHub::next_program_action_time);
         let pending = self.scheduled_steps.iter().map(|(time, _)| *time);
-        found.chain(programs).chain(pending).min()
+        let discovered = self
+            .undiscovered_hubs()
+            .map(|(_, hub)| hub.advertising_since + FOUND_AFTER);
+        found.chain(programs).chain(pending).chain(discovered).min()
     }
 
     /// Everything that happens at `now`, as the events the transport emits.
@@ -519,6 +537,17 @@ impl FakeAir {
         for hub in found {
             self.wanted_hub_names.remove(&hub);
             events.push(TransportEvent::Found { hub });
+        }
+
+        let discovered: Vec<String> = self
+            .undiscovered_hubs()
+            .filter(|(_, hub)| hub.advertising_since + FOUND_AFTER <= now)
+            .map(|(name, _)| name.clone())
+            .collect();
+        for hub in discovered {
+            let told = self.discovered_hub_names.as_mut().expect("discovering");
+            told.insert(hub.clone());
+            events.push(TransportEvent::Discovered { hub });
         }
 
         // What a step schedules for this same instant is delivered in it.
@@ -774,9 +803,7 @@ impl HardwareHarness {
                 HardwareOutput::Downloaded { hub_name } => {
                     self.download_record.insert(hub_name.clone());
                 }
-                HardwareOutput::HubStatusChanged(change) => {
-                    self.mirror.apply_hub_status_change(change)
-                }
+                HardwareOutput::StateChanged(change) => self.mirror.apply_change(change),
                 HardwareOutput::Log { .. } => {}
             }
             self.outputs.push((self.now, output));
@@ -868,9 +895,9 @@ impl HardwareHarness {
         self.outputs
             .iter()
             .filter_map(|(_, output)| match output {
-                HardwareOutput::HubStatusChanged(change) if change.hub == hub => {
-                    Some(change.status.state)
-                }
+                HardwareOutput::StateChanged(
+                    crate::hardware::HardwareStateChange::HubStatusChanged(change),
+                ) if change.hub == hub => Some(change.status.state),
                 _ => None,
             })
             .collect()

@@ -57,6 +57,7 @@ impl BleTransport {
             event_sender,
             message_sender,
             wanted_hub_names: HashSet::new(),
+            discovered_hub_names: None,
             is_scanning: false,
             unheard_peripherals: remembered_peripherals,
             found_peripherals: HashMap::new(),
@@ -186,6 +187,8 @@ struct BleTransportActor {
     message_sender: UnboundedSender<ActorMessage>,
     /// The hubs being looked for.
     wanted_hub_names: HashSet<String>,
+    /// The hubs told of in the discovery under way, or `None` with none.
+    discovered_hub_names: Option<HashSet<String>>,
     is_scanning: bool,
     unheard_peripherals: HashSet<PeripheralId>,
     /// Hubs found and not yet connected to.
@@ -273,6 +276,14 @@ impl BleTransportActor {
             TransportRequest::StopFinding { hub } => {
                 self.wanted_hub_names.remove(&hub);
                 self.found_peripherals.remove(&hub);
+                self.start_or_stop_scan().await;
+            }
+            TransportRequest::Discover => {
+                self.discovered_hub_names = Some(HashSet::new());
+                self.start_or_stop_scan().await;
+            }
+            TransportRequest::StopDiscovering => {
+                self.discovered_hub_names = None;
                 self.start_or_stop_scan().await;
             }
             TransportRequest::Connect { hub } => self.begin_connect(hub),
@@ -392,7 +403,7 @@ impl BleTransportActor {
             }
             return;
         }
-        if self.wanted_hub_names.is_empty() {
+        if self.wanted_hub_names.is_empty() && self.discovered_hub_names.is_none() {
             return;
         }
         let Some(id) = advertising_peripheral(&event, &mut self.unheard_peripherals) else {
@@ -401,6 +412,11 @@ impl BleTransportActor {
         let Some(name) = peripheral_name(&self.adapter, &id).await else {
             return;
         };
+        if let Some(told) = &mut self.discovered_hub_names
+            && told.insert(name.clone())
+        {
+            self.send_event(TransportEvent::Discovered { hub: name.clone() });
+        }
         if !self.wanted_hub_names.remove(&name) {
             return;
         }
@@ -418,9 +434,10 @@ impl BleTransportActor {
         self.start_or_stop_scan().await;
     }
 
-    /// Scans exactly while a hub is being looked for.
+    /// Scans exactly while a hub is being looked for or hubs are discovered.
     async fn start_or_stop_scan(&mut self) {
-        let any_hub_wanted = !self.wanted_hub_names.is_empty();
+        let any_hub_wanted =
+            !self.wanted_hub_names.is_empty() || self.discovered_hub_names.is_some();
         if any_hub_wanted && !self.is_scanning {
             match self.adapter.start_scan(pybricks_scan_filter()).await {
                 Ok(()) => self.is_scanning = true,

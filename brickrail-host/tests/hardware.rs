@@ -12,7 +12,7 @@ use brickrail_core::hardware::pilot::{
 use brickrail_core::hardware::programs::{PILOT_HUB, PUPPET_HUB};
 use brickrail_core::hardware::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent, command};
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hardware::{HardwareOutput, HubState, HubStatus};
+use brickrail_core::hardware::{HardwareOutput, HardwareStateChange, HubState, HubStatus};
 use brickrail_core::primitives::{Facing, HubID, MarkerColor, Port, TrainSpeed};
 
 use brickrail_host::ble::BleTransport;
@@ -136,7 +136,7 @@ async fn until(host: &mut HardwareHost, state: HubState, within: Duration) -> Ve
         while host.hardware().hub_status(HUB).unwrap().state != state {
             for output in host.next_outputs().await {
                 match output {
-                    HardwareOutput::HubStatusChanged(change) => {
+                    HardwareOutput::StateChanged(HardwareStateChange::HubStatusChanged(change)) => {
                         let HubStatus { state, failure } = change.status;
                         println!("{:6} ms  {state:?} {failure:?}", host.now().as_millis());
                         states.push(state);

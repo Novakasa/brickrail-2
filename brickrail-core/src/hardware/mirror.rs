@@ -2,7 +2,7 @@
 //! function that applies a change of it. See "Hardware state" in
 //! `docs/design/hubs.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -32,20 +32,52 @@ pub struct HubStatusChange {
     pub status: HubStatus,
 }
 
-/// The status of each hub. A hub it holds nothing of is disconnected
-/// without a failure.
+/// The hubs every discovery since the layout was opened heard advertising,
+/// by Bluetooth name, and whether a discovery goes on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HubDiscovery {
+    pub is_under_way: bool,
+    pub discovered_hub_names: BTreeSet<String>,
+}
+
+/// One change of hardware state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum HardwareStateChange {
+    HubStatusChanged(HubStatusChange),
+    /// A discovery began. The hubs discovered before stay known.
+    HubDiscoveryBegan,
+    HubDiscovered {
+        hub_name: String,
+    },
+    HubDiscoveryEnded,
+}
+
+/// The status of each hub, and what discovery heard. A hub it holds nothing
+/// of is disconnected without a failure.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HardwareMirror {
     pub hubs: BTreeMap<HubID, HubStatus>,
+    pub discovery: HubDiscovery,
 }
 
 impl HardwareMirror {
-    pub fn apply_hub_status_change(&mut self, change: &HubStatusChange) {
-        if change.status == HubStatus::DISCONNECTED {
-            self.hubs.remove(&change.hub);
-        } else {
-            self.hubs.insert(change.hub, change.status);
+    pub fn apply_change(&mut self, change: &HardwareStateChange) {
+        match change {
+            HardwareStateChange::HubStatusChanged(change) => {
+                if change.status == HubStatus::DISCONNECTED {
+                    self.hubs.remove(&change.hub);
+                } else {
+                    self.hubs.insert(change.hub, change.status);
+                }
+            }
+            HardwareStateChange::HubDiscoveryBegan => self.discovery.is_under_way = true,
+            HardwareStateChange::HubDiscovered { hub_name } => {
+                self.discovery.discovered_hub_names.insert(hub_name.clone());
+            }
+            HardwareStateChange::HubDiscoveryEnded => self.discovery.is_under_way = false,
         }
     }
 

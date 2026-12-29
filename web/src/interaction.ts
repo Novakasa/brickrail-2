@@ -59,6 +59,8 @@ const NEW_NAMES = {
   Train: "train.new_name",
   Destination: "destination.new_name",
   Strategy: "strategy.new_name",
+  Hub: "hub.new_name",
+  PulseMotor: "pulse_motor.new_name",
 } as const;
 
 /**
@@ -107,9 +109,9 @@ export class Interaction {
   /** Hands the core an input. Answers what it gives to be carried out. */
   private handle(input: InteractionInput): InteractionEffect[] {
     this.stamp += 1;
-    return this.session.withMirrors((layout, state, control) =>
+    return this.session.withMirrors((layout, state, status) =>
       JSON.parse(
-        this.core.handle(layout, state, control, this.history(), JSON.stringify(input)),
+        this.core.handle(layout, state, status, this.history(), JSON.stringify(input)),
       ),
     );
   }
@@ -121,7 +123,9 @@ export class Interaction {
   }
 
   private async carryOut(effect: InteractionEffect) {
-    if ("SendLayoutCommand" in effect) {
+    if (effect === "EndControl") {
+      await this.session.endControl();
+    } else if ("SendLayoutCommand" in effect) {
       const { command, select_after } = effect.SendLayoutCommand;
       const created = await this.session.command(command);
       if (created && select_after) this.input({ LayoutCommandApplied: { created_subjects: created, select_after } });
@@ -129,8 +133,10 @@ export class Interaction {
       await this.session.control(effect.SendControlCommand);
     } else if ("RelocateTrain" in effect) {
       await this.session.relocate(effect.RelocateTrain.train, effect.RelocateTrain.block);
-    } else if ("SetControlMode" in effect) {
-      await this.session.setControl(effect.SetControlMode.control);
+    } else if ("BeginControl" in effect) {
+      await this.session.beginControl(effect.BeginControl.run);
+    } else if ("SendHubCommand" in effect) {
+      await this.session.hubCommand(effect.SendHubCommand);
     } else if (effect.AskLayoutStore === "Save") {
       await this.session.save();
     } else if (await this.confirm(t("action.layout.revert.confirm"))) {
@@ -143,8 +149,8 @@ export class Interaction {
   shown(): InteractionView {
     const key = `${this.session.version}:${this.stamp}`;
     if (this.cachedShown?.key !== key) {
-      const shown: InteractionView = this.session.withMirrors((layout, state, control) =>
-        JSON.parse(this.core.shown(layout, state, control)),
+      const shown: InteractionView = this.session.withMirrors((layout, state, status) =>
+        JSON.parse(this.core.shown(layout, state, status)),
       );
       this.cachedShown = { key, shown };
     }
@@ -172,11 +178,11 @@ export class Interaction {
     if (this.cachedSlots?.key !== key) {
       // Timed where the core is asked: a cached answer costs nothing.
       const slots = timed("slots", () =>
-        this.session.withMirrors((layout, state, control) =>
+        this.session.withMirrors((layout, state, status) =>
           this.core.slotHandles(
             layout,
             state,
-            control,
+            status,
             new Float32Array(low),
             new Float32Array(high),
             layer,
@@ -198,8 +204,8 @@ export class Interaction {
   offers(): ActionOffer[] {
     const key = `${this.session.version}:${this.stamp}:${this.history()}`;
     if (this.cachedOffers?.key !== key) {
-      const offers: ActionOffer[] = this.session.withMirrors((layout, state, control) =>
-        JSON.parse(this.core.offers(layout, state, control, this.history())),
+      const offers: ActionOffer[] = this.session.withMirrors((layout, state, status) =>
+        JSON.parse(this.core.offers(layout, state, status, this.history())),
       );
       this.cachedOffers = { key, offers };
     }
@@ -213,8 +219,8 @@ export class Interaction {
   view(): LayoutView {
     const key = `${this.session.version}:${this.core.revision()}`;
     if (this.cachedView?.key !== key) {
-      const view: LayoutView = this.session.withMirrors((layout, state, control) =>
-        JSON.parse(this.core.view(layout, state, control)),
+      const view: LayoutView = this.session.withMirrors((layout, state, status) =>
+        JSON.parse(this.core.view(layout, state, status)),
       );
       this.cachedView = { key, view };
     }

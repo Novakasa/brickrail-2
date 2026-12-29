@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
+use crate::hardware::{HubCommand, HubState};
 use crate::interaction::request::{Pick, Place, Request};
 use crate::interaction::step::{
     InteractionEffect, InteractionStep, LayoutStoreRequest, SelectionAfterCommand,
@@ -15,13 +16,15 @@ use crate::interaction::{Relation, Selection, SelectionContext, Subject, Subject
 use crate::layout::Layout;
 use crate::layout::block::{BlockData, DirectedBlockConfig};
 use crate::layout::destination::Destination;
+use crate::layout::hub::{HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::train::TrainData;
 use crate::primitives::{
-    BlockDirection, BlockID, DestinationID, DirectedBlockID, MarkerColor, StrategyID, SwitchID,
-    TrackID, TrainID,
+    BlockDirection, BlockID, DestinationID, DirectedBlockID, HubID, MarkerColor, PulseMotorID,
+    StrategyID, SwitchID, TrackID, TrainID,
 };
+use crate::session::{RunKind, SessionMode};
 use crate::simulation::{ControlCommand, StrategyStatus};
 use crate::time::Duration;
 
@@ -46,6 +49,8 @@ macro_rules! actions {
 actions! {
     ModeEdit,
     ModeControl,
+    /// Whether the next run is a real one is set the other way.
+    RealRunToggle,
     StrategiesStart,
     StrategiesPause,
     TrainsStop,
@@ -59,8 +64,8 @@ actions! {
     /// A block that is no train's home takes one: a train that has no home
     /// yet, or else a new one.
     TrainPlace,
-    /// A block becomes somewhere to send trains: a new destination that
-    /// names it alone, reached any way round.
+    /// The blocks the selection covers become somewhere to send trains: a
+    /// new destination that names them, each reached any way round.
     DestinationWrap,
     /// A train set elsewhere on the table, in edit mode.
     TrainRelocate,
@@ -77,6 +82,11 @@ actions! {
     /// A strategy becomes the one every train without its own follows.
     StrategyDefaultSet,
     StrategyDefaultUnset,
+    HubConnect,
+    HubDisconnect,
+    /// The hubs that advertise are discovered, for a selected hub to take
+    /// its name from.
+    HubsDiscover,
     DeleteTracks,
     DeleteBlocks,
     DeleteMarkers,
@@ -84,6 +94,8 @@ actions! {
     DeleteTrain,
     DeleteDestination,
     DeleteStrategy,
+    DeleteHub,
+    DeletePulseMotor,
     BlockAdd,
     /// The one track the selection covers takes a marker, if it has none.
     MarkerAdd,
@@ -92,6 +104,8 @@ actions! {
     TrainAdd,
     DestinationAdd,
     StrategyAdd,
+    HubAdd,
+    PulseMotorAdd,
 }
 
 /// The mode an action belongs to.
@@ -109,6 +123,7 @@ impl Action {
             self,
             Action::ModeEdit
                 | Action::ModeControl
+                | Action::RealRunToggle
                 | Action::StrategiesStart
                 | Action::StrategiesPause
                 | Action::TrainsStop
@@ -141,6 +156,14 @@ impl Action {
             | Action::SwitchThrow => Some(ActionMode::Control),
             Action::ModeEdit
             | Action::ModeControl
+            | Action::RealRunToggle
+            | Action::HubConnect
+            | Action::HubDisconnect
+            | Action::HubsDiscover
+            | Action::DeleteHub
+            | Action::DeletePulseMotor
+            | Action::HubAdd
+            | Action::PulseMotorAdd
             | Action::Undo
             | Action::Redo
             | Action::LayoutSave
@@ -168,8 +191,12 @@ impl Action {
 pub enum ActionUnavailableReason {
     /// It belongs to edit mode, and control runs.
     ControlRuns,
+    /// It belongs to edit mode, and the session is in connecting mode.
+    Connecting,
     /// It belongs to control mode.
     ControlOnly,
+    /// The host has no transport to reach hubs by.
+    NoTransport,
     /// No train follows a strategy.
     NoStrategies,
     AllStrategiesRun,
@@ -193,6 +220,10 @@ pub struct ActionOffer {
     pub action: Action,
     /// Whether a control for it shows as pressed.
     pub pressed: bool,
+    /// Whether what it asks for is under way and not yet there: control
+    /// mode while the session is in connecting mode, and a discovery of
+    /// hubs.
+    pub under_way: bool,
     /// Why it is offered disabled, or `None`.
     pub reason: Option<ActionUnavailableReason>,
     /// How many subjects it takes away, where the selection is a set of
@@ -207,6 +238,8 @@ pub struct ActionContext<'a> {
     pub environment: &'a InteractionEnvironment<'a>,
     pub selection: Option<&'a Selection>,
     pub context: Option<&'a SelectionContext>,
+    /// Whether the next run is to be a real one.
+    pub next_run_is_real: bool,
 }
 
 fn batch(mut commands: Vec<LayoutCommand>) -> LayoutCommand {
@@ -290,6 +323,21 @@ impl ActionContext<'_> {
         }
     }
 
+    /// The one hub the selection covers.
+    fn hub(&self) -> Option<HubID> {
+        match self.only() {
+            Some(Subject::Hub(id)) => Some(id),
+            _ => None,
+        }
+    }
+
+    fn pulse_motor(&self) -> Option<PulseMotorID> {
+        match self.only() {
+            Some(Subject::PulseMotor(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     fn switch(&self) -> Option<SwitchID> {
         match self.only() {
             Some(Subject::Switch(id)) if self.layout().switches.contains_key(&id) => Some(id),
@@ -320,7 +368,7 @@ impl ActionContext<'_> {
     fn controlled(&self) -> Option<ControlledTrain> {
         let (id, _) = self
             .train()
-            .filter(|_| self.environment.world.control_runs)?;
+            .filter(|_| self.environment.world.control_runs())?;
         self.controlled_train(id)
     }
 
@@ -328,7 +376,7 @@ impl ActionContext<'_> {
     fn following(&self) -> Vec<ControlledTrain> {
         let trains = self.environment.world.control_state.train_states.keys();
         trains
-            .filter(|_| self.environment.world.control_runs)
+            .filter(|_| self.environment.world.control_runs())
             .filter_map(|&id| self.controlled_train(id))
             .filter(|train| train.has_strategy)
             .collect()
@@ -338,8 +386,18 @@ impl ActionContext<'_> {
     /// itself.
     fn own_reason(&self, action: Action) -> Option<ActionUnavailableReason> {
         let history = self.environment.history;
+        let world = &self.environment.world;
         let unless = |fine: bool, reason: ActionUnavailableReason| (!fine).then_some(reason);
         match action {
+            Action::RealRunToggle => match world.mode {
+                _ if !world.has_transport => Some(ActionUnavailableReason::NoTransport),
+                SessionMode::Edit => None,
+                SessionMode::Connecting => Some(ActionUnavailableReason::Connecting),
+                SessionMode::Control { .. } => Some(ActionUnavailableReason::ControlRuns),
+            },
+            Action::HubConnect | Action::HubDisconnect | Action::HubsDiscover => {
+                unless(world.has_transport, ActionUnavailableReason::NoTransport)
+            }
             Action::StrategiesStart => {
                 let following = self.following();
                 if following.is_empty() {
@@ -366,7 +424,7 @@ impl ActionContext<'_> {
                     .filter_map(|&id| self.controlled_train(id))
                     .any(|train| train.planned || (train.has_strategy && train.running));
                 unless(
-                    self.environment.world.control_runs && busy,
+                    self.environment.world.control_runs() && busy,
                     ActionUnavailableReason::NothingToStop,
                 )
             }
@@ -443,6 +501,14 @@ impl ActionContext<'_> {
                 strategy: self.strategy()?,
                 data: None,
             }),
+            Action::DeleteHub => Some(LayoutCommand::SetHub {
+                hub: self.hub()?,
+                data: None,
+            }),
+            Action::DeletePulseMotor => Some(LayoutCommand::SetPulseMotor {
+                pulse_motor: self.pulse_motor()?,
+                data: None,
+            }),
             _ => None,
         }
     }
@@ -460,12 +526,35 @@ impl ActionContext<'_> {
         };
         let ask = |pick: Pick| Some(InteractionStep::Ask(Request::Pick(pick)));
         match action {
-            Action::ModeEdit => Some(InteractionStep::Do(InteractionEffect::SetControlMode {
-                control: false,
-            })),
-            Action::ModeControl => Some(InteractionStep::Do(InteractionEffect::SetControlMode {
-                control: true,
-            })),
+            Action::ModeEdit => Some(InteractionStep::Do(InteractionEffect::EndControl)),
+            Action::ModeControl => {
+                let run = if self.next_run_is_real {
+                    RunKind::Real
+                } else {
+                    RunKind::Virtual
+                };
+                Some(InteractionStep::Do(InteractionEffect::BeginControl { run }))
+            }
+            Action::RealRunToggle => Some(InteractionStep::SetNextRunReal(!self.next_run_is_real)),
+            Action::HubsDiscover => {
+                self.hub()?;
+                Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
+                    HubCommand::DiscoverHubs,
+                )))
+            }
+            Action::HubConnect | Action::HubDisconnect => {
+                let hub = self.hub().filter(|hub| layout.hubs.contains_key(hub))?;
+                let disconnected =
+                    world.hardware_state.hub_status(hub).state == HubState::Disconnected;
+                let command = match action {
+                    Action::HubConnect if disconnected => HubCommand::Connect { hub },
+                    Action::HubDisconnect if !disconnected => HubCommand::Disconnect { hub },
+                    _ => return None,
+                };
+                Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
+                    command,
+                )))
+            }
             Action::StrategiesStart => control(ControlCommand::StartStrategies),
             Action::StrategiesPause => control(ControlCommand::PauseStrategies),
             Action::TrainsStop => control(ControlCommand::StopTrains),
@@ -534,15 +623,21 @@ impl ActionContext<'_> {
                 ))
             }
             Action::DestinationWrap => {
-                let (Some(Selection::Subject(_)), [block]) = (self.selection, &self.blocks()[..])
-                else {
-                    return None;
+                // One block gives the destination its name; several get a
+                // numbered one.
+                let data = match &self.blocks()[..] {
+                    [] => return None,
+                    [block] => environment.destination_of_block(*block, None),
+                    blocks => Destination {
+                        name: environment.new_name(SubjectKind::Destination),
+                        ..Destination::for_blocks(blocks.iter().copied())
+                    },
                 };
                 let destination = DestinationID(fresh(layout.destinations.keys().map(|id| &id.0)));
                 Some(InteractionStep::command(
                     LayoutCommand::SetDestination {
                         destination,
-                        data: Some(environment.destination_of_block(*block, None)),
+                        data: Some(data),
                     },
                     select(Subject::Destination(destination)),
                 ))
@@ -573,7 +668,7 @@ impl ActionContext<'_> {
                 train: self.controlled()?.id,
             }),
             Action::SwitchThrow => {
-                let switch = self.switch().filter(|_| world.control_runs)?;
+                let switch = self.switch().filter(|_| world.control_runs())?;
                 let branches = layout.branches(switch);
                 let now = Layout::switch_position(
                     switch,
@@ -602,7 +697,11 @@ impl ActionContext<'_> {
             | Action::DeletePortals
             | Action::DeleteTrain
             | Action::DeleteDestination
-            | Action::DeleteStrategy => Some(InteractionStep::command(self.remove(action)?, None)),
+            | Action::DeleteStrategy
+            | Action::DeleteHub
+            | Action::DeletePulseMotor => {
+                Some(InteractionStep::command(self.remove(action)?, None))
+            }
             Action::BlockAdd => {
                 let section = self.context?.section.clone()?;
                 let data = BlockData {
@@ -688,26 +787,61 @@ impl ActionContext<'_> {
                     select(Subject::Strategy(strategy)),
                 ))
             }
+            Action::HubAdd => {
+                // Its name is the one the hub is discovered by: the user
+                // sets it to the hub's own.
+                let hub = HubID(fresh(layout.hubs.keys().map(|id| &id.0)));
+                let data = Some(HubData {
+                    name: environment.new_name(SubjectKind::Hub),
+                });
+                Some(InteractionStep::command(
+                    LayoutCommand::SetHub { hub, data },
+                    select(Subject::Hub(hub)),
+                ))
+            }
+            Action::PulseMotorAdd => {
+                let pulse_motor = PulseMotorID(fresh(layout.pulse_motors.keys().map(|id| &id.0)));
+                let data = Some(PulseMotorData {
+                    name: environment.new_name(SubjectKind::PulseMotor),
+                    binding: None,
+                    inverted: false,
+                    pulse_length: Duration::from_millis(200),
+                    pulse_strength: 80,
+                });
+                Some(InteractionStep::command(
+                    LayoutCommand::SetPulseMotor { pulse_motor, data },
+                    select(Subject::PulseMotor(pulse_motor)),
+                ))
+            }
         }
     }
 
     /// The action as this context offers it, with its step, or `None` where
     /// it is not offered.
     pub fn offer(&self, action: Action) -> Option<(ActionOffer, InteractionStep)> {
-        let control = self.environment.world.control_runs;
-        let foreign = action
-            .mode()
-            .is_some_and(|mode| (mode == ActionMode::Control) != control);
-        if foreign && !action.standing() {
+        let mode = self.environment.world.mode;
+        // Why it cannot be had for the mode it belongs to alone.
+        let foreign = match (action.mode(), mode) {
+            (Some(ActionMode::Edit), SessionMode::Control { .. }) => {
+                Some(ActionUnavailableReason::ControlRuns)
+            }
+            (Some(ActionMode::Edit), SessionMode::Connecting) => {
+                Some(ActionUnavailableReason::Connecting)
+            }
+            (Some(ActionMode::Control), SessionMode::Edit | SessionMode::Connecting) => {
+                Some(ActionUnavailableReason::ControlOnly)
+            }
+            _ => None,
+        };
+        if foreign.is_some() && !action.standing() {
             return None;
         }
         let step = self.step(action)?;
-        let reason = if foreign {
-            Some(if control {
-                ActionUnavailableReason::ControlRuns
-            } else {
-                ActionUnavailableReason::ControlOnly
-            })
+        let reason = if foreign.is_some() {
+            foreign
+        } else if mode == SessionMode::Connecting && step.layout_command().is_some() {
+            // The history's too: no command changes the layout now.
+            Some(ActionUnavailableReason::Connecting)
         } else {
             // Undo and redo are the history's, which a mirror lacks: they
             // are not asked of the layout.
@@ -721,8 +855,19 @@ impl ActionContext<'_> {
             })
         };
         let pressed = match action {
-            Action::ModeEdit => !control,
-            Action::ModeControl => control,
+            Action::ModeEdit => mode == SessionMode::Edit,
+            Action::ModeControl => matches!(mode, SessionMode::Control { .. }),
+            // The run there is, or else the one there is to be.
+            Action::RealRunToggle => match mode {
+                SessionMode::Edit => self.next_run_is_real,
+                SessionMode::Connecting => true,
+                SessionMode::Control { run } => run == RunKind::Real,
+            },
+            _ => false,
+        };
+        let under_way = match action {
+            Action::ModeControl => mode == SessionMode::Connecting,
+            Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
             _ => false,
         };
         let set = matches!(self.selection, Some(Selection::Tracks(_)));
@@ -735,6 +880,7 @@ impl ActionContext<'_> {
         let offer = ActionOffer {
             action,
             pressed,
+            under_way,
             reason,
             count,
         };

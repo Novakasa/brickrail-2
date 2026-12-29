@@ -29,6 +29,9 @@ use crate::ble::{self, BleTransport};
 use crate::layout_host::LayoutHost;
 
 /// The path of the socket on the server.
+/// The fake hubs there are before any is looked for: what a discovery hears.
+const FAKE_HUB_NAMES: [&str; 3] = ["Fake hub red", "Fake hub green", "Fake hub blue"];
+
 pub const SOCKET_PATH: &str = "/socket";
 
 /// A transport as the server uses it: requests go in, events come out.
@@ -48,8 +51,8 @@ impl TransportLink {
     }
 
     /// Fake hubs in place of a radio: every hub that is looked for is there,
-    /// powered and running no program. For trying the host and the UI with
-    /// no hardware on the table.
+    /// powered and running no program, and a discovery hears a few more.
+    /// For trying the host and the UI with no hardware on the table.
     pub fn fake_hubs() -> TransportLink {
         let (send_request, mut requests) = unbounded_channel::<TransportRequest>();
         let (send_event, events) = unbounded_channel();
@@ -57,6 +60,10 @@ impl TransportLink {
             let began = Instant::now();
             let mut air = FakeAir::default();
             let mut hub_names = BTreeSet::new();
+            for name in FAKE_HUB_NAMES {
+                air.add_hub(name, FakeHub::default());
+                hub_names.insert(name.to_string());
+            }
             loop {
                 let now = Time::from_millis(began.elapsed().as_millis() as u64);
                 for event in air.advance_to_time(now) {

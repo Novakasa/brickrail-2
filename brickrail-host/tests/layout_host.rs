@@ -10,7 +10,7 @@ use brickrail_core::client_protocol::{
     ClientMessage, ClientRequest, HostMessage, StoreRejection, StoreReply, StoreRequest,
 };
 use brickrail_core::editing::LayoutCommand;
-use brickrail_core::hardware::{HubCommand, HubState};
+use brickrail_core::hardware::{HardwareStateChange, HubCommand, HubState};
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
 use brickrail_core::primitives::{HubID, Port, PulseMotorID};
@@ -375,7 +375,9 @@ async fn clients_edit_one_layout_and_a_real_run_begins_once_the_fake_hub_is_read
         let mut began = false;
         for update in updates {
             match update {
-                SessionUpdate::HubStatusChanged(change) => states.push(change.status.state),
+                SessionUpdate::HardwareStateChanged(HardwareStateChange::HubStatusChanged(
+                    change,
+                )) => states.push(change.status.state),
                 SessionUpdate::ControlBegan { run, .. } => {
                     assert_eq!(run, RunKind::Real);
                     began = true;

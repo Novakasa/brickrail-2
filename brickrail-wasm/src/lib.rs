@@ -7,12 +7,14 @@
 
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::Compass;
+use brickrail_core::hardware::{HardwareMirror, HardwareStateChange};
 use brickrail_core::interaction::world::{self, ClientWorld, InteractionEnvironment};
 use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
 use brickrail_core::layout::{Layout, LayoutChange};
 use brickrail_core::persistent::PersistentState;
-use brickrail_core::session::{self, SessionInput};
+use brickrail_core::primitives::{HubID, SwitchID};
+use brickrail_core::session::{self, SessionInput, SessionMode};
 use brickrail_core::simulation::{SimulationState, StateEvent};
 use brickrail_core::stored;
 use brickrail_core::time::Time;
@@ -178,11 +180,11 @@ impl LayoutMirror {
             .map_err(|error| format!("the mirror is out of step: {error:?}"))
     }
 
-    /// Why a `LayoutCommand` is not to be had as the layout stands, where
-    /// `control` says whether control runs: an `Option<Refusal>`.
-    pub fn refusal(&self, command: &str, control: bool) -> Result<String, String> {
+    /// Why a `LayoutCommand` is not to be had as the layout stands and in
+    /// the mode the session is in: an `Option<Refusal>`.
+    pub fn refusal(&self, command: &str, status: &SessionStatus) -> Result<String, String> {
         let command: LayoutCommand = parse(command)?;
-        let resolved = world::resolve(&self.layout, control, &command);
+        let resolved = world::resolve(&self.layout, status.mode, &command);
         Ok(json(&resolved.err()))
     }
 
@@ -208,8 +210,10 @@ impl LayoutMirror {
     }
 
     /// What the layout defines beside the track, for the panels to show and
-    /// edit: its blocks, markers, trains, destinations and strategies, each
-    /// a map from id to data, and its default strategy.
+    /// edit: its blocks, markers, trains, destinations, strategies, hubs,
+    /// pulse motors and switch entries, each a map from id to data, and its
+    /// default strategy. With them the branches of each switch in their
+    /// order, each with the `Turn` it is named by.
     pub fn definitions(&self) -> String {
         let Layout {
             blocks,
@@ -218,8 +222,24 @@ impl LayoutMirror {
             destinations,
             strategies,
             default_strategy,
+            hubs,
+            pulse_motors,
+            switches,
             ..
         } = &self.layout;
+        let branches_of = |switch: &SwitchID| {
+            let branches = self.layout.branches(*switch).into_iter();
+            let named = branches.filter_map(|branch| {
+                let turn = branch.turn_from(switch.0.track)?;
+                Some(serde_json::json!({ "branch": branch, "turn": turn }))
+            });
+            (switch.to_string(), named.collect::<Vec<_>>())
+        };
+        let switch_branches: serde_json::Map<_, _> = switches
+            .keys()
+            .map(branches_of)
+            .map(|(switch, branches)| (switch, branches.into()))
+            .collect();
         json(&serde_json::json!({
             "blocks": blocks,
             "markers": markers,
@@ -227,7 +247,66 @@ impl LayoutMirror {
             "destinations": destinations,
             "strategies": strategies,
             "default_strategy": default_strategy,
+            "hubs": hubs,
+            "pulse_motors": pulse_motors,
+            "switches": switches,
+            "switch_branches": switch_branches,
         }))
+    }
+}
+
+/// What a client holds of its host's session beside the layout and control
+/// state: the mode, whether the host has a transport, and hardware state,
+/// which changes only by applying hub status changes.
+#[wasm_bindgen]
+pub struct SessionStatus {
+    mode: SessionMode,
+    hardware_state: HardwareMirror,
+    has_transport: bool,
+}
+
+#[wasm_bindgen]
+impl SessionStatus {
+    /// Starts from a snapshot's `SessionMode` and `HardwareMirror`, and from
+    /// whether the host has a transport.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        mode: &str,
+        hardware_state: &str,
+        has_transport: bool,
+    ) -> Result<SessionStatus, String> {
+        Ok(SessionStatus {
+            mode: parse(mode)?,
+            hardware_state: parse(hardware_state)?,
+            has_transport,
+        })
+    }
+
+    /// The session is in another `SessionMode`.
+    #[wasm_bindgen(js_name = setMode)]
+    pub fn set_mode(&mut self, mode: &str) -> Result<(), String> {
+        self.mode = parse(mode)?;
+        Ok(())
+    }
+
+    /// Applies a `HardwareStateChange`.
+    #[wasm_bindgen(js_name = applyHardwareStateChange)]
+    pub fn apply_hardware_state_change(&mut self, change: &str) -> Result<(), String> {
+        let change: HardwareStateChange = parse(change)?;
+        self.hardware_state.apply_change(&change);
+        Ok(())
+    }
+
+    /// The latest `HubDiscovery`.
+    #[wasm_bindgen(js_name = hubDiscovery)]
+    pub fn hub_discovery(&self) -> String {
+        json(&self.hardware_state.discovery)
+    }
+
+    /// The `HubStatus` of a hub.
+    #[wasm_bindgen(js_name = hubStatus)]
+    pub fn hub_status(&self, hub: u32) -> String {
+        json(&self.hardware_state.hub_status(HubID(hub)))
     }
 }
 
@@ -262,17 +341,18 @@ impl world::NameWording for NameWording {
     }
 }
 
-/// The mirrors as the core reads them, where `control` says whether control
-/// runs.
+/// The mirrors and the session's status as the core reads them.
 fn world_of<'a>(
     layout: &'a LayoutMirror,
     state: &'a StateMirror,
-    control: bool,
+    status: &'a SessionStatus,
 ) -> ClientWorld<'a> {
     ClientWorld {
         layout: &layout.layout,
         control_state: &state.state,
-        control_runs: control,
+        mode: status.mode,
+        hardware_state: &status.hardware_state,
+        has_transport: status.has_transport,
     }
 }
 
@@ -317,19 +397,19 @@ impl Interaction {
 
     /// Takes an interaction `InteractionInput` and answers the `InteractionEffect`s the UI is to
     /// carry out for it. `state` is control state as it is shown, that of
-    /// control mode or the resting one, `control` whether control runs and
+    /// control mode or the resting one, and
     /// `history` what the host says of the editor's `EditorHistoryStatus`.
     pub fn handle(
         &mut self,
         layout: &LayoutMirror,
         state: &StateMirror,
-        control: bool,
+        status: &SessionStatus,
         history: &str,
         input: &str,
     ) -> Result<String, String> {
         let environment = environment(
             &*self.name_wording,
-            world_of(layout, state, control),
+            world_of(layout, state, status),
             history,
         )?;
         let input: state::InteractionInput = parse(input)?;
@@ -341,12 +421,12 @@ impl Interaction {
         &self,
         layout: &LayoutMirror,
         state: &StateMirror,
-        control: bool,
+        status: &SessionStatus,
         history: &str,
     ) -> Result<String, String> {
         let environment = environment(
             &*self.name_wording,
-            world_of(layout, state, control),
+            world_of(layout, state, status),
             history,
         )?;
         Ok(json(&self.inner.offers(&environment)))
@@ -360,13 +440,13 @@ impl Interaction {
         &self,
         layout: &LayoutMirror,
         state: &StateMirror,
-        control: bool,
+        status: &SessionStatus,
         low: &[f32],
         high: &[f32],
         layer: i32,
     ) -> Vec<f32> {
         let corner = |at: &[f32]| Vec2::new(at[0], at[1]);
-        let world = world_of(layout, state, control);
+        let world = world_of(layout, state, status);
         let grips = self
             .inner
             .slot_handles(&world, corner(low), corner(high), layer);
@@ -374,18 +454,28 @@ impl Interaction {
     }
 
     /// What the UI shows of the interaction: a `InteractionView`.
-    pub fn shown(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
+    pub fn shown(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+    ) -> String {
         json(
             &self
                 .inner
-                .interaction_view(&world_of(layout, state, control)),
+                .interaction_view(&world_of(layout, state, status)),
         )
     }
 
     /// The layout to draw, as the edit pointed at or under way would leave
     /// it: a `LayoutView`.
-    pub fn view(&self, layout: &LayoutMirror, state: &StateMirror, control: bool) -> String {
-        json(&self.inner.layout_view(&world_of(layout, state, control)))
+    pub fn view(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+    ) -> String {
+        json(&self.inner.layout_view(&world_of(layout, state, status)))
     }
 
     /// Counts the changes of the preview: the layout to draw is the same
@@ -446,6 +536,63 @@ mod tests {
         assert_eq!(definitions["trains"], json!({}));
     }
 
+    /// The definitions hold a switch's entry and name each of its branches.
+    #[test]
+    fn definitions_name_the_branches_of_a_switch() {
+        let mut session = Session::new(&empty_layout(), None, false).unwrap();
+        let layout = value(&session.snapshot())["layout"].to_string();
+        let mut mirror = LayoutMirror::new(&layout).unwrap();
+        let commands = json!({ "LayoutCommand": { "Batch": [
+            { "AddTracks": ["0,0,0|EW", "1,0,0|EW"] },
+            { "AddTracks": ["0,0,0|EW", "1,0,0|NW"] },
+            { "SetHub": { "hub": 2, "data": { "name": "Yard" } } },
+        ] } });
+        let outcome = handle(&mut session, 0.0, commands);
+        let changes = &outcome["reply"]["Ok"]["LayoutEdited"]["changes"];
+        mirror.apply(&changes.to_string()).unwrap();
+
+        let definitions = value(&mirror.definitions());
+        assert_eq!(definitions["hubs"]["2"]["name"], "Yard");
+        let (switch, entry) = definitions["switches"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .next()
+            .unwrap();
+        assert_eq!(entry["pulse_motors"], json!([]));
+        let branches = definitions["switch_branches"][switch].as_array().unwrap();
+        let turns: Vec<&Value> = branches.iter().map(|branch| &branch["turn"]).collect();
+        assert_eq!(turns.len(), 2);
+        assert!(turns.contains(&&json!("Straight")), "{turns:?}");
+    }
+
+    /// The session's status carries the mode and hardware state to the
+    /// core: a hub that connects is offered to be disconnected.
+    #[test]
+    fn the_status_follows_hub_status_changes() {
+        let mut client = Client::new();
+        client.act(json!({ "Run": "HubAdd" }));
+        assert_eq!(client.shown()["selection"]["Subject"]["Hub"], 0);
+        let offered = |client: &Client, action: &str| {
+            let (mirror, state, status) = (&client.mirror, &client.state, &client.status);
+            let offers = value(&client.ui.offers(mirror, state, status, NO_HISTORY).unwrap());
+            let mut offers = offers.as_array().unwrap().clone().into_iter();
+            offers.find(|offer| offer["action"] == action)
+        };
+        assert!(offered(&client, "HubConnect").is_some());
+        assert_eq!(value(&client.status.hub_status(0))["state"], "Disconnected");
+
+        let ready = json!({ "hub": 0, "status": { "state": "Ready", "failure": null } });
+        let change = json!({ "HubStatusChanged": ready });
+        client
+            .status
+            .apply_hardware_state_change(&change.to_string())
+            .unwrap();
+        assert_eq!(value(&client.status.hub_status(0))["state"], "Ready");
+        assert!(offered(&client, "HubConnect").is_none());
+        assert!(offered(&client, "HubDisconnect").is_some());
+    }
+
     /// Names as a test reads them.
     struct Plain;
 
@@ -461,6 +608,13 @@ mod tests {
         }
     }
 
+    /// The status of a session in a mode, with no hub connected and a
+    /// transport.
+    fn status(mode: Value) -> SessionStatus {
+        let no_hubs = json!({ "hubs": {}, "discovery": { "is_under_way": false, "discovered_hub_names": [] } });
+        SessionStatus::new(&mode.to_string(), &no_hubs.to_string(), true).unwrap()
+    }
+
     const NO_HISTORY: &str = r#"{"can_undo":false,"can_redo":false,"has_unsaved_changes":false}"#;
 
     /// A client: the mirrors and the interaction, with the layout commands
@@ -471,7 +625,7 @@ mod tests {
         state: StateMirror,
         /// Persistent state as the session began with it.
         persistent: String,
-        control: bool,
+        status: SessionStatus,
         ui: Interaction,
     }
 
@@ -486,18 +640,22 @@ mod tests {
                 persistent,
                 session,
                 mirror,
-                control: false,
+                status: status(json!("Edit")),
                 ui: Interaction::with(Box::new(Plain)),
             }
         }
 
         fn input(&mut self, input: Value) -> Value {
             let Client {
-                mirror, state, ui, ..
+                mirror,
+                state,
+                status,
+                ui,
+                ..
             } = self;
             let input = input.to_string();
             value(
-                &ui.handle(mirror, state, self.control, NO_HISTORY, &input)
+                &ui.handle(mirror, state, status, NO_HISTORY, &input)
                     .unwrap(),
             )
         }
@@ -514,7 +672,7 @@ mod tests {
                     self.state = StateMirror::new(&began["state"].to_string()).unwrap();
                 }
             }
-            if !self.control {
+            if self.status.mode == SessionMode::Edit {
                 self.state = self.mirror.resting(&self.persistent).unwrap();
             }
             self.input(json!("Changed"));
@@ -542,17 +700,17 @@ mod tests {
         }
 
         fn shown(&self) -> Value {
-            value(&self.ui.shown(&self.mirror, &self.state, self.control))
+            value(&self.ui.shown(&self.mirror, &self.state, &self.status))
         }
 
         fn view(&self) -> Value {
-            value(&self.ui.view(&self.mirror, &self.state, self.control))
+            value(&self.ui.view(&self.mirror, &self.state, &self.status))
         }
 
         fn slot_handles(&self, low: [f32; 2], high: [f32; 2]) -> Vec<f32> {
             let (layout, state) = (&self.mirror, &self.state);
             self.ui
-                .slot_handles(layout, state, self.control, &low, &high, 0)
+                .slot_handles(layout, state, &self.status, &low, &high, 0)
         }
     }
 
@@ -629,7 +787,7 @@ mod tests {
         let offers = value(
             &client
                 .ui
-                .offers(&client.mirror, &client.state, false, NO_HISTORY)
+                .offers(&client.mirror, &client.state, &client.status, NO_HISTORY)
                 .unwrap(),
         );
         let offered = |action: &str| {
@@ -650,14 +808,19 @@ mod tests {
         assert_eq!(definitions["trains"]["0"]["home"]["block"], a);
 
         client.send(json!({ "BeginControl": { "run": "Virtual" } }));
-        client.control = true;
+        let virtual_run = json!({ "Control": { "run": "Virtual" } });
+        client.status.set_mode(&virtual_run.to_string()).unwrap();
         let standing = value(&client.mirror.control_view(&client.state));
         assert_eq!(standing["trains"][0]["driving"], false);
 
         // A track change is refused while control runs, and the mirror can
         // tell beforehand that it would be.
         let remove = json!({ "RemoveTracks": [tracks[5]] });
-        let refusal = client.mirror.refusal(&remove.to_string(), true).unwrap();
+        let remove_tracks = remove.to_string();
+        let refusal = client
+            .mirror
+            .refusal(&remove_tracks, &client.status)
+            .unwrap();
         assert_eq!(value(&refusal), "ControlRuns");
         let refused = handle(&mut client.session, 0.0, json!({ "LayoutCommand": remove }));
         assert!(

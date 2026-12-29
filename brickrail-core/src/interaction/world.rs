@@ -8,10 +8,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::editing::{self, LayoutCommand};
 use crate::geometry::Compass;
+use crate::hardware::HardwareMirror;
 use crate::interaction::SubjectKind;
 use crate::layout::destination::Destination;
 use crate::layout::{Layout, LayoutChange};
 use crate::primitives::{BlockDirection, BlockID};
+use crate::session::SessionMode;
 use crate::simulation::SimulationState;
 
 /// What the host says of the editor's history, which a mirror lacks.
@@ -36,15 +38,19 @@ pub trait NameWording {
     fn repeated_name(&self, name: &str, n: usize) -> String;
 }
 
-/// The layout and control state as the client has them: what the interaction
-/// shows is derived from these and its own state.
+/// The layout, control state and hardware state as the client has them,
+/// with the mode its host's session is in: what the interaction shows is
+/// derived from these and its own state.
 #[derive(Clone, Copy)]
 pub struct ClientWorld<'a> {
     pub layout: &'a Layout,
-    /// Control state: that of control mode, or the resting one of edit mode.
+    /// Control state: that of control mode, or the resting one otherwise.
     pub control_state: &'a SimulationState,
-    /// Whether control runs.
-    pub control_runs: bool,
+    pub mode: SessionMode,
+    pub hardware_state: &'a HardwareMirror,
+    /// Whether the host has a transport: without one it rejects hub commands
+    /// and real runs.
+    pub has_transport: bool,
 }
 
 /// What an input is decided from besides the interaction's own state: the
@@ -64,17 +70,23 @@ pub enum LayoutCommandRefusal {
     /// It changes the track itself, which no simulation takes while control
     /// runs.
     ControlRuns,
+    /// The layout does not change in connecting mode.
+    Connecting,
 }
 
 /// What a command resolves to as a layout stands, refused as the host would
-/// refuse it: `control` says whether control runs.
+/// refuse it in `mode`.
 pub fn resolve(
     layout: &Layout,
-    control_runs: bool,
+    mode: SessionMode,
     command: &LayoutCommand,
 ) -> Result<Vec<LayoutChange>, LayoutCommandRefusal> {
+    if mode == SessionMode::Connecting {
+        return Err(LayoutCommandRefusal::Connecting);
+    }
     let changes =
         editing::resolve_command(layout, command).map_err(LayoutCommandRefusal::Rejected)?;
+    let control_runs = matches!(mode, SessionMode::Control { .. });
     if control_runs && changes.iter().any(LayoutChange::is_structural) {
         return Err(LayoutCommandRefusal::ControlRuns);
     }
@@ -82,11 +94,20 @@ pub fn resolve(
 }
 
 impl ClientWorld<'_> {
+    /// Whether control runs.
+    pub fn control_runs(&self) -> bool {
+        matches!(self.mode, SessionMode::Control { .. })
+    }
+
+    pub fn in_edit_mode(&self) -> bool {
+        self.mode == SessionMode::Edit
+    }
+
     pub fn resolve(
         &self,
         command: &LayoutCommand,
     ) -> Result<Vec<LayoutChange>, LayoutCommandRefusal> {
-        resolve(self.layout, self.control_runs, command)
+        resolve(self.layout, self.mode, command)
     }
 
     pub fn refusal(&self, command: &LayoutCommand) -> Option<LayoutCommandRefusal> {
@@ -106,6 +127,8 @@ impl InteractionEnvironment<'_> {
                 layout.destinations.values().map(|one| &*one.name).collect()
             }
             SubjectKind::Strategy => layout.strategies.values().map(|one| &*one.name).collect(),
+            SubjectKind::Hub => layout.hubs.values().map(|one| &*one.name).collect(),
+            SubjectKind::PulseMotor => layout.pulse_motors.values().map(|one| &*one.name).collect(),
             _ => return String::new(),
         };
         (1..)

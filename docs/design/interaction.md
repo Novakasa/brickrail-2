@@ -204,7 +204,9 @@ value, the layout command that sets it. A value whose command the editor
 would reject is not committed and shows the rejection as its reason.
 
 A field has a kind, which decides the control it shows as: a text, a choice,
-a toggle, a reference to another subject, a list whose rows are fields. A reference
+a toggle, a reference to another subject, a list whose rows are fields. A
+choice and a reference offer every value there is, and one whose command the
+editor would reject is offered disabled. A reference
 shows as a panel handle for the subject it names, and can be set by a pick
 request where that subject has canvas handles.
 
@@ -244,9 +246,10 @@ handle shows there and not among the related. One whose own fields name the sele
 subject offers the command that takes those references out, however many
 they are: a destination shown on a block can let go of that block there.
 
-A subject's **status** is what control state says of it, in pieces that each
-say one thing whatever the others say: that a train stands in a block is one
-piece, that it has a destination another. Like a mark it is derived and
+A subject's **status** is what control state and
+[hardware state](architecture.md#layout-and-state) say of it, in pieces that
+each say one thing whatever the others say: that a train stands in a block is
+one piece, that it has a destination another. Like a mark it is derived and
 never stored.
 
 ## The inventory
@@ -257,5 +260,6 @@ the actions that create one.
 
 A **mark** is a short flag on a row that says something the row's name does
 not, such as that a strategy is the
-[default strategy](train-simulation.md). Marks are derived from the layout
-and from control state and are never stored.
+[default strategy](train-simulation.md) or that a hub is ready. Marks are
+derived from the layout, control state and hardware state and are never
+stored.

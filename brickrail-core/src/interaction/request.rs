@@ -17,6 +17,7 @@ use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing,
     LogicalBlockID, StrategyID, TrackConnectionID, TrackID, TrainID,
 };
+use crate::session::SessionMode;
 use crate::simulation::ControlCommand;
 
 /// An action asking for one more choice on the canvas.
@@ -347,7 +348,10 @@ pub(crate) fn go_home(world: &ClientWorld, train: TrainID) -> Option<Interaction
     let state = world.control_state.train_states.get(&train)?;
     let home = world.layout.trains.get(&train)?.home?;
     let there = state.position_block() == home.forward();
-    if !world.control_runs {
+    if world.mode == SessionMode::Connecting {
+        return None;
+    }
+    if !world.control_runs() {
         return (!there).then_some(InteractionEffect::RelocateTrain {
             train,
             block: home.forward(),
@@ -375,10 +379,11 @@ pub(crate) fn train_drag(world: &ClientWorld, train: TrainID, by: TrainHandle) -
             .control_state
             .train_states
             .contains_key(&train)
-            .then_some(if world.control_runs {
-                Pick::Send { train }
-            } else {
-                Pick::Relocate { train }
+            .then_some(())
+            .and(match world.mode {
+                SessionMode::Control { .. } => Some(Pick::Send { train }),
+                SessionMode::Edit => Some(Pick::Relocate { train }),
+                SessionMode::Connecting => None,
             }),
     }
 }

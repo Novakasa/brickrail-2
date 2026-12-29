@@ -100,11 +100,11 @@ export const entries = {
   },
   "reason.rejected": {
     where:
-      "Tooltip of a disabled action or field button, under a field, in the events panel, and in the status bar: a rejection, shown as its JSON",
+      "Tooltip of a disabled action, field button or dropdown entry, under a field, in the events panel, and in the status bar: a rejection, shown as its JSON",
     text: (rejection: string) => `Rejected action: ${rejection}`,
   },
   "field.invalid": {
-    where: "Under a field whose typed value is not one it takes",
+    where: "Under a field whose typed value is not one it takes, and tooltip of a dropdown entry that stands for no value",
     text: "Invalid value",
   },
 
@@ -277,7 +277,7 @@ export const entries = {
     text: "Nothing selected",
   },
   "inspector.status": {
-    where: "Inspector: heading over the selected subject's status, in control mode",
+    where: "Inspector: heading over the selected subject's status: of a hub in every mode, of anything else in control mode",
     text: "Status",
   },
   "inspector.actions": {
@@ -363,12 +363,12 @@ export const entries = {
   // Fields.
 
   "field.name": {
-    where: "Inspector: label of the name of a block, train, destination or strategy",
+    where: "Inspector: label of the name of a block, train, destination, strategy, hub or pulse motor",
     text: "Name",
   },
   "field.reference.choose": {
     where:
-      "Inspector: a reference field's dropdown while the field names nothing and has to name something",
+      "Inspector: a reference field's dropdown while the field names nothing and has to name something, and the dropdown of discovered hubs while the hub's name is none of them",
     text: "Choose…",
   },
   "field.reference.add": {
@@ -567,15 +567,15 @@ export const entries = {
     text: "Position",
   },
   "switch.turn.straight": {
-    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads straight on",
+    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads straight on; and in the label of that branch's pulse motor states",
     text: "Straight",
   },
   "switch.turn.left": {
-    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads left",
+    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads left; and in the label of that branch's pulse motor states",
     text: "Left",
   },
   "switch.turn.right": {
-    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads right",
+    where: "Inspector: a switch's status in control mode, its position while set to the branch that leads right; and in the label of that branch's pulse motor states",
     text: "Right",
   },
   "action.switch.throw": {
@@ -775,7 +775,7 @@ export const entries = {
     text: "Create destination",
   },
   "action.destination.wrap": {
-    where: "Inspector action on a block",
+    where: "Inspector action on a block, and on a selection of tracks that covers blocks",
     text: "Create destination",
   },
   "field.destination.blocks": {
@@ -930,5 +930,293 @@ export const entries = {
     where:
       "Inspector: tooltip of the disabled button that adds a destination to a random strategy, while it already has every destination",
     text: "No destinations available",
+  },
+
+  // Hubs, what is bound to them, and real runs.
+
+  "action.run.real": {
+    where: "Toolbar, beside the mode switch: label of the checkbox that makes the next run a real one, checked while it is set and during a real run",
+    placeholder: true,
+    text: "Real run",
+  },
+  "reason.connecting": {
+    where: "Tooltip of an action or a field button that changes the layout, and under a field, in connecting mode",
+    placeholder: true,
+    text: "Disabled while connecting",
+  },
+  "reason.no_transport": {
+    where: "Tooltip of the real run checkbox and of a hub's Connect, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
+    placeholder: true,
+    text: "This host cannot reach hubs",
+  },
+  "action.hub.connect": {
+    where: "Inspector action on a hub that is disconnected",
+    placeholder: true,
+    text: "Connect",
+  },
+  "action.hub.disconnect": {
+    where: "Inspector action on a hub that is connected or on its way there",
+    placeholder: true,
+    text: "Disconnect",
+  },
+  "action.hub.add": {
+    where: "Inventory: tooltip and name of the plus button in the heading of the hubs",
+    placeholder: true,
+    text: "Create hub",
+  },
+  "action.pulse_motor.add": {
+    where: "Inventory: tooltip and name of the plus button in the heading of the pulse motors",
+    placeholder: true,
+    text: "Create pulse motor",
+  },
+  "kind.hub": {
+    where: "What a hub without a name is called, before its id",
+    placeholder: true,
+    text: "hub",
+  },
+  "kind.hubs": {
+    where: "Inventory: heading over the hubs; inspector: label over the hubs related to a train or a pulse motor",
+    placeholder: true,
+    text: "hubs",
+  },
+  "kind.pulse_motor": {
+    where: "What a pulse motor without a name is called, before its id",
+    placeholder: true,
+    text: "pulse motor",
+  },
+  "kind.pulse_motors": {
+    where: "Inventory: heading over the pulse motors; inspector: label over the pulse motors related to a hub or a switch",
+    placeholder: true,
+    text: "pulse motors",
+  },
+  "hub.status.connection": {
+    where: "Inspector: a hub's status, label of the slot for how far it is toward being ready",
+    placeholder: true,
+    text: "Connection",
+  },
+  "hub.status.failure": {
+    where: "Inspector: a hub's status, label of the slot for why it became disconnected unasked",
+    placeholder: true,
+    text: "Failure",
+  },
+  "hub.state.disconnected": {
+    where: "Inspector: a hub's status, connection slot",
+    placeholder: true,
+    text: "Disconnected",
+  },
+  "hub.state.connecting": {
+    where: "Inspector: a hub's status, connection slot",
+    placeholder: true,
+    text: "Connecting",
+  },
+  "hub.state.downloading": {
+    where: "Inspector: a hub's status, connection slot while the hub program is sent to it",
+    placeholder: true,
+    text: "Downloading program",
+  },
+  "hub.state.starting": {
+    where: "Inspector: a hub's status, connection slot while the hub program starts",
+    placeholder: true,
+    text: "Starting program",
+  },
+  "hub.state.configuring": {
+    where: "Inspector: a hub's status, connection slot while the hub takes its configuration",
+    placeholder: true,
+    text: "Configuring",
+  },
+  "hub.state.ready": {
+    where: "Inspector: a hub's status, connection slot",
+    placeholder: true,
+    text: "Ready",
+  },
+  "hub.mark.connecting": {
+    where: "Mark on a hub",
+    placeholder: true,
+    text: "connecting",
+  },
+  "hub.mark.downloading": {
+    where: "Mark on a hub while the hub program is sent to it",
+    placeholder: true,
+    text: "downloading",
+  },
+  "hub.mark.starting": {
+    where: "Mark on a hub while the hub program starts",
+    placeholder: true,
+    text: "starting",
+  },
+  "hub.mark.configuring": {
+    where: "Mark on a hub while it takes its configuration",
+    placeholder: true,
+    text: "configuring",
+  },
+  "hub.mark.ready": {
+    where: "Mark on a hub",
+    placeholder: true,
+    text: "ready",
+  },
+  "hub.mark.failed": {
+    where: "Mark on a hub that became disconnected unasked",
+    placeholder: true,
+    text: "failed",
+  },
+  "hub.failure.firmware_too_old": {
+    where: "Inspector: a hub's status, failure slot",
+    placeholder: true,
+    text: "Firmware too old",
+  },
+  "hub.failure.hub_unfit": {
+    where: "Inspector: a hub's status, failure slot: the hub cannot take the program or what is written to it",
+    placeholder: true,
+    text: "Hub type not supported",
+  },
+  "hub.failure.download_rejected": {
+    where: "Inspector: a hub's status, failure slot",
+    placeholder: true,
+    text: "Hub rejected the program",
+  },
+  "hub.failure.program_failed": {
+    where: "Inspector: a hub's status, failure slot: the program was started and did not report as expected",
+    placeholder: true,
+    text: "Program did not start",
+  },
+  "hub.failure.configuration_not_taken": {
+    where: "Inspector: a hub's status, failure slot",
+    placeholder: true,
+    text: "Hub did not take its configuration",
+  },
+  "hub.failure.status_overdue": {
+    where: "Inspector: a hub's status, failure slot: nothing was heard of the hub for too long",
+    placeholder: true,
+    text: "Hub went silent",
+  },
+  "hub.failure.program_ended": {
+    where: "Inspector: a hub's status, failure slot",
+    placeholder: true,
+    text: "Program ended",
+  },
+  "hub.failure.unresponsive": {
+    where: "Inspector: a hub's status, failure slot: the hub left a write unanswered",
+    placeholder: true,
+    text: "Hub did not respond",
+  },
+  "hub.failure.connection_lost": {
+    where: "Inspector: a hub's status, failure slot: the connection ended or could not be made",
+    placeholder: true,
+    text: "Connection lost",
+  },
+  "field.binding.hub": {
+    where: "Inspector: label of the hub a pulse motor is plugged into",
+    placeholder: true,
+    text: "Hub",
+  },
+  "field.binding.port": {
+    where: "Inspector: label of the port of its hub a pulse motor is plugged into",
+    placeholder: true,
+    text: "Port",
+  },
+  "field.binding.none": {
+    where: "Inspector: a part's hub while it is plugged into none, and that option of the hub's dropdown",
+    placeholder: true,
+    text: "Not bound",
+  },
+  "field.binding.no_hubs": {
+    where: "Inspector: tooltip of the disabled button that adds a motor to a train, while the layout has no hubs",
+    placeholder: true,
+    text: "No hubs available",
+  },
+  "field.train.sensor.hub": {
+    where: "Inspector: label of the hub a train's sensor is plugged into",
+    placeholder: true,
+    text: "Sensor hub",
+  },
+  "field.train.sensor.port": {
+    where: "Inspector: label of the port a train's sensor is plugged into",
+    placeholder: true,
+    text: "Sensor port",
+  },
+  "field.train.motors": {
+    where: "Inspector: label of a train's motors, each a row with its hub, its port and whether it is inverted",
+    placeholder: true,
+    text: "Motors",
+  },
+  "field.train.motors.add": {
+    where: "Inspector: in the dropdown that adds a motor to a train by the hub it is plugged into, before an ellipsis",
+    placeholder: true,
+    text: "Add motor on",
+  },
+  "field.motor.inverted": {
+    where: "Inspector: label of whether a pulse motor is inverted, and tooltip of the checkbox on a train's motor row",
+    placeholder: true,
+    text: "Inverted",
+  },
+  "field.pulse_motor.length": {
+    where: "Inspector: label of how long a pulse motor is powered, in seconds",
+    placeholder: true,
+    text: "Pulse length (s)",
+  },
+  "field.pulse_motor.strength": {
+    where: "Inspector: label of the duty of a pulse motor's pulse, in percent",
+    placeholder: true,
+    text: "Pulse strength (%)",
+  },
+  "field.switch.pulse_motors": {
+    where: "Inspector: label of the pulse motors that move a switch",
+    placeholder: true,
+    text: "Pulse motors",
+  },
+  "field.switch.pulse_motors.add": {
+    where: "Inspector: in the dropdown that adds a pulse motor to a switch, before an ellipsis",
+    placeholder: true,
+    text: "Add pulse motor",
+  },
+  "field.switch.pulse_motors.add.none": {
+    where: "Inspector: tooltip of the disabled button that adds a pulse motor to a switch, while the layout has none",
+    placeholder: true,
+    text: "No pulse motors available",
+  },
+  "field.switch.pulse_motors.add.all": {
+    where: "Inspector: tooltip of the disabled button that adds a pulse motor to a switch, while it already has every pulse motor",
+    placeholder: true,
+    text: "No pulse motors available",
+  },
+  "pulse.state.none": {
+    where: "Inspector: on a switch, the state of a pulse motor for a branch that has no mapping",
+    placeholder: true,
+    text: "Not set",
+  },
+  "pulse.state.a": {
+    where: "Inspector: on a switch, one of the two states of a pulse motor",
+    placeholder: true,
+    text: "A",
+  },
+  "pulse.state.b": {
+    where: "Inspector: on a switch, the other of the two states of a pulse motor",
+    placeholder: true,
+    text: "B",
+  },
+  "hub.new_name": {
+    where: "The name a new hub is given, with the first number no hub's name has yet; the user sets it to the hub's Bluetooth name",
+    placeholder: true,
+    text: (n: number) => `Hub ${n}`,
+  },
+  "pulse_motor.new_name": {
+    where: "The name a new pulse motor is given, with the first number no pulse motor's name has yet",
+    placeholder: true,
+    text: (n: number) => `Pulse motor ${n}`,
+  },
+  "field.switch.branch": {
+    where: "Inspector: label over the state each pulse motor of a switch is in for one branch, with where the branch leads",
+    placeholder: true,
+    text: (turn: string) => `Branch ${turn.toLowerCase()}`,
+  },
+  "action.hubs.discover": {
+    where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",
+    placeholder: true,
+    text: "Discover hubs",
+  },
+  "field.hub.discovered": {
+    where: "Inspector: label of the dropdown that sets a hub's name to one of the hubs discovery has heard",
+    placeholder: true,
+    text: "Discovered hub",
   },
 } satisfies Record<string, Entry>;

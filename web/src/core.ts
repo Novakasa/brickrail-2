@@ -3,7 +3,7 @@
 /**
  * Every action there is.
  */
-export type Action = "ModeEdit" | "ModeControl" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd";
+export type Action = "ModeEdit" | "ModeControl" | "RealRunToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
  * An action as a context offers it.
@@ -13,6 +13,12 @@ export type ActionOffer = { action: Action,
  * Whether a control for it shows as pressed.
  */
 pressed: boolean, 
+/**
+ * Whether what it asks for is under way and not yet there: control
+ * mode while the session is in connecting mode, and a discovery of
+ * hubs.
+ */
+under_way: boolean, 
 /**
  * Why it is offered disabled, or `None`.
  */
@@ -26,7 +32,7 @@ count: number | null, };
 /**
  * Why an action that applies cannot be had just now.
  */
-export type ActionUnavailableReason = "ControlRuns" | "ControlOnly" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": LayoutCommandRefusal };
+export type ActionUnavailableReason = "ControlRuns" | "Connecting" | "ControlOnly" | "NoTransport" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": LayoutCommandRefusal };
 
 /**
  * Where a part, a motor or a sensor, is plugged in: one port of one hub.
@@ -263,10 +269,15 @@ export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "
 export type HandleShape = { handle: Handle, shape: Shape, };
 
 /**
- * The status of each hub. A hub it holds nothing of is disconnected
- * without a failure.
+ * The status of each hub, and what discovery heard. A hub it holds nothing
+ * of is disconnected without a failure.
  */
-export type HardwareMirror = { hubs: { [key in HubID]: HubStatus }, };
+export type HardwareMirror = { hubs: { [key in HubID]: HubStatus }, discovery: HubDiscovery, };
+
+/**
+ * One change of hardware state.
+ */
+export type HardwareStateChange = { "HubStatusChanged": HubStatusChange } | "HubDiscoveryBegan" | { "HubDiscovered": { hub_name: string, } } | "HubDiscoveryEnded";
 
 /**
  * The two headings of a block as the user sees them: the way a train
@@ -297,7 +308,7 @@ export type HostMessage = { "Opened": Opened } | { "Updates": Array<SessionUpdat
 /**
  * What the user asks of a hub. Valid in every mode.
  */
-export type HubCommand = { "Connect": { hub: HubID, } } | { "Disconnect": { hub: HubID, } };
+export type HubCommand = { "Connect": { hub: HubID, } } | { "Disconnect": { hub: HubID, } } | "DiscoverHubs";
 
 /**
  * A hub's entry in the layout. What the hub does follows from what is bound
@@ -308,6 +319,12 @@ export type HubData = {
  * The Bluetooth name the hub is discovered by.
  */
 name: string, };
+
+/**
+ * The hubs every discovery since the layout was opened heard advertising,
+ * by Bluetooth name, and whether a discovery goes on.
+ */
+export type HubDiscovery = { is_under_way: boolean, discovered_hub_names: Array<string>, };
 
 /**
  * Why a hub became disconnected without the user asking for it.
@@ -362,7 +379,7 @@ export type HubStatusChange = { hub: HubID, status: HubStatus, };
  * Something for the UI to carry out: the interaction changes nothing but
  * itself.
  */
-export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "SetControlMode": { control: boolean, } } | { "AskLayoutStore": LayoutStoreRequest };
+export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "BeginControl": { run: RunKind, } } | "EndControl" | { "SendHubCommand": HubCommand } | { "AskLayoutStore": LayoutStoreRequest };
 
 /**
  * Something that reaches the interaction from outside. The pointer comes
@@ -400,7 +417,11 @@ request: Request | null,
 /**
  * Why the edit pointed at cannot be previewed.
  */
-refusal: LayoutCommandRefusal | null, hint: Hint | null, };
+refusal: LayoutCommandRefusal | null, hint: Hint | null, 
+/**
+ * Whether the next run is to be a real one.
+ */
+next_run_is_real: boolean, };
 
 /**
  * Everything the user authors: the model of the physical track, tracks,
@@ -429,7 +450,7 @@ export type LayoutCommand = { "AddTracks": Array<TrackID> } | { "RemoveTracks": 
 /**
  * Why a layout command is not to be had as things stand.
  */
-export type LayoutCommandRefusal = { "Rejected": LayoutCommandRejection } | "ControlRuns";
+export type LayoutCommandRefusal = { "Rejected": LayoutCommandRejection } | "ControlRuns" | "Connecting";
 
 /**
  * Why a command was rejected. A command is rejected only when its own intent
@@ -639,7 +660,7 @@ export type Related = { relation: Relation, subject: Subject, };
  * What a related subject is to the subject it is related to. Every relation
  * has an inverse, which the first subject is to the related one.
  */
-export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy" | "Names" | "NamedBy" | "Stop" | "StopOf";
+export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy" | "Names" | "NamedBy" | "Stop" | "StopOf" | "BoundTo" | "Binds" | "Moves" | "MovedBy";
 
 /**
  * An action asking for one more choice on the canvas.
@@ -752,7 +773,12 @@ export type SessionSnapshot = { layout: Layout,
 /**
  * Whether the layout differs from what was last saved.
  */
-has_unsaved_changes: boolean, mode: SessionMode, hardware_state: HardwareMirror, control_state: SimulationState | null, 
+has_unsaved_changes: boolean, mode: SessionMode, hardware_state: HardwareMirror, 
+/**
+ * Whether the host has a transport: without one it rejects hub commands
+ * and real runs.
+ */
+has_transport: boolean, control_state: SimulationState | null, 
 /**
  * Persistent state: in edit mode, where the trains stand and how the
  * switches are set.
@@ -762,7 +788,7 @@ persistent_state: PersistentState, };
 /**
  * One step of what every holder of the mirrors has to follow, in order.
  */
-export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "HubStatusChanged": HubStatusChange } | "ConnectingBegan" | "ConnectingEnded" | { "ControlBegan": { run: RunKind, state: SimulationState, } } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
+export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "HardwareStateChanged": HardwareStateChange } | "ConnectingBegan" | "ConnectingEnded" | { "ControlBegan": { run: RunKind, state: SimulationState, } } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
 
 /**
  * The area a handle takes on the canvas, in layout coordinates: what is
@@ -892,12 +918,12 @@ exits: Array<StrokeExit>, };
  * Something of the layout the user can select and act on, named by its
  * layout ID.
  */
-export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Slot": SlotID };
+export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Hub": HubID } | { "PulseMotor": PulseMotorID } | { "Slot": SlotID };
 
 /**
  * The kinds of subject.
  */
-export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd" | "Marker" | "Train" | "Destination" | "Strategy" | "Slot";
+export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd" | "Marker" | "Train" | "Destination" | "Strategy" | "Hub" | "PulseMotor" | "Slot";
 
 /**
  * A switch in control mode: its branches and the one it is set to.
@@ -1156,12 +1182,12 @@ body: Array<[number, number]>, };
 /**
  * Transport → hardware component.
  */
-export type TransportEvent = { "Found": { hub: string, } } | { "Connected": { hub: string, info: HubInfo, } } | { "WriteAccepted": { hub: string, } } | { "WriteRejected": { hub: string, } } | { "Notification": { hub: string, bytes: Array<number>, } } | { "Disconnected": { hub: string, } };
+export type TransportEvent = { "Found": { hub: string, } } | { "Connected": { hub: string, info: HubInfo, } } | { "WriteAccepted": { hub: string, } } | { "WriteRejected": { hub: string, } } | { "Notification": { hub: string, bytes: Array<number>, } } | { "Disconnected": { hub: string, } } | { "Discovered": { hub: string, } };
 
 /**
  * Hardware component → transport. A hub is named by its Bluetooth name.
  */
-export type TransportRequest = { "Find": { hub: string, } } | { "StopFinding": { hub: string, } } | { "Connect": { hub: string, } } | { "Write": { hub: string, bytes: Array<number>, } } | { "Disconnect": { hub: string, } };
+export type TransportRequest = { "Find": { hub: string, } } | { "StopFinding": { hub: string, } } | { "Connect": { hub: string, } } | { "Write": { hub: string, bytes: Array<number>, } } | { "Disconnect": { hub: string, } } | "Discover" | "StopDiscovering";
 
 /**
  * Where a branch of a switch leads from the shared slot: what the branch is

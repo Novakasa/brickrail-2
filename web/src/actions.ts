@@ -8,7 +8,7 @@ import type { Action, ActionOffer, ActionUnavailableReason, LayoutCommandRefusal
  * The groups of the toolbar, in the order they sit in: what the layout is,
  * then what holds in either mode, then the mode and after it the mode's own.
  */
-export const BAR_GROUPS = ["layout", "history", "mode", "control"] as const;
+export const BAR_GROUPS = ["layout", "history", "mode", "run", "control"] as const;
 export type BarGroup = (typeof BAR_GROUPS)[number];
 
 /**
@@ -26,6 +26,13 @@ type Showing = {
   shortcut?: string;
   /** The group of the toolbar it sits in, where it sits there. */
   bar?: BarGroup;
+  /**
+   * Whether it keeps its place in the toolbar in a mode it cannot be had
+   * in, because it shows something there too.
+   */
+  showsInEveryMode?: boolean;
+  /** Whether its control is a checkbox with the label beside it: it sets something that stays. */
+  checkbox?: boolean;
   /** Whether it sits in the layout menu, with what else is done to a layout. */
   menu?: boolean;
   /**
@@ -49,6 +56,13 @@ const removes = (several?: (count: number) => Text): Showing => ({
 const showings: Record<Action, Showing> = {
   ModeEdit: { label: t("action.mode.edit"), bar: "mode" },
   ModeControl: { label: t("action.mode.control"), bar: "mode" },
+  // In control mode it says what kind of run this is.
+  RealRunToggle: {
+    label: t("action.run.real"),
+    bar: "run",
+    showsInEveryMode: true,
+    checkbox: true,
+  },
   StrategiesStart: { label: t("action.strategies.start"), icon: Play, bar: "control" },
   StrategiesPause: { label: t("action.strategies.pause"), icon: Pause, bar: "control" },
   TrainsStop: { label: t("action.trains.stop"), icon: Square, bar: "control" },
@@ -77,19 +91,26 @@ const showings: Record<Action, Showing> = {
   DeleteTrain: removes(),
   DeleteDestination: removes(),
   DeleteStrategy: removes(),
+  DeleteHub: removes(),
+  DeletePulseMotor: removes(),
+  HubConnect: { label: t("action.hub.connect") },
+  HubDisconnect: { label: t("action.hub.disconnect") },
+  HubsDiscover: { label: t("action.hubs.discover") },
   BlockAdd: { label: t("action.block.add") },
   MarkerAdd: { label: t("action.marker.add") },
   PortalAdd: { label: t("action.portal.add") },
   TrainAdd: { label: t("action.train.add"), icon: Plus },
   DestinationAdd: { label: t("action.destination.add"), icon: Plus },
   StrategyAdd: { label: t("action.strategy.add"), icon: Plus },
+  HubAdd: { label: t("action.hub.add"), icon: Plus },
+  PulseMotorAdd: { label: t("action.pulse_motor.add"), icon: Plus },
 };
 
 /** Why a layout command is refused, in words. */
 export function refusalText(refusal: LayoutCommandRefusal): Text {
-  return refusal === "ControlRuns"
-    ? t("reason.control_runs")
-    : t("reason.rejected", JSON.stringify(refusal.Rejected));
+  if (refusal === "ControlRuns") return t("reason.control_runs");
+  if (refusal === "Connecting") return t("reason.connecting");
+  return t("reason.rejected", JSON.stringify(refusal.Rejected));
 }
 
 function reasonText(reason: ActionUnavailableReason): Text {
@@ -97,8 +118,12 @@ function reasonText(reason: ActionUnavailableReason): Text {
   switch (reason) {
     case "ControlRuns":
       return t("reason.control_runs");
+    case "Connecting":
+      return t("reason.connecting");
     case "ControlOnly":
       return t("reason.control_only");
+    case "NoTransport":
+      return t("reason.no_transport");
     case "NoStrategies":
       return t("action.strategies.none");
     case "AllStrategiesRun":
@@ -127,9 +152,12 @@ export type Offered = {
   icon?: LucideIcon;
   shortcut?: string;
   bar?: BarGroup;
+  checkbox: boolean;
   menu: boolean;
   common: boolean;
   pressed: boolean;
+  /** Whether what it asks for is under way and not yet there. */
+  underWay: boolean;
   /**
    * Whether it is disabled for belonging to the other mode alone. The
    * toolbar leaves such an action out, so that it shows a mode's own.
@@ -142,17 +170,22 @@ export type Offered = {
 /** The actions offered as things stand, each with what a control for it shows. */
 export function offered(interaction: Interaction): Offered[] {
   return interaction.offers().map((offer) => {
-    const { label, icon, shortcut, bar, menu, common } = showings[offer.action];
+    const { label, icon, shortcut, bar, checkbox, menu, common, showsInEveryMode } =
+      showings[offer.action];
     return {
       action: offer.action,
       label: typeof label === "string" ? label : label(offer),
       icon,
       shortcut,
       bar,
+      checkbox: checkbox ?? false,
       menu: menu ?? false,
       common: common ?? false,
       pressed: offer.pressed,
-      otherMode: offer.reason === "ControlRuns" || offer.reason === "ControlOnly",
+      underWay: offer.under_way,
+      otherMode:
+        !showsInEveryMode &&
+        (offer.reason === "ControlRuns" || offer.reason === "ControlOnly"),
       reason: offer.reason && reasonText(offer.reason),
     };
   });

@@ -157,6 +157,25 @@ function Tooltip() {
  */
 function ActionButton({ offer, interaction }: { offer: Offered; interaction: Interaction }) {
   const Icon = offer.icon;
+  if (offer.checkbox) {
+    return (
+      <label
+        className="check"
+        aria-disabled={offer.reason !== null}
+        {...says(undefined, offer.shortcut, offer.reason)}
+        onPointerEnter={() => interaction.pointAtAction(offer.action)}
+        onPointerLeave={() => interaction.pointAtAction(null)}
+      >
+        <input
+          type="checkbox"
+          checked={offer.pressed}
+          disabled={offer.reason !== null}
+          onChange={() => interaction.run(offer.action)}
+        />
+        {offer.label}
+      </label>
+    );
+  }
   return (
     <button
       className={Icon && "icon"}
@@ -164,6 +183,7 @@ function ActionButton({ offer, interaction }: { offer: Offered; interaction: Int
       {...says(Icon && offer.label, offer.shortcut, offer.reason)}
       aria-label={Icon && offer.label}
       aria-pressed={offer.pressed}
+      aria-busy={offer.underWay}
       onPointerEnter={() => interaction.pointAtAction(offer.action)}
       onPointerLeave={() => interaction.pointAtAction(null)}
       onClick={() => interaction.run(offer.action)}
@@ -283,6 +303,22 @@ function TextField({ field, ...props }: Props & { field: Field & { kind: "text" 
   );
 }
 
+/**
+ * Why a value a field offers cannot be had as things stand, or `null`: it is
+ * none, or the editor would reject its command. The value the field has is
+ * always to be had.
+ */
+function refused(
+  { session }: Props,
+  current: boolean,
+  command: LayoutCommand | null,
+): Text | null {
+  if (current) return null;
+  if (!command) return t("field.invalid");
+  const rejected = session.check(command);
+  return rejected && refusalText(rejected);
+}
+
 function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choice" } }) {
   const [problem, setProblem] = useState<Text | null>(null);
   return (
@@ -292,11 +328,14 @@ function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choi
         aria-label={field.label}
         onChange={(event) => setProblem(commit(props, field.set(event.target.value)))}
       >
-        {field.options.map(({ value, label }) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
+        {field.options.map(({ value, label }) => {
+          const reason = refused(props, value === field.value, field.set(value));
+          return (
+            <option key={value} value={value} disabled={reason !== null} title={reason ?? undefined}>
+              {label}
+            </option>
+          );
+        })}
       </select>
       {problem !== null && <span className="problem">{problem}</span>}
     </>
@@ -311,6 +350,7 @@ function ToggleField({ field, ...props }: Props & { field: Field & { kind: "togg
         type="checkbox"
         checked={field.value}
         aria-label={field.label}
+        {...says(field.label)}
         onChange={(event) => setProblem(commit(props, field.set(event.target.checked)))}
       />
       {problem !== null && <span className="problem">{problem}</span>}
@@ -390,11 +430,19 @@ function ReferenceField({
                 </option>
               )
             )}
-            {field.options.map((subject, at) => (
-              <option key={at} value={at}>
-                {titleOf(subject, session)}
-              </option>
-            ))}
+            {field.options.map((subject, option) => {
+              const reason = refused(props, option === at, field.set(subject));
+              return (
+                <option
+                  key={option}
+                  value={option}
+                  disabled={reason !== null}
+                  title={reason ?? undefined}
+                >
+                  {titleOf(subject, session)}
+                </option>
+              );
+            })}
           </select>
         )}
         {adds && !dropdown && field.unavailable && (
@@ -516,6 +564,8 @@ const INVENTORY: SubjectKind[] = [
   "Train",
   "Destination",
   "Strategy",
+  "Hub",
+  "PulseMotor",
   "Block",
   "Marker",
   "Switch",
@@ -528,7 +578,7 @@ const INVENTORY: SubjectKind[] = [
  * hold the action that creates one. What is made of tracks is created from
  * a selection, in the inspector.
  */
-const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy"];
+const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy", "Hub", "PulseMotor"];
 
 /**
  * The panel that lists subjects by kind, each kind a section that folds,

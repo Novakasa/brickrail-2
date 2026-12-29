@@ -115,8 +115,8 @@ impl Table {
             self.air.handle_request(self.now, request);
         }
         for update in &outcome.updates {
-            if let SessionUpdate::HubStatusChanged(change) = update {
-                self.mirror.apply_hub_status_change(change);
+            if let SessionUpdate::HardwareStateChanged(change) = update {
+                self.mirror.apply_change(change);
             }
         }
         self.updates.extend(outcome.updates);
@@ -344,6 +344,34 @@ fn an_edit_of_a_binding_reaches_the_hub() {
     let hub_status_changes = t
         .updates
         .iter()
-        .filter(|update| matches!(update, SessionUpdate::HubStatusChanged(_)));
+        .filter(|update| matches!(update, SessionUpdate::HardwareStateChanged(_)));
     assert_eq!(hub_status_changes.count(), 0);
+}
+
+#[test]
+fn a_discovery_tells_of_the_hubs_that_advertise_and_ends_by_itself() {
+    let mut t = Table::new(layout());
+    t.air.add_hub("Stray hub", FakeHub::default());
+    t.send(SessionInput::HubCommand(HubCommand::DiscoverHubs))
+        .expect("a discovery");
+    assert!(t.mirror.discovery.is_under_way);
+    t.run_for(Duration::from_secs(5));
+    assert!(t.mirror.discovery.is_under_way);
+    let discovered = &t.mirror.discovery.discovered_hub_names;
+    assert!(discovered.contains("Stray hub"), "{discovered:?}");
+    assert!(discovered.contains("train hub"), "the layout's hubs too");
+
+    t.run_for(Duration::from_secs(6));
+    assert!(!t.mirror.discovery.is_under_way);
+    assert_eq!(t.mirror, t.session.snapshot().hardware_state);
+
+    // Another discovery adds to what is known and forgets nothing.
+    t.air.move_out_of_range(t.now, "Stray hub");
+    t.air.add_hub("Late hub", FakeHub::default());
+    t.send(SessionInput::HubCommand(HubCommand::DiscoverHubs))
+        .expect("a discovery");
+    t.run_for(Duration::from_secs(5));
+    let discovered = &t.mirror.discovery.discovered_hub_names;
+    assert!(discovered.contains("Stray hub") && discovered.contains("Late hub"));
+    assert_eq!(t.mirror, t.session.snapshot().hardware_state);
 }

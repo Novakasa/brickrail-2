@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::layout::Layout;
 use crate::primitives::HubID;
-use crate::time::Time;
+use crate::time::{Duration, Time};
 
 pub mod link;
 pub mod mirror;
@@ -21,7 +21,7 @@ pub mod transport;
 
 use link::HubLink;
 pub use link::{HubFailure, HubState};
-pub use mirror::{HardwareMirror, HubStatus, HubStatusChange};
+pub use mirror::{HardwareMirror, HardwareStateChange, HubDiscovery, HubStatus, HubStatusChange};
 use programs::HubProgram;
 use setup::hub_setups_of_layout;
 use transport::{TransportEvent, TransportRequest};
@@ -37,7 +37,12 @@ pub enum HubCommand {
     Disconnect {
         hub: HubID,
     },
+    /// Discover the hubs that advertise, for a while.
+    DiscoverHubs,
 }
+
+/// How long a discovery lasts.
+pub const DISCOVERY_DURATION: Duration = Duration::from_secs(10);
 
 /// Something that reaches the hardware component from outside. Every input
 /// carries the current time beside it.
@@ -57,7 +62,7 @@ pub enum HardwareOutput {
     /// For the transport to carry out.
     Transport(TransportRequest),
     /// Hardware state changed, for every hardware mirror.
-    HubStatusChanged(HubStatusChange),
+    StateChanged(HardwareStateChange),
     /// A download to the hub of this name completed, for the host's record.
     Downloaded { hub_name: String },
     /// A line the hub's program printed, or a remark on the hub.
@@ -91,6 +96,9 @@ pub struct Hardware {
     /// The Bluetooth names of the hubs a program was downloaded to: a
     /// program is started only on these.
     download_record: BTreeSet<String>,
+    discovery: HubDiscovery,
+    /// When the discovery under way ends.
+    discovery_end_time: Option<Time>,
 }
 
 impl Hardware {
@@ -239,12 +247,32 @@ impl Hardware {
             HardwareInput::Command(HubCommand::Disconnect { hub }) => {
                 self.link_mut(hub).map(|link| link.disconnect(&mut outputs))
             }
+            HardwareInput::Command(HubCommand::DiscoverHubs) => {
+                // One that is under way goes on, for the whole time again.
+                if !self.discovery.is_under_way {
+                    let began = HardwareStateChange::HubDiscoveryBegan;
+                    mirror_change(&mut self.discovery, &began);
+                    outputs.push(HardwareOutput::Transport(TransportRequest::Discover));
+                    outputs.push(HardwareOutput::StateChanged(began));
+                }
+                self.discovery_end_time = Some(now + DISCOVERY_DURATION);
+                Ok(())
+            }
             HardwareInput::MakeBoundHardwareReady => {
                 for hub in &self.hubs_with_binding {
                     let link = self.links.get_mut(hub).expect("a bound hub is held");
                     // A link that is not disconnected takes no connect.
                     let download_recorded = self.download_record.contains(link.hub_name());
                     link.connect(download_recorded, &mut outputs);
+                }
+                Ok(())
+            }
+            HardwareInput::Transport(TransportEvent::Discovered { hub: hub_name }) => {
+                let is_new = !self.discovery.discovered_hub_names.contains(&hub_name);
+                if self.discovery.is_under_way && is_new {
+                    let discovered = HardwareStateChange::HubDiscovered { hub_name };
+                    mirror_change(&mut self.discovery, &discovered);
+                    outputs.push(HardwareOutput::StateChanged(discovered));
                 }
                 Ok(())
             }
@@ -269,10 +297,14 @@ impl Hardware {
     /// Hardware state, as a mirror that every status change since keeps up
     /// to date.
     pub fn mirror(&self) -> HardwareMirror {
-        let mut mirror = HardwareMirror::default();
+        let mut mirror = HardwareMirror {
+            discovery: self.discovery.clone(),
+            ..HardwareMirror::default()
+        };
         for (&hub, link) in &self.links {
             let status = status_of_link(link);
-            mirror.apply_hub_status_change(&HubStatusChange { hub, status });
+            let change = HubStatusChange { hub, status };
+            mirror.apply_change(&HardwareStateChange::HubStatusChanged(change));
         }
         mirror
     }
@@ -326,6 +358,13 @@ impl Hardware {
         for link in self.links.values_mut() {
             link.run_timeouts_and_writes(now, &mut outputs);
         }
+        if self.discovery_end_time.is_some_and(|time| time <= now) {
+            self.discovery_end_time = None;
+            let ended = HardwareStateChange::HubDiscoveryEnded;
+            mirror_change(&mut self.discovery, &ended);
+            outputs.push(HardwareOutput::Transport(TransportRequest::StopDiscovering));
+            outputs.push(HardwareOutput::StateChanged(ended));
+        }
         for output in &outputs {
             if let HardwareOutput::Downloaded { hub_name } = output {
                 self.download_record.insert(hub_name.clone());
@@ -342,9 +381,9 @@ impl Hardware {
         for hub in hubs {
             let status = mirror_after.hub_status(hub);
             if status != mirror_before.hub_status(hub) {
-                let change = HubStatusChange { hub, status };
-                mirror_before.apply_hub_status_change(&change);
-                outputs.push(HardwareOutput::HubStatusChanged(change));
+                let change = HardwareStateChange::HubStatusChanged(HubStatusChange { hub, status });
+                mirror_before.apply_change(&change);
+                outputs.push(HardwareOutput::StateChanged(change));
             }
         }
         HardwareOutcome {
@@ -356,11 +395,20 @@ impl Hardware {
 
     /// When the component next has something to do without an input.
     pub fn next_wake_time(&self) -> Option<Time> {
-        self.links
-            .values()
-            .filter_map(HubLink::next_wake_time)
-            .min()
+        let links = self.links.values().filter_map(HubLink::next_wake_time);
+        links.chain(self.discovery_end_time).min()
     }
+}
+
+/// Applies a change of the discovery to the component's own copy of it, as
+/// every mirror applies it.
+fn mirror_change(discovery: &mut HubDiscovery, change: &HardwareStateChange) {
+    let mut mirror = HardwareMirror {
+        discovery: std::mem::take(discovery),
+        ..HardwareMirror::default()
+    };
+    mirror.apply_change(change);
+    *discovery = mirror.discovery;
 }
 
 fn status_of_link(link: &HubLink) -> HubStatus {

@@ -30,10 +30,10 @@ hub and a port, by the
 
 Toward the hubs it uses the **transport**: the interface through which the
 component finds a hub by name, connects to it, exchanges bytes with it and
-disconnects it. The host owns the transport, and the transport gives the
-bytes no meaning. A host implements it over Bluetooth; tests implement it
-with a fake. The session passes the component's requests out to the host and
-the transport's events in.
+disconnects it, and hears which hubs advertise. The host owns the transport,
+and the transport gives the bytes no meaning. A host implements it over
+Bluetooth; tests implement it with a fake. The session passes the
+component's requests out to the host and the transport's events in.
 
 The transport knows the Pybricks profile only as far as reaching it. On
 connecting it hands the component what the hub says of itself, its firmware
@@ -95,9 +95,9 @@ the component tells the host when a download to a hub has completed.
 ## Hardware state
 
 [Hardware state](architecture.md#layout-and-state) is the hub state of each
-hub. Clients hold it in the **hardware mirror**, which is fed by each change
-of a hub's state. No mode changes it: a hub stays connected when control
-ends, whatever ended it.
+hub and the hubs that discovery has heard. Clients hold it in the **hardware
+mirror**, which is fed by each change of it. No mode changes it: a hub stays
+connected when control ends, whatever ended it.
 
 A hub can be found while it advertises, and it advertises only while no
 program runs on it. A program that has lost its host cannot be reconnected to
@@ -126,6 +126,11 @@ otherwise shows a configuration other than the expected one, or none, as it
 does after the program restarted, the hub goes back to configuring.
 
 A hub that leaves ready is **lost**.
+
+**Discovery** hears which hubs advertise, so that the user can give a hub of
+the layout the name of one. A hub command starts it and it ends by itself
+after a short while. The names it hears are kept for as long as the layout
+is open, and each discovery adds to them.
 
 The bound hardware is ready when every hub with a binding is ready. Asked to
 make it ready, the component connects each of these hubs that is

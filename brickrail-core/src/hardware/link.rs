@@ -366,6 +366,8 @@ impl HubLink {
         outputs: &mut Vec<HardwareOutput>,
     ) {
         match event {
+            // Discovery is the component's, not a link's.
+            TransportEvent::Discovered { .. } => {}
             TransportEvent::Found { hub } => {
                 if let LinkPhase::LookingForHub { download_recorded } = self.phase {
                     self.phase = LinkPhase::Connecting { download_recorded };

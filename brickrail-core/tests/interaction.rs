@@ -4,6 +4,9 @@
 
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{Compass, SlotID, track_centre};
+use brickrail_core::hardware::{
+    HardwareMirror, HardwareStateChange, HubCommand, HubState, HubStatus, HubStatusChange,
+};
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
 use brickrail_core::interaction::request::{Pick, Request};
 use brickrail_core::interaction::state::{HighlightRole, Hint, Pointer};
@@ -19,9 +22,14 @@ use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
+use brickrail_core::session::{RunKind, SessionMode};
 use brickrail_core::simulation::{ControlCommand, SimulationState};
 use brickrail_core::testing::*;
 use glam::Vec2;
+
+const VIRTUAL_RUN: SessionMode = SessionMode::Control {
+    run: RunKind::Virtual,
+};
 
 /// Names as a test reads them.
 struct Plain;
@@ -43,7 +51,9 @@ impl NameWording for Plain {
 struct Client {
     layout: Layout,
     state: SimulationState,
-    control: bool,
+    mode: SessionMode,
+    hardware_state: HardwareMirror,
+    has_transport: bool,
     history: EditorHistoryStatus,
     ui: Interaction,
 }
@@ -70,7 +80,9 @@ impl Client {
         Client {
             layout,
             state,
-            control: false,
+            mode: SessionMode::Edit,
+            hardware_state: HardwareMirror::default(),
+            has_transport: true,
             history: EditorHistoryStatus::default(),
             ui: Interaction::new(),
         }
@@ -80,7 +92,9 @@ impl Client {
         ClientWorld {
             layout: &self.layout,
             control_state: &self.state,
-            control_runs: self.control,
+            mode: self.mode,
+            hardware_state: &self.hardware_state,
+            has_transport: self.has_transport,
         }
     }
 
@@ -98,7 +112,9 @@ impl Client {
             world: ClientWorld {
                 layout: &self.layout,
                 control_state: &self.state,
-                control_runs: self.control,
+                mode: self.mode,
+                hardware_state: &self.hardware_state,
+                has_transport: self.has_transport,
             },
             history: self.history,
             name_wording: &Plain,
@@ -249,7 +265,7 @@ fn a_free_slot_has_a_handle_that_shows_while_pointed_at() {
     assert!(client.shown().handles.is_empty());
 
     // No track is laid in control: no slot has a handle there.
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     assert!(slot_handles(&client).is_empty());
     client.input(InteractionInput::Hover(Some(at(north.position()))));
     assert!(client.shown().handles.is_empty());
@@ -258,7 +274,7 @@ fn a_free_slot_has_a_handle_that_shows_while_pointed_at() {
 #[test]
 fn a_tap_on_nothing_clears_the_selection_while_control_runs() {
     let mut client = Client::new(straight_two_blocks().layout);
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     client.tap(track_centre(ew(5, 0)));
     assert_eq!(client.selection(), selected(Subject::Track(ew(5, 0))));
     assert!(
@@ -399,7 +415,7 @@ fn a_drag_lays_no_track_from_what_is_not_selected() {
 #[test]
 fn a_drag_in_control_mode_lays_no_track() {
     let mut client = Client::new(straight_two_blocks().layout);
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     let effects = client.drag(track_centre(ew(9, 0)), Vec2::new(11.6, 0.0));
     assert_eq!(effects, []);
 }
@@ -471,7 +487,7 @@ fn an_action_of_the_other_mode_keeps_its_place_only_if_it_stands_in_every_contex
     assert_eq!(client.offer(Action::LayoutRevert).unwrap().reason, None);
     let stop = client.offer(Action::TrainsStop).unwrap();
     assert_eq!(stop.reason, Some(ActionUnavailableReason::ControlOnly));
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     let revert = client.offer(Action::LayoutRevert).unwrap();
     assert_eq!(revert.reason, Some(ActionUnavailableReason::ControlRuns));
     assert_eq!(client.offer(Action::BlockAdd), None);
@@ -483,7 +499,7 @@ fn an_action_of_the_other_mode_keeps_its_place_only_if_it_stands_in_every_contex
     );
     assert_eq!(
         client.input(InteractionInput::Run(Action::ModeEdit)),
-        [InteractionEffect::SetControlMode { control: false }]
+        [InteractionEffect::EndControl]
     );
     assert_eq!(
         client.input(InteractionInput::Run(Action::LayoutSave)),
@@ -510,7 +526,7 @@ fn with_train_at_home() -> (Client, StraightTwoBlocks) {
 fn a_pick_request_marks_its_candidates_and_a_tap_on_one_answers_it() {
     let (mut client, fixture) = with_train_at_home();
     let train = fixture.train;
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     assert_eq!(client.input(InteractionInput::Run(Action::TrainSend)), []);
     let asked = Some(Request::Pick(Pick::Send { train }));
     assert_eq!(client.shown().request, asked);
@@ -549,7 +565,7 @@ fn a_pick_request_marks_its_candidates_and_a_tap_on_one_answers_it() {
 #[test]
 fn a_tap_off_every_candidate_ends_a_pick_request() {
     let (mut client, fixture) = with_train_at_home();
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     client.input(InteractionInput::Run(Action::TrainSend));
     assert_eq!(client.tap(Vec2::new(5.0, 4.0)), []);
     assert_eq!(client.shown().request, None);
@@ -663,7 +679,7 @@ fn the_hint_is_the_nearest_thing_the_pointer_does_or_is_at() {
     client.input(InteractionInput::Cancel);
 
     // A request that stands, whatever else is pointed at.
-    client.control = true;
+    client.mode = VIRTUAL_RUN;
     client.input(InteractionInput::Select(selected(Subject::Train(train))));
     client.input(InteractionInput::Run(Action::TrainSend));
     client.input(InteractionInput::PointAtAction(Some(Action::Undo)));
@@ -721,5 +737,208 @@ fn a_new_destination_names_no_block_and_is_selected() {
             ..Destination::default()
         }
     );
+    assert_eq!(client.selection(), selected(Subject::Destination(made)));
+}
+
+#[test]
+fn a_new_hub_and_a_new_pulse_motor_are_named_and_selected() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let (&hub, data) = client.layout.hubs.iter().next().unwrap();
+    assert_eq!(data.name, "Hub 1");
+    assert_eq!(client.selection(), selected(Subject::Hub(hub)));
+
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let (&pulse_motor, data) = client.layout.pulse_motors.iter().next().unwrap();
+    assert_eq!(data.name, "PulseMotor 1");
+    assert_eq!(data.binding, None);
+    assert_eq!(
+        client.selection(),
+        selected(Subject::PulseMotor(pulse_motor))
+    );
+
+    client.act(InteractionInput::Run(Action::DeletePulseMotor));
+    assert!(client.layout.pulse_motors.is_empty());
+    client.act(InteractionInput::Select(selected(Subject::Hub(hub))));
+    client.act(InteractionInput::Run(Action::DeleteHub));
+    assert!(client.layout.hubs.is_empty());
+    assert_eq!(client.selection(), None);
+}
+
+#[test]
+fn a_hub_is_related_to_what_is_bound_to_it() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = *client.layout.hubs.keys().next().unwrap();
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let (&pulse_motor, data) = client.layout.pulse_motors.iter().next().unwrap();
+    let binding = Some(brickrail_core::layout::hub::Binding { hub, port: Port::A });
+    let bound = brickrail_core::layout::hub::PulseMotorData {
+        binding,
+        ..data.clone()
+    };
+    client.apply(&LayoutCommand::SetPulseMotor {
+        pulse_motor,
+        data: Some(bound),
+    });
+
+    let related = |client: &Client| {
+        let context = client.shown().context.expect("a selection");
+        let subjects = context.related.into_iter().map(|one| one.subject);
+        subjects.collect::<Vec<_>>()
+    };
+    assert_eq!(related(&client), [Subject::Hub(hub)]);
+    client.act(InteractionInput::Select(selected(Subject::Hub(hub))));
+    assert_eq!(related(&client), [Subject::PulseMotor(pulse_motor)]);
+}
+
+#[test]
+fn a_hub_is_connected_and_disconnected_as_hardware_state_has_it() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = *client.layout.hubs.keys().next().unwrap();
+    assert_eq!(client.offer(Action::HubConnect).unwrap().reason, None);
+    assert_eq!(client.offer(Action::HubDisconnect), None);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::HubConnect)),
+        [InteractionEffect::SendHubCommand(HubCommand::Connect {
+            hub
+        })]
+    );
+
+    client
+        .hardware_state
+        .apply_change(&HardwareStateChange::HubStatusChanged(HubStatusChange {
+            hub,
+            status: HubStatus {
+                state: HubState::Connecting,
+                failure: None,
+            },
+        }));
+    assert_eq!(client.offer(Action::HubConnect), None);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::HubDisconnect)),
+        [InteractionEffect::SendHubCommand(HubCommand::Disconnect {
+            hub
+        })]
+    );
+
+    // In control mode as well: hardware state belongs to no mode.
+    client.mode = VIRTUAL_RUN;
+    assert_eq!(client.offer(Action::HubDisconnect).unwrap().reason, None);
+}
+
+#[test]
+fn a_host_without_a_transport_offers_no_hub_command_and_no_real_run() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.has_transport = false;
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let no_transport = Some(ActionUnavailableReason::NoTransport);
+    assert_eq!(
+        client.offer(Action::HubConnect).unwrap().reason,
+        no_transport
+    );
+    assert_eq!(
+        client.offer(Action::RealRunToggle).unwrap().reason,
+        no_transport
+    );
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::RealRunToggle)),
+        []
+    );
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::ModeControl)),
+        [InteractionEffect::BeginControl {
+            run: RunKind::Virtual
+        }]
+    );
+}
+
+#[test]
+fn control_begins_with_the_run_kind_that_is_set() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    assert!(!client.offer(Action::RealRunToggle).unwrap().pressed);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::ModeControl)),
+        [InteractionEffect::BeginControl {
+            run: RunKind::Virtual
+        }]
+    );
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::RealRunToggle)),
+        []
+    );
+    assert!(client.offer(Action::RealRunToggle).unwrap().pressed);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::ModeControl)),
+        [InteractionEffect::BeginControl { run: RunKind::Real }]
+    );
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::RealRunToggle)),
+        []
+    );
+    assert!(!client.offer(Action::RealRunToggle).unwrap().pressed);
+
+    // A run shows its own kind, whatever the next one is to be.
+    client.mode = SessionMode::Control { run: RunKind::Real };
+    let toggle = client.offer(Action::RealRunToggle).unwrap();
+    assert!(toggle.pressed);
+    assert_eq!(toggle.reason, Some(ActionUnavailableReason::ControlRuns));
+}
+
+#[test]
+fn connecting_mode_waits_for_control_and_takes_no_edit() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    client.history.can_undo = true;
+    client.mode = SessionMode::Connecting;
+    let connecting = Some(ActionUnavailableReason::Connecting);
+
+    let control = client.offer(Action::ModeControl).unwrap();
+    assert!(control.under_way && !control.pressed);
+    assert!(!client.offer(Action::ModeEdit).unwrap().pressed);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::ModeControl)),
+        [],
+        "it is on its way there"
+    );
+    assert_eq!(client.offer(Action::Undo).unwrap().reason, connecting);
+    assert_eq!(client.offer(Action::TrainAdd).unwrap().reason, connecting);
+    assert_eq!(client.offer(Action::HubAdd).unwrap().reason, connecting);
+    assert_eq!(
+        client.offer(Action::TrainsStop).unwrap().reason,
+        Some(ActionUnavailableReason::ControlOnly)
+    );
+    let toggle = client.offer(Action::RealRunToggle).unwrap();
+    assert!(toggle.pressed);
+    assert_eq!(toggle.reason, connecting);
+
+    // No track is laid, and no train is set elsewhere.
+    assert_eq!(
+        client.drag(track_centre(ew(20, 0)), track_centre(ew(22, 0))),
+        []
+    );
+    assert_eq!(client.layout, fixture.layout);
+
+    // The command that ends control ends connecting mode too.
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::ModeEdit)),
+        [InteractionEffect::EndControl]
+    );
+}
+
+#[test]
+fn a_set_of_tracks_makes_a_destination_of_the_blocks_it_covers() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    let tracks = fixture.layout.tracks.iter().copied().collect();
+    client.act(InteractionInput::Select(Some(Selection::Tracks(tracks))));
+    client.act(InteractionInput::Run(Action::DestinationWrap));
+
+    let (&made, data) = client.layout.destinations.iter().next().unwrap();
+    assert_eq!(data.name, "Destination 1");
+    let blocks: Vec<BlockID> = data.blocks.keys().copied().collect();
+    assert_eq!(blocks, [fixture.a, fixture.b]);
+    assert!(data.blocks.values().all(Option::is_none));
     assert_eq!(client.selection(), selected(Subject::Destination(made)));
 }

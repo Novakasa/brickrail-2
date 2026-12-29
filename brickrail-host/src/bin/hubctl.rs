@@ -11,7 +11,7 @@ use brickrail_core::hardware::puppet::{
 };
 use brickrail_core::hardware::pybricks::{HubCapabilities, ProfileVersion, PybricksEvent};
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
-use brickrail_core::hardware::{HardwareOutput, HubState, HubStatus};
+use brickrail_core::hardware::{HardwareOutput, HardwareStateChange, HubState, HubStatus};
 use brickrail_core::layout::train::{MarkerRecognition, SpeedConfiguration, assumed_hue};
 use brickrail_core::primitives::{Facing, HubID, MarkerColor, Port, PulseState, TrainSpeed};
 use brickrail_host::ble::{self, BleTransport};
@@ -261,6 +261,7 @@ async fn info(hub: String, seconds: f32) -> Result<(), Failure> {
             _ = tokio::signal::ctrl_c() => break,
         };
         match event {
+            TransportEvent::Discovered { .. } => {}
             TransportEvent::Found { hub } => {
                 println!("found, connecting");
                 transport.send_request(TransportRequest::Connect { hub });
@@ -584,13 +585,15 @@ fn show(host: &HardwareHost, outputs: Vec<HardwareOutput>, captured: &mut Captur
     let seconds = host.now().as_millis() as f32 / 1000.0;
     for output in outputs {
         match output {
-            HardwareOutput::HubStatusChanged(change) => match change.status {
-                HubStatus {
-                    state,
-                    failure: Some(failure),
-                } => println!("{seconds:8.2}  {state:?}: {failure:?}"),
-                HubStatus { state, .. } => println!("{seconds:8.2}  {state:?}"),
-            },
+            HardwareOutput::StateChanged(HardwareStateChange::HubStatusChanged(change)) => {
+                match change.status {
+                    HubStatus {
+                        state,
+                        failure: Some(failure),
+                    } => println!("{seconds:8.2}  {state:?}: {failure:?}"),
+                    HubStatus { state, .. } => println!("{seconds:8.2}  {state:?}"),
+                }
+            }
             HardwareOutput::Log { line, .. } => match (line.strip_prefix('~'), captured.as_mut()) {
                 (Some(sample), Some(file)) => {
                     if let Err(error) = writeln!(file, "{seconds:.2}{sample}") {
@@ -599,7 +602,9 @@ fn show(host: &HardwareHost, outputs: Vec<HardwareOutput>, captured: &mut Captur
                 }
                 _ => println!("{seconds:8.2}  | {line}"),
             },
-            HardwareOutput::Transport(_) | HardwareOutput::Downloaded { .. } => {}
+            HardwareOutput::Transport(_)
+            | HardwareOutput::Downloaded { .. }
+            | HardwareOutput::StateChanged(_) => {}
         }
     }
 }

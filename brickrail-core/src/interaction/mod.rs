@@ -28,6 +28,7 @@ use crate::layout::switch::SwitchPositions;
 use crate::layout::{Layout, LayoutChange};
 use crate::primitives::{BlockDirection, BlockID, DirectedTrackID, Facing, LogicalBlockID};
 use crate::primitives::{DestinationID, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{HubID, PulseMotorID};
 
 /// Something of the layout the user can select and act on, named by its
 /// layout ID.
@@ -45,6 +46,8 @@ pub enum Subject {
     Train(TrainID),
     Destination(DestinationID),
     Strategy(StrategyID),
+    Hub(HubID),
+    PulseMotor(PulseMotorID),
     /// A slot no track touches: where track is laid from. The grid has no
     /// end, so there is no end of these.
     Slot(SlotID),
@@ -63,6 +66,8 @@ pub enum SubjectKind {
     Train,
     Destination,
     Strategy,
+    Hub,
+    PulseMotor,
     Slot,
 }
 
@@ -78,6 +83,8 @@ impl Subject {
             Subject::Train(_) => SubjectKind::Train,
             Subject::Destination(_) => SubjectKind::Destination,
             Subject::Strategy(_) => SubjectKind::Strategy,
+            Subject::Hub(_) => SubjectKind::Hub,
+            Subject::PulseMotor(_) => SubjectKind::PulseMotor,
             Subject::Slot(_) => SubjectKind::Slot,
         }
     }
@@ -466,6 +473,14 @@ pub enum Relation {
     Stop,
     /// A strategy that sends trains to a destination.
     StopOf,
+    /// A hub that a part of a train or a pulse motor is bound to.
+    BoundTo,
+    /// A train or a pulse motor with a part bound to a hub.
+    Binds,
+    /// A switch a pulse motor moves.
+    Moves,
+    /// A pulse motor that moves a switch.
+    MovedBy,
 }
 
 impl Relation {
@@ -480,6 +495,10 @@ impl Relation {
             Relation::NamedBy => Relation::Names,
             Relation::Stop => Relation::StopOf,
             Relation::StopOf => Relation::Stop,
+            Relation::BoundTo => Relation::Binds,
+            Relation::Binds => Relation::BoundTo,
+            Relation::Moves => Relation::MovedBy,
+            Relation::MovedBy => Relation::Moves,
         }
     }
 }
@@ -505,6 +524,8 @@ pub fn created_subjects(changes: &[LayoutChange]) -> Vec<Subject> {
             Some(Subject::Destination(set.id))
         }
         LayoutChange::SetStrategy(set) if set.from.is_none() => Some(Subject::Strategy(set.id)),
+        LayoutChange::SetHub(set) if set.from.is_none() => Some(Subject::Hub(set.id)),
+        LayoutChange::SetPulseMotor(set) if set.from.is_none() => Some(Subject::PulseMotor(set.id)),
         _ => None,
     };
     changes.iter().filter_map(subject).collect()
@@ -629,6 +650,8 @@ impl Layout {
             Subject::Train(train) => self.trains.contains_key(&train),
             Subject::Destination(id) => self.destinations.contains_key(&id),
             Subject::Strategy(id) => self.strategies.contains_key(&id),
+            Subject::Hub(id) => self.hubs.contains_key(&id),
+            Subject::PulseMotor(id) => self.pulse_motors.contains_key(&id),
             Subject::Slot(slot) => self.slot_is_free(slot),
         }
     }
@@ -1095,6 +1118,11 @@ impl Layout {
                 );
             }
             Subject::Switch(switch) => {
+                if let Some(data) = self.switches.get(&switch) {
+                    for &pulse_motor in &data.pulse_motors {
+                        name(Relation::MovedBy, Subject::PulseMotor(pulse_motor));
+                    }
+                }
                 related.push(Subject::Track(switch.0.track));
                 for conn in self.connections_at(switch.0) {
                     let far = if conn.track_a == switch.0 {
@@ -1135,6 +1163,34 @@ impl Layout {
                 }
                 if let Some(followed) = data.and_then(|data| self.followed_strategy(data)) {
                     name(Relation::Follows, Subject::Strategy(followed));
+                }
+                let bindings = data.into_iter().flat_map(|data| data.hardware.bindings());
+                let hubs: BTreeSet<HubID> = bindings.map(|binding| binding.hub).collect();
+                for hub in hubs {
+                    name(Relation::BoundTo, Subject::Hub(hub));
+                }
+            }
+            Subject::Hub(hub) => {
+                for (&train, data) in &self.trains {
+                    if data.hardware.bindings().any(|binding| binding.hub == hub) {
+                        name(Relation::Binds, Subject::Train(train));
+                    }
+                }
+                for (&pulse_motor, data) in &self.pulse_motors {
+                    if data.binding.is_some_and(|binding| binding.hub == hub) {
+                        name(Relation::Binds, Subject::PulseMotor(pulse_motor));
+                    }
+                }
+            }
+            Subject::PulseMotor(pulse_motor) => {
+                let binding = self.pulse_motors.get(&pulse_motor);
+                if let Some(binding) = binding.and_then(|data| data.binding) {
+                    name(Relation::BoundTo, Subject::Hub(binding.hub));
+                }
+                for (&switch, data) in &self.switches {
+                    if data.pulse_motors.contains(&pulse_motor) {
+                        name(Relation::Moves, Subject::Switch(switch));
+                    }
                 }
             }
             Subject::Destination(id) => {

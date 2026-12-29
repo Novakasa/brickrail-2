@@ -173,6 +173,8 @@ pub struct InteractionView {
     /// Why the edit pointed at cannot be previewed.
     pub refusal: Option<LayoutCommandRefusal>,
     pub hint: Option<Hint>,
+    /// Whether the next run is to be a real one.
+    pub next_run_is_real: bool,
 }
 
 /// The layout as an edit pointed at or under way would leave it.
@@ -288,6 +290,8 @@ pub struct Interaction {
     /// Counts the changes of the preview: the layout to draw is the same
     /// for as long as this and the layout are.
     revision: u32,
+    /// Whether the next run is to be a real one.
+    next_run_is_real: bool,
 }
 
 /// The command that lays runs of tracks.
@@ -410,7 +414,7 @@ impl Interaction {
     /// Whether track can be laid, and so the handles it is laid from are to
     /// be had: in edit mode, while no request stands.
     fn lays_track(&self, world: &ClientWorld) -> bool {
-        self.request.is_none() && !world.control_runs
+        self.request.is_none() && world.in_edit_mode()
     }
 
     /// The grips of the selection.
@@ -574,8 +578,10 @@ impl Interaction {
         self.pointed_at.clear();
         match step {
             // The mode it is in already is no change to ask for.
-            InteractionStep::Do(InteractionEffect::SetControlMode { control })
-                if control == world.control_runs => {}
+            InteractionStep::Do(InteractionEffect::BeginControl { .. })
+                if !world.in_edit_mode() => {}
+            InteractionStep::Do(InteractionEffect::EndControl) if world.in_edit_mode() => {}
+            InteractionStep::SetNextRunReal(real) => self.next_run_is_real = real,
             InteractionStep::Do(effect) => {
                 self.set_preview(world, None, None);
                 effects.push(effect);
@@ -768,7 +774,7 @@ impl Interaction {
             Some(Handle::Symbol(train)) => carry(*train, TrainHandle::Symbol),
             Some(Handle::HomeRing(train)) => carry(*train, TrainHandle::HomeRing),
             // Laying track is for edit mode.
-            Some(handle) if !world.control_runs => {
+            Some(handle) if world.in_edit_mode() => {
                 handle.stroke_start().map(|start| {
                     // From a slot the stroke is in the cell the pointer went
                     // down in, whichever of the slot's two that is.
@@ -984,6 +990,7 @@ impl Interaction {
             environment,
             selection: context.as_ref().and(self.selection.as_ref()),
             context: context.as_ref(),
+            next_run_is_real: self.next_run_is_real,
         })
     }
 
@@ -1351,6 +1358,7 @@ impl Interaction {
             }),
             refusal: preview.and_then(|preview| preview.refusal.clone()),
             hint: self.hint(),
+            next_run_is_real: self.next_run_is_real,
         }
     }
 }

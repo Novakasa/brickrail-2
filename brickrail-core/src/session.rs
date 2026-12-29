@@ -12,8 +12,8 @@ use crate::driver::{DriverInstruction, MarkerHit};
 use crate::editing::{self, EditResponse, LayoutCommand, LayoutEditor};
 use crate::hardware::transport::{TransportEvent, TransportRequest};
 use crate::hardware::{
-    Hardware, HardwareInput, HardwareMirror, HardwareOutput, HardwareRejection, HubCommand,
-    HubStatusChange,
+    Hardware, HardwareInput, HardwareMirror, HardwareOutput, HardwareRejection,
+    HardwareStateChange, HubCommand,
 };
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
@@ -100,7 +100,7 @@ pub enum SessionUpdate {
     /// State events, for state mirrors.
     StateEvents(Vec<StateEvent>),
     /// A hub's status changed, for hardware mirrors.
-    HubStatusChanged(HubStatusChange),
+    HardwareStateChanged(HardwareStateChange),
     /// Connecting mode began.
     ConnectingBegan,
     /// Connecting mode ended without control beginning.
@@ -190,6 +190,9 @@ pub struct SessionSnapshot {
     pub has_unsaved_changes: bool,
     pub mode: SessionMode,
     pub hardware_state: HardwareMirror,
+    /// Whether the host has a transport: without one it rejects hub commands
+    /// and real runs.
+    pub has_transport: bool,
     pub control_state: Option<SimulationState>,
     /// Persistent state: in edit mode, where the trains stand and how the
     /// switches are set.
@@ -254,9 +257,9 @@ impl PendingOutcome {
         for output in outputs {
             match output {
                 HardwareOutput::Transport(request) => self.transport_requests.push(request),
-                HardwareOutput::HubStatusChanged(change) => {
-                    self.updates.push(SessionUpdate::HubStatusChanged(change))
-                }
+                HardwareOutput::StateChanged(change) => self
+                    .updates
+                    .push(SessionUpdate::HardwareStateChanged(change)),
                 HardwareOutput::Downloaded { hub_name } => self.downloaded_hub_names.push(hub_name),
                 HardwareOutput::Log { hub, line } => {
                     self.hub_log_lines.push(HubLogLine { hub, line })
@@ -497,6 +500,7 @@ impl Session {
             has_unsaved_changes: self.has_unsaved_changes(),
             mode: self.mode(),
             hardware_state: self.hardware.mirror(),
+            has_transport: self.has_transport,
             control_state: self
                 .simulation()
                 .map(|simulation| simulation.state().clone()),

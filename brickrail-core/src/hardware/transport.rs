@@ -33,6 +33,10 @@ pub enum TransportRequest {
     Disconnect {
         hub: String,
     },
+    /// Tell of every hub heard advertising, each once, until
+    /// `StopDiscovering` arrives.
+    Discover,
+    StopDiscovering,
 }
 
 /// Transport → hardware component.
@@ -62,6 +66,10 @@ pub enum TransportEvent {
     Disconnected {
         hub: String,
     },
+    /// A hub was heard advertising while the transport discovers.
+    Discovered {
+        hub: String,
+    },
 }
 
 impl TransportEvent {
@@ -72,7 +80,8 @@ impl TransportEvent {
             | TransportEvent::WriteAccepted { hub }
             | TransportEvent::WriteRejected { hub }
             | TransportEvent::Notification { hub, .. }
-            | TransportEvent::Disconnected { hub } => hub,
+            | TransportEvent::Disconnected { hub }
+            | TransportEvent::Discovered { hub } => hub,
         }
     }
 }

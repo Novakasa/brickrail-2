@@ -2,6 +2,7 @@ import { same, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
 import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
+  Binding,
   BlockData,
   BlockDirection,
   BlockID,
@@ -10,20 +11,33 @@ import type {
   Destination,
   DestinationID,
   Duration,
+  HubData,
+  HubFailure,
+  HubID,
+  HubState,
   LayoutCommand,
   LogicalBlockID,
   MarkerColor,
   Pick,
+  Port,
+  PulseMotorData,
+  PulseMotorID,
+  PulseState,
   StrategyPolicy,
   Request,
   Strategy,
   StrategyID,
-  SwitchControl,
+  SwitchData,
+  SwitchID,
   Subject,
+  TrackConnectionID,
   TrackID,
   TrainControl,
   TrainData,
+  TrainHardware,
   TrainID,
+  TrainMotor,
+  Turn,
 } from "./types";
 
 /**
@@ -177,8 +191,9 @@ export type Description = {
    */
   named?: Naming;
   /**
-   * What control state says of a subject, in slots that each say one thing
-   * whatever the others say. Nothing in edit mode.
+   * What control state or hardware state says of a subject, in slots that
+   * each say one thing whatever the others say. Of control state there is
+   * nothing to say in edit mode.
    */
   status?(subject: Subject, session: Session): StatusSlot[];
   fields?(subject: Subject, session: Session): Field[];
@@ -285,8 +300,8 @@ const COMPASS: Record<Compass, Text> = {
   NW: t("compass.nw"),
 };
 
-/** Where the branch a switch is set to leads. */
-const TURN: Record<SwitchControl["turn"], Text> = {
+/** Where a branch of a switch leads. */
+const TURN: Record<Turn, Text> = {
   Straight: t("switch.turn.straight"),
   Left: t("switch.turn.left"),
   Right: t("switch.turn.right"),
@@ -442,6 +457,7 @@ function trainFields(id: TrainID, session: Session): Field[] {
       optional: true,
       set: (subject) => (subject === null ? setTrain(id, { ...data, home: null }) : null),
     },
+    ...trainHardwareFields(id, data, session),
   ];
 }
 
@@ -504,6 +520,388 @@ function trainStatus(id: TrainID, session: Session): StatusSlot[] {
           : [t("train.status.strategy.none")],
     },
   ];
+}
+
+const setHub = (hub: HubID, data: HubData | null): LayoutCommand => ({
+  SetHub: { hub, data },
+});
+
+const setPulseMotor = (
+  pulse_motor: PulseMotorID,
+  data: PulseMotorData | null,
+): LayoutCommand => ({ SetPulseMotor: { pulse_motor, data } });
+
+const PORTS: Port[] = ["A", "B", "C", "D", "E", "F"];
+
+/** The hubs of the layout, as the inventory lists them and a reference offers them. */
+const hubsOf = (session: Session): Subject[] =>
+  Object.keys(session.definitions().hubs).map((id) => ({ Hub: Number(id) }));
+
+/** The first port of a hub that nothing is bound to, or its first port. */
+function freePort(hub: HubID, session: Session): Port {
+  const { trains, pulse_motors } = session.definitions();
+  const bindings = [
+    ...Object.values(trains).flatMap(({ hardware }) => [
+      hardware.sensor_binding,
+      ...hardware.motors.map((motor) => motor.binding),
+    ]),
+    ...Object.values(pulse_motors).map((motor) => motor.binding),
+  ];
+  const taken = bindings.flatMap((one) => (one?.hub === hub ? [one.port] : []));
+  return PORTS.find((port) => !taken.includes(port)) ?? "A";
+}
+
+/**
+ * Where a part is plugged in: its hub, and the port of that hub once it has
+ * one. A part given a hub takes the first port of it that is free.
+ */
+function bindingFields(
+  labels: { hub: Text; port: Text },
+  binding: Binding | null,
+  set: (binding: Binding | null) => LayoutCommand,
+  session: Session,
+): Field[] {
+  return [
+    {
+      kind: "reference",
+      of: "Hub",
+      label: labels.hub,
+      value: binding ? { Hub: binding.hub } : null,
+      none: t("field.binding.none"),
+      options: hubsOf(session),
+      optional: true,
+      set: (subject) => {
+        if (subject === null) return set(null);
+        if (!("Hub" in subject)) return null;
+        if (subject.Hub === binding?.hub) return set(binding);
+        return set({ hub: subject.Hub, port: freePort(subject.Hub, session) });
+      },
+    },
+    ...(binding
+      ? [
+          {
+            kind: "choice",
+            label: labels.port,
+            value: binding.port,
+            options: PORTS.map((port) => ({ value: port, label: verbatim(port) })),
+            // A choice gives back one of its options.
+            set: (port) => set({ ...binding, port: port as Port }),
+          } satisfies Field,
+        ]
+      : []),
+  ];
+}
+
+/**
+ * The hardware of a train: where its sensor is plugged in, and its motors,
+ * each a row with where it is plugged in and whether it is inverted.
+ */
+function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Field[] {
+  const hardware = data.hardware;
+  const set = (change: Partial<TrainHardware>) =>
+    setTrain(id, { ...data, hardware: { ...hardware, ...change } });
+  const setMotor = (at: number, change: Partial<TrainMotor>) =>
+    set({ motors: hardware.motors.map((one, i) => (i === at ? { ...one, ...change } : one)) });
+  const on = (hub: HubID) => (motor: TrainMotor) => motor.binding?.hub === hub;
+  return [
+    ...bindingFields(
+      { hub: t("field.train.sensor.hub"), port: t("field.train.sensor.port") },
+      hardware.sensor_binding,
+      (sensor_binding) => set({ sensor_binding }),
+      session,
+    ),
+    {
+      kind: "list",
+      label: t("field.train.motors"),
+      rows: hardware.motors.map((motor, at) => ({
+        key: String(at),
+        fields: [
+          ...bindingFields(
+            { hub: NO_TEXT, port: NO_TEXT },
+            motor.binding,
+            (binding) => setMotor(at, { binding }),
+            session,
+          ),
+          {
+            kind: "toggle",
+            label: t("field.motor.inverted"),
+            value: motor.inverted,
+            set: (inverted) => setMotor(at, { inverted }),
+          },
+        ],
+        remove: set({ motors: hardware.motors.filter((_, i) => i !== at) }),
+      })),
+      // A motor outlives its hub: it is unbound, not taken out.
+      without: (subject) =>
+        "Hub" in subject && hardware.motors.some(on(subject.Hub))
+          ? set({
+              motors: hardware.motors.map((motor) =>
+                on(subject.Hub)(motor) ? { ...motor, binding: null } : motor,
+              ),
+            })
+          : null,
+      add: {
+        kind: "reference",
+        of: "Hub",
+        label: t("field.train.motors.add"),
+        value: null,
+        options: hubsOf(session),
+        unavailable: t("field.binding.no_hubs"),
+        optional: false,
+        set: (subject) =>
+          subject && "Hub" in subject
+            ? set({
+                motors: [
+                  ...hardware.motors,
+                  {
+                    binding: { hub: subject.Hub, port: freePort(subject.Hub, session) },
+                    inverted: false,
+                  },
+                ],
+              })
+            : null,
+      },
+    },
+  ];
+}
+
+function pulseMotorFields(id: PulseMotorID, session: Session): Field[] {
+  const data = session.definitions().pulse_motors[id];
+  if (!data) return [];
+  const set = (change: Partial<PulseMotorData>) => setPulseMotor(id, { ...data, ...change });
+  return [
+    ...bindingFields(
+      { hub: t("field.binding.hub"), port: t("field.binding.port") },
+      data.binding,
+      (binding) => set({ binding }),
+      session,
+    ),
+    {
+      kind: "toggle",
+      label: t("field.motor.inverted"),
+      value: data.inverted,
+      set: (inverted) => set({ inverted }),
+    },
+    text(t("field.pulse_motor.length"), seconds(data.pulse_length), (value) => {
+      const pulse_length = duration(value);
+      return pulse_length && set({ pulse_length });
+    }),
+    text(t("field.pulse_motor.strength"), String(data.pulse_strength), (value) => {
+      const pulse_strength = Number(value);
+      const percent = /^\d+$/.test(value.trim()) && pulse_strength <= 100;
+      return percent ? set({ pulse_strength }) : null;
+    }),
+  ];
+}
+
+const PULSE_STATES: { value: PulseState | "None"; label: Text }[] = [
+  { value: "None", label: t("pulse.state.none") },
+  { value: "A", label: t("pulse.state.a") },
+  { value: "B", label: t("pulse.state.b") },
+];
+
+/**
+ * A switch's entry: the pulse motors that move it, and for each branch the
+ * state every one of them is in. A branch with no state set has no mapping
+ * and cannot be set.
+ */
+function switchFields(id: SwitchID, session: Session): Field[] {
+  const { switches, switch_branches, pulse_motors } = session.definitions();
+  const data = switches[id];
+  if (!data) return [];
+  const set = (change: Partial<SwitchData>): LayoutCommand => ({
+    SetSwitch: { switch: id, data: { ...data, ...change } },
+  });
+  const motors = data.pulse_motors;
+  const is = (branch: TrackConnectionID) => (mapping: { branch: TrackConnectionID }) =>
+    JSON.stringify(mapping.branch) === JSON.stringify(branch);
+  // Without a pulse motor a mapping that no longer tells its branch from
+  // another goes too, as it does where the pulse motor is removed.
+  const without = (motor: PulseMotorID) => {
+    const left = data.branch_mappings.map((mapping) => ({
+      ...mapping,
+      pulse_motor_states: Object.fromEntries(
+        Object.entries(mapping.pulse_motor_states).filter(([key]) => Number(key) !== motor),
+      ),
+    }));
+    const states = (mapping: (typeof left)[number]) => JSON.stringify(mapping.pulse_motor_states);
+    const told = left.filter(
+      (mapping) =>
+        motors.length > 1 && left.filter((one) => states(one) === states(mapping)).length === 1,
+    );
+    return set({ pulse_motors: motors.filter((one) => one !== motor), branch_mappings: told });
+  };
+  const all = Object.keys(pulse_motors).map(Number);
+  const motor = (id: PulseMotorID): Field => ({
+    kind: "reference",
+    of: "PulseMotor",
+    label: NO_TEXT,
+    value: { PulseMotor: id },
+    options: [],
+    optional: false,
+    set: () => null,
+  });
+  return [
+    {
+      kind: "list",
+      label: t("field.switch.pulse_motors"),
+      rows: motors.map((one) => ({
+        key: String(one),
+        fields: [motor(one)],
+        remove: without(one),
+      })),
+      without: (subject) =>
+        "PulseMotor" in subject && motors.includes(subject.PulseMotor)
+          ? without(subject.PulseMotor)
+          : null,
+      add: {
+        kind: "reference",
+        of: "PulseMotor",
+        label: t("field.switch.pulse_motors.add"),
+        value: null,
+        options: all
+          .filter((one) => !motors.includes(one))
+          .map((one) => ({ PulseMotor: one })),
+        unavailable:
+          all.length === 0
+            ? t("field.switch.pulse_motors.add.none")
+            : t("field.switch.pulse_motors.add.all"),
+        optional: false,
+        // The branches mapped already keep their states of the others.
+        set: (subject) =>
+          subject && "PulseMotor" in subject
+            ? set({
+                pulse_motors: [...motors, subject.PulseMotor],
+                branch_mappings: data.branch_mappings.map((mapping) => ({
+                  ...mapping,
+                  pulse_motor_states: {
+                    ...mapping.pulse_motor_states,
+                    [subject.PulseMotor]: "A",
+                  },
+                })),
+              })
+            : null,
+      },
+    },
+    ...(motors.length === 0 ? [] : (switch_branches[id] ?? [])).map(
+      ({ branch, turn }): Field => {
+        const mapping = data.branch_mappings.find(is(branch));
+        const others = data.branch_mappings.filter((one) => !is(branch)(one));
+        return {
+          kind: "list",
+          label: t("field.switch.branch", TURN[turn]),
+          rows: motors.map((one) => ({
+            key: String(one),
+            fields: [
+              motor(one),
+              {
+                kind: "choice",
+                label: NO_TEXT,
+                value: mapping?.pulse_motor_states[one] ?? "None",
+                options: PULSE_STATES,
+                // A mapping gives every pulse motor a state: one that is
+                // new starts the others at their first.
+                set: (state) =>
+                  state === "None"
+                    ? set({ branch_mappings: others })
+                    : set({
+                        branch_mappings: [
+                          ...others,
+                          {
+                            branch,
+                            pulse_motor_states: {
+                              ...(mapping?.pulse_motor_states ??
+                                Object.fromEntries(motors.map((each) => [each, "A"]))),
+                              [one]: state as PulseState,
+                            },
+                          },
+                        ],
+                      }),
+              },
+            ],
+            remove: null,
+          })),
+          without: () => null,
+          add: null,
+        };
+      },
+    ),
+  ];
+}
+
+const HUB_STATE: Record<HubState, Text> = {
+  Disconnected: t("hub.state.disconnected"),
+  Connecting: t("hub.state.connecting"),
+  Downloading: t("hub.state.downloading"),
+  Starting: t("hub.state.starting"),
+  Configuring: t("hub.state.configuring"),
+  Ready: t("hub.state.ready"),
+};
+
+/** What a hub's row says of a state; nothing of one that was never connected. */
+const HUB_MARK: Record<HubState, Text | null> = {
+  Disconnected: null,
+  Connecting: t("hub.mark.connecting"),
+  Downloading: t("hub.mark.downloading"),
+  Starting: t("hub.mark.starting"),
+  Configuring: t("hub.mark.configuring"),
+  Ready: t("hub.mark.ready"),
+};
+
+const HUB_FAILURE: Record<HubFailure, Text> = {
+  FirmwareTooOld: t("hub.failure.firmware_too_old"),
+  HubUnfit: t("hub.failure.hub_unfit"),
+  DownloadRejected: t("hub.failure.download_rejected"),
+  ProgramFailed: t("hub.failure.program_failed"),
+  ConfigurationNotTaken: t("hub.failure.configuration_not_taken"),
+  StatusOverdue: t("hub.failure.status_overdue"),
+  ProgramEnded: t("hub.failure.program_ended"),
+  Unresponsive: t("hub.failure.unresponsive"),
+  ConnectionLost: t("hub.failure.connection_lost"),
+};
+
+/**
+ * A hub's status as hardware state has it, in every mode: how far it is
+ * toward being ready, and why it became disconnected where it did unasked.
+ */
+function hubStatus(hub: HubID, session: Session): StatusSlot[] {
+  const { state, failure } = session.hubStatus(hub);
+  return [
+    { label: t("hub.status.connection"), parts: [HUB_STATE[state]] },
+    ...(failure === null
+      ? []
+      : [{ label: t("hub.status.failure"), parts: [HUB_FAILURE[failure]] }]),
+  ];
+}
+
+/**
+ * The name of a hub as a choice among the hubs discovery has heard. There is
+ * nothing to choose from before a discovery.
+ */
+function hubFields(hub: HubID, session: Session): Field[] {
+  const data = session.definitions().hubs[hub];
+  const discovered = session.hubDiscovery().discovered_hub_names;
+  if (!data || discovered.length === 0) return [];
+  const named = discovered.includes(data.name);
+  return [
+    {
+      kind: "choice",
+      label: t("field.hub.discovered"),
+      value: named ? data.name : "",
+      options: [
+        // A name that is none of them shows as the choice still to make.
+        ...(named ? [] : [{ value: "", label: t("field.reference.choose") }]),
+        ...discovered.map((name) => ({ value: name, label: verbatim(name) })),
+      ],
+      set: (name) => (name === "" ? null : setHub(hub, { ...data, name })),
+    },
+  ];
+}
+
+function hubMarks(hub: HubID, session: Session): Text[] {
+  const { state, failure } = session.hubStatus(hub);
+  const mark = failure === null ? HUB_MARK[state] : t("hub.mark.failed");
+  return mark === null ? [] : [mark];
 }
 
 function destinationFields(id: DestinationID, session: Session): Field[] {
@@ -716,6 +1114,8 @@ export const descriptions: Record<SubjectKind, Description> = {
         ? [{ label: t("switch.status.position"), parts: [TURN[found.turn]] }]
         : [];
     },
+    fields: (subject, session) =>
+      "Switch" in subject ? switchFields(subject.Switch, session) : [],
     listed: (session) =>
       session
         .view()
@@ -787,6 +1187,38 @@ export const descriptions: Record<SubjectKind, Description> = {
         Strategy: Number(id),
       })),
     create: "StrategyAdd",
+  },
+  Hub: {
+    name: t("kind.hub"),
+    plural: t("kind.hubs"),
+    named: naming<HubData>((subject, session) => {
+      if (!("Hub" in subject)) return null;
+      const id = subject.Hub;
+      const data = session.definitions().hubs[id];
+      return data ? [data, (data) => setHub(id, data)] : null;
+    }),
+    status: (subject, session) => ("Hub" in subject ? hubStatus(subject.Hub, session) : []),
+    fields: (subject, session) => ("Hub" in subject ? hubFields(subject.Hub, session) : []),
+    marks: (subject, session) => ("Hub" in subject ? hubMarks(subject.Hub, session) : []),
+    listed: hubsOf,
+    create: "HubAdd",
+  },
+  PulseMotor: {
+    name: t("kind.pulse_motor"),
+    plural: t("kind.pulse_motors"),
+    named: naming<PulseMotorData>((subject, session) => {
+      if (!("PulseMotor" in subject)) return null;
+      const id = subject.PulseMotor;
+      const data = session.definitions().pulse_motors[id];
+      return data ? [data, (data) => setPulseMotor(id, data)] : null;
+    }),
+    fields: (subject, session) =>
+      "PulseMotor" in subject ? pulseMotorFields(subject.PulseMotor, session) : [],
+    listed: (session) =>
+      Object.keys(session.definitions().pulse_motors).map((id) => ({
+        PulseMotor: Number(id),
+      })),
+    create: "PulseMotorAdd",
   },
 };
 
