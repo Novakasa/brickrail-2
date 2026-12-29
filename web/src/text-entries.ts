@@ -112,62 +112,50 @@ export const entries = {
 
   "hint.stroke": {
     where: "Status bar, while a drag lays track",
-    placeholder: true,
-    text: "Laying track",
+    text: "Building tracks",
   },
   "hint.select": {
     where: "Status bar, while a drag selects tracks",
-    placeholder: true,
     text: "Selecting tracks",
   },
   "hint.grip": {
     where: "Status bar, while the pointer is on what a drag lays track from: the grip of a selected track or of a selected slot",
-    placeholder: true,
-    text: "Drag to lay track",
+    text: "Drag to build tracks",
   },
   "hint.slot": {
     where: "Status bar, while the pointer is on a slot no track touches that is not selected",
-    placeholder: true,
-    text: "Click to select, then lay track from here",
+    text: "Track slot",
   },
   "hint.home": {
     where: "Status bar, while the pointer is on a train's home ring",
-    placeholder: true,
     text: (train: string) => `Home of ${train}`,
   },
   "hint.carry.send": {
     where: "Status bar, in control mode, while a train is dragged by its symbol",
-    placeholder: true,
-    text: "Release to send to block",
+    text: "Release to send here",
   },
   "hint.carry.relocate": {
     where: "Status bar, in edit mode, while a train is dragged by its symbol",
-    placeholder: true,
-    text: "Release to relocate",
+    text: "Release to teleport",
   },
   "hint.carry.home": {
     where: "Status bar, while a train's home ring is dragged",
-    placeholder: true,
-    text: "Release to set home",
+    text: "Release to move home",
   },
   "key.mod": {
     where: "Tooltip and status bar: the key that goes with a letter in a shortcut, off a Mac",
-    placeholder: true,
     text: "Ctrl",
   },
   "key.mod.mac": {
     where: "Tooltip and status bar: the key that goes with a letter in a shortcut, on a Mac",
-    placeholder: true,
     text: "⌘",
   },
   "key.shift": {
     where: "Tooltip and status bar: a key of a shortcut",
-    placeholder: true,
     text: "Shift",
   },
   "key.delete": {
     where: "Tooltip and status bar: a key of a shortcut",
-    placeholder: true,
     text: "Del",
   },
 
@@ -245,25 +233,21 @@ export const entries = {
     where:
       "Layout menu: error of a store call on a daemon whose layout folder could not be read or written, with the system's own message",
     text: (error: string) => `Layout store error: ${error}`,
-    placeholder: true,
   },
   "layouts.error.host_lost": {
     where: "Layout menu: error of a store call when the connection to the daemon has ended",
-    text: "Connection to the host lost",
-    placeholder: true,
+    text: "Lost connection to host",
   },
 
   // The inspector and what every panel shares.
 
   "panel.inventory": {
     where: "Toolbar, at its start: tooltip of the button that shows and shuts the inventory",
-    placeholder: true,
-    text: "Inventory",
+    text: "Toggle Inventory panel",
   },
   "panel.inspector": {
     where: "Toolbar, at its end: tooltip of the button that shows and shuts the inspector",
-    placeholder: true,
-    text: "Inspector",
+    text: "Toggle Inspector panel",
   },
 
   "request.cancel": {
@@ -273,7 +257,6 @@ export const entries = {
   },
   "inspector.empty": {
     where: "Inspector: all it shows while nothing is selected",
-    placeholder: true,
     text: "Nothing selected",
   },
   "inspector.status": {
@@ -423,23 +406,19 @@ export const entries = {
   },
   "field.track.travel": {
     where: "Inspector: label of a track's field for which ways trains may travel along it",
-    placeholder: true,
-    text: "Travel allowed",
+    text: "Travel directions",
   },
   "field.track.travel.both": {
     where: "Inspector: a track's travel field, trains travel along the track both ways",
-    placeholder: true,
-    text: "Both ways",
+    text: "No restriction",
   },
   "field.track.travel.only": {
     where: "Inspector: a track's travel field, trains travel along the track only toward the given compass direction",
-    placeholder: true,
-    text: (compass: string) => `Only ${compass.toLowerCase()}`,
+    text: (compass: string) => `${compass.toLowerCase()} only`,
   },
   "field.track.travel.neither": {
     where: "Inspector: a track's travel field, no train travels along the track",
-    placeholder: true,
-    text: "Neither way",
+    text: "Closed",
   },
   "action.move": {
     where: "Inspector action on tracks, blocks and trains, beside Delete",
@@ -490,22 +469,18 @@ export const entries = {
   },
   "field.block.passthrough_speed": {
     where: "Inspector: label of a block's passthrough speed for one way of travelling, named by the compass direction it leads",
-    placeholder: true,
     text: (compass: string) => `Passthrough speed ${compass.toLowerCase()}`,
   },
   "speed.slow": {
     where: "Inspector: the slow speed, an option of a block's passthrough speed field",
-    placeholder: true,
     text: "Slow",
   },
   "speed.cruise": {
     where: "Inspector: the cruise speed, an option of a block's passthrough speed field",
-    placeholder: true,
     text: "Cruise",
   },
   "speed.fast": {
     where: "Inspector: the fast speed, an option of a block's passthrough speed field",
-    placeholder: true,
     text: "Fast",
   },
   "action.block.remove": {
@@ -637,12 +612,10 @@ export const entries = {
   "kind.slot": {
     where: "What a selected slot of the grid is called, before its id",
     text: "slot",
-    placeholder: true,
   },
   "kind.slots": {
     where: "Not shown yet",
     text: "slots",
-    placeholder: true,
   },
 
   // Trains.
@@ -976,322 +949,258 @@ export const entries = {
 
   "action.run.virtual_only": {
     where: "Toolbar, beside the mode switch: label of the checkbox that makes every run a virtual one, which drives no hub; checked while it is set, during a virtual run, and on a host that cannot reach hubs",
-    placeholder: true,
     text: "Virtual only",
   },
   "reason.connecting": {
     where: "Tooltip of an action or a field button that changes the layout, and under a field, in connecting mode",
-    placeholder: true,
     text: "Disabled while connecting",
   },
   "reason.no_transport": {
     where: "Tooltip of the virtual only checkbox and of a hub's Connect, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
-    placeholder: true,
-    text: "This host cannot reach hubs",
+    text: "This host has no hardware",
   },
   "action.hub.connect": {
     where: "Inspector action on a hub that is disconnected",
-    placeholder: true,
     text: "Connect",
   },
   "action.hub.disconnect": {
     where: "Inspector action on a hub that is connected or on its way there",
-    placeholder: true,
     text: "Disconnect",
   },
   "action.hub.add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the hubs",
-    placeholder: true,
     text: "Create hub",
   },
   "action.pulse_motor.add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the pulse motors",
-    placeholder: true,
     text: "Create pulse motor",
   },
   "kind.hub": {
     where: "What a hub without a name is called, before its id",
-    placeholder: true,
     text: "hub",
   },
   "kind.hubs": {
     where: "Inventory: heading over the hubs; inspector: label over the hubs related to a train or a pulse motor",
-    placeholder: true,
     text: "hubs",
   },
   "kind.pulse_motor": {
     where: "What a pulse motor without a name is called, before its id",
-    placeholder: true,
     text: "pulse motor",
   },
   "kind.pulse_motors": {
     where: "Inventory: heading over the pulse motors; inspector: label over the pulse motors related to a hub or a switch",
-    placeholder: true,
     text: "pulse motors",
   },
   "hub.status.connection": {
     where: "Inspector: a hub's status, label of the slot for how far it is toward being ready",
-    placeholder: true,
     text: "Connection",
   },
   "hub.status.failure": {
     where: "Inspector: a hub's status, label of the slot for why it became disconnected unasked",
-    placeholder: true,
     text: "Failure",
   },
   "hub.state.disconnected": {
     where: "Inspector: a hub's status, connection slot",
-    placeholder: true,
     text: "Disconnected",
   },
   "hub.state.connecting": {
     where: "Inspector: a hub's status, connection slot",
-    placeholder: true,
     text: "Connecting",
   },
   "hub.state.downloading": {
     where: "Inspector: a hub's status, connection slot while the hub program is sent to it",
-    placeholder: true,
     text: "Downloading program",
   },
   "hub.state.starting": {
     where: "Inspector: a hub's status, connection slot while the hub program starts",
-    placeholder: true,
     text: "Starting program",
   },
   "hub.state.configuring": {
     where: "Inspector: a hub's status, connection slot while the hub takes its configuration",
-    placeholder: true,
     text: "Configuring",
   },
   "hub.state.ready": {
     where: "Inspector: a hub's status, connection slot",
-    placeholder: true,
     text: "Ready",
   },
   "hub.mark.connecting": {
     where: "Mark on a hub",
-    placeholder: true,
     text: "connecting",
   },
   "hub.mark.downloading": {
     where: "Mark on a hub while the hub program is sent to it",
-    placeholder: true,
     text: "downloading",
   },
   "hub.mark.starting": {
     where: "Mark on a hub while the hub program starts",
-    placeholder: true,
     text: "starting",
   },
   "hub.mark.configuring": {
     where: "Mark on a hub while it takes its configuration",
-    placeholder: true,
     text: "configuring",
   },
   "hub.mark.ready": {
     where: "Mark on a hub",
-    placeholder: true,
     text: "ready",
   },
   "hub.mark.failed": {
     where: "Mark on a hub that became disconnected unasked",
-    placeholder: true,
     text: "failed",
   },
   "hub.failure.firmware_too_old": {
     where: "Inspector: a hub's status, failure slot",
-    placeholder: true,
-    text: "Firmware too old",
+    text: "Firmware outdated",
   },
   "hub.failure.hub_unfit": {
     where: "Inspector: a hub's status, failure slot: the hub cannot take the program or what is written to it",
-    placeholder: true,
     text: "Hub type not supported",
   },
   "hub.failure.download_rejected": {
     where: "Inspector: a hub's status, failure slot",
-    placeholder: true,
-    text: "Hub rejected the program",
+    text: "Program rejected",
   },
   "hub.failure.program_failed": {
     where: "Inspector: a hub's status, failure slot: the program was started and did not report as expected",
-    placeholder: true,
-    text: "Program did not start",
+    text: "Program failed",
   },
   "hub.failure.configuration_not_taken": {
     where: "Inspector: a hub's status, failure slot",
-    placeholder: true,
-    text: "Hub did not take its configuration",
+    text: "Configuration failure",
   },
   "hub.failure.status_overdue": {
     where: "Inspector: a hub's status, failure slot: nothing was heard of the hub for too long",
-    placeholder: true,
-    text: "Hub went silent",
+    text: "Connection lost",
   },
   "hub.failure.program_ended": {
     where: "Inspector: a hub's status, failure slot",
-    placeholder: true,
-    text: "Program ended",
+    text: "Program stopped",
   },
   "hub.failure.unresponsive": {
     where: "Inspector: a hub's status, failure slot: the hub left a write unanswered",
-    placeholder: true,
-    text: "Hub did not respond",
+    text: "No write response",
   },
   "hub.failure.connection_lost": {
     where: "Inspector: a hub's status, failure slot: the connection ended or could not be made",
-    placeholder: true,
     text: "Connection lost",
   },
   "field.binding.hub": {
     where: "Inspector: label of the hub a pulse motor or one of a train's motors is plugged into",
-    placeholder: true,
     text: "Hub",
   },
   "field.binding.port": {
     where: "Inspector: label of the port of its hub a pulse motor or one of a train's motors is plugged into",
-    placeholder: true,
     text: "Port",
   },
   "field.binding.none": {
     where: "Inspector: a part's hub while it is plugged into none, and that option of the hub's dropdown",
-    placeholder: true,
-    text: "Not bound",
+    text: "No hub",
   },
   "field.train.sensor.hub": {
     where: "Inspector: label of the hub a train's sensor is plugged into",
-    placeholder: true,
     text: "Sensor hub",
   },
   "field.train.sensor.port": {
     where: "Inspector: label of the port a train's sensor is plugged into",
-    placeholder: true,
     text: "Sensor port",
   },
   "field.train.motors": {
     where: "Inspector: label of a train's motors, each a titled group with its hub, its port and whether it is inverted",
-    placeholder: true,
     text: "Motors",
   },
   "field.train.motors.add": {
     where: "Inspector: button under a train's motors that adds a motor, plugged in nowhere yet",
-    placeholder: true,
     text: "Add motor",
   },
   "field.train.motor.title": {
     where: "Inspector: title of one motor in a train's motors, with its number counted from one",
-    placeholder: true,
     text: (number: string) => `Motor ${number}`,
   },
   "field.train.speeds": {
     where: "Inspector: label of the group that holds a train's speed configuration",
-    placeholder: true,
     text: "Speeds",
   },
   "field.train.speed.slow": {
     where: "Inspector: in the group of a train's speeds, label of the duty of its motors at slow speed, in percent",
-    placeholder: true,
     text: "Slow (%)",
   },
   "field.train.speed.cruise": {
     where: "Inspector: in the group of a train's speeds, label of the duty of its motors at cruise speed, in percent",
-    placeholder: true,
     text: "Cruise (%)",
   },
   "field.train.speed.fast": {
     where: "Inspector: in the group of a train's speeds, label of the duty of its motors at fast speed, in percent",
-    placeholder: true,
     text: "Fast (%)",
   },
   "field.train.acceleration": {
     where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors rises, in percent per second, zero for at once",
-    placeholder: true,
     text: "Acceleration (%/s)",
   },
   "field.train.deceleration": {
     where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors falls, in percent per second, zero for at once",
-    placeholder: true,
     text: "Deceleration (%/s)",
   },
   "field.motor.inverted": {
     where: "Inspector: label of whether a pulse motor or one of a train's motors is inverted",
-    placeholder: true,
-    text: "Inverted",
+    text: "Invert direction",
   },
   "field.pulse_motor.length": {
     where: "Inspector: label of how long a pulse motor is powered, in seconds",
-    placeholder: true,
-    text: "Pulse length (s)",
+    text: "Pulse duration (s)",
   },
   "field.pulse_motor.strength": {
     where: "Inspector: label of the duty of a pulse motor's pulse, in percent",
-    placeholder: true,
-    text: "Pulse strength (%)",
+    text: "Pulse dc (%)",
   },
   "field.switch.pulse_motors": {
     where: "Inspector: label of the pulse motors that move a switch",
-    placeholder: true,
-    text: "Pulse motors",
+    text: "Motors",
   },
   "field.switch.pulse_motors.other": {
     where: "Inspector: accessible name of the dropdown on a switch's pulse motor that lists another pulse motor in its place",
-    placeholder: true,
     text: "Pulse motor",
   },
   "action.switch.pulse_motors.create": {
     where: "Inspector action on a switch that lists fewer pulse motors than its branches need: creates the missing ones and maps every branch",
-    placeholder: true,
-    text: "Create pulse motors",
+    text: "Create motors",
   },
   "action.switch.pulse_motor.add": {
     where: "Inspector action on a switch: creates one pulse motor and lists it on the switch, beside those it has",
-    placeholder: true,
-    text: "Add pulse motor",
+    text: "Add motor",
   },
   "pulse_motor.name_for_switch": {
     where: "The name a pulse motor created for a switch is given: the switch's id, then a letter for the motor's number among those of the switch, a for the first",
-    placeholder: true,
     text: (switchId: string, n: number) => `${switchId} ${String.fromCharCode(96 + n)}`,
   },
   "pulse.state.none": {
     where: "Inspector: on a switch, the state of a pulse motor for a branch that has no mapping",
-    placeholder: true,
-    text: "Not set",
+    text: "None",
   },
   "pulse.state.a": {
     where: "Inspector: on a switch, one of the two states of a pulse motor",
-    placeholder: true,
-    text: "A",
+    text: "L",
   },
   "pulse.state.b": {
     where: "Inspector: on a switch, the other of the two states of a pulse motor",
-    placeholder: true,
-    text: "B",
+    text: "R",
   },
   "hub.new_name": {
     where: "The name a new hub is given, with the first number no hub's name has yet; the user sets it to the hub's Bluetooth name",
-    placeholder: true,
     text: (n: number) => `Hub ${n}`,
   },
   "pulse_motor.new_name": {
     where: "The name a new pulse motor is given, with the first number no pulse motor's name has yet",
-    placeholder: true,
     text: (n: number) => `Pulse motor ${n}`,
   },
   "field.switch.branch": {
     where: "Inspector: label over the state each pulse motor of a switch is in for one branch, with where the branch leads",
-    placeholder: true,
     text: (turn: string) => `Branch ${turn.toLowerCase()}`,
   },
   "action.hubs.discover": {
     where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",
-    placeholder: true,
     text: "Discover hubs",
   },
   "field.hub.discovered": {
     where: "Inspector: label of the dropdown that sets a hub's name to one of the hubs discovery has heard",
-    placeholder: true,
     text: "Discovered hub",
   },
 } satisfies Record<string, Entry>;
