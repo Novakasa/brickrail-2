@@ -604,7 +604,10 @@ fn show(host: &HardwareHost, outputs: Vec<HardwareOutput>, captured: &mut Captur
             },
             HardwareOutput::Transport(_)
             | HardwareOutput::Downloaded { .. }
-            | HardwareOutput::StateChanged(_) => {}
+            | HardwareOutput::StateChanged(_)
+            | HardwareOutput::MarkerHit(_)
+            | HardwareOutput::TrainFaulted { .. }
+            | HardwareOutput::HubLost { .. } => {}
         }
     }
 }

@@ -216,6 +216,12 @@ impl LegWindow {
         self.fault
     }
 
+    /// Whether the hub's program began again in this epoch and lost its
+    /// legs.
+    pub fn has_lost_legs(&self) -> bool {
+        self.legs_lost
+    }
+
     /// The desired state: the epoch and as many of the window's legs as one
     /// write holds, the earliest first.
     pub fn desired_state(&self) -> Vec<u8> {

@@ -78,6 +78,8 @@ struct RunningProgram {
     /// As the pilot hub program keeps its epoch and its leg queue.
     epoch: u8,
     leg_queue: FakeLegQueue,
+    /// When the train the hub is on next passes a marker by itself.
+    next_marker_pass_time: Option<Time>,
 }
 
 /// A hub as the tests see it and set it up.
@@ -105,6 +107,11 @@ pub struct FakeHub {
     /// Every pulse a puppet hub's program gave: the port's index and the
     /// signed strength.
     pub pulses: Vec<(usize, i8)>,
+    /// The train a pilot hub is on rolls by itself: while the hub's program
+    /// drives a leg, its sensor passes the marker the leg has next, this
+    /// long after the one before. `None` for a train that passes a marker
+    /// only when a test says so.
+    pub marker_pass_interval: Option<Duration>,
     powered: bool,
     in_range: bool,
     connected: bool,
@@ -127,6 +134,7 @@ impl Default for FakeHub {
             beat_count: 0,
             motor_duties: [0; puppet::PORTS],
             pulses: vec![],
+            marker_pass_interval: None,
             powered: true,
             in_range: true,
             connected: false,
@@ -238,6 +246,13 @@ impl FakeHub {
             let sign = if config[4 * port + 1] & 1 != 0 { -1 } else { 1 };
             self.motor_duties[port] = if kinds[port] == 1 { sign * duty } else { 0 };
         }
+        if passed_marker_color.is_some() || duty == 0 {
+            running.next_marker_pass_time = None;
+        }
+        if duty != 0 && running.next_marker_pass_time.is_none() {
+            running.next_marker_pass_time =
+                self.marker_pass_interval.map(|interval| now + interval);
+        }
         if running.pilot_report() != before {
             // A status follows every change.
             running.next_status_time = running.next_status_time.min(now);
@@ -281,6 +296,7 @@ impl FakeHub {
             last_pulse_states: [0; puppet::PORTS],
             epoch: 0,
             leg_queue: FakeLegQueue::default(),
+            next_marker_pass_time: None,
         });
         self.last_end_reason = 0;
     }
@@ -299,10 +315,13 @@ impl FakeHub {
         let running = self.running_program.as_ref()?;
         running.build_digest?;
         let beat = running.last_beat_time + BEAT_TIMEOUT + ms(1);
+        let beat_or_marker = running
+            .next_marker_pass_time
+            .map_or(beat, |marker| beat.min(marker));
         Some(if self.sends_no_status {
-            beat
+            beat_or_marker
         } else {
-            beat.min(running.next_status_time)
+            beat_or_marker.min(running.next_status_time)
         })
     }
 
@@ -697,6 +716,15 @@ impl FakeAir {
             let status = hub.firmware_status_notification();
             return self.schedule_notification(now, name, status);
         }
+        if running
+            .next_marker_pass_time
+            .is_some_and(|time| time <= now)
+        {
+            let color = running.leg_queue.next_marker_color().unwrap_or(0);
+            // A marker the leg takes in any colour is passed as a red one.
+            hub.run_pilot_program(now, Some(color.max(1)));
+        }
+        let running = hub.running_program.as_mut().expect("a running program");
         if hub.sends_no_status || running.next_status_time > now {
             return;
         }
@@ -804,7 +832,10 @@ impl HardwareHarness {
                     self.download_record.insert(hub_name.clone());
                 }
                 HardwareOutput::StateChanged(change) => self.mirror.apply_change(change),
-                HardwareOutput::Log { .. } => {}
+                HardwareOutput::Log { .. }
+                | HardwareOutput::MarkerHit(_)
+                | HardwareOutput::TrainFaulted { .. }
+                | HardwareOutput::HubLost { .. } => {}
             }
             self.outputs.push((self.now, output));
         }
@@ -966,14 +997,18 @@ impl FakeLegQueue {
         }
     }
 
+    /// The colour of the marker the front leg has next, by its code.
+    fn next_marker_color(&self) -> Option<u8> {
+        self.legs
+            .front()
+            .map(|(_, markers)| markers[self.marker_index + 1] & 0x0f)
+    }
+
     fn pass_marker(&mut self, colour: u8) {
         if self.fault != 0 {
             return;
         }
-        let expected = self
-            .legs
-            .front()
-            .map(|(_, markers)| markers[self.marker_index + 1] & 0x0f);
+        let expected = self.next_marker_color();
         match expected {
             Some(expected) if expected == 0 || expected == colour => {
                 self.marker_index += 1;

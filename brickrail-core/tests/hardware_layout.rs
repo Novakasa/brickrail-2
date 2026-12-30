@@ -4,11 +4,11 @@
 
 use brickrail_core::hardware::pilot::{PilotConfig, PilotDevice};
 use brickrail_core::hardware::puppet::{PuppetConfig, PuppetDevice};
-use brickrail_core::hardware::setup::{HubConfig, hub_setups_of_layout};
+use brickrail_core::hardware::setup::{COLORS_TOLD_BY_DEFAULT, HubConfig, hub_setups_of_layout};
 use brickrail_core::hardware::{HubFailure, HubState, HubStatus};
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
-use brickrail_core::layout::train::{MarkerRecognition, TrainData, TrainMotor};
+use brickrail_core::layout::train::{MarkerRecognition, TrainData, TrainMotor, assumed_hue};
 use brickrail_core::primitives::{HubID, MarkerColor, Port, PulseMotorID, TrainID};
 use brickrail_core::testing::hardware::{FakeHub, HardwareHarness};
 use brickrail_core::time::Duration;
@@ -112,6 +112,28 @@ fn the_hub_of_a_trains_sensor_is_a_pilot_hub_with_that_trains_configuration() {
     )
     .with_device(binding(TRAIN_HUB, 'B').port, PilotDevice::Sensor);
     assert_eq!(setup.config, HubConfig::Pilot(expected));
+}
+
+#[test]
+fn a_pilot_hub_whose_train_names_no_colour_tells_the_colours_told_by_default() {
+    let mut layout = layout();
+    let train = &mut layout.trains.get_mut(&TrainID(1)).unwrap().hardware;
+    train.marker_recognition = MarkerRecognition {
+        chroma_threshold: 2000,
+        ..MarkerRecognition::default()
+    };
+
+    let setups = hub_setups_of_layout(&layout);
+    let HubConfig::Pilot(config) = &setups[&TRAIN_HUB].config else {
+        panic!("the train hub is a pilot hub");
+    };
+    assert_eq!(config.recognition.chroma_threshold, 2000);
+    let colors: Vec<MarkerColor> = config.recognition.colors.iter().map(|c| c.0).collect();
+    assert_eq!(colors, COLORS_TOLD_BY_DEFAULT);
+    assert_eq!(
+        config.recognition.colors[0].1,
+        assumed_hue(MarkerColor::Red).unwrap()
+    );
 }
 
 #[test]

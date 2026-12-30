@@ -18,7 +18,7 @@ use brickrail_core::client_protocol::{ClientMessage, ClientRequest, HostMessage}
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
 use brickrail_core::session::{SessionInput, SessionRejection, SessionReply};
 use brickrail_core::testing::hardware::{FakeAir, FakeHub};
-use brickrail_core::time::Time;
+use brickrail_core::time::{Duration, Time};
 use futures::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -32,6 +32,15 @@ use crate::web_ui;
 const FAKE_HUB_NAMES: [&str; 3] = ["Fake hub red", "Fake hub green", "Fake hub blue"];
 
 pub const SOCKET_PATH: &str = "/socket";
+
+/// How long a train on a fake hub takes from one marker to the next.
+const FAKE_MARKER_PASS_INTERVAL: Duration = Duration::from_secs(2);
+
+fn fake_hub() -> FakeHub {
+    let mut hub = FakeHub::default();
+    hub.marker_pass_interval = Some(FAKE_MARKER_PASS_INTERVAL);
+    hub
+}
 
 /// A transport as the server uses it: requests go in, events come out.
 pub struct TransportLink {
@@ -50,8 +59,9 @@ impl TransportLink {
     }
 
     /// Fake hubs in place of a radio: every hub that is looked for is there,
-    /// powered and running no program, and a discovery hears a few more.
-    /// For trying the host and the UI with no hardware on the table.
+    /// powered and running no program, and a discovery hears a few more. A
+    /// train on one rolls by itself, past a marker every so often. For
+    /// trying the host and the UI with no hardware on the table.
     pub fn fake_hubs() -> TransportLink {
         let (send_request, mut requests) = unbounded_channel::<TransportRequest>();
         let (send_event, events) = unbounded_channel();
@@ -60,7 +70,7 @@ impl TransportLink {
             let mut air = FakeAir::default();
             let mut hub_names = BTreeSet::new();
             for name in FAKE_HUB_NAMES {
-                air.add_hub(name, FakeHub::default());
+                air.add_hub(name, fake_hub());
                 hub_names.insert(name.to_string());
             }
             loop {
@@ -87,7 +97,7 @@ impl TransportLink {
                         if let TransportRequest::Find { hub } = &request
                             && hub_names.insert(hub.clone())
                         {
-                            air.add_hub(hub, FakeHub::default());
+                            air.add_hub(hub, fake_hub());
                         }
                         let now = Time::from_millis(began.elapsed().as_millis() as u64);
                         air.handle_request(now, request);

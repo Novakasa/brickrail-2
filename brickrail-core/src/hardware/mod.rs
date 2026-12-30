@@ -6,10 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::driver::{DriverLeg, MarkerHit};
 use crate::layout::Layout;
-use crate::primitives::HubID;
+use crate::layout::hub::Binding;
+use crate::primitives::{HubID, TrainID};
 use crate::time::{Duration, Time};
 
+pub mod hub_driver;
 pub mod link;
 pub mod mirror;
 pub mod pilot;
@@ -19,10 +22,13 @@ pub mod pybricks;
 pub mod setup;
 pub mod transport;
 
+use hub_driver::HubDriver;
 use link::HubLink;
 pub use link::{HubFailure, HubState};
 pub use mirror::{HardwareMirror, HardwareStateChange, HubDiscovery, HubStatus, HubStatusChange};
-use programs::HubProgram;
+use pilot::PilotFault;
+use programs::{HubProgram, PUPPET_HUB};
+use puppet::{PortDesiredState, PuppetDesiredState};
 use setup::hub_setups_of_layout;
 use transport::{TransportEvent, TransportRequest};
 
@@ -67,6 +73,13 @@ pub enum HardwareOutput {
     Downloaded { hub_name: String },
     /// A line the hub's program printed, or a remark on the hub.
     Log { hub: HubID, line: String },
+    /// A train that a hub drives passed a marker.
+    MarkerHit(MarkerHit),
+    /// The pilot hub of a train raised a fault and stopped the train.
+    TrainFaulted { train: TrainID, fault: PilotFault },
+    /// A hub with a binding left ready, or a pilot hub's program began
+    /// again and lost its legs.
+    HubLost { hub: HubID },
 }
 
 /// Why an input was not carried out.
@@ -93,6 +106,12 @@ pub struct Hardware {
     links: BTreeMap<HubID, HubLink>,
     /// The hubs the layout binds a part to.
     hubs_with_binding: BTreeSet<HubID>,
+    /// The hub driver of each train whose sensor the layout binds to a hub.
+    /// It lasts while that binding does, so its epoch goes on from one run
+    /// to the next.
+    hub_drivers: BTreeMap<TrainID, HubDriver>,
+    /// The puppet hubs whose desired state the hub drivers last set.
+    puppet_hubs_with_driven_motors: BTreeSet<HubID>,
     /// The Bluetooth names of the hubs a program was downloaded to: a
     /// program is started only on these.
     download_record: BTreeSet<String>,
@@ -139,10 +158,10 @@ impl Hardware {
         for hub in gone {
             self.disconnect_and_remove_hub(hub, &mut outputs);
         }
-        self.hubs_with_binding.clear();
+        let mut hubs_with_binding = BTreeSet::new();
         for (hub, setup) in setups {
             if setup.has_binding {
-                self.hubs_with_binding.insert(hub);
+                hubs_with_binding.insert(hub);
             }
             self.add_or_reconfigure_hub(
                 hub,
@@ -151,7 +170,68 @@ impl Hardware {
                 setup.config.encode(),
             );
         }
-        self.run_links_and_report_changes(now, before, outputs, Ok(()))
+        self.set_hub_drivers_of_layout(layout);
+        // A hub that left ready is lost if it had a binding until now.
+        let outcome = self.run_links_and_report_changes(now, before, outputs, Ok(()));
+        self.hubs_with_binding = hubs_with_binding;
+        outcome
+    }
+
+    /// Gives each train whose sensor is bound a hub driver, and takes away
+    /// the driver of every other train. A driver whose pilot hub is still
+    /// the same stays, with what it has sent and heard.
+    fn set_hub_drivers_of_layout(&mut self, layout: &Layout) {
+        let mut hub_drivers = BTreeMap::new();
+        for (&train, data) in &layout.trains {
+            let hardware = &data.hardware;
+            let Some(sensor_binding) = hardware.sensor_binding else {
+                continue;
+            };
+            let pilot_hub = sensor_binding.hub;
+            let puppet_motor_bindings: Vec<Binding> = hardware
+                .motors
+                .iter()
+                .filter_map(|motor| motor.binding)
+                .filter(|binding| binding.hub != pilot_hub)
+                .collect();
+            let speed_configuration = hardware.speed_configuration;
+            let hub_driver = match self.hub_drivers.remove(&train) {
+                Some(mut hub_driver) if hub_driver.pilot_hub() == pilot_hub => {
+                    hub_driver
+                        .set_puppet_motors_and_speeds(puppet_motor_bindings, speed_configuration);
+                    hub_driver
+                }
+                _ => HubDriver::new(pilot_hub, puppet_motor_bindings, speed_configuration),
+            };
+            hub_drivers.insert(train, hub_driver);
+        }
+        self.hub_drivers = hub_drivers;
+    }
+
+    /// Whether a hub drives the train in a real run: its sensor is bound.
+    pub fn has_hub_driver(&self, train: TrainID) -> bool {
+        self.hub_drivers.contains_key(&train)
+    }
+
+    /// Appends a committed leg to the queue of a train's hub driver. A train
+    /// without a hub driver takes none: its sensor's binding went, and with
+    /// it the hub was lost.
+    pub fn append_leg(&mut self, now: Time, train: TrainID, leg: DriverLeg) -> HardwareOutcome {
+        let before = self.mirror();
+        if let Some(hub_driver) = self.hub_drivers.get_mut(&train) {
+            hub_driver.append_leg(leg);
+        }
+        self.run_links_and_report_changes(now, before, vec![], Ok(()))
+    }
+
+    /// Stops every train a hub drives: a new epoch on each pilot hub, and
+    /// with it no speed on any puppet hub's train motor.
+    pub fn stop_trains(&mut self, now: Time) -> HardwareOutcome {
+        let before = self.mirror();
+        for hub_driver in self.hub_drivers.values_mut() {
+            hub_driver.stop();
+        }
+        self.run_links_and_report_changes(now, before, vec![], Ok(()))
     }
 
     /// Adds a hub running `program` with `config`, by hand: what a bench
@@ -201,12 +281,13 @@ impl Hardware {
         let mut outputs = vec![];
         let reply = if self.links.contains_key(&hub) {
             self.disconnect_and_remove_hub(hub, &mut outputs);
-            self.hubs_with_binding.remove(&hub);
             Ok(())
         } else {
             Err(HardwareRejection::UnknownHub)
         };
-        self.run_links_and_report_changes(now, before, outputs, reply)
+        let outcome = self.run_links_and_report_changes(now, before, outputs, reply);
+        self.hubs_with_binding.remove(&hub);
+        outcome
     }
 
     fn disconnect_and_remove_hub(&mut self, hub: HubID, outputs: &mut Vec<HardwareOutput>) {
@@ -344,10 +425,65 @@ impl Hardware {
             .ok_or(HardwareRejection::UnknownHub)
     }
 
-    /// Ends every input: lets each link run its timeouts and writes at the
-    /// time, adds an output for each hub whose status is no longer what it
-    /// was before the input, and says when the component next wants to be
-    /// woken.
+    /// Takes each pilot hub's latest report into its train's hub driver and
+    /// adds an output for what is new in it.
+    fn take_pilot_reports(&mut self, outputs: &mut Vec<HardwareOutput>) {
+        for (&train, hub_driver) in &mut self.hub_drivers {
+            let hub = hub_driver.pilot_hub();
+            let Some(report) = self.links.get(&hub).and_then(HubLink::latest_report) else {
+                continue;
+            };
+            let progress = hub_driver.take_pilot_report(report);
+            for _ in 0..progress.marker_hits {
+                outputs.push(HardwareOutput::MarkerHit(MarkerHit { train }));
+            }
+            if let Some(fault) = progress.fault {
+                let line = format!("fault: {fault:?}");
+                outputs.push(HardwareOutput::Log { hub, line });
+                outputs.push(HardwareOutput::TrainFaulted { train, fault });
+            }
+            if progress.legs_lost {
+                let line = "the program began again and lost its legs".to_string();
+                outputs.push(HardwareOutput::Log { hub, line });
+                outputs.push(HardwareOutput::HubLost { hub });
+            }
+        }
+    }
+
+    /// Sets the desired state of every hub a hub driver has a part on: the
+    /// leg window of each pilot hub, and the speed of each train motor on a
+    /// puppet hub.
+    fn set_desired_states_of_hub_drivers(&mut self) {
+        let mut puppet_desired_states: BTreeMap<HubID, PuppetDesiredState> = self
+            .puppet_hubs_with_driven_motors
+            .iter()
+            .map(|&hub| (hub, PuppetDesiredState::default()))
+            .collect();
+        self.puppet_hubs_with_driven_motors.clear();
+        for hub_driver in self.hub_drivers.values() {
+            if let Some(link) = self.links.get_mut(&hub_driver.pilot_hub()) {
+                link.set_desired_state(hub_driver.pilot_desired_state());
+            }
+            let duty = hub_driver.puppet_motor_duty();
+            for binding in hub_driver.puppet_motor_bindings() {
+                let desired_state = puppet_desired_states.entry(binding.hub).or_default();
+                desired_state.ports[binding.port.index()] = PortDesiredState::Speed(duty);
+                self.puppet_hubs_with_driven_motors.insert(binding.hub);
+            }
+        }
+        for (hub, desired_state) in puppet_desired_states {
+            if let Some(link) = self.links.get_mut(&hub)
+                && link.program() == &PUPPET_HUB
+            {
+                link.set_desired_state(desired_state.encode());
+            }
+        }
+    }
+
+    /// Ends every input: takes what the pilot hubs reported, lets each link
+    /// run its timeouts and writes at the time, adds an output for each hub
+    /// whose status is no longer what it was before the input, and says
+    /// when the component next wants to be woken.
     fn run_links_and_report_changes(
         &mut self,
         now: Time,
@@ -355,6 +491,8 @@ impl Hardware {
         mut outputs: Vec<HardwareOutput>,
         reply: Result<(), HardwareRejection>,
     ) -> HardwareOutcome {
+        self.take_pilot_reports(&mut outputs);
+        self.set_desired_states_of_hub_drivers();
         for link in self.links.values_mut() {
             link.run_timeouts_and_writes(now, &mut outputs);
         }
@@ -380,6 +518,11 @@ impl Hardware {
             .collect();
         for hub in hubs {
             let status = mirror_after.hub_status(hub);
+            let was_ready = mirror_before.hub_status(hub).state == HubState::Ready;
+            if was_ready && status.state != HubState::Ready && self.hubs_with_binding.contains(&hub)
+            {
+                outputs.push(HardwareOutput::HubLost { hub });
+            }
             if status != mirror_before.hub_status(hub) {
                 let change = HardwareStateChange::HubStatusChanged(HubStatusChange { hub, status });
                 mirror_before.apply_change(&change);

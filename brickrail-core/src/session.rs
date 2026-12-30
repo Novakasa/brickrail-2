@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::driver::{DriverInstruction, MarkerHit};
+use crate::driver::{DriverInstruction, DriverLeg, MarkerHit};
 use crate::editing::{self, EditResponse, LayoutCommand, LayoutEditor};
 use crate::hardware::transport::{TransportEvent, TransportRequest};
 use crate::hardware::{
@@ -74,8 +74,9 @@ pub enum SessionInput {
     /// Set whether the layout is virtual only: a change to persistent state
     /// alone. Valid in edit mode.
     SetLayoutVirtualOnly(bool),
-    /// Leave control mode, where a train that drives comes to stand where
-    /// its committed legs end, or leave connecting mode.
+    /// Leave control mode, or leave connecting mode. A virtual train that
+    /// drives comes to stand where its committed legs end; while a train
+    /// that a hub drives is moving, control does not end.
     EndControl,
     /// Ask the hardware component for something. Valid in every mode, on a
     /// host with a transport.
@@ -89,8 +90,8 @@ pub enum SessionInput {
         train: TrainID,
         block: LogicalBlockID,
     },
-    /// A marker hit from outside the session: a hub, or a hand on the
-    /// controls. Virtual drivers deliver theirs inside.
+    /// A marker hit from outside the session: a hand on the controls.
+    /// Virtual drivers and hub drivers deliver theirs inside.
     MarkerHit(MarkerHit),
     /// Nothing happened but time.
     AdvanceTime,
@@ -116,7 +117,8 @@ pub enum SessionUpdate {
         run: RunKind,
         state: Box<SimulationState>,
     },
-    /// Control mode ended: there is no control state any more.
+    /// Control mode ended, by a command or by an emergency stop: there is
+    /// no control state any more.
     ControlEnded,
     /// Persistent state is now this. Sent in edit mode, where no control
     /// state says where the trains stand: as control ends, and whenever
@@ -151,6 +153,8 @@ pub enum SessionRejection {
     /// Connecting mode takes neither a layout command nor a second
     /// beginning of control.
     InConnectingMode,
+    /// Control does not end while a train that a hub drives is moving.
+    HubDrivenTrainMoving(TrainID),
     /// The host has no transport, so no hub is reached.
     NoTransport,
     HubCommandRejected(HardwareRejection),
@@ -203,6 +207,8 @@ pub struct SessionSnapshot {
     pub persistent_state: PersistentState,
 }
 
+const REAL_RUN: SessionMode = SessionMode::Control { run: RunKind::Real };
+
 /// What exists only while control runs.
 #[derive(Clone, Debug)]
 struct ControlRun {
@@ -210,6 +216,10 @@ struct ControlRun {
     /// What persistent state had as the run began, which no run changes.
     layout_is_virtual_only: bool,
     simulation: Simulation,
+    /// The trains whose driver is a hub driver, which the hardware
+    /// component holds: in a real run, those whose sensor was bound as the
+    /// run began. Every other train has a virtual driver.
+    hub_driven_trains: BTreeSet<TrainID>,
     virtual_drivers: BTreeMap<TrainID, VirtualDriver>,
     /// The time the simulation has been brought up to.
     simulation_time: Time,
@@ -255,6 +265,15 @@ struct PendingOutcome {
     downloaded_hub_names: Vec<String>,
     hub_log_lines: Vec<HubLogLine>,
     virtual_marker_hit_errors: Vec<MarkerHitError>,
+    /// Legs the simulation committed for trains that hubs drive, which the
+    /// hardware component has yet to take.
+    legs_for_hub_drivers: Vec<(TrainID, DriverLeg)>,
+    /// Marker hits from hub drivers, which the simulation has yet to take.
+    marker_hits_from_hub_drivers: Vec<MarkerHit>,
+    /// A hub raised a fault, hardware was lost or a hub reported a marker
+    /// the simulation cannot account for: a real run ends in an emergency
+    /// stop.
+    emergency_stop_is_due: bool,
 }
 
 impl PendingOutcome {
@@ -269,6 +288,10 @@ impl PendingOutcome {
                 HardwareOutput::Downloaded { hub_name } => self.downloaded_hub_names.push(hub_name),
                 HardwareOutput::Log { hub, line } => {
                     self.hub_log_lines.push(HubLogLine { hub, line })
+                }
+                HardwareOutput::MarkerHit(hit) => self.marker_hits_from_hub_drivers.push(hit),
+                HardwareOutput::TrainFaulted { .. } | HardwareOutput::HubLost { .. } => {
+                    self.emergency_stop_is_due = true
                 }
             }
         }
@@ -294,8 +317,9 @@ impl PendingOutcome {
 }
 
 impl ControlRun {
-    /// Hands the simulation's output on: instructions to the drivers, events
-    /// to the pending outcome, the deadline kept.
+    /// Hands the simulation's output on: instructions to the virtual
+    /// drivers or, for the hub drivers, to the pending outcome, events to
+    /// the pending outcome, the deadline kept.
     fn route_simulation_output(
         &mut self,
         output: SimulationOutput,
@@ -303,6 +327,11 @@ impl ControlRun {
     ) {
         for instruction in output.driver_instructions {
             match instruction {
+                DriverInstruction::AppendLeg { train, leg }
+                    if self.hub_driven_trains.contains(&train) =>
+                {
+                    pending_outcome.legs_for_hub_drivers.push((train, leg))
+                }
                 DriverInstruction::AppendLeg { train, leg } => self
                     .virtual_drivers
                     .entry(train)
@@ -372,16 +401,34 @@ impl ControlRun {
         }
     }
 
-    /// Persistent state as control ends. Every train is driven virtually,
-    /// so one that drives is taken to have driven on: it stands where its
-    /// committed legs end, in a block it holds.
+    /// A train that a hub drives and that has not come to a stand.
+    fn moving_hub_driven_train(&self) -> Option<TrainID> {
+        let train_states = &self.simulation.state().train_states;
+        self.hub_driven_trains.iter().copied().find(|train| {
+            train_states
+                .get(train)
+                .is_some_and(|state| !state.is_standing())
+        })
+    }
+
+    /// Persistent state as control ends. A virtual train that drives is
+    /// taken to have driven on: it stands where its committed legs end, in a
+    /// block it holds. A train that a hub drives moves only in an emergency
+    /// stop, and is recorded in the block it last fully entered.
     fn persistent_state_as_control_ends(&self) -> PersistentState {
         let state = self.simulation.state();
         PersistentState {
             trains: state
                 .train_states
                 .iter()
-                .map(|(&train, train_state)| (train, train_state.plan_root()))
+                .map(|(&train, train_state)| {
+                    let block = if self.hub_driven_trains.contains(&train) {
+                        train_state.position_block()
+                    } else {
+                        train_state.plan_root()
+                    };
+                    (train, block)
+                })
                 .collect(),
             switches: state.switch_positions.clone(),
             layout_is_virtual_only: self.layout_is_virtual_only,
@@ -545,6 +592,10 @@ impl Session {
         self.handle_hardware_input(now, HardwareInput::AdvanceTime, &mut pending_outcome)
             .expect("time passing is not rejected");
         let reply = self.dispatch_input(now, input, &mut pending_outcome);
+        self.route_between_hub_drivers_and_simulation(now, &mut pending_outcome);
+        if pending_outcome.emergency_stop_is_due && self.mode() == REAL_RUN {
+            self.end_control(now, &mut pending_outcome);
+        }
         if let SessionModeState::Connecting { persistent_state } = &self.mode_state
             && self.hardware.is_bound_hardware_ready()
         {
@@ -621,26 +672,22 @@ impl Session {
                 Ok(SessionReply::Done)
             }
             SessionInput::EndControl => {
-                let persistent_state = match &self.mode_state {
+                match &self.mode_state {
                     SessionModeState::Edit { .. } => {
                         return Err(SessionRejection::NotInControlMode);
                     }
                     SessionModeState::Connecting { persistent_state } => {
                         pending_outcome.updates.push(SessionUpdate::ConnectingEnded);
-                        persistent_state.clone()
+                        let persistent_state = persistent_state.clone();
+                        self.mode_state = SessionModeState::Edit { persistent_state };
                     }
                     SessionModeState::Control(control_run) => {
-                        let persistent_state = control_run.persistent_state_as_control_ends();
-                        pending_outcome.updates.push(SessionUpdate::ControlEnded);
-                        pending_outcome
-                            .updates
-                            .push(SessionUpdate::PersistentStateChanged(
-                                persistent_state.clone(),
-                            ));
-                        persistent_state
+                        if let Some(train) = control_run.moving_hub_driven_train() {
+                            return Err(SessionRejection::HubDrivenTrainMoving(train));
+                        }
+                        self.end_control(now, pending_outcome);
                     }
-                };
-                self.mode_state = SessionModeState::Edit { persistent_state };
+                }
                 Ok(SessionReply::Done)
             }
             SessionInput::SetLayoutVirtualOnly(layout_is_virtual_only) => {
@@ -711,6 +758,73 @@ impl Session {
         outcome.reply
     }
 
+    /// Passes on what the simulation and the hub drivers have for each
+    /// other, until neither has more: committed legs to the hardware
+    /// component, marker hits to the simulation.
+    fn route_between_hub_drivers_and_simulation(
+        &mut self,
+        now: Time,
+        pending_outcome: &mut PendingOutcome,
+    ) {
+        loop {
+            let legs = std::mem::take(&mut pending_outcome.legs_for_hub_drivers);
+            let marker_hits = std::mem::take(&mut pending_outcome.marker_hits_from_hub_drivers);
+            if legs.is_empty() && marker_hits.is_empty() {
+                break;
+            }
+            for (train, leg) in legs {
+                let outcome = self.hardware.append_leg(now, train, leg);
+                pending_outcome.push_hardware_outputs(outcome.outputs);
+            }
+            // A hub passes markers in every mode, as when a train is pushed
+            // by hand; they count only for the trains of a run it drives.
+            let Some(control_run) = self.control_run_mut() else {
+                continue;
+            };
+            for hit in marker_hits {
+                if !control_run.hub_driven_trains.contains(&hit.train) {
+                    continue;
+                }
+                control_run.advance_virtual_drivers(pending_outcome);
+                let simulation_time = control_run.simulation_time;
+                match control_run
+                    .simulation
+                    .handle_marker_hit(simulation_time, hit)
+                {
+                    Ok(output) => control_run.route_simulation_output(output, pending_outcome),
+                    // The train is not where the simulation has it.
+                    Err(_) => pending_outcome.emergency_stop_is_due = true,
+                }
+            }
+        }
+    }
+
+    /// Ends control mode, by a command or as an emergency stop: the trains
+    /// that hubs drive are stopped and persistent state is what the run
+    /// leaves.
+    fn end_control(&mut self, now: Time, pending_outcome: &mut PendingOutcome) {
+        let SessionModeState::Control(control_run) = &self.mode_state else {
+            return;
+        };
+        let run = control_run.run;
+        let persistent_state = control_run.persistent_state_as_control_ends();
+        pending_outcome.updates.push(SessionUpdate::ControlEnded);
+        pending_outcome
+            .updates
+            .push(SessionUpdate::PersistentStateChanged(
+                persistent_state.clone(),
+            ));
+        self.mode_state = SessionModeState::Edit { persistent_state };
+        if run == RunKind::Real {
+            let outcome = self.hardware.stop_trains(now);
+            pending_outcome.push_hardware_outputs(outcome.outputs);
+        }
+        // What the hubs said in the run that ended reaches no later one.
+        pending_outcome.legs_for_hub_drivers.clear();
+        pending_outcome.marker_hits_from_hub_drivers.clear();
+        pending_outcome.emergency_stop_is_due = false;
+    }
+
     fn begin_control(
         &mut self,
         now: Time,
@@ -719,6 +833,23 @@ impl Session {
         pending_outcome: &mut PendingOutcome,
     ) {
         let simulation = Simulation::new(self.layout_editor.layout().clone(), persistent_state);
+        let mut hub_driven_trains = BTreeSet::new();
+        if run == RunKind::Real {
+            // A new epoch: a pilot hub forgets a fault it raised before the
+            // run, as when its train was pushed past a marker by hand.
+            let outcome = self.hardware.stop_trains(now);
+            pending_outcome.push_hardware_outputs(outcome.outputs);
+            hub_driven_trains = simulation
+                .layout()
+                .trains
+                .keys()
+                .copied()
+                .filter(|train| self.hardware.has_hub_driver(*train))
+                .collect();
+        }
+        // Nothing a hub said before the run counts in it.
+        pending_outcome.marker_hits_from_hub_drivers.clear();
+        pending_outcome.emergency_stop_is_due = false;
         pending_outcome.updates.push(SessionUpdate::ControlBegan {
             run,
             state: Box::new(simulation.state().clone()),
@@ -727,6 +858,7 @@ impl Session {
             run,
             layout_is_virtual_only: persistent_state.layout_is_virtual_only,
             simulation,
+            hub_driven_trains,
             virtual_drivers: BTreeMap::new(),
             simulation_time: now,
             virtual_drivers_time: now,
@@ -772,6 +904,9 @@ impl Session {
             control_run
                 .virtual_drivers
                 .retain(|train, _| trains.contains_key(train));
+            control_run
+                .hub_driven_trains
+                .retain(|train| trains.contains_key(train));
         }
         Ok(SessionReply::LayoutEdited(response))
     }

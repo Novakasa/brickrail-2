@@ -8,7 +8,8 @@ use crate::hardware::pilot::{PilotConfig, PilotDevice};
 use crate::hardware::programs::{HubProgram, PILOT_HUB, PUPPET_HUB};
 use crate::hardware::puppet::{PuppetConfig, PuppetDevice};
 use crate::layout::Layout;
-use crate::primitives::HubID;
+use crate::layout::train::MarkerRecognition;
+use crate::primitives::{HubID, MarkerColor};
 
 /// A hub's configuration, of the kind its program takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +44,29 @@ pub struct HubSetup {
     pub has_binding: bool,
 }
 
+/// The colours a pilot hub tells when its train's marker recognition names
+/// none, each at the hue assumed for it. A sample shows a marker only when
+/// its hue is near a colour's, so a hub that is told no colour sees no
+/// marker at all.
+pub const COLORS_TOLD_BY_DEFAULT: [MarkerColor; 4] = [
+    MarkerColor::Red,
+    MarkerColor::Yellow,
+    MarkerColor::Green,
+    MarkerColor::Blue,
+];
+
+/// A train's marker recognition as its pilot hub is configured with it:
+/// with the colours told by default where the train names none.
+fn recognition_for_pilot_hub(recognition: &MarkerRecognition) -> MarkerRecognition {
+    let mut recognition = recognition.clone();
+    if recognition.colors.is_empty() {
+        for color in COLORS_TOLD_BY_DEFAULT {
+            recognition = recognition.with_color(color);
+        }
+    }
+    recognition
+}
+
 /// The setup of every hub of a valid layout. The hub a train's sensor is
 /// bound to is a pilot hub with that train's motors, speeds and marker
 /// recognition; every other hub is a puppet hub.
@@ -72,7 +96,7 @@ pub fn hub_setups_of_layout(layout: &Layout) -> BTreeMap<HubID, HubSetup> {
         setup.config = HubConfig::Pilot(
             PilotConfig {
                 speeds: hardware.speed_configuration,
-                recognition: hardware.marker_recognition.clone(),
+                recognition: recognition_for_pilot_hub(&hardware.marker_recognition),
                 ..PilotConfig::default()
             }
             .with_device(sensor.port, PilotDevice::Sensor),

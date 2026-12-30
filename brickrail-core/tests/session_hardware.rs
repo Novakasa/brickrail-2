@@ -1,6 +1,7 @@
 //! The session with hubs at its boundary: transport events in, transport
 //! requests and hub status changes out, against fake hubs. What a real run
-//! waits for, and what the hardware does as the layout changes.
+//! waits for, what the hardware does as the layout changes, and how a hub
+//! drives a train in a real run.
 
 use std::collections::BTreeSet;
 
@@ -8,13 +9,15 @@ use brickrail_core::editing::LayoutCommand;
 use brickrail_core::hardware::transport::TransportRequest;
 use brickrail_core::hardware::{HardwareMirror, HubCommand, HubFailure, HubState, HubStatus};
 use brickrail_core::layout::Layout;
+use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
 use brickrail_core::layout::train::TrainMotor;
 use brickrail_core::persistent::PersistentState;
-use brickrail_core::primitives::{HubID, Port, PulseMotorID};
+use brickrail_core::primitives::{HubID, LogicalBlockID, Port, PulseMotorID, TrainID};
 use brickrail_core::session::{
     RunKind, Session, SessionInput, SessionMode, SessionRejection, SessionReply, SessionUpdate,
 };
+use brickrail_core::simulation::ControlCommand;
 use brickrail_core::testing::hardware::{FakeAir, FakeHub};
 use brickrail_core::testing::*;
 use brickrail_core::time::{Duration, Time};
@@ -385,4 +388,238 @@ fn a_discovery_tells_of_the_hubs_that_advertise_and_ends_by_itself() {
     let discovered = &t.mirror.discovery.discovered_hub_names;
     assert!(discovered.contains("Stray hub") && discovered.contains("Late hub"));
     assert_eq!(t.mirror, t.session.snapshot().hardware_state);
+}
+
+const TRAIN: TrainID = TrainID(1);
+const TRAIN_HUB_NAME: &str = "train hub";
+const SWITCH_HUB_NAME: &str = "switch hub";
+
+impl Table {
+    /// The layout in a real run, its bound hardware ready.
+    fn in_real_run(layout: Layout) -> Table {
+        let mut t = Table::new(layout);
+        t.send(BEGIN).unwrap();
+        t.run_for(secs(15));
+        assert_eq!(t.session.mode(), REAL_RUN);
+        t.updates.clear();
+        t
+    }
+
+    /// Gives the train block `b` of the straight for a destination.
+    fn send_train_to_far_block(&mut self) {
+        let destination = Destination::for_block(straight_two_blocks().b);
+        let command = ControlCommand::SetDestination {
+            train: TRAIN,
+            destination,
+        };
+        self.send(SessionInput::ControlCommand(command)).unwrap();
+        self.run_for(secs(1));
+    }
+
+    /// The sensor on the train hub passes a marker, and the hub reports it.
+    fn pass_marker(&mut self) {
+        self.air.pass_marker(self.now, TRAIN_HUB_NAME, 1);
+        self.run_for(secs(1));
+    }
+
+    fn train_stands(&self) -> bool {
+        let state = self.session.simulation().expect("control runs").state();
+        state.train_state(TRAIN).unwrap().is_standing()
+    }
+
+    /// Passes markers until the train has come to a stand.
+    fn pass_markers_until_the_train_stands(&mut self) {
+        for _ in 0..20 {
+            if self.train_stands() {
+                return;
+            }
+            self.pass_marker();
+        }
+        panic!("the train never came to a stand");
+    }
+
+    fn recorded_block(&self) -> LogicalBlockID {
+        self.session.persistent_state().trains[&TRAIN]
+    }
+
+    /// The duty of the motor on a port of a hub.
+    fn motor_duty(&self, hub_name: &str, letter: char) -> i8 {
+        self.air.hub(hub_name).motor_duties[Port::from_letter(letter).unwrap().index()]
+    }
+}
+
+#[test]
+fn a_hub_drives_the_train_whose_sensor_is_bound() {
+    let mut t = Table::in_real_run(layout());
+    assert_eq!(t.motor_duty(TRAIN_HUB_NAME, 'A'), 0);
+
+    t.send_train_to_far_block();
+    assert!(t.session.virtual_driver(TRAIN).is_none());
+    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+
+    // The train is where its hub says, however long it takes.
+    t.run_for(secs(60));
+    assert!(!t.train_stands());
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().a));
+
+    t.pass_markers_until_the_train_stands();
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().b));
+    assert_eq!(t.motor_duty(TRAIN_HUB_NAME, 'A'), 0);
+    assert_eq!(t.session.mode(), REAL_RUN);
+}
+
+#[test]
+fn a_train_whose_sensor_is_not_bound_is_driven_virtually_in_a_real_run() {
+    let mut layout = layout();
+    layout
+        .trains
+        .get_mut(&TRAIN)
+        .unwrap()
+        .hardware
+        .sensor_binding = None;
+    let mut t = Table::in_real_run(layout);
+
+    t.send_train_to_far_block();
+    assert!(t.session.virtual_driver(TRAIN).is_some());
+    t.run_for(secs(60));
+    assert!(t.train_stands());
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().b));
+    assert_eq!(t.air.hub(TRAIN_HUB_NAME).motor_duties, [0; 6]);
+}
+
+#[test]
+fn a_virtual_run_drives_no_hub() {
+    let mut t = Table::new(layout());
+    for hub in [TRAIN_HUB, SWITCH_HUB] {
+        t.send(SessionInput::HubCommand(HubCommand::Connect { hub }))
+            .unwrap();
+    }
+    t.run_for(secs(15));
+    t.send(SessionInput::SetLayoutVirtualOnly(true)).unwrap();
+    t.send(BEGIN).unwrap();
+
+    t.send_train_to_far_block();
+    assert!(t.session.virtual_driver(TRAIN).is_some());
+    assert_eq!(t.air.hub(TRAIN_HUB_NAME).motor_duties, [0; 6]);
+    t.run_for(secs(60));
+    assert!(t.train_stands());
+}
+
+#[test]
+fn a_motor_on_a_puppet_hub_runs_as_the_pilot_hub_drives() {
+    let mut layout = layout();
+    let hardware = &mut layout.trains.get_mut(&TRAIN).unwrap().hardware;
+    hardware.motors.push(TrainMotor {
+        binding: Some(binding(SWITCH_HUB, 'C')),
+        inverted: true,
+    });
+    layout.validate().expect("a valid layout");
+    let mut t = Table::in_real_run(layout);
+
+    t.send_train_to_far_block();
+    let pilot_duty = t.motor_duty(TRAIN_HUB_NAME, 'A');
+    assert!(pilot_duty > 0);
+    assert_eq!(t.motor_duty(SWITCH_HUB_NAME, 'C'), -pilot_duty);
+
+    // Marker for marker, to the stand.
+    for _ in 0..20 {
+        if t.train_stands() {
+            break;
+        }
+        t.pass_marker();
+        let pilot_duty = t.motor_duty(TRAIN_HUB_NAME, 'A');
+        assert_eq!(t.motor_duty(SWITCH_HUB_NAME, 'C'), -pilot_duty);
+    }
+    assert!(t.train_stands());
+    assert_eq!(t.motor_duty(SWITCH_HUB_NAME, 'C'), 0);
+}
+
+#[test]
+fn control_does_not_end_while_a_train_that_a_hub_drives_is_moving() {
+    let mut t = Table::in_real_run(layout());
+    t.send_train_to_far_block();
+
+    let moving = SessionRejection::HubDrivenTrainMoving(TRAIN);
+    assert_eq!(t.send(SessionInput::EndControl), Err(moving));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+
+    t.pass_markers_until_the_train_stands();
+    t.send(SessionInput::EndControl).unwrap();
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().b));
+}
+
+#[test]
+fn a_fault_is_an_emergency_stop_and_the_next_run_begins_without_it() {
+    let mut t = Table::in_real_run(layout());
+
+    // A marker with no leg to drive: the train was moved by hand.
+    t.pass_marker();
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    let persistent_state = t.session.persistent_state();
+    let ended = [
+        SessionUpdate::ControlEnded,
+        SessionUpdate::PersistentStateChanged(persistent_state),
+    ];
+    assert_eq!(t.updates, ended);
+    assert_eq!(t.hub_status(TRAIN_HUB), READY, "the hub stays connected");
+
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(5));
+    assert_eq!(t.session.mode(), REAL_RUN, "a new epoch cleared the fault");
+    t.send_train_to_far_block();
+    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+}
+
+#[test]
+fn a_marker_passed_outside_a_run_stops_nothing() {
+    let mut t = Table::new(layout());
+    for hub in [TRAIN_HUB, SWITCH_HUB] {
+        t.send(SessionInput::HubCommand(HubCommand::Connect { hub }))
+            .unwrap();
+    }
+    t.run_for(secs(15));
+    t.pass_marker();
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(5));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    t.send_train_to_far_block();
+    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+}
+
+#[test]
+fn a_lost_hub_is_an_emergency_stop_that_leaves_the_train_where_it_was_last_known() {
+    let mut t = Table::in_real_run(layout());
+    t.send_train_to_far_block();
+    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+
+    t.air.power_off(t.now, SWITCH_HUB_NAME);
+    t.run_for(secs(2));
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert!(t.updates.contains(&SessionUpdate::ControlEnded));
+    assert_eq!(
+        t.motor_duty(TRAIN_HUB_NAME, 'A'),
+        0,
+        "the train was stopped"
+    );
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().a));
+    assert_eq!(t.hub_status(TRAIN_HUB), READY);
+    assert_eq!(t.hub_status(SWITCH_HUB).state, HubState::Disconnected);
+}
+
+#[test]
+fn a_fake_train_that_rolls_by_itself_arrives() {
+    let mut t = Table::new(layout());
+    t.air.hub_mut(TRAIN_HUB_NAME).marker_pass_interval = Some(secs(2));
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(15));
+
+    t.send_train_to_far_block();
+    t.run_for(secs(30));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert!(t.train_stands());
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().b));
 }
