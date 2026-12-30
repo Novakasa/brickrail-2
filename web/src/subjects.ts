@@ -119,7 +119,7 @@ export type Field = { label: Text } & (
       without(subject: Subject): LayoutCommand | null;
     }
   | {
-      /** Fields that belong together and show as one, none of them a reference. */
+      /** Fields that belong together and show as one, none of them itself a reference. */
       kind: "group";
       fields: Field[];
     }
@@ -806,6 +806,8 @@ function fieldLabel(label: FieldLabel): Text {
       return t("field.switch.pulse_motors.other");
     case "SwitchSlotEmpty":
       return t("field.switch.pulse_motors.none");
+    case "SwitchBranchMappings":
+      return t("field.switch.branch_mappings");
     case "PulseStateNone":
       return t("pulse.state.none");
     case "PulseStateA":
@@ -874,6 +876,13 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       options: [],
       optional: false,
       set: () => null,
+    };
+  }
+  if ("Group" in content) {
+    return {
+      kind: "group",
+      label,
+      fields: content.Group.fields.map((field) => fieldOfCore(field, interaction)),
     };
   }
   return {

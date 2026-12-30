@@ -1203,8 +1203,13 @@ export const entries = {
     where: "The name a new pulse motor is given, with the first number no pulse motor's name has yet",
     text: (n: number) => `Pulse motor ${n}`,
   },
+  "field.switch.branch_mappings": {
+    where: "Inspector: label of the group on a switch that holds the mapping of each of its branches",
+    text: "Branch mappings",
+    placeholder: true,
+  },
   "field.switch.branch": {
-    where: "Inspector: label over the state the pulse motor of each slot of a switch is in for one branch, with where the branch leads",
+    where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for one branch, with where the branch leads",
     text: (turn: string) => `Branch ${turn.toLowerCase()}`,
   },
   "action.hubs.discover": {

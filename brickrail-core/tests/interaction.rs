@@ -980,9 +980,20 @@ impl Client {
         self.apply(&command.expect("the address takes the answer"));
     }
 
+    /// The fields of a subject, those of a group in the group's place.
+    fn fields(&self, subject: Subject) -> Vec<FieldView> {
+        let fields = self.environment().fields(subject).into_iter();
+        fields
+            .flat_map(|field| match field.content {
+                FieldContent::Group { fields } => fields,
+                _ => vec![field],
+            })
+            .collect()
+    }
+
     /// The rows of the list field of a subject with this number.
     fn rows(&self, subject: Subject, field_number: usize) -> Vec<RowView> {
-        let field = self.environment().fields(subject).swap_remove(field_number);
+        let field = self.fields(subject).swap_remove(field_number);
         match field.content {
             FieldContent::List { rows } => rows,
             other => panic!("no list: {other:?}"),
@@ -1170,7 +1181,9 @@ fn a_branch_of_a_switch_is_mapped_one_slot_at_a_time() {
     assert_eq!(client.environment().fields(subject).len(), 1);
     client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
     client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
-    let fields = client.environment().fields(subject);
+    // The mappings of its branches are one group beside its slots.
+    assert_eq!(client.environment().fields(subject).len(), 2);
+    let fields = client.fields(subject);
     assert_eq!(fields.len(), 3);
     let branch = |field: &FieldView| match field.address {
         FieldAddress::SwitchBranch { branch, .. } => branch,

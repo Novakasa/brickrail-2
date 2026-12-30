@@ -271,7 +271,7 @@ export type Facing = "Forward" | "Backward";
  * Where a field or a row of a subject is. The UI reads nothing from it: it
  * hands it back with an answer.
  */
-export type FieldAddress = { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+export type FieldAddress = { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
 
 /**
  * What the user gives at a field address.
@@ -294,12 +294,12 @@ none: FieldLabel | null,
 /**
  * Whether it can be set to name nothing.
  */
-optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, } };
+optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, } } | { "Group": { fields: Array<FieldView>, } };
 
 /**
  * What a field or one of its options is called. The UI has the words.
  */
-export type FieldLabel = "SwitchPulseMotorSlots" | "SwitchSlotPulseMotor" | "SwitchSlotEmpty" | { "SwitchBranch": Turn } | "PulseStateNone" | "PulseStateA" | "PulseStateB";
+export type FieldLabel = "SwitchPulseMotorSlots" | "SwitchSlotPulseMotor" | "SwitchSlotEmpty" | "SwitchBranchMappings" | { "SwitchBranch": Turn } | "PulseStateNone" | "PulseStateA" | "PulseStateB";
 
 /**
  * A field of a subject as a panel shows it.

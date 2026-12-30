@@ -26,6 +26,8 @@ pub enum FieldAddress {
         switch: SwitchID,
         slot_number: usize,
     },
+    /// The mappings of a switch's branches.
+    SwitchBranchMappings { switch: SwitchID },
     /// The states of a switch's slots for one of its branches.
     SwitchBranch {
         switch: SwitchID,
@@ -81,6 +83,7 @@ pub enum FieldLabel {
     SwitchSlotPulseMotor,
     /// A slot of a switch that holds no pulse motor.
     SwitchSlotEmpty,
+    SwitchBranchMappings,
     /// The states of a switch's slots for the branch that turns this way.
     SwitchBranch(Turn),
     PulseStateNone,
@@ -147,6 +150,10 @@ pub enum FieldContent {
     List {
         rows: Vec<RowView>,
     },
+    /// Fields that belong together and show as one.
+    Group {
+        fields: Vec<FieldView>,
+    },
 }
 
 /// A field of a subject as a panel shows it.
@@ -188,7 +195,7 @@ impl InteractionEnvironment<'_> {
                 switch,
                 slot_number,
             } => self.switch_slot_command(switch, slot_number, answer),
-            FieldAddress::SwitchBranch { .. } => None,
+            FieldAddress::SwitchBranchMappings { .. } | FieldAddress::SwitchBranch { .. } => None,
             FieldAddress::SwitchBranchSlot {
                 switch,
                 branch,
@@ -283,8 +290,9 @@ impl InteractionEnvironment<'_> {
     }
 
     /// A switch's entry: its pulse motor slots, each with the pulse motor
-    /// in it, and for each branch the state of every slot. A branch with no
-    /// state set has no mapping.
+    /// in it, and the mappings of its branches as one group, for each
+    /// branch the state of every slot. A branch with no state set has no
+    /// mapping.
     fn switch_fields(&self, switch: SwitchID) -> Vec<FieldView> {
         let layout = self.world.layout;
         let Some(entry) = layout.switches.get(&switch) else {
@@ -398,9 +406,13 @@ impl InteractionEnvironment<'_> {
                 },
             })
         };
-        std::iter::once(slots_field)
-            .chain(branches.filter_map(branch_field))
-            .collect()
+        let mappings: Vec<FieldView> = branches.filter_map(branch_field).collect();
+        let mappings_field = (!mappings.is_empty()).then_some(FieldView {
+            label: Some(FieldLabel::SwitchBranchMappings),
+            address: FieldAddress::SwitchBranchMappings { switch },
+            content: FieldContent::Group { fields: mappings },
+        });
+        std::iter::once(slots_field).chain(mappings_field).collect()
     }
 }
 
