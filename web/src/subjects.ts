@@ -16,6 +16,7 @@ import type {
   FieldChoice,
   FieldLabel,
   FieldView,
+  Label,
   HubData,
   HubFailure,
   HubID,
@@ -23,7 +24,6 @@ import type {
   LayoutCommand,
   LayoutCommandRefusal,
   LogicalBlockID,
-  MarkerColor,
   Pick,
   Port,
   PulseMotorData,
@@ -34,8 +34,6 @@ import type {
   StrategyID,
   StrategyPolicy,
   Subject,
-  TrackDirection,
-  TrackID,
   TrainControl,
   TrainData,
   TrainHardware,
@@ -280,10 +278,6 @@ export function fieldsOf(subject: Subject, session: Session, interaction: Intera
   ];
 }
 
-const setMarker = (track: TrackID, color: MarkerColor | null): LayoutCommand => ({
-  SetMarker: { track, marker: color === null ? null : { color } },
-});
-
 export const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand => ({
   SetTrain: { train, data },
 });
@@ -309,18 +303,6 @@ const text = (
   value: string,
   set: (value: string) => LayoutCommand | null,
 ): Field => ({ kind: "text", label, value, set });
-
-/** The colours a marker can have, as a choice has them. */
-const MARKER_COLOURS: { value: MarkerColor; label: Text }[] = [
-  { value: "None", label: t("colour.any") },
-  { value: "Red", label: t("colour.red") },
-  { value: "Yellow", label: t("colour.yellow") },
-  { value: "Green", label: t("colour.green") },
-  { value: "Blue", label: t("colour.blue") },
-  { value: "Cyan", label: t("colour.cyan") },
-  { value: "White", label: t("colour.white") },
-  { value: "Black", label: t("colour.black") },
-];
 
 /** The speed names, as a choice has them. */
 const SPEEDS: { value: TrainSpeed; label: Text }[] = [
@@ -441,46 +423,6 @@ function blockFields(block: BlockID, session: Session): Field[] {
   ];
 }
 
-/**
- * Which ways trains may travel along a track: both, one of the two, each
- * named by the way a train heads that travels it, or neither. The other
- * directions are the track's prohibited directions.
- */
-function trackFields(track: TrackID, session: Session): Field[] {
-  const found = session.view().tracks.find(({ id }) => id === track);
-  if (!found) return [];
-  const [first, last] = found.headings;
-  const prohibited = found.prohibited_directions;
-  const value =
-    prohibited.length === 0 ? "Both" : prohibited.length === 2 ? "Neither" : prohibited[0];
-  const set = (directions: TrackDirection[]): LayoutCommand => ({
-    SetProhibitedDirections: { track, directions },
-  });
-  return [
-    {
-      kind: "choice",
-      label: t("field.track.travel"),
-      value: value === "First" ? "Last" : value === "Last" ? "First" : value,
-      options: [
-        { value: "Both", label: t("field.track.travel.both") },
-        { value: "First", label: t("field.track.travel.only", COMPASS[first]) },
-        { value: "Last", label: t("field.track.travel.only", COMPASS[last]) },
-        { value: "Neither", label: t("field.track.travel.neither") },
-      ],
-      set: (allowed) =>
-        set(
-          allowed === "Both"
-            ? []
-            : allowed === "First"
-              ? ["Last"]
-              : allowed === "Last"
-                ? ["First"]
-                : ["First", "Last"],
-        ),
-    },
-  ];
-}
-
 const seconds = ({ secs, nanos }: Duration) => String(secs + nanos / 1e9);
 function duration(value: string): Duration | null {
   const length = Number(value);
@@ -504,21 +446,6 @@ const policy = ({ kind, destinations, dwell, seed }: PolicyParts): StrategyPolic
   kind === "Schedule"
     ? { Schedule: { destinations, dwell } }
     : { Random: { destinations, dwell, seed } };
-
-function markerFields(track: TrackID, session: Session): Field[] {
-  const data = session.definitions().markers[track];
-  if (!data) return [];
-  return [
-    {
-      kind: "choice",
-      label: t("field.colour"),
-      value: data.color,
-      options: MARKER_COLOURS,
-      // A choice gives back one of its options.
-      set: (color) => setMarker(track, color as MarkerColor),
-    },
-  ];
-}
 
 function trainFields(id: TrainID, session: Session): Field[] {
   const data = session.trains().get(id);
@@ -776,13 +703,21 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
  */
 const fieldLabel = (label: FieldLabel): Text => t(`field.${label}`);
 
+/** A label of the core in words, or the user's own data as it is. */
+function labelText(label: Label): Text {
+  if ("Named" in label) return fieldLabel(label.Named);
+  if ("Verbatim" in label) return verbatim(label.Verbatim);
+  const [name, heading] = label.Heading;
+  return t(`field.${name}`, COMPASS[heading]);
+}
+
 /**
  * A field the core defines, as a panel shows it. What it holds, what it can
  * be set to and why not are the core's, and so is the command an answer
  * comes to: here are only its words.
  */
 function fieldOfCore(view: FieldView, interaction: Interaction): Field {
-  const label = view.label === null ? NO_TEXT : fieldLabel(view.label);
+  const label = view.label === null ? NO_TEXT : labelText(view.label);
   const answer = (answer: FieldAnswer) => interaction.fieldCommand(view.address, answer);
   const reason = (refusal: LayoutCommandRefusal | null) => refusal && refusalText(refusal);
   const content = view.content;
@@ -814,10 +749,7 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
         ...(chosen === null ? [{ value: "", label: t("field.reference.choose") }] : []),
         ...options.map((option) => ({
           value: key(option.choice),
-          label:
-            "Named" in option.label
-              ? fieldLabel(option.label.Named)
-              : verbatim(option.label.Verbatim),
+          label: labelText(option.label),
           refusal: reason(option.refusal),
         })),
       ],
@@ -1087,8 +1019,6 @@ export const descriptions: Record<SubjectKind, Description> = {
   Track: {
     name: t("kind.track"),
     plural: t("kind.tracks"),
-    fields: (subject, session) =>
-      "Track" in subject ? trackFields(subject.Track, session) : [],
     listed: (session) => session.view().tracks.map(({ id }) => ({ Track: id })),
   },
   Block: {
@@ -1123,8 +1053,6 @@ export const descriptions: Record<SubjectKind, Description> = {
   Marker: {
     name: t("kind.marker"),
     plural: t("kind.markers"),
-    fields: (subject, session) =>
-      "Marker" in subject ? markerFields(subject.Marker, session) : [],
     create: "MarkerAdd",
     listed: (session) =>
       Object.keys(session.definitions().markers).map((track) => ({ Marker: track })),

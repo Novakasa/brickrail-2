@@ -404,19 +404,19 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the tracks",
     text: "tracks",
   },
-  "field.track.travel": {
+  "field.track_travel": {
     where: "Inspector: label of a track's field for which ways trains may travel along it",
     text: "Travel directions",
   },
-  "field.track.travel.both": {
+  "field.track_travel_both": {
     where: "Inspector: a track's travel field, trains travel along the track both ways",
     text: "No restriction",
   },
-  "field.track.travel.only": {
+  "field.track_travel_only": {
     where: "Inspector: a track's travel field, trains travel along the track only toward the given compass direction",
     text: (compass: string) => `${compass.toLowerCase()} only`,
   },
-  "field.track.travel.neither": {
+  "field.track_travel_neither": {
     where: "Inspector: a track's travel field, no train travels along the track",
     text: "Closed",
   },
@@ -514,39 +514,39 @@ export const entries = {
     where: "Inspector action on a track without a marker",
     text: "Create marker",
   },
-  "field.colour": {
+  "field.marker_color": {
     where: "Inspector: label of a marker's colour",
     text: "Color",
   },
-  "colour.any": {
+  "field.marker_color_any": {
     where: "Inspector: a marker's colour, for the marker that matches every colour",
     text: "Any color",
   },
-  "colour.red": {
+  "field.marker_color_red": {
     where: "Inspector: a marker's colour",
     text: "Red",
   },
-  "colour.yellow": {
+  "field.marker_color_yellow": {
     where: "Inspector: a marker's colour",
     text: "Yellow",
   },
-  "colour.green": {
+  "field.marker_color_green": {
     where: "Inspector: a marker's colour",
     text: "Green",
   },
-  "colour.blue": {
+  "field.marker_color_blue": {
     where: "Inspector: a marker's colour",
     text: "Blue",
   },
-  "colour.cyan": {
+  "field.marker_color_cyan": {
     where: "Inspector: a marker's colour",
     text: "Cyan",
   },
-  "colour.white": {
+  "field.marker_color_white": {
     where: "Inspector: a marker's colour",
     text: "White",
   },
-  "colour.black": {
+  "field.marker_color_black": {
     where: "Inspector: a marker's colour",
     text: "Black",
   },

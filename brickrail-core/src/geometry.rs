@@ -284,6 +284,11 @@ const TRACK_REACH: f32 = 0.25;
 /// A track's centre: the midpoint of its chord.
 /// The way a directed track points: along its chord, toward the end it
 /// heads for.
+/// The way a train heads that travels a track in a direction.
+pub fn track_heading(directed: DirectedTrackID) -> Compass {
+    Compass::from_direction(chord(directed))
+}
+
 fn chord(directed: DirectedTrackID) -> Vec2 {
     SlotID::new(directed.track.cell, directed.to_cardinal()).position()
         - track_centre(directed.track)
@@ -776,9 +781,8 @@ impl Layout {
                                     .contains(&DirectedTrackID::new(id, direction))
                             })
                             .collect(),
-                        headings: [TrackDirection::First, TrackDirection::Last].map(|direction| {
-                            Compass::from_direction(chord(DirectedTrackID::new(id, direction)))
-                        }),
+                        headings: [TrackDirection::First, TrackDirection::Last]
+                            .map(|direction| track_heading(DirectedTrackID::new(id, direction))),
                     }
                 })
                 .collect(),

@@ -2,17 +2,22 @@
 //! its value, what it can be set to and the layout command an answer comes
 //! to. See "Fields" in `docs/design/interaction.md`.
 //!
-//! The fields of a switch, a hub and a pulse motor are defined here. Those
-//! of every other kind of subject are still the UI's.
+//! The fields of a track, a marker, a switch, a hub and a pulse motor are
+//! defined here. Those of every other kind of subject are still the UI's.
 
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
+use crate::geometry::{Compass, track_heading};
 use crate::interaction::world::{InteractionEnvironment, LayoutCommandRefusal, fresh};
 use crate::interaction::{Subject, SubjectKind};
 use crate::layout::hub::{Binding, HubData, PulseMotorData};
+use crate::layout::marker::MarkerData;
 use crate::layout::switch::{BranchMapping, SwitchData};
-use crate::primitives::{HubID, Port, PulseMotorID, PulseState, SwitchID, TrackConnectionID, Turn};
+use crate::primitives::{
+    DirectedTrackID, HubID, MarkerColor, Port, PulseMotorID, PulseState, SwitchID,
+    TrackConnectionID, TrackDirection, TrackID, Turn,
+};
 use crate::time::Duration;
 
 /// A field of a pulse motor.
@@ -33,6 +38,10 @@ pub enum PulseMotorField {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldAddress {
+    /// Which ways trains may travel along a track.
+    TrackTravel { track: TrackID },
+    /// The colour of the marker on a track.
+    MarkerColor { track: TrackID },
     /// The name of a hub, as one of those discovery has heard.
     HubDiscoveredName { hub: HubID },
     PulseMotor {
@@ -61,10 +70,22 @@ pub enum FieldAddress {
     },
 }
 
+/// Which ways trains may travel along a track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TrackTravel {
+    Both,
+    /// Only the way that travels the track in this direction.
+    Only(TrackDirection),
+    Neither,
+}
+
 /// What a choice field can be set to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldChoice {
+    TrackTravel(TrackTravel),
+    MarkerColor(MarkerColor),
     /// A state of a pulse motor, or none.
     PulseState(Option<PulseState>),
     Port(Port),
@@ -109,6 +130,19 @@ pub enum FieldAnswer {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldLabel {
+    TrackTravel,
+    TrackTravelBoth,
+    TrackTravelNeither,
+    MarkerColor,
+    /// The marker that matches every colour.
+    MarkerColorAny,
+    MarkerColorRed,
+    MarkerColorYellow,
+    MarkerColorGreen,
+    MarkerColorBlue,
+    MarkerColorCyan,
+    MarkerColorWhite,
+    MarkerColorBlack,
     SwitchPulseMotorSlots,
     /// The pulse motor in a slot of a switch.
     SwitchSlotPulseMotor,
@@ -135,12 +169,23 @@ pub enum FieldLabel {
     HubDiscoveredName,
 }
 
-/// What an option of a choice is called: a name the UI has the words for,
-/// or the user's own data as it is.
+/// What a field or one of its options is called after a heading. The UI
+/// has the words for each under its name, with the heading's place in them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum HeadingLabel {
+    /// Trains travel along a track only with this heading.
+    TrackTravelOnly,
+}
+
+/// What a field or an option of a choice is called: a name the UI has the
+/// words for, one with a heading in them, or the user's own data as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum OptionLabel {
+pub enum Label {
     Named(FieldLabel),
+    Heading(HeadingLabel, Compass),
     Verbatim(String),
 }
 
@@ -149,7 +194,7 @@ pub enum OptionLabel {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceOption {
     pub choice: FieldChoice,
-    pub label: OptionLabel,
+    pub label: Label,
     /// Why the field cannot be set to it as things stand, or `None`.
     pub refusal: Option<LayoutCommandRefusal>,
 }
@@ -222,7 +267,7 @@ pub enum FieldContent {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct FieldView {
     /// What the field is called, where its place does not say it.
-    pub label: Option<FieldLabel>,
+    pub label: Option<Label>,
     pub address: FieldAddress,
     pub content: FieldContent,
 }
@@ -231,6 +276,8 @@ impl InteractionEnvironment<'_> {
     /// The fields of a subject, in the order a panel shows them.
     pub fn fields(&self, subject: Subject) -> Vec<FieldView> {
         match subject {
+            Subject::Track(track) => self.track_fields(track),
+            Subject::Marker(track) => self.marker_fields(track),
             Subject::Switch(switch) => self.switch_fields(switch),
             Subject::Hub(hub) => self.hub_fields(hub),
             Subject::PulseMotor(pulse_motor) => self.pulse_motor_fields(pulse_motor),
@@ -246,6 +293,29 @@ impl InteractionEnvironment<'_> {
         answer: FieldAnswer,
     ) -> Option<LayoutCommand> {
         match address {
+            FieldAddress::TrackTravel { track } => {
+                let FieldAnswer::Choose(FieldChoice::TrackTravel(travel)) = answer else {
+                    return None;
+                };
+                self.world.layout.tracks.get(&track)?;
+                let both = [TrackDirection::First, TrackDirection::Last];
+                let directions = match travel {
+                    TrackTravel::Both => Vec::new(),
+                    TrackTravel::Only(allowed) => {
+                        both.into_iter().filter(|&one| one != allowed).collect()
+                    }
+                    TrackTravel::Neither => both.to_vec(),
+                };
+                Some(LayoutCommand::SetProhibitedDirections { track, directions })
+            }
+            FieldAddress::MarkerColor { track } => {
+                let FieldAnswer::Choose(FieldChoice::MarkerColor(color)) = answer else {
+                    return None;
+                };
+                self.world.layout.markers.get(&track)?;
+                let marker = Some(MarkerData { color });
+                Some(LayoutCommand::SetMarker { track, marker })
+            }
             FieldAddress::HubDiscoveredName { hub } => {
                 let FieldAnswer::Choose(FieldChoice::DiscoveredHubName(name)) = answer else {
                     return None;
@@ -368,7 +438,7 @@ impl InteractionEnvironment<'_> {
         address: FieldAddress,
         chosen: Option<&FieldChoice>,
         choice: FieldChoice,
-        label: OptionLabel,
+        label: Label,
     ) -> ChoiceOption {
         let asked = (chosen != Some(&choice)).then(|| FieldAnswer::Choose(choice.clone()));
         ChoiceOption {
@@ -376,6 +446,85 @@ impl InteractionEnvironment<'_> {
             choice,
             label,
         }
+    }
+
+    /// Which ways trains may travel along a track: both, one of the two,
+    /// named by the way a train heads that travels it, or neither. The
+    /// other directions are the track's prohibited directions.
+    fn track_fields(&self, track: TrackID) -> Vec<FieldView> {
+        let layout = self.world.layout;
+        if !layout.tracks.contains(&track) {
+            return Vec::new();
+        }
+        let prohibits = |direction| {
+            let directed = DirectedTrackID::new(track, direction);
+            layout.prohibited_directions.contains(&directed)
+        };
+        let chosen = match (
+            prohibits(TrackDirection::First),
+            prohibits(TrackDirection::Last),
+        ) {
+            (false, false) => TrackTravel::Both,
+            (false, true) => TrackTravel::Only(TrackDirection::First),
+            (true, false) => TrackTravel::Only(TrackDirection::Last),
+            (true, true) => TrackTravel::Neither,
+        };
+        let chosen = FieldChoice::TrackTravel(chosen);
+        let address = FieldAddress::TrackTravel { track };
+        let option = |travel: TrackTravel, label: Label| {
+            let choice = FieldChoice::TrackTravel(travel);
+            self.option(address, Some(&chosen), choice, label)
+        };
+        let only = |direction: TrackDirection| {
+            let heading = track_heading(DirectedTrackID::new(track, direction));
+            let label = Label::Heading(HeadingLabel::TrackTravelOnly, heading);
+            option(TrackTravel::Only(direction), label)
+        };
+        let named = |travel, label| option(travel, Label::Named(label));
+        vec![FieldView {
+            label: Some(Label::Named(FieldLabel::TrackTravel)),
+            address,
+            content: FieldContent::Choice {
+                options: vec![
+                    named(TrackTravel::Both, FieldLabel::TrackTravelBoth),
+                    only(TrackDirection::First),
+                    only(TrackDirection::Last),
+                    named(TrackTravel::Neither, FieldLabel::TrackTravelNeither),
+                ],
+                chosen: Some(chosen),
+            },
+        }]
+    }
+
+    /// The colour of the marker on a track.
+    fn marker_fields(&self, track: TrackID) -> Vec<FieldView> {
+        let Some(data) = self.world.layout.markers.get(&track) else {
+            return Vec::new();
+        };
+        let chosen = FieldChoice::MarkerColor(data.color);
+        let address = FieldAddress::MarkerColor { track };
+        let option = |(color, label): (MarkerColor, FieldLabel)| {
+            let choice = FieldChoice::MarkerColor(color);
+            self.option(address, Some(&chosen), choice, Label::Named(label))
+        };
+        let colors = [
+            (MarkerColor::None, FieldLabel::MarkerColorAny),
+            (MarkerColor::Red, FieldLabel::MarkerColorRed),
+            (MarkerColor::Yellow, FieldLabel::MarkerColorYellow),
+            (MarkerColor::Green, FieldLabel::MarkerColorGreen),
+            (MarkerColor::Blue, FieldLabel::MarkerColorBlue),
+            (MarkerColor::Cyan, FieldLabel::MarkerColorCyan),
+            (MarkerColor::White, FieldLabel::MarkerColorWhite),
+            (MarkerColor::Black, FieldLabel::MarkerColorBlack),
+        ];
+        vec![FieldView {
+            label: Some(Label::Named(FieldLabel::MarkerColor)),
+            address,
+            content: FieldContent::Choice {
+                options: colors.into_iter().map(option).collect(),
+                chosen: Some(chosen),
+            },
+        }]
     }
 
     /// A hub's name as one of those discovery has heard, while it has heard
@@ -399,11 +548,11 @@ impl InteractionEnvironment<'_> {
                 address,
                 chosen.as_ref(),
                 choice,
-                OptionLabel::Verbatim(name.clone()),
+                Label::Verbatim(name.clone()),
             )
         };
         vec![FieldView {
-            label: Some(FieldLabel::HubDiscoveredName),
+            label: Some(Label::Named(FieldLabel::HubDiscoveredName)),
             address,
             content: FieldContent::Choice {
                 options: discovered.iter().map(option).collect(),
@@ -420,7 +569,7 @@ impl InteractionEnvironment<'_> {
         };
         let address = |field| FieldAddress::PulseMotor { pulse_motor, field };
         let field = |field, label, content| FieldView {
-            label: Some(label),
+            label: Some(Label::Named(label)),
             address: address(field),
             content,
         };
@@ -500,7 +649,7 @@ impl InteractionEnvironment<'_> {
             }
         });
         let hub_field = FieldView {
-            label: Some(FieldLabel::BindingHub),
+            label: Some(Label::Named(FieldLabel::BindingHub)),
             address: hub_address,
             content: FieldContent::Reference {
                 of: SubjectKind::Hub,
@@ -513,11 +662,11 @@ impl InteractionEnvironment<'_> {
         let port_field = binding.map(|binding| {
             let chosen = FieldChoice::Port(binding.port);
             let option = |port: Port| {
-                let label = OptionLabel::Verbatim(port.letter().to_string());
+                let label = Label::Verbatim(port.letter().to_string());
                 self.option(port_address, Some(&chosen), FieldChoice::Port(port), label)
             };
             FieldView {
-                label: Some(FieldLabel::BindingPort),
+                label: Some(Label::Named(FieldLabel::BindingPort)),
                 address: port_address,
                 content: FieldContent::Choice {
                     options: Port::ALL.into_iter().map(option).collect(),
@@ -585,7 +734,7 @@ impl InteractionEnvironment<'_> {
             RowView {
                 address,
                 fields: vec![FieldView {
-                    label: Some(FieldLabel::SwitchSlotPulseMotor),
+                    label: Some(Label::Named(FieldLabel::SwitchSlotPulseMotor)),
                     address,
                     content: FieldContent::Reference {
                         of: SubjectKind::PulseMotor,
@@ -603,7 +752,7 @@ impl InteractionEnvironment<'_> {
             }
         };
         let slots_field = FieldView {
-            label: Some(FieldLabel::SwitchPulseMotorSlots),
+            label: Some(Label::Named(FieldLabel::SwitchPulseMotorSlots)),
             address: FieldAddress::SwitchSlots { switch },
             content: FieldContent::List {
                 rows: slots.iter().enumerate().map(slot_row).collect(),
@@ -626,7 +775,7 @@ impl InteractionEnvironment<'_> {
                 let chosen = FieldChoice::PulseState(chosen.copied());
                 let option = |state: Option<PulseState>, label: FieldLabel| {
                     let choice = FieldChoice::PulseState(state);
-                    self.option(address, Some(&chosen), choice, OptionLabel::Named(label))
+                    self.option(address, Some(&chosen), choice, Label::Named(label))
                 };
                 RowView {
                     address,
@@ -661,11 +810,11 @@ impl InteractionEnvironment<'_> {
                 }
             };
             Some(FieldView {
-                label: Some(match turn {
+                label: Some(Label::Named(match turn {
                     Turn::Straight => FieldLabel::SwitchBranchStraight,
                     Turn::Left => FieldLabel::SwitchBranchLeft,
                     Turn::Right => FieldLabel::SwitchBranchRight,
-                }),
+                })),
                 address: FieldAddress::SwitchBranch { switch, branch },
                 content: FieldContent::List {
                     rows: slots.iter().enumerate().map(state_row).collect(),
@@ -674,7 +823,7 @@ impl InteractionEnvironment<'_> {
         };
         let mappings: Vec<FieldView> = branches.filter_map(branch_field).collect();
         let mappings_field = (!mappings.is_empty()).then_some(FieldView {
-            label: Some(FieldLabel::SwitchBranchMappings),
+            label: Some(Label::Named(FieldLabel::SwitchBranchMappings)),
             address: FieldAddress::SwitchBranchMappings { switch },
             content: FieldContent::Group { fields: mappings },
         });

@@ -149,7 +149,7 @@ export type CellID = { x: number, y: number, l: number, };
 /**
  * An option of a choice field.
  */
-export type ChoiceOption = { choice: FieldChoice, label: OptionLabel, 
+export type ChoiceOption = { choice: FieldChoice, label: Label, 
 /**
  * Why the field cannot be set to it as things stand, or `None`.
  */
@@ -271,7 +271,7 @@ export type Facing = "Forward" | "Backward";
  * Where a field or a row of a subject is. The UI reads nothing from it: it
  * hands it back with an answer.
  */
-export type FieldAddress = { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+export type FieldAddress = { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
 
 /**
  * What the user gives at a field address.
@@ -281,7 +281,7 @@ export type FieldAnswer = { "Text": string } | { "Toggle": boolean } | { "Name":
 /**
  * What a choice field can be set to.
  */
-export type FieldChoice = { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
+export type FieldChoice = { "TrackTravel": TrackTravel } | { "MarkerColor": MarkerColor } | { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
 
 /**
  * What a field holds and can be set to, by its kind.
@@ -300,7 +300,7 @@ optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of:
  * What a field or one of its options is called. The UI has the words for
  * each under its name.
  */
-export type FieldLabel = "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
+export type FieldLabel = "track_travel" | "track_travel_both" | "track_travel_neither" | "marker_color" | "marker_color_any" | "marker_color_red" | "marker_color_yellow" | "marker_color_green" | "marker_color_blue" | "marker_color_cyan" | "marker_color_white" | "marker_color_black" | "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
 
 /**
  * A field of a subject as a panel shows it.
@@ -309,7 +309,7 @@ export type FieldView = {
 /**
  * What the field is called, where its place does not say it.
  */
-label: FieldLabel | null, address: FieldAddress, content: FieldContent, };
+label: Label | null, address: FieldAddress, content: FieldContent, };
 
 /**
  * Something the canvas shows that stands for one subject: its kind, with
@@ -337,6 +337,12 @@ export type HardwareMirror = { hubs: { [key in HubID]: HubStatus }, discovery: H
  * One change of hardware state.
  */
 export type HardwareStateChange = { "HubStatusChanged": HubStatusChange } | "HubDiscoveryBegan" | { "HubDiscovered": { hub_name: string, } } | "HubDiscoveryEnded";
+
+/**
+ * What a field or one of its options is called after a heading. The UI
+ * has the words for each under its name, with the heading's place in them.
+ */
+export type HeadingLabel = "track_travel_only";
 
 /**
  * The two headings of a block as the user sees them: the way a train
@@ -477,6 +483,12 @@ request: Request | null,
  * Why the edit pointed at cannot be previewed.
  */
 refusal: LayoutCommandRefusal | null, hint: Hint | null, };
+
+/**
+ * What a field or an option of a choice is called: a name the UI has the
+ * words for, one with a heading in them, or the user's own data as it is.
+ */
+export type Label = { "Named": FieldLabel } | { "Heading": [HeadingLabel, Compass] } | { "Verbatim": string };
 
 /**
  * Everything the user authors: the model of the physical track, tracks,
@@ -624,12 +636,6 @@ export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID
  * A layout a host opened: its name in the layout store and where it stands.
  */
 export type Opened = { name: string, snapshot: SessionSnapshot, };
-
-/**
- * What an option of a choice is called: a name the UI has the words for,
- * or the user's own data as it is.
- */
-export type OptionLabel = { "Named": FieldLabel } | { "Verbatim": string };
 
 /**
  * A handle with its shape and the direction of the line it lies along, for
@@ -1084,6 +1090,11 @@ export type TrackDirection = "First" | "Last";
  * Identifies a track segment by its grid cell and orientation.
  */
 export type TrackID = string;
+
+/**
+ * Which ways trains may travel along a track.
+ */
+export type TrackTravel = "Both" | { "Only": TrackDirection } | "Neither";
 
 /**
  * A track as a renderer draws it.

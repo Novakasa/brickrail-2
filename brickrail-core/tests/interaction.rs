@@ -9,8 +9,8 @@ use brickrail_core::hardware::{
 };
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
 use brickrail_core::interaction::fields::{
-    FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, OptionLabel, PulseMotorField,
-    RowAction, RowView,
+    ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, HeadingLabel,
+    Label, PulseMotorField, RowAction, RowView, TrackTravel,
 };
 use brickrail_core::interaction::request::{Pick, Request};
 use brickrail_core::interaction::state::{HighlightRole, Hint, Pointer};
@@ -1273,7 +1273,7 @@ fn a_pulse_motor_is_plugged_in_at_the_first_free_port_of_its_hub() {
     assert_eq!(*chosen, Some(FieldChoice::Port(Port::B)));
     let refused: Vec<bool> = options.iter().map(|one| one.refusal.is_some()).collect();
     assert_eq!(refused, [true, false, false, false, false, false]);
-    assert_eq!(options[2].label, OptionLabel::Verbatim("C".into()));
+    assert_eq!(options[2].label, Label::Verbatim("C".into()));
     let port = FieldAnswer::Choose(FieldChoice::Port(Port::F));
     client.answer(at(motors[1], PulseMotorField::Port), port);
     assert_eq!(binding(&client, motors[1]).unwrap().port, Port::F);
@@ -1350,8 +1350,8 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
         panic!("no choice");
     };
     assert_eq!(*chosen, None);
-    let labels: Vec<&OptionLabel> = options.iter().map(|one| &one.label).collect();
-    let verbatim = |name: &str| OptionLabel::Verbatim(name.into());
+    let labels: Vec<&Label> = options.iter().map(|one| &one.label).collect();
+    let verbatim = |name: &str| Label::Verbatim(name.into());
     assert_eq!(labels, [&verbatim("Crab"), &verbatim("Whale")]);
 
     let whale = FieldChoice::DiscoveredHubName("Whale".into());
@@ -1363,4 +1363,60 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
         panic!("no choice");
     };
     assert_eq!(*chosen, Some(whale));
+}
+
+/// The choice field a subject has first: what is chosen and its options.
+fn first_choice(client: &Client, subject: Subject) -> (FieldChoice, Vec<ChoiceOption>) {
+    let field = client.fields(subject).swap_remove(0);
+    match field.content {
+        FieldContent::Choice { chosen, options } => (chosen.expect("one is chosen"), options),
+        other => panic!("no choice: {other:?}"),
+    }
+}
+
+#[test]
+fn a_track_takes_travel_one_way_named_by_the_heading_of_a_train_that_travels_it() {
+    let stem = track(0, 0, Orientation::NE);
+    let subject = Subject::Track(stem);
+    let mut client = Client::new(oval_with_siding().layout);
+    let (chosen, options) = first_choice(&client, subject);
+    assert_eq!(chosen, FieldChoice::TrackTravel(TrackTravel::Both));
+    // Each is the way along the chord of the curve, not toward a side.
+    let headings: Vec<Compass> = options
+        .iter()
+        .filter_map(|option| match option.label {
+            Label::Heading(HeadingLabel::TrackTravelOnly, heading) => Some(heading),
+            _ => None,
+        })
+        .collect();
+    // The curve joins the north and east sides of its cell.
+    assert_eq!(headings, [Compass::NW, Compass::SE]);
+
+    let only_first = FieldChoice::TrackTravel(TrackTravel::Only(TrackDirection::First));
+    let address = FieldAddress::TrackTravel { track: stem };
+    client.answer(address, FieldAnswer::Choose(only_first.clone()));
+    let prohibited: Vec<&DirectedTrackID> = client.layout.prohibited_directions.iter().collect();
+    assert_eq!(
+        prohibited,
+        [&DirectedTrackID::new(stem, TrackDirection::Last)]
+    );
+    assert_eq!(first_choice(&client, subject).0, only_first);
+}
+
+#[test]
+fn a_marker_takes_its_colour() {
+    let stem = track(0, 0, Orientation::NE);
+    let mut client = Client::new(oval_with_siding().layout);
+    assert!(client.fields(Subject::Marker(stem)).is_empty());
+    client.act(InteractionInput::Select(selected(Subject::Track(stem))));
+    client.act(InteractionInput::Run(Action::MarkerAdd));
+
+    let (chosen, options) = first_choice(&client, Subject::Marker(stem));
+    assert_eq!(chosen, FieldChoice::MarkerColor(MarkerColor::None));
+    assert_eq!(options.len(), 8);
+    let address = FieldAddress::MarkerColor { track: stem };
+    let blue = FieldChoice::MarkerColor(MarkerColor::Blue);
+    client.answer(address, FieldAnswer::Choose(blue.clone()));
+    assert_eq!(client.layout.markers[&stem].color, MarkerColor::Blue);
+    assert_eq!(first_choice(&client, Subject::Marker(stem)).0, blue);
 }
