@@ -447,39 +447,39 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the blocks",
     text: "blocks",
   },
-  "field.block.waiting": {
+  "field.block_waiting": {
     where: "Inspector: label of a block's field for which way round a train may wait in it",
     text: "Stopped trains allowed",
   },
-  "field.block.waiting.either": {
+  "field.block_waiting_either": {
     where: "Inspector: a block's waiting field, a train may wait in the block either way round",
     text: "Always",
   },
-  "field.block.waiting.facing": {
+  "field.block_waiting_facing": {
     where: "Inspector: a block's waiting field, a train may wait in the block only when it points the given compass direction",
     text: (compass: string) => `Facing ${compass.toLowerCase()}`,
   },
-  "field.block.waiting.never": {
+  "field.block_waiting_never": {
     where: "Inspector: a block's waiting field, no train waits in the block",
     text: "Never",
   },
-  "field.block.reversing": {
+  "field.block_reversing": {
     where: "Inspector: label of a block's checkbox for whether a train may reverse in it",
     text: "Reversing allowed",
   },
-  "field.block.passthrough_speed": {
+  "field.block_passthrough_speed": {
     where: "Inspector: label of a block's passthrough speed for one way of travelling, named by the compass direction it leads",
     text: (compass: string) => `Passthrough speed ${compass.toLowerCase()}`,
   },
-  "speed.slow": {
+  "field.speed_slow": {
     where: "Inspector: the slow speed, an option of a block's passthrough speed field",
     text: "Slow",
   },
-  "speed.cruise": {
+  "field.speed_cruise": {
     where: "Inspector: the cruise speed, an option of a block's passthrough speed field",
     text: "Cruise",
   },
-  "speed.fast": {
+  "field.speed_fast": {
     where: "Inspector: the fast speed, an option of a block's passthrough speed field",
     text: "Fast",
   },
@@ -677,20 +677,20 @@ export const entries = {
     where: "Inspector action on a train whose strategy runs, in control mode",
     text: "Pause strategy",
   },
-  "field.train.strategy": {
+  "field.train_strategy": {
     where: "Inspector: label of a train's strategy",
     text: "Strategy",
   },
-  "field.train.strategy.none": {
+  "field.train_strategy_none": {
     where:
       "Inspector: the option of a train's strategy dropdown for having none of its own, and what stands before the default strategy's name, which follows in brackets, while the train has none",
     text: "Default",
   },
-  "field.train.home": {
+  "field.train_home": {
     where: "Inspector: label of a train's home",
     text: "Home block",
   },
-  "field.train.home.none": {
+  "field.train_home_none": {
     where: "Inspector: a train's home while it has none",
     text: "Inactive",
   },
@@ -1101,47 +1101,47 @@ export const entries = {
     where: "Inspector: a part's hub while it is plugged into none, and that option of the hub's dropdown",
     text: "No hub",
   },
-  "field.train.sensor.hub": {
+  "field.train_sensor_hub": {
     where: "Inspector: label of the hub a train's sensor is plugged into",
     text: "Sensor hub",
   },
-  "field.train.sensor.port": {
+  "field.train_sensor_port": {
     where: "Inspector: label of the port a train's sensor is plugged into",
     text: "Sensor port",
   },
-  "field.train.motors": {
+  "field.train_motors": {
     where: "Inspector: label of a train's motors, each a titled group with its hub, its port and whether it is inverted",
     text: "Motors",
   },
-  "field.train.motors.add": {
+  "row_action.train_motor_add": {
     where: "Inspector: button under a train's motors that adds a motor, plugged in nowhere yet",
     text: "Add motor",
   },
-  "field.train.motor.title": {
+  "field.train_motor_title": {
     where: "Inspector: title of one motor in a train's motors, with its number counted from one",
     text: (number: string) => `Motor ${number}`,
   },
-  "field.train.speeds": {
+  "field.train_speeds": {
     where: "Inspector: label of the group that holds a train's speed configuration",
     text: "Speeds",
   },
-  "field.train.speed.slow": {
+  "field.train_speed_slow": {
     where: "Inspector: in the group of a train's speeds, label of the duty of its motors at slow speed, in percent",
     text: "Slow (%)",
   },
-  "field.train.speed.cruise": {
+  "field.train_speed_cruise": {
     where: "Inspector: in the group of a train's speeds, label of the duty of its motors at cruise speed, in percent",
     text: "Cruise (%)",
   },
-  "field.train.speed.fast": {
+  "field.train_speed_fast": {
     where: "Inspector: in the group of a train's speeds, label of the duty of its motors at fast speed, in percent",
     text: "Fast (%)",
   },
-  "field.train.acceleration": {
+  "field.train_acceleration": {
     where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors rises, in percent per second, zero for at once",
     text: "Acceleration (%/s)",
   },
-  "field.train.deceleration": {
+  "field.train_deceleration": {
     where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors falls, in percent per second, zero for at once",
     text: "Deceleration (%/s)",
   },

@@ -84,6 +84,11 @@ non_reversible: boolean, };
 export type BlockDirection = "Aligned" | "Against";
 
 /**
+ * A field of a block.
+ */
+export type BlockField = "Waiting" | "Reversing" | { "PassthroughSpeed": BlockDirection };
+
+/**
  * Identifies a block by the endpoint tracks of its section. Normalized: track_a <= track_b.
  * Serializes as a string, `<track_a>..<track_b>`, so it can key a map.
  */
@@ -123,6 +128,11 @@ symbol: Array<[number, number]> | null,
  * `None` for a block without a section, which no valid layout has.
  */
 headings: Headings | null, };
+
+/**
+ * Which way round a train may wait in a block.
+ */
+export type BlockWaiting = "Either" | { "Only": BlockDirection } | "Neither";
 
 /**
  * The state the pulse motor of each of a switch's slots is in when the
@@ -271,7 +281,7 @@ export type Facing = "Forward" | "Backward";
  * Where a field or a row of a subject is. The UI reads nothing from it: it
  * hands it back with an answer.
  */
-export type FieldAddress = { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "DestinationBlocks": { destination: DestinationID, } } | { "DestinationBlock": { destination: DestinationID, block: BlockID, } } | { "Strategy": { strategy: StrategyID, field: StrategyField, } } | { "StrategyStop": { strategy: StrategyID, stop_number: number, } } | { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+export type FieldAddress = { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "Block": { block: BlockID, field: BlockField, } } | { "Train": { train: TrainID, field: TrainField, } } | { "TrainMotor": { train: TrainID, motor_number: number, field: TrainMotorField, } } | { "DestinationBlocks": { destination: DestinationID, } } | { "DestinationBlock": { destination: DestinationID, block: BlockID, } } | { "Strategy": { strategy: StrategyID, field: StrategyField, } } | { "StrategyStop": { strategy: StrategyID, stop_number: number, } } | { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
 
 /**
  * What the user gives at a field address.
@@ -281,12 +291,16 @@ export type FieldAnswer = { "Text": string } | { "Toggle": boolean } | { "Name":
 /**
  * What a choice field can be set to.
  */
-export type FieldChoice = { "TrackTravel": TrackTravel } | { "MarkerColor": MarkerColor } | { "DestinationWay": BlockDirection | null } | { "StrategyKind": StrategyKind } | { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
+export type FieldChoice = { "TrackTravel": TrackTravel } | { "MarkerColor": MarkerColor } | { "BlockWaiting": BlockWaiting } | { "TrainSpeed": TrainSpeed } | { "DestinationWay": BlockDirection | null } | { "StrategyKind": StrategyKind } | { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
 
 /**
  * What a field holds and can be set to, by its kind.
  */
 export type FieldContent = { "Text": { value: string, } } | { "Toggle": { on: boolean, } } | { "Choice": { chosen: FieldChoice | null, options: Array<ChoiceOption>, } } | { "Reference": { of: SubjectKind, names: Subject | null, 
+/**
+ * The subject that stands in while it names nothing.
+ */
+fallback: Subject | null, 
 /**
  * What naming nothing is called.
  */
@@ -303,13 +317,18 @@ unavailable: FieldLabel | null, pick: PickOffer | null, } } | { "Shown": { of: S
  * The field that adds a row once it is answered: a reference at
  * the list's address, which takes the subject as a row to add.
  */
-add: FieldView | null, } } | { "Group": { fields: Array<FieldView>, } };
+add: FieldView | null, 
+/**
+ * What the list offers to do as things stand, answered at its
+ * address.
+ */
+actions: Array<RowAction>, } } | { "Group": { fields: Array<FieldView>, } };
 
 /**
  * What a field or one of its options is called. The UI has the words for
  * each under its name.
  */
-export type FieldLabel = "track_travel" | "track_travel_both" | "track_travel_neither" | "marker_color" | "marker_color_any" | "marker_color_red" | "marker_color_yellow" | "marker_color_green" | "marker_color_blue" | "marker_color_cyan" | "marker_color_white" | "marker_color_black" | "destination_blocks" | "destination_blocks_add" | "destination_way_any" | "strategy_kind" | "strategy_kind_schedule" | "strategy_kind_random" | "strategy_dwell" | "strategy_seed" | "strategy_stops" | "strategy_destinations" | "strategy_stops_add" | "strategy_destinations_add" | "strategy_stops_add_none" | "strategy_destinations_add_all" | "strategy_stops_add_block" | "strategy_destinations_add_block" | "strategy_stops_add_block_hint" | "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
+export type FieldLabel = "track_travel" | "track_travel_both" | "track_travel_neither" | "marker_color" | "marker_color_any" | "marker_color_red" | "marker_color_yellow" | "marker_color_green" | "marker_color_blue" | "marker_color_cyan" | "marker_color_white" | "marker_color_black" | "block_waiting" | "block_waiting_either" | "block_waiting_never" | "block_reversing" | "speed_slow" | "speed_cruise" | "speed_fast" | "train_strategy" | "train_strategy_none" | "train_home" | "train_home_none" | "train_sensor_hub" | "train_sensor_port" | "train_motors" | "train_speeds" | "train_speed_slow" | "train_speed_cruise" | "train_speed_fast" | "train_acceleration" | "train_deceleration" | "destination_blocks" | "destination_blocks_add" | "destination_way_any" | "strategy_kind" | "strategy_kind_schedule" | "strategy_kind_random" | "strategy_dwell" | "strategy_seed" | "strategy_stops" | "strategy_destinations" | "strategy_stops_add" | "strategy_destinations_add" | "strategy_stops_add_none" | "strategy_destinations_add_all" | "strategy_stops_add_block" | "strategy_destinations_add_block" | "strategy_stops_add_block_hint" | "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
 
 /**
  * A field of a subject as a panel shows it.
@@ -351,7 +370,7 @@ export type HardwareStateChange = { "HubStatusChanged": HubStatusChange } | "Hub
  * What a field or one of its options is called after a heading. The UI
  * has the words for each under its name, with the heading's place in them.
  */
-export type HeadingLabel = "track_travel_only" | "destination_way_facing";
+export type HeadingLabel = "track_travel_only" | "destination_way_facing" | "block_waiting_facing" | "block_passthrough_speed";
 
 /**
  * The two headings of a block as the user sees them: the way a train
@@ -495,9 +514,10 @@ refusal: LayoutCommandRefusal | null, hint: Hint | null, };
 
 /**
  * What a field or an option of a choice is called: a name the UI has the
- * words for, one with a heading in them, or the user's own data as it is.
+ * words for, one with a heading or a number in them, or the user's own data
+ * as it is.
  */
-export type Label = { "Named": FieldLabel } | { "Heading": [HeadingLabel, Compass] } | { "Verbatim": string };
+export type Label = { "Named": FieldLabel } | { "Heading": [HeadingLabel, Compass] } | { "Numbered": [NumberedLabel, number] } | { "Verbatim": string };
 
 /**
  * Everything the user authors: the model of the physical track, tracks,
@@ -642,6 +662,12 @@ export type MarkerView = { track: TrackID, position: [number, number], color: Ma
 export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID, } } | { "DestinationUnreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
 
 /**
+ * What a row is called after its number among the rows. The UI has the
+ * words for each under its name, with the number's place in them.
+ */
+export type NumberedLabel = "train_motor_title";
+
+/**
  * A layout a host opened: its name in the layout store and where it stands.
  */
 export type Opened = { name: string, snapshot: SessionSnapshot, };
@@ -773,15 +799,19 @@ export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy
 export type Request = { "Pick": Pick } | { "Place": Place };
 
 /**
- * Something a row offers to do besides setting its fields. The UI has the
- * words for it under its name.
+ * Something a row or a list offers to do besides setting its fields. The UI
+ * has the words for it under its name.
  */
-export type RowAction = "pulse_motor_create";
+export type RowAction = "pulse_motor_create" | "train_motor_add";
 
 /**
  * A row of a list field.
  */
-export type RowView = { address: FieldAddress, fields: Array<FieldView>, 
+export type RowView = { address: FieldAddress, 
+/**
+ * What the row is called, where its fields do not say it.
+ */
+title: Label | null, fields: Array<FieldView>, 
 /**
  * Whether the row can be taken out of its list.
  */
@@ -958,6 +988,11 @@ slow: number, cruise: number, fast: number,
  * a change at once.
  */
 acceleration: number, deceleration: number, };
+
+/**
+ * A part of a train's speed configuration.
+ */
+export type SpeedPart = "Slow" | "Cruise" | "Fast" | "Acceleration" | "Deceleration";
 
 /**
  * A train's symbol as it would lie in the panel of the block it is dragged
@@ -1295,6 +1330,11 @@ export type TrainData = { name: string, strategy: StrategyID | null,
 home: DirectedBlockID | null, hardware: TrainHardware, };
 
 /**
+ * A field of a train.
+ */
+export type TrainField = "Strategy" | "Home" | "SensorHub" | "SensorPort" | "Motors" | "Speeds" | { "Speed": SpeedPart };
+
+/**
  * The hardware of a train: its motors and what the speed names mean on
  * them, and its sensor and how it recognizes a marker. See "Hubs and what
  * they drive" in `docs/design/layout.md`.
@@ -1319,6 +1359,11 @@ export type TrainMotor = { binding: Binding | null,
  * Whether the motor is mounted so that it turns the other way round.
  */
 inverted: boolean, };
+
+/**
+ * A motor of a train as a row, or a field of it.
+ */
+export type TrainMotorField = "Row" | "Hub" | "Port" | "Inverted";
 
 /**
  * Discrete speed level for trains.

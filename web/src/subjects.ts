@@ -4,13 +4,13 @@ import type { Session } from "./session";
 import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
   Action,
-  Binding,
   BlockData,
   BlockDirection,
   BlockID,
   Compass,
   Destination,
   DestinationID,
+  FieldAddress,
   FieldAnswer,
   FieldChoice,
   FieldLabel,
@@ -24,20 +24,16 @@ import type {
   LayoutCommandRefusal,
   LogicalBlockID,
   Pick,
-  Port,
   PulseMotorData,
   PulseMotorID,
   Request,
-  SpeedConfiguration,
+  RowAction,
   Strategy,
   StrategyID,
   Subject,
   TrainControl,
   TrainData,
-  TrainHardware,
   TrainID,
-  TrainMotor,
-  TrainSpeed,
   Turn,
 } from "./types";
 
@@ -222,8 +218,6 @@ export type Description = {
    * nothing to say in edit mode.
    */
   status?(subject: Subject, session: Session): StatusSlot[];
-  /** The fields of the kind, where the core does not define them yet. */
-  fields?(subject: Subject, session: Session): Field[];
   /** Short flags that say what the title does not. Derived, never stored. */
   marks?(subject: Subject, session: Session): Text[];
   /** The subjects of the kind, where the inventory lists it. */
@@ -257,11 +251,10 @@ const naming = <D extends { name: string }>(
 
 /**
  * The fields of a subject: its name, where its kind is a named one, then
- * those of its kind, which the core defines for the kinds it has taken
- * over. A name is never empty.
+ * those of its kind, which the core defines. A name is never empty.
  */
 export function fieldsOf(subject: Subject, session: Session, interaction: Interaction): Field[] {
-  const { named, fields } = descriptions[Object.keys(subject)[0] as SubjectKind];
+  const { named } = descriptions[Object.keys(subject)[0] as SubjectKind];
   const name = named?.of(subject, session);
   return [
     ...(named && name !== undefined
@@ -271,7 +264,6 @@ export function fieldsOf(subject: Subject, session: Session, interaction: Intera
           ),
         ]
       : []),
-    ...(fields?.(subject, session) ?? []),
     ...interaction.fields(subject).map((field) => fieldOfCore(field, interaction)),
   ];
 }
@@ -302,13 +294,6 @@ const text = (
   set: (value: string) => LayoutCommand | null,
 ): Field => ({ kind: "text", label, value, set });
 
-/** The speed names, as a choice has them. */
-const SPEEDS: { value: TrainSpeed; label: Text }[] = [
-  { value: "Slow", label: t("speed.slow") },
-  { value: "Cruise", label: t("speed.cruise") },
-  { value: "Fast", label: t("speed.fast") },
-];
-
 const COMPASS: Record<Compass, Text> = {
   N: t("compass.n"),
   NE: t("compass.ne"),
@@ -326,118 +311,6 @@ const TURN: Record<Turn, Text> = {
   Left: t("switch.turn.left"),
   Right: t("switch.turn.right"),
 };
-
-/**
- * Which way round a train may wait in a block: either, one of the block's
- * two headings, each named by the way a train standing there with it
- * points, or neither. The block is passthrough-only for the other headings.
- * And whether a train may reverse in it, and the speed of a train that
- * passes through, for each way of travelling, named by the way it leads.
- */
-function blockFields(block: BlockID, session: Session): Field[] {
-  const data = session.definitions().blocks[block];
-  const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
-  if (!data || !headings) return [];
-  const waits = (heading: BlockDirection) => !data.passthrough_only.includes(heading);
-  const value =
-    waits("Aligned") && waits("Against")
-      ? "Either"
-      : waits("Aligned")
-        ? "Aligned"
-        : waits("Against")
-          ? "Against"
-          : "Neither";
-  const set = (passthrough_only: BlockDirection[]): LayoutCommand => ({
-    SetBlock: { block, data: { ...data, passthrough_only } },
-  });
-  const passthroughSpeed = (direction: "aligned" | "against"): Field => ({
-    kind: "choice",
-    label: t("field.block.passthrough_speed", COMPASS[headings[direction]]),
-    value: data[direction].passthrough_speed,
-    options: SPEEDS,
-    set: (speed) => ({
-      SetBlock: {
-        block,
-        data: { ...data, [direction]: { passthrough_speed: speed as TrainSpeed } },
-      },
-    }),
-  });
-  return [
-    {
-      kind: "choice",
-      label: t("field.block.waiting"),
-      value,
-      options: [
-        { value: "Either", label: t("field.block.waiting.either") },
-        {
-          value: "Against",
-          label: t("field.block.waiting.facing", COMPASS[headings.against]),
-        },
-        {
-          value: "Aligned",
-          label: t("field.block.waiting.facing", COMPASS[headings.aligned]),
-        },
-        { value: "Neither", label: t("field.block.waiting.never") },
-      ],
-      set: (way) =>
-        set(
-          way === "Either"
-            ? []
-            : way === "Aligned"
-              ? ["Against"]
-              : way === "Against"
-                ? ["Aligned"]
-                : ["Aligned", "Against"],
-        ),
-    },
-    {
-      kind: "toggle",
-      label: t("field.block.reversing"),
-      value: !data.non_reversible,
-      set: (allowed) => ({
-        SetBlock: { block, data: { ...data, non_reversible: !allowed } },
-      }),
-    },
-    passthroughSpeed("against"),
-    passthroughSpeed("aligned"),
-  ];
-}
-
-function trainFields(id: TrainID, session: Session): Field[] {
-  const data = session.trains().get(id);
-  if (!data) return [];
-  const { strategies, default_strategy } = session.definitions();
-  return [
-    {
-      kind: "reference",
-      of: "Strategy",
-      label: t("field.train.strategy"),
-      value: data.strategy === null ? null : { Strategy: data.strategy },
-      fallback: default_strategy === null ? null : { Strategy: default_strategy },
-      none: t("field.train.strategy.none"),
-      options: Object.keys(strategies).map((key) => ({ Strategy: Number(key) })),
-      optional: true,
-      set: (subject) =>
-        subject === null
-          ? setTrain(id, { ...data, strategy: null })
-          : "Strategy" in subject
-            ? setTrain(id, { ...data, strategy: subject.Strategy })
-            : null,
-    },
-    {
-      kind: "reference",
-      of: "Block",
-      label: t("field.train.home"),
-      value: data.home ? { Block: data.home.block } : null,
-      none: t("field.train.home.none"),
-      options: [],
-      pick: { Home: { train: id } },
-      optional: true,
-      set: (subject) => (subject === null ? setTrain(id, { ...data, home: null }) : null),
-    },
-    ...trainHardwareFields(id, data, session),
-  ];
-}
 
 /**
  * A train's status, a slot for each thing that has a state of its own: the
@@ -509,149 +382,9 @@ const setPulseMotor = (
   data: PulseMotorData | null,
 ): LayoutCommand => ({ SetPulseMotor: { pulse_motor, data } });
 
-const PORTS: Port[] = ["A", "B", "C", "D", "E", "F"];
-
 /** The hubs of the layout, as the inventory lists them and a reference offers them. */
 const hubsOf = (session: Session): Subject[] =>
   Object.keys(session.definitions().hubs).map((id) => ({ Hub: Number(id) }));
-
-/** The first port of a hub that nothing is bound to, or its first port. */
-function freePort(hub: HubID, session: Session): Port {
-  const { trains, pulse_motors } = session.definitions();
-  const bindings = [
-    ...Object.values(trains).flatMap(({ hardware }) => [
-      hardware.sensor_binding,
-      ...hardware.motors.map((motor) => motor.binding),
-    ]),
-    ...Object.values(pulse_motors).map((motor) => motor.binding),
-  ];
-  const taken = bindings.flatMap((one) => (one?.hub === hub ? [one.port] : []));
-  return PORTS.find((port) => !taken.includes(port)) ?? "A";
-}
-
-/**
- * Where a part is plugged in: its hub, and the port of that hub once it has
- * one. A part given a hub takes the first port of it that is free.
- */
-function bindingFields(
-  labels: { hub: Text; port: Text },
-  binding: Binding | null,
-  set: (binding: Binding | null) => LayoutCommand,
-  session: Session,
-): Field[] {
-  return [
-    {
-      kind: "reference",
-      of: "Hub",
-      label: labels.hub,
-      value: binding ? { Hub: binding.hub } : null,
-      none: t("field.binding_none"),
-      options: hubsOf(session),
-      optional: true,
-      set: (subject) => {
-        if (subject === null) return set(null);
-        if (!("Hub" in subject)) return null;
-        if (subject.Hub === binding?.hub) return set(binding);
-        return set({ hub: subject.Hub, port: freePort(subject.Hub, session) });
-      },
-    },
-    ...(binding
-      ? [
-          {
-            kind: "choice",
-            label: labels.port,
-            value: binding.port,
-            options: PORTS.map((port) => ({ value: port, label: verbatim(port) })),
-            // A choice gives back one of its options.
-            set: (port) => set({ ...binding, port: port as Port }),
-          } satisfies Field,
-        ]
-      : []),
-  ];
-}
-
-/** A whole number from nothing to `most`, or `null` for anything else. */
-function wholeNumber(value: string, most: number): number | null {
-  const number = Number(value);
-  return /^\d+$/.test(value.trim()) && number <= most ? number : null;
-}
-
-/**
- * The hardware of a train: where its sensor is plugged in, its motors,
- * each a row with where it is plugged in and whether it is inverted, and
- * its speed configuration.
- */
-function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Field[] {
-  const hardware = data.hardware;
-  const set = (change: Partial<TrainHardware>) =>
-    setTrain(id, { ...data, hardware: { ...hardware, ...change } });
-  const setMotor = (at: number, change: Partial<TrainMotor>) =>
-    set({ motors: hardware.motors.map((one, i) => (i === at ? { ...one, ...change } : one)) });
-  const on = (hub: HubID) => (motor: TrainMotor) => motor.binding?.hub === hub;
-  const speeds = hardware.speed_configuration;
-  const speed = (label: Text, part: keyof SpeedConfiguration, most: number): Field =>
-    text(label, String(speeds[part]), (value) => {
-      const number = wholeNumber(value, most);
-      return number === null ? null : set({ speed_configuration: { ...speeds, [part]: number } });
-    });
-  return [
-    ...bindingFields(
-      { hub: t("field.train.sensor.hub"), port: t("field.train.sensor.port") },
-      hardware.sensor_binding,
-      (sensor_binding) => set({ sensor_binding }),
-      session,
-    ),
-    {
-      kind: "list",
-      label: t("field.train.motors"),
-      rows: hardware.motors.map((motor, at) => ({
-        key: String(at),
-        title: t("field.train.motor.title", String(at + 1)),
-        fields: [
-          ...bindingFields(
-            { hub: t("field.binding_hub"), port: t("field.binding_port") },
-            motor.binding,
-            (binding) => setMotor(at, { binding }),
-            session,
-          ),
-          {
-            kind: "toggle",
-            label: t("field.motor_inverted"),
-            value: motor.inverted,
-            set: (inverted) => setMotor(at, { inverted }),
-          },
-        ],
-        remove: set({ motors: hardware.motors.filter((_, i) => i !== at) }),
-      })),
-      // A motor outlives its hub: it is unbound, not taken out.
-      without: (subject) =>
-        "Hub" in subject && hardware.motors.some(on(subject.Hub))
-          ? set({
-              motors: hardware.motors.map((motor) =>
-                on(subject.Hub)(motor) ? { ...motor, binding: null } : motor,
-              ),
-            })
-          : null,
-      // A new motor is plugged in nowhere: its row asks for the hub.
-      add: {
-        kind: "command",
-        label: t("field.train.motors.add"),
-        command: set({ motors: [...hardware.motors, { binding: null, inverted: false }] }),
-      },
-    },
-    {
-      kind: "group",
-      label: t("field.train.speeds"),
-      fields: [
-        speed(t("field.train.speed.slow"), "slow", 100),
-        speed(t("field.train.speed.cruise"), "cruise", 100),
-        speed(t("field.train.speed.fast"), "fast", 100),
-        speed(t("field.train.acceleration"), "acceleration", 255),
-        speed(t("field.train.deceleration"), "deceleration", 255),
-      ],
-    },
-  ];
-}
 
 /**
  * What the core calls a field or one of its options, in words: the entry
@@ -663,6 +396,10 @@ const fieldLabel = (label: FieldLabel): Text => t(`field.${label}`);
 function labelText(label: Label): Text {
   if ("Named" in label) return fieldLabel(label.Named);
   if ("Verbatim" in label) return verbatim(label.Verbatim);
+  if ("Numbered" in label) {
+    const [name, number] = label.Numbered;
+    return t(`field.${name}`, String(number));
+  }
   const [name, heading] = label.Heading;
   return t(`field.${name}`, COMPASS[heading]);
 }
@@ -716,12 +453,14 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
     };
   }
   if ("Reference" in content) {
-    const { of, names, none, optional, candidates, unavailable, pick } = content.Reference;
+    const { of, names, fallback, none, optional, candidates, unavailable, pick } =
+      content.Reference;
     return {
       kind: "reference",
       of,
       label,
       value: names,
+      fallback,
       none: none === null ? undefined : fieldLabel(none),
       options: candidates.map((candidate) => candidate.subject),
       refusalOf: (subject) =>
@@ -754,7 +493,15 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       fields: content.Group.fields.map((field) => fieldOfCore(field, interaction)),
     };
   }
-  // What adds a row is a reference that takes its answer as a row to add.
+  // What a row or the list offers to do, with the command it comes to.
+  const offered = (address: FieldAddress, actions: RowAction[]) =>
+    actions.flatMap((action): RowAddition[] => {
+      const command = interaction.fieldCommand(address, { Run: action });
+      const label = t(`row_action.${action}`);
+      return command ? [{ kind: "command", label, command }] : [];
+    });
+  // What adds a row is a reference that takes its answer as a row to add,
+  // or something the list offers that needs no answer.
   const add = content.List.add && fieldOfCore(content.List.add, interaction);
   if (add?.kind === "reference") {
     add.set = (subject) => (subject === null ? null : answer({ AddRow: subject }));
@@ -764,18 +511,15 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
     label,
     rows: content.List.rows.map((row) => ({
       key: JSON.stringify(row.address),
+      title: row.title === null ? undefined : labelText(row.title),
       fields: row.fields.map((field) => fieldOfCore(field, interaction)),
       remove: row.removable ? interaction.fieldCommand(row.address, "RemoveRow") : null,
       up: row.movable_up ? interaction.fieldCommand(row.address, "MoveRowUp") : undefined,
       down: row.movable_down ? interaction.fieldCommand(row.address, "MoveRowDown") : undefined,
-      actions: row.actions.flatMap((action): RowAddition[] => {
-        const command = interaction.fieldCommand(row.address, { Run: action });
-        const label = t(`row_action.${action}`);
-        return command ? [{ kind: "command", label, command }] : [];
-      }),
+      actions: offered(row.address, row.actions),
     })),
     without: (subject) => answer({ LetGoOf: subject }),
-    add,
+    add: add ?? offered(view.address, content.List.actions)[0] ?? null,
   };
 }
 
@@ -865,8 +609,6 @@ export const descriptions: Record<SubjectKind, Description> = {
       const data = session.definitions().blocks[block];
       return data ? [data, (data) => ({ SetBlock: { block, data } })] : null;
     }),
-    fields: (subject, session) =>
-      "Block" in subject ? blockFields(subject.Block, session) : [],
     create: "BlockAdd",
     listed: (session) => session.view().blocks.map(({ id }) => ({ Block: id })),
   },
@@ -919,8 +661,6 @@ export const descriptions: Record<SubjectKind, Description> = {
     }),
     status: (subject, session) =>
       "Train" in subject ? trainStatus(subject.Train, session) : [],
-    fields: (subject, session) =>
-      "Train" in subject ? trainFields(subject.Train, session) : [],
     marks: (subject, session) =>
       "Train" in subject && !session.trains().get(subject.Train)?.home
         ? [t("train.mark.not_placed")]

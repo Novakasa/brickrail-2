@@ -9,8 +9,9 @@ use brickrail_core::hardware::{
 };
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
 use brickrail_core::interaction::fields::{
-    ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, HeadingLabel,
-    Label, PulseMotorField, RowAction, RowView, StrategyField, StrategyKind, TrackTravel,
+    BlockField, BlockWaiting, ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent,
+    FieldView, HeadingLabel, Label, NumberedLabel, PulseMotorField, RowAction, RowView, SpeedPart,
+    StrategyField, StrategyKind, TrackTravel, TrainField, TrainMotorField,
 };
 use brickrail_core::interaction::request::{Pick, Request};
 use brickrail_core::interaction::state::{HighlightRole, Hint, Pointer};
@@ -24,6 +25,7 @@ use brickrail_core::interaction::{
 };
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
+use brickrail_core::layout::hub::Binding;
 use brickrail_core::layout::strategy::StrategyPolicy;
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
@@ -1425,7 +1427,7 @@ fn a_marker_takes_its_colour() {
 /// The list field of a subject with this number: its rows and what adds one.
 fn list(client: &Client, subject: Subject, field_number: usize) -> (Vec<RowView>, FieldView) {
     match client.fields(subject).swap_remove(field_number).content {
-        FieldContent::List { rows, add } => (rows, *add.expect("the list takes rows")),
+        FieldContent::List { rows, add, .. } => (rows, *add.expect("the list takes rows")),
         other => panic!("no list: {other:?}"),
     }
 }
@@ -1564,4 +1566,135 @@ fn a_schedule_stops_at_a_destination_again_and_a_random_policy_names_each_once()
     client.answer(at(StrategyField::Stops), let_go);
     assert_eq!(stops(&client), [second]);
     assert_eq!(candidates(&client), (1, false));
+}
+
+#[test]
+fn a_block_takes_the_way_trains_wait_in_it_and_the_speed_they_pass_at() {
+    let fixture = straight_two_blocks();
+    let block = fixture.a;
+    let subject = Subject::Block(block);
+    let mut client = Client::new(fixture.layout.clone());
+    let fields = client.fields(subject);
+    let at = |field| FieldAddress::Block { block, field };
+    let addresses: Vec<FieldAddress> = fields.iter().map(|field| field.address).collect();
+    let passing = BlockField::PassthroughSpeed;
+    assert_eq!(
+        addresses,
+        [
+            at(BlockField::Waiting),
+            at(BlockField::Reversing),
+            at(passing(BlockDirection::Against)),
+            at(passing(BlockDirection::Aligned)),
+        ]
+    );
+    // The speed of each way of travelling is called by the way it leads.
+    let headings = client.layout.headings(block).unwrap();
+    let label = Label::Heading(HeadingLabel::BlockPassthroughSpeed, headings.against);
+    assert_eq!(fields[2].label, Some(label));
+
+    let waiting = |waiting| FieldAnswer::Choose(FieldChoice::BlockWaiting(waiting));
+    let only_aligned = BlockWaiting::Only(BlockDirection::Aligned);
+    client.answer(at(BlockField::Waiting), waiting(only_aligned));
+    let data = &client.layout.blocks[&block];
+    let passthrough_only: Vec<&BlockDirection> = data.passthrough_only.iter().collect();
+    assert_eq!(passthrough_only, [&BlockDirection::Against]);
+    let chosen = FieldChoice::BlockWaiting(only_aligned);
+    assert_eq!(first_choice(&client, subject).0, chosen);
+
+    client.answer(at(BlockField::Waiting), waiting(BlockWaiting::Neither));
+    assert_eq!(client.layout.blocks[&block].passthrough_only.len(), 2);
+    client.answer(at(BlockField::Reversing), FieldAnswer::Toggle(false));
+    let slow = FieldAnswer::Choose(FieldChoice::TrainSpeed(TrainSpeed::Slow));
+    client.answer(at(passing(BlockDirection::Against)), slow);
+    let data = &client.layout.blocks[&block];
+    assert!(data.non_reversible);
+    assert_eq!(data.against.passthrough_speed, TrainSpeed::Slow);
+    assert_ne!(data.aligned.passthrough_speed, TrainSpeed::Slow);
+}
+
+#[test]
+fn a_train_takes_a_strategy_a_home_by_a_pick_and_its_hardware() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.act(InteractionInput::Run(Action::StrategyAdd));
+    let strategy = *client.layout.strategies.keys().next().unwrap();
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = *client.layout.hubs.keys().next().unwrap();
+    client.act(InteractionInput::Run(Action::TrainAdd));
+    let train = *client.layout.trains.keys().next().unwrap();
+    let subject = Subject::Train(train);
+    let at = |field| FieldAddress::Train { train, field };
+    let default_strategy = client.layout.default_strategy.map(Subject::Strategy);
+
+    let fields = client.environment().fields(subject);
+    let FieldContent::Reference {
+        names,
+        fallback,
+        candidates,
+        ..
+    } = &fields[0].content
+    else {
+        panic!("no reference");
+    };
+    // The default strategy stands in for one of its own.
+    assert_eq!((*names, *fallback), (None, default_strategy));
+    assert_eq!(candidates.len(), 1);
+    let FieldContent::Reference { pick, .. } = &fields[1].content else {
+        panic!("no reference");
+    };
+    let pick = pick.as_ref().expect("a home is picked").pick;
+    assert_eq!(pick, Pick::Home { train });
+
+    let named = |subject| FieldAnswer::Name(Some(subject));
+    client.answer(at(TrainField::Strategy), named(Subject::Strategy(strategy)));
+    assert_eq!(client.layout.trains[&train].strategy, Some(strategy));
+    client.answer(at(TrainField::Strategy), FieldAnswer::Name(None));
+    assert_eq!(client.layout.trains[&train].strategy, None);
+
+    // The sensor and each new motor take the next free port of the hub.
+    let add_motor = FieldAnswer::Run(RowAction::TrainMotorAdd);
+    client.answer(at(TrainField::SensorHub), named(Subject::Hub(hub)));
+    client.answer(at(TrainField::Motors), add_motor.clone());
+    client.answer(at(TrainField::Motors), add_motor);
+    let motor = |motor_number, field| FieldAddress::TrainMotor {
+        train,
+        motor_number,
+        field,
+    };
+    client.answer(motor(0, TrainMotorField::Hub), named(Subject::Hub(hub)));
+    client.answer(
+        motor(1, TrainMotorField::Inverted),
+        FieldAnswer::Toggle(true),
+    );
+    let hardware = &client.layout.trains[&train].hardware;
+    let port = |binding: Option<Binding>| binding.map(|binding| binding.port);
+    assert_eq!(port(hardware.sensor_binding), Some(Port::A));
+    assert_eq!(port(hardware.motors[0].binding), Some(Port::B));
+    assert_eq!(
+        (hardware.motors[1].binding, hardware.motors[1].inverted),
+        (None, true)
+    );
+    let rows = client.rows(subject, 4);
+    let title = Label::Numbered(NumberedLabel::TrainMotorTitle, 2);
+    assert_eq!(rows[1].title, Some(title));
+
+    // A motor outlives its hub: it is unbound, not taken out.
+    client.answer(
+        at(TrainField::Motors),
+        FieldAnswer::LetGoOf(Subject::Hub(hub)),
+    );
+    assert_eq!(
+        client.layout.trains[&train].hardware.motors[0].binding,
+        None
+    );
+    client.answer(motor(0, TrainMotorField::Row), FieldAnswer::RemoveRow);
+    assert_eq!(client.layout.trains[&train].hardware.motors.len(), 1);
+
+    let typed = |text: &str| FieldAnswer::Text(text.into());
+    let slow = at(TrainField::Speed(SpeedPart::Slow));
+    let acceleration = at(TrainField::Speed(SpeedPart::Acceleration));
+    client.answer(slow, typed("25"));
+    client.answer(acceleration, typed("255"));
+    let speeds = client.layout.trains[&train].hardware.speed_configuration;
+    assert_eq!((speeds.slow, speeds.acceleration), (25, 255));
+    assert_eq!(client.environment().field_command(slow, typed("101")), None);
 }

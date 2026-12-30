@@ -1,9 +1,6 @@
 //! The fields of a subject: what of it the user sets in a panel, each with
 //! its value, what it can be set to and the layout command an answer comes
 //! to. See "Fields" in `docs/design/interaction.md`.
-//!
-//! The fields of a block and of a train are still the UI's; those of every
-//! other kind of subject are defined here.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,10 +14,11 @@ use crate::layout::hub::{Binding, HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::switch::{BranchMapping, SwitchData};
+use crate::layout::train::{TrainData, TrainMotor};
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedTrackID, HubID, MarkerColor, Port,
     PulseMotorID, PulseState, StrategyID, SwitchID, TrackConnectionID, TrackDirection, TrackID,
-    Turn,
+    TrainID, TrainSpeed, Turn,
 };
 use crate::time::Duration;
 
@@ -35,6 +33,63 @@ pub enum PulseMotorField {
     Inverted,
     PulseLength,
     PulseStrength,
+}
+
+/// A field of a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum BlockField {
+    /// Which way round a train may wait in it.
+    Waiting,
+    /// Whether a train may reverse in it.
+    Reversing,
+    /// The speed of a train that passes through, travelling this way.
+    PassthroughSpeed(BlockDirection),
+}
+
+/// Which way round a train may wait in a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum BlockWaiting {
+    Either,
+    /// Only with this heading.
+    Only(BlockDirection),
+    Neither,
+}
+
+/// A part of a train's speed configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum SpeedPart {
+    Slow,
+    Cruise,
+    Fast,
+    Acceleration,
+    Deceleration,
+}
+
+/// A field of a train.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TrainField {
+    Strategy,
+    Home,
+    /// The hub its sensor is plugged into, and the port of that hub.
+    SensorHub,
+    SensorPort,
+    Motors,
+    Speeds,
+    Speed(SpeedPart),
+}
+
+/// A motor of a train as a row, or a field of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TrainMotorField {
+    Row,
+    Hub,
+    Port,
+    Inverted,
 }
 
 /// A field of a strategy.
@@ -62,11 +117,31 @@ pub enum StrategyKind {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldAddress {
     /// Which ways trains may travel along a track.
-    TrackTravel { track: TrackID },
+    TrackTravel {
+        track: TrackID,
+    },
     /// The colour of the marker on a track.
-    MarkerColor { track: TrackID },
+    MarkerColor {
+        track: TrackID,
+    },
+    Block {
+        block: BlockID,
+        field: BlockField,
+    },
+    Train {
+        train: TrainID,
+        field: TrainField,
+    },
+    /// One of a train's motors, by its place among them.
+    TrainMotor {
+        train: TrainID,
+        motor_number: usize,
+        field: TrainMotorField,
+    },
     /// The blocks a destination names.
-    DestinationBlocks { destination: DestinationID },
+    DestinationBlocks {
+        destination: DestinationID,
+    },
     /// One block a destination names, and the way it is reached.
     DestinationBlock {
         destination: DestinationID,
@@ -83,20 +158,26 @@ pub enum FieldAddress {
         stop_number: usize,
     },
     /// The name of a hub, as one of those discovery has heard.
-    HubDiscoveredName { hub: HubID },
+    HubDiscoveredName {
+        hub: HubID,
+    },
     PulseMotor {
         pulse_motor: PulseMotorID,
         field: PulseMotorField,
     },
     /// The pulse motor slots of a switch.
-    SwitchSlots { switch: SwitchID },
+    SwitchSlots {
+        switch: SwitchID,
+    },
     /// One pulse motor slot of a switch, and the pulse motor in it.
     SwitchSlot {
         switch: SwitchID,
         slot_number: usize,
     },
     /// The mappings of a switch's branches.
-    SwitchBranchMappings { switch: SwitchID },
+    SwitchBranchMappings {
+        switch: SwitchID,
+    },
     /// The states of a switch's slots for one of its branches.
     SwitchBranch {
         switch: SwitchID,
@@ -126,6 +207,8 @@ pub enum TrackTravel {
 pub enum FieldChoice {
     TrackTravel(TrackTravel),
     MarkerColor(MarkerColor),
+    BlockWaiting(BlockWaiting),
+    TrainSpeed(TrainSpeed),
     /// The heading a destination's block is reached with, or any.
     DestinationWay(Option<BlockDirection>),
     StrategyKind(StrategyKind),
@@ -136,8 +219,8 @@ pub enum FieldChoice {
     DiscoveredHubName(String),
 }
 
-/// Something a row offers to do besides setting its fields. The UI has the
-/// words for it under its name.
+/// Something a row or a list offers to do besides setting its fields. The UI
+/// has the words for it under its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -145,6 +228,8 @@ pub enum RowAction {
     /// An empty pulse motor slot takes a new pulse motor, named after its
     /// switch and the slot.
     PulseMotorCreate,
+    /// A train takes one more motor, plugged in nowhere.
+    TrainMotorAdd,
 }
 
 /// What the user gives at a field address.
@@ -168,7 +253,7 @@ pub enum FieldAnswer {
     MoveRowDown,
     /// Every row of a list that names this subject lets go of it.
     LetGoOf(Subject),
-    /// A row does what it offers.
+    /// A row or a list does what it offers.
     Run(RowAction),
 }
 
@@ -191,6 +276,27 @@ pub enum FieldLabel {
     MarkerColorCyan,
     MarkerColorWhite,
     MarkerColorBlack,
+    BlockWaiting,
+    BlockWaitingEither,
+    BlockWaitingNever,
+    BlockReversing,
+    SpeedSlow,
+    SpeedCruise,
+    SpeedFast,
+    TrainStrategy,
+    /// A train with no strategy of its own.
+    TrainStrategyNone,
+    TrainHome,
+    TrainHomeNone,
+    TrainSensorHub,
+    TrainSensorPort,
+    TrainMotors,
+    TrainSpeeds,
+    TrainSpeedSlow,
+    TrainSpeedCruise,
+    TrainSpeedFast,
+    TrainAcceleration,
+    TrainDeceleration,
     DestinationBlocks,
     DestinationBlocksAdd,
     /// A destination's block reached any way round.
@@ -249,15 +355,30 @@ pub enum HeadingLabel {
     TrackTravelOnly,
     /// A destination's block reached with this heading.
     DestinationWayFacing,
+    /// A train may wait in a block only with this heading.
+    BlockWaitingFacing,
+    /// The speed of a train that passes through a block with this heading.
+    BlockPassthroughSpeed,
+}
+
+/// What a row is called after its number among the rows. The UI has the
+/// words for each under its name, with the number's place in them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum NumberedLabel {
+    TrainMotorTitle,
 }
 
 /// What a field or an option of a choice is called: a name the UI has the
-/// words for, one with a heading in them, or the user's own data as it is.
+/// words for, one with a heading or a number in them, or the user's own data
+/// as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Label {
     Named(FieldLabel),
     Heading(HeadingLabel, Compass),
+    Numbered(NumberedLabel, usize),
     Verbatim(String),
 }
 
@@ -297,6 +418,8 @@ pub struct PickOffer {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RowView {
     pub address: FieldAddress,
+    /// What the row is called, where its fields do not say it.
+    pub title: Option<Label>,
     pub fields: Vec<FieldView>,
     /// Whether the row can be taken out of its list.
     pub removable: bool,
@@ -329,6 +452,8 @@ pub enum FieldContent {
     Reference {
         of: SubjectKind,
         names: Option<Subject>,
+        /// The subject that stands in while it names nothing.
+        fallback: Option<Subject>,
         /// What naming nothing is called.
         none: Option<FieldLabel>,
         /// Whether it can be set to name nothing.
@@ -349,6 +474,9 @@ pub enum FieldContent {
         /// The field that adds a row once it is answered: a reference at
         /// the list's address, which takes the subject as a row to add.
         add: Option<Box<FieldView>>,
+        /// What the list offers to do as things stand, answered at its
+        /// address.
+        actions: Vec<RowAction>,
     },
     /// Fields that belong together and show as one.
     Group {
@@ -372,12 +500,14 @@ impl InteractionEnvironment<'_> {
         match subject {
             Subject::Track(track) => self.track_fields(track),
             Subject::Marker(track) => self.marker_fields(track),
+            Subject::Block(block) => self.block_fields(block),
+            Subject::Train(train) => self.train_fields(train),
             Subject::Destination(destination) => self.destination_fields(destination),
             Subject::Strategy(strategy) => self.strategy_fields(strategy),
             Subject::Switch(switch) => self.switch_fields(switch),
             Subject::Hub(hub) => self.hub_fields(hub),
             Subject::PulseMotor(pulse_motor) => self.pulse_motor_fields(pulse_motor),
-            _ => Vec::new(),
+            Subject::Connection(_) | Subject::OpenEnd(_) | Subject::Slot(_) => Vec::new(),
         }
     }
 
@@ -411,6 +541,111 @@ impl InteractionEnvironment<'_> {
                 self.world.layout.markers.get(&track)?;
                 let marker = Some(MarkerData { color });
                 Some(LayoutCommand::SetMarker { track, marker })
+            }
+            FieldAddress::Block { block, field } => {
+                let mut data = self.world.layout.blocks.get(&block)?.clone();
+                match (field, answer) {
+                    (
+                        BlockField::Waiting,
+                        FieldAnswer::Choose(FieldChoice::BlockWaiting(waiting)),
+                    ) => {
+                        // A train waits with every heading the block is not
+                        // passthrough-only for.
+                        let both = [BlockDirection::Aligned, BlockDirection::Against];
+                        let waits = |heading: &BlockDirection| match waiting {
+                            BlockWaiting::Either => true,
+                            BlockWaiting::Only(only) => *heading == only,
+                            BlockWaiting::Neither => false,
+                        };
+                        data.passthrough_only =
+                            both.into_iter().filter(|one| !waits(one)).collect();
+                    }
+                    (BlockField::Reversing, FieldAnswer::Toggle(allowed)) => {
+                        data.non_reversible = !allowed;
+                    }
+                    (
+                        BlockField::PassthroughSpeed(direction),
+                        FieldAnswer::Choose(FieldChoice::TrainSpeed(speed)),
+                    ) => {
+                        let configuration = match direction {
+                            BlockDirection::Aligned => &mut data.aligned,
+                            BlockDirection::Against => &mut data.against,
+                        };
+                        configuration.passthrough_speed = speed;
+                    }
+                    _ => return None,
+                }
+                Some(LayoutCommand::SetBlock { block, data })
+            }
+            FieldAddress::Train { train, field } => {
+                let mut data = self.world.layout.trains.get(&train)?.clone();
+                let hardware = &mut data.hardware;
+                match (field, answer) {
+                    (TrainField::Strategy, FieldAnswer::Name(None)) => data.strategy = None,
+                    (
+                        TrainField::Strategy,
+                        FieldAnswer::Name(Some(Subject::Strategy(strategy))),
+                    ) => data.strategy = Some(strategy),
+                    // A home is set by its pick alone.
+                    (TrainField::Home, FieldAnswer::Name(None)) => data.home = None,
+                    (TrainField::SensorHub, FieldAnswer::Name(hub)) => {
+                        hardware.sensor_binding =
+                            self.binding_to_hub(hardware.sensor_binding, hub)?;
+                    }
+                    (TrainField::SensorPort, FieldAnswer::Choose(FieldChoice::Port(port))) => {
+                        hardware.sensor_binding.as_mut()?.port = port;
+                    }
+                    (TrainField::Motors, FieldAnswer::Run(RowAction::TrainMotorAdd)) => {
+                        hardware.motors.push(TrainMotor::default());
+                    }
+                    // A motor outlives its hub: it is unbound, not taken out.
+                    (TrainField::Motors, FieldAnswer::LetGoOf(Subject::Hub(hub))) => {
+                        let on_hub = |motor: &&mut TrainMotor| {
+                            motor.binding.is_some_and(|binding| binding.hub == hub)
+                        };
+                        let mut bound = hardware.motors.iter_mut().filter(on_hub).peekable();
+                        bound.peek()?;
+                        bound.for_each(|motor| motor.binding = None);
+                    }
+                    (TrainField::Speed(part), FieldAnswer::Text(typed)) => {
+                        let speeds = &mut hardware.speed_configuration;
+                        let (speed, most) = match part {
+                            SpeedPart::Slow => (&mut speeds.slow, 100),
+                            SpeedPart::Cruise => (&mut speeds.cruise, 100),
+                            SpeedPart::Fast => (&mut speeds.fast, 100),
+                            SpeedPart::Acceleration => (&mut speeds.acceleration, 255),
+                            SpeedPart::Deceleration => (&mut speeds.deceleration, 255),
+                        };
+                        *speed = whole_number(&typed, most)?;
+                    }
+                    _ => return None,
+                }
+                Some(set_train(train, data))
+            }
+            FieldAddress::TrainMotor {
+                train,
+                motor_number,
+                field,
+            } => {
+                let mut data = self.world.layout.trains.get(&train)?.clone();
+                let motors = &mut data.hardware.motors;
+                let motor = motors.get_mut(motor_number)?;
+                match (field, answer) {
+                    (TrainMotorField::Row, FieldAnswer::RemoveRow) => {
+                        motors.remove(motor_number);
+                    }
+                    (TrainMotorField::Hub, FieldAnswer::Name(hub)) => {
+                        motor.binding = self.binding_to_hub(motor.binding, hub)?;
+                    }
+                    (TrainMotorField::Port, FieldAnswer::Choose(FieldChoice::Port(port))) => {
+                        motor.binding.as_mut()?.port = port;
+                    }
+                    (TrainMotorField::Inverted, FieldAnswer::Toggle(inverted)) => {
+                        motor.inverted = inverted;
+                    }
+                    _ => return None,
+                }
+                Some(set_train(train, data))
             }
             FieldAddress::DestinationBlocks { destination } => {
                 let FieldAnswer::LetGoOf(Subject::Block(block)) = answer else {
@@ -705,6 +940,241 @@ impl InteractionEnvironment<'_> {
         }]
     }
 
+    /// Which way round a train may wait in a block: either, with one of the
+    /// block's two headings, named by the way a train standing there with
+    /// it points, or neither. Then whether a train may reverse in it, and
+    /// the speed of a train that passes through, for each way of
+    /// travelling, named by the way it leads.
+    fn block_fields(&self, block: BlockID) -> Vec<FieldView> {
+        let layout = self.world.layout;
+        let Some((data, headings)) = layout.blocks.get(&block).zip(layout.headings(block)) else {
+            return Vec::new();
+        };
+        let address = |field| FieldAddress::Block { block, field };
+        let compass = |direction| match direction {
+            BlockDirection::Aligned => headings.aligned,
+            BlockDirection::Against => headings.against,
+        };
+        let waits = |heading| !data.passthrough_only.contains(&heading);
+        let chosen = match (
+            waits(BlockDirection::Aligned),
+            waits(BlockDirection::Against),
+        ) {
+            (true, true) => BlockWaiting::Either,
+            (true, false) => BlockWaiting::Only(BlockDirection::Aligned),
+            (false, true) => BlockWaiting::Only(BlockDirection::Against),
+            (false, false) => BlockWaiting::Neither,
+        };
+        let chosen = FieldChoice::BlockWaiting(chosen);
+        let waiting = |waiting, label| {
+            let choice = FieldChoice::BlockWaiting(waiting);
+            self.option(address(BlockField::Waiting), Some(&chosen), choice, label)
+        };
+        let only = |heading| {
+            let label = Label::Heading(HeadingLabel::BlockWaitingFacing, compass(heading));
+            waiting(BlockWaiting::Only(heading), label)
+        };
+        let waiting_field = FieldView {
+            label: Some(Label::Named(FieldLabel::BlockWaiting)),
+            address: address(BlockField::Waiting),
+            content: FieldContent::Choice {
+                options: vec![
+                    waiting(
+                        BlockWaiting::Either,
+                        Label::Named(FieldLabel::BlockWaitingEither),
+                    ),
+                    only(BlockDirection::Against),
+                    only(BlockDirection::Aligned),
+                    waiting(
+                        BlockWaiting::Neither,
+                        Label::Named(FieldLabel::BlockWaitingNever),
+                    ),
+                ],
+                chosen: Some(chosen.clone()),
+            },
+        };
+        let reversing_field = FieldView {
+            label: Some(Label::Named(FieldLabel::BlockReversing)),
+            address: address(BlockField::Reversing),
+            content: FieldContent::Toggle {
+                on: !data.non_reversible,
+            },
+        };
+        let speed_field = |direction| {
+            let configuration = match direction {
+                BlockDirection::Aligned => &data.aligned,
+                BlockDirection::Against => &data.against,
+            };
+            let address = address(BlockField::PassthroughSpeed(direction));
+            let chosen = FieldChoice::TrainSpeed(configuration.passthrough_speed);
+            let option = |(speed, label): (TrainSpeed, FieldLabel)| {
+                let choice = FieldChoice::TrainSpeed(speed);
+                self.option(address, Some(&chosen), choice, Label::Named(label))
+            };
+            let speeds = [
+                (TrainSpeed::Slow, FieldLabel::SpeedSlow),
+                (TrainSpeed::Cruise, FieldLabel::SpeedCruise),
+                (TrainSpeed::Fast, FieldLabel::SpeedFast),
+            ];
+            let heading = compass(direction);
+            FieldView {
+                label: Some(Label::Heading(HeadingLabel::BlockPassthroughSpeed, heading)),
+                address,
+                content: FieldContent::Choice {
+                    options: speeds.into_iter().map(option).collect(),
+                    chosen: Some(chosen.clone()),
+                },
+            }
+        };
+        vec![
+            waiting_field,
+            reversing_field,
+            speed_field(BlockDirection::Against),
+            speed_field(BlockDirection::Aligned),
+        ]
+    }
+
+    /// A train's entry: its strategy, for which the default strategy
+    /// stands in while it has none of its own, its home, set by a pick, and
+    /// its hardware: where its sensor is plugged in, its motors, each a row
+    /// with where it is plugged in and whether it is inverted, and its
+    /// speed configuration.
+    fn train_fields(&self, train: TrainID) -> Vec<FieldView> {
+        let layout = self.world.layout;
+        let Some(data) = layout.trains.get(&train) else {
+            return Vec::new();
+        };
+        let address = |field| FieldAddress::Train { train, field };
+        let field = |field, label, content| FieldView {
+            label: Some(Label::Named(label)),
+            address: address(field),
+            content,
+        };
+        let strategies = layout.strategies.keys().map(|&strategy| {
+            let subject = Subject::Strategy(strategy);
+            let asked = (data.strategy != Some(strategy)).then_some(subject);
+            let asked = asked.map(|subject| FieldAnswer::Name(Some(subject)));
+            let address = address(TrainField::Strategy);
+            ReferenceCandidate {
+                subject,
+                refusal: asked.and_then(|answer| self.refusal(address, answer)),
+            }
+        });
+        let strategy_field = field(
+            TrainField::Strategy,
+            FieldLabel::TrainStrategy,
+            FieldContent::Reference {
+                of: SubjectKind::Strategy,
+                names: data.strategy.map(Subject::Strategy),
+                fallback: layout.default_strategy.map(Subject::Strategy),
+                none: Some(FieldLabel::TrainStrategyNone),
+                optional: true,
+                candidates: strategies.collect(),
+                unavailable: None,
+                pick: None,
+            },
+        );
+        let home_field = field(
+            TrainField::Home,
+            FieldLabel::TrainHome,
+            FieldContent::Reference {
+                of: SubjectKind::Block,
+                names: data.home.map(|home| Subject::Block(home.block)),
+                fallback: None,
+                none: Some(FieldLabel::TrainHomeNone),
+                optional: true,
+                candidates: Vec::new(),
+                unavailable: None,
+                pick: Some(PickOffer {
+                    pick: Pick::Home { train },
+                    label: None,
+                    hint: None,
+                }),
+            },
+        );
+        let hardware = &data.hardware;
+        let sensor_fields = self.binding_fields(
+            hardware.sensor_binding,
+            (FieldLabel::TrainSensorHub, address(TrainField::SensorHub)),
+            (FieldLabel::TrainSensorPort, address(TrainField::SensorPort)),
+        );
+        let motor_row = |(motor_number, motor): (usize, &TrainMotor)| {
+            let address = |field| FieldAddress::TrainMotor {
+                train,
+                motor_number,
+                field,
+            };
+            let mut fields = self.binding_fields(
+                motor.binding,
+                (FieldLabel::BindingHub, address(TrainMotorField::Hub)),
+                (FieldLabel::BindingPort, address(TrainMotorField::Port)),
+            );
+            fields.push(FieldView {
+                label: Some(Label::Named(FieldLabel::MotorInverted)),
+                address: address(TrainMotorField::Inverted),
+                content: FieldContent::Toggle { on: motor.inverted },
+            });
+            RowView {
+                address: address(TrainMotorField::Row),
+                title: Some(Label::Numbered(
+                    NumberedLabel::TrainMotorTitle,
+                    motor_number + 1,
+                )),
+                fields,
+                removable: true,
+                movable_up: false,
+                movable_down: false,
+                actions: Vec::new(),
+            }
+        };
+        let motors_field = field(
+            TrainField::Motors,
+            FieldLabel::TrainMotors,
+            FieldContent::List {
+                rows: hardware.motors.iter().enumerate().map(motor_row).collect(),
+                add: None,
+                // A new motor is plugged in nowhere: its row asks for the
+                // hub.
+                actions: vec![RowAction::TrainMotorAdd],
+            },
+        );
+        let speeds = hardware.speed_configuration;
+        let speed = |part, label, value: u8| {
+            let value = value.to_string();
+            field(TrainField::Speed(part), label, FieldContent::Text { value })
+        };
+        let speeds_field = field(
+            TrainField::Speeds,
+            FieldLabel::TrainSpeeds,
+            FieldContent::Group {
+                fields: vec![
+                    speed(SpeedPart::Slow, FieldLabel::TrainSpeedSlow, speeds.slow),
+                    speed(
+                        SpeedPart::Cruise,
+                        FieldLabel::TrainSpeedCruise,
+                        speeds.cruise,
+                    ),
+                    speed(SpeedPart::Fast, FieldLabel::TrainSpeedFast, speeds.fast),
+                    speed(
+                        SpeedPart::Acceleration,
+                        FieldLabel::TrainAcceleration,
+                        speeds.acceleration,
+                    ),
+                    speed(
+                        SpeedPart::Deceleration,
+                        FieldLabel::TrainDeceleration,
+                        speeds.deceleration,
+                    ),
+                ],
+            },
+        );
+        [strategy_field, home_field]
+            .into_iter()
+            .chain(sensor_fields)
+            .chain([motors_field, speeds_field])
+            .collect()
+    }
+
     /// The blocks a destination names, each with the way it is reached:
     /// any way round, or with one of the block's two headings, named by the
     /// way a train standing there with it points. A block is added by
@@ -750,6 +1220,7 @@ impl InteractionEnvironment<'_> {
                         },
                     },
                 ],
+                title: None,
                 removable: true,
                 movable_up: false,
                 movable_down: false,
@@ -767,6 +1238,7 @@ impl InteractionEnvironment<'_> {
                 optional: false,
                 candidates: Vec::new(),
                 unavailable: None,
+                fallback: None,
                 pick: Some(PickOffer {
                     pick: Pick::DestinationBlock { destination },
                     label: None,
@@ -780,6 +1252,7 @@ impl InteractionEnvironment<'_> {
             content: FieldContent::List {
                 rows: data.blocks.iter().map(block_row).collect(),
                 add: Some(Box::new(add)),
+                actions: Vec::new(),
             },
         }]
     }
@@ -852,6 +1325,7 @@ impl InteractionEnvironment<'_> {
                         none: None,
                     },
                 }],
+                title: None,
                 removable: true,
                 movable_up: scheduled && stop_number > 0,
                 movable_down: scheduled && stop_number + 1 < stops.len(),
@@ -889,6 +1363,7 @@ impl InteractionEnvironment<'_> {
                 optional: false,
                 candidates,
                 unavailable,
+                fallback: None,
                 pick: Some(PickOffer {
                     pick: Pick::StrategyStop { strategy },
                     label: Some(by_kind(
@@ -905,6 +1380,7 @@ impl InteractionEnvironment<'_> {
             FieldContent::List {
                 rows: stops.iter().enumerate().map(stop_row).collect(),
                 add: Some(Box::new(add)),
+                actions: Vec::new(),
             },
         );
         [kind_field, dwell_field]
@@ -962,8 +1438,8 @@ impl InteractionEnvironment<'_> {
         };
         let mut fields = self.binding_fields(
             data.binding,
-            address(PulseMotorField::Hub),
-            address(PulseMotorField::Port),
+            (FieldLabel::BindingHub, address(PulseMotorField::Hub)),
+            (FieldLabel::BindingPort, address(PulseMotorField::Port)),
         );
         fields.extend([
             field(
@@ -1018,12 +1494,12 @@ impl InteractionEnvironment<'_> {
     }
 
     /// Where a part is plugged in: its hub, and the port of that hub once
-    /// it has one.
+    /// it has one, each under the label and at the address given for it.
     fn binding_fields(
         &self,
         binding: Option<Binding>,
-        hub_address: FieldAddress,
-        port_address: FieldAddress,
+        (hub_label, hub_address): (FieldLabel, FieldAddress),
+        (port_label, port_address): (FieldLabel, FieldAddress),
     ) -> Vec<FieldView> {
         let hubs = self.world.layout.hubs.keys();
         let candidates = hubs.map(|&hub| {
@@ -1036,7 +1512,7 @@ impl InteractionEnvironment<'_> {
             }
         });
         let hub_field = FieldView {
-            label: Some(Label::Named(FieldLabel::BindingHub)),
+            label: Some(Label::Named(hub_label)),
             address: hub_address,
             content: FieldContent::Reference {
                 of: SubjectKind::Hub,
@@ -1045,6 +1521,7 @@ impl InteractionEnvironment<'_> {
                 optional: true,
                 candidates: candidates.collect(),
                 unavailable: None,
+                fallback: None,
                 pick: None,
             },
         };
@@ -1055,7 +1532,7 @@ impl InteractionEnvironment<'_> {
                 self.option(port_address, Some(&chosen), FieldChoice::Port(port), label)
             };
             FieldView {
-                label: Some(Label::Named(FieldLabel::BindingPort)),
+                label: Some(Label::Named(port_label)),
                 address: port_address,
                 content: FieldContent::Choice {
                     options: Port::ALL.into_iter().map(option).collect(),
@@ -1132,9 +1609,11 @@ impl InteractionEnvironment<'_> {
                         optional: true,
                         candidates: candidates.collect(),
                         unavailable: None,
+                        fallback: None,
                         pick: None,
                     },
                 }],
+                title: None,
                 removable: true,
                 movable_up: false,
                 movable_down: false,
@@ -1150,6 +1629,7 @@ impl InteractionEnvironment<'_> {
             content: FieldContent::List {
                 rows: slots.iter().enumerate().map(slot_row).collect(),
                 add: None,
+                actions: Vec::new(),
             },
         };
         // A switch without slots has nothing to map its branches to.
@@ -1199,6 +1679,7 @@ impl InteractionEnvironment<'_> {
                             },
                         },
                     ],
+                    title: None,
                     removable: false,
                     movable_up: false,
                     movable_down: false,
@@ -1215,6 +1696,7 @@ impl InteractionEnvironment<'_> {
                 content: FieldContent::List {
                     rows: slots.iter().enumerate().map(state_row).collect(),
                     add: None,
+                    actions: Vec::new(),
                 },
             })
         };
@@ -1283,6 +1765,11 @@ impl PolicyParts {
             },
         }
     }
+}
+
+fn set_train(train: TrainID, data: TrainData) -> LayoutCommand {
+    let data = Some(data);
+    LayoutCommand::SetTrain { train, data }
 }
 
 fn set_destination(destination: DestinationID, data: Destination) -> LayoutCommand {
