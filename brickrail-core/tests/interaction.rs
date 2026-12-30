@@ -8,6 +8,9 @@ use brickrail_core::hardware::{
     HardwareMirror, HardwareStateChange, HubCommand, HubState, HubStatus, HubStatusChange,
 };
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
+use brickrail_core::interaction::descriptions::{
+    Mark, StatusLabel, StatusPart, StatusSlot, StatusWord, SubjectTitle, subject_name,
+};
 use brickrail_core::interaction::fields::{
     BlockField, BlockWaiting, ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent,
     FieldView, HeadingLabel, Label, NumberedLabel, PulseMotorField, RowAction, RowView, SpeedPart,
@@ -1709,7 +1712,7 @@ fn a_subject_of_a_named_kind_has_its_name_first_and_takes_another_that_is_not_em
         assert_eq!(first.address, address);
         let value = "Quay".to_string();
         assert_eq!(first.content, FieldContent::Text { value });
-        assert_eq!(client.environment().name_of(subject), Some("Quay"));
+        assert_eq!(subject_name(&client.layout, subject), Some("Quay"));
         assert_eq!(
             client.environment().field_command(address, typed("  ")),
             None
@@ -1718,8 +1721,122 @@ fn a_subject_of_a_named_kind_has_its_name_first_and_takes_another_that_is_not_em
 
     // A track has no name.
     let track = Subject::Track(ew(5, 0));
-    assert_eq!(client.environment().name_of(track), None);
+    assert_eq!(subject_name(&client.layout, track), None);
     let name = FieldAddress::Name { subject: track };
     let fields = client.environment().fields(track);
     assert!(fields.iter().all(|field| field.address != name));
+}
+
+#[test]
+fn a_subject_is_called_by_its_name_or_by_its_kind_and_id() {
+    let (mut client, fixture) = with_train_at_home();
+    let train = Subject::Train(fixture.train);
+    let title = |client: &Client, subject| client.environment().description(subject).title;
+    assert_eq!(title(&client, train), SubjectTitle::Named("red".into()));
+    let track = ew(5, 0);
+    let unnamed = SubjectTitle::Unnamed {
+        kind: SubjectKind::Track,
+        id: track.to_string(),
+    };
+    assert_eq!(title(&client, Subject::Track(track)), unnamed);
+
+    // A train without a home is marked, and so is the default strategy.
+    let marks = |client: &Client, subject| client.environment().marks(subject);
+    assert_eq!(marks(&client, train), []);
+    let home = FieldAddress::Train {
+        train: fixture.train,
+        field: TrainField::Home,
+    };
+    client.answer(home, FieldAnswer::Name(None));
+    assert_eq!(marks(&client, train), [Mark::TrainNotPlaced]);
+    client.act(InteractionInput::Run(Action::StrategyAdd));
+    let strategy = *client.layout.strategies.keys().next().unwrap();
+    let is_default = client.layout.default_strategy == Some(strategy);
+    let marked = marks(&client, Subject::Strategy(strategy)) == [Mark::StrategyDefault];
+    assert_eq!(marked, is_default);
+}
+
+#[test]
+fn the_inventory_lists_every_kind_in_a_section_with_what_creates_one() {
+    let fixture = straight_two_blocks();
+    let client = Client::new(fixture.layout.clone());
+    let sections = client.environment().inventory();
+    let trains = &sections[0];
+    assert_eq!(trains.kind, SubjectKind::Train);
+    assert_eq!(trains.create, Some(Action::TrainAdd));
+    assert!(trains.starts_unfolded);
+    let rows: Vec<(Subject, &SubjectTitle)> = trains
+        .rows
+        .iter()
+        .map(|row| (row.subject, &row.title))
+        .collect();
+    let red = SubjectTitle::Named("red".into());
+    assert_eq!(rows, [(Subject::Train(fixture.train), &red)]);
+
+    // What is made of tracks is created from a selection.
+    let of_kind = |kind| {
+        sections
+            .iter()
+            .find(|section| section.kind == kind)
+            .unwrap()
+    };
+    let blocks = of_kind(SubjectKind::Block);
+    assert_eq!((blocks.create, blocks.starts_unfolded), (None, true));
+    assert_eq!(blocks.rows.len(), 2);
+    let tracks = of_kind(SubjectKind::Track);
+    assert_eq!((tracks.create, tracks.starts_unfolded), (None, false));
+    assert_eq!(tracks.rows.len(), client.layout.tracks.len());
+    assert!(sections.iter().all(|one| one.kind != SubjectKind::Slot));
+}
+
+#[test]
+fn control_state_shows_as_status_while_control_runs_and_a_hubs_always() {
+    let (mut client, fixture) = with_train_at_home();
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = Subject::Hub(*client.layout.hubs.keys().next().unwrap());
+    let train = Subject::Train(fixture.train);
+    let labels = |client: &Client, subject| -> Vec<StatusLabel> {
+        let status = client.environment().status(subject);
+        status.iter().map(|slot| slot.label).collect()
+    };
+    assert_eq!(labels(&client, train), []);
+    assert_eq!(labels(&client, Subject::Block(fixture.a)), []);
+    let disconnected = StatusSlot {
+        label: StatusLabel::HubConnection,
+        parts: vec![StatusPart::HubState(HubState::Disconnected)],
+    };
+    assert_eq!(client.environment().status(hub), [disconnected]);
+
+    client.mode = VIRTUAL_RUN;
+    assert_eq!(
+        labels(&client, train),
+        [
+            StatusLabel::TrainLeg,
+            StatusLabel::TrainPlan,
+            StatusLabel::TrainStrategy
+        ]
+    );
+    let status = client.environment().status(train);
+    // It stands in a block with a heading, bound for nothing.
+    let standing = StatusPart::Word(StatusWord::TrainStanding);
+    assert_eq!(status[0].parts[0], standing);
+    assert!(matches!(
+        status[0].parts[1..],
+        [
+            StatusPart::Subject(Subject::Block(_)),
+            StatusPart::Heading(_)
+        ]
+    ));
+    let unbound = StatusPart::Word(StatusWord::TrainUnbound);
+    assert_eq!(status[1].parts, [unbound]);
+    // The block it stands in is held by it.
+    let held = StatusSlot {
+        label: StatusLabel::BlockOccupancy,
+        parts: vec![
+            StatusPart::Word(StatusWord::BlockHeld),
+            StatusPart::Subject(train),
+        ],
+    };
+    let block = Subject::Block(fixture.a);
+    assert_eq!(client.environment().status(block), [held]);
 }

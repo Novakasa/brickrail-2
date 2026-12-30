@@ -513,6 +513,27 @@ request: Request | null,
 refusal: LayoutCommandRefusal | null, hint: Hint | null, };
 
 /**
+ * A subject as the inventory lists it.
+ */
+export type InventoryRow = { subject: Subject, title: SubjectTitle, marks: Array<Mark>, };
+
+/**
+ * The subjects of one kind as the inventory lists them.
+ */
+export type InventorySection = { kind: SubjectKind, 
+/**
+ * The action that creates one, for a kind made from nothing. What is
+ * made of tracks is created from a selection.
+ */
+create: Action | null, 
+/**
+ * Whether its rows show from the start: those of a kind made from
+ * nothing do, and blocks, which are few. The rest of what the track is
+ * made of is many.
+ */
+starts_unfolded: boolean, rows: Array<InventoryRow>, };
+
+/**
  * What a field or an option of a choice is called: a name the UI has the
  * words for, one with a heading or a number in them, or the user's own data
  * as it is.
@@ -607,6 +628,12 @@ export type Listing = { names: Array<string>, open: string, };
  * A block with travel direction and facing resolved. Used as input to pathfinding.
  */
 export type LogicalBlockID = { block: BlockID, direction: BlockDirection, facing: Facing, };
+
+/**
+ * A short flag that says of a subject what its title does not. Derived,
+ * never stored. The UI has the words for each under its name.
+ */
+export type Mark = "train_not_placed" | "strategy_default" | "hub_connecting" | "hub_downloading" | "hub_starting" | "hub_configuring" | "hub_ready" | "hub_failed";
 
 /**
  * Color of a physical marker tile. Used by the train's color sensor for
@@ -1005,6 +1032,29 @@ export type Stands = { line: Array<[number, number]>, sensor: boolean, };
 export type StateEvent = unknown;
 
 /**
+ * What a slot of a subject's status is the state of. The UI has the words
+ * for each under its name.
+ */
+export type StatusLabel = "block_occupancy" | "switch_position" | "train_leg" | "train_plan" | "train_strategy" | "hub_connection" | "hub_failure";
+
+/**
+ * A part of a status slot.
+ */
+export type StatusPart = { "Word": StatusWord } | { "Subject": Subject } | { "Heading": Compass } | { "Turn": Turn } | { "HubState": HubState } | { "HubFailure": HubFailure };
+
+/**
+ * One piece of a subject's status: what it is the state of, and that
+ * state. Each slot says one thing whatever the others say.
+ */
+export type StatusSlot = { label: StatusLabel, parts: Array<StatusPart>, };
+
+/**
+ * A state as a status slot says it. The UI has the words for each under
+ * its name.
+ */
+export type StatusWord = "block_free" | "block_held" | "train_standing" | "train_driving" | "train_bound" | "train_unbound" | "train_strategy_none" | "strategy_running" | "strategy_paused" | "strategy_failed" | "strategy_dwelling";
+
+/**
  * Why a store request was not carried out.
  */
 export type StoreRejection = "NotInEditMode" | { "Missing": { name: string, } } | "Unnamed" | "NameTooLong" | { "Taken": { name: string, } } | { "NotOpened": { name: string, reason: string, } } | { "NotImported": { reason: string, } } | { "StoreFailed": { reason: string, } };
@@ -1095,9 +1145,20 @@ exits: Array<StrokeExit>, };
 export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Hub": HubID } | { "PulseMotor": PulseMotorID } | { "Slot": SlotID };
 
 /**
+ * What a panel says of a subject besides its fields.
+ */
+export type SubjectDescription = { title: SubjectTitle, marks: Array<Mark>, status: Array<StatusSlot>, };
+
+/**
  * The kinds of subject.
  */
 export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd" | "Marker" | "Train" | "Destination" | "Strategy" | "Hub" | "PulseMotor" | "Slot";
+
+/**
+ * What a subject is called, wherever one is named: its name, or for one of
+ * a kind without names its kind and its ID as it reads.
+ */
+export type SubjectTitle = { "Named": string } | { "Unnamed": { kind: SubjectKind, id: string, } };
 
 /**
  * A switch in control mode: its branches and the one it is set to.

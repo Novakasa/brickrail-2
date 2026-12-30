@@ -577,7 +577,7 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the switches",
     text: "switches",
   },
-  "switch.status.position": {
+  "status.switch_position": {
     where: "Inspector: a switch's status in control mode, label of the slot for its position",
     text: "Position",
   },
@@ -632,7 +632,7 @@ export const entries = {
     where: "The name a new train is given, with the first number no train has yet",
     text: (n: number) => `Train ${n}`,
   },
-  "train.mark.not_placed": {
+  "mark.train_not_placed": {
     where: "Mark on a train that has no home",
     text: "inactive",
   },
@@ -694,67 +694,67 @@ export const entries = {
     where: "Inspector: a train's home while it has none",
     text: "Inactive",
   },
-  "block.status.occupancy": {
+  "status.block_occupancy": {
     where: "Inspector: a block's status in control mode, label of the slot for whether a train holds it",
     text: "Occupancy",
   },
-  "block.status.free": {
+  "state.block_free": {
     where: "Inspector: a block's status in control mode, occupancy slot while no train holds it",
     text: "Free",
   },
-  "block.status.held": {
+  "state.block_held": {
     where: "Inspector: a block's status in control mode, occupancy slot while a train holds it, before a link to that train",
     text: "Occupied by",
   },
-  "train.status.leg": {
+  "status.train_leg": {
     where: "Inspector: a train's status in control mode, label of the slot for the leg it is on",
     text: "Leg",
   },
-  "train.status.plan": {
+  "status.train_plan": {
     where: "Inspector: a train's status in control mode, label of the slot for its plan",
     text: "Plan",
   },
-  "train.status.strategy": {
+  "status.train_strategy": {
     where: "Inspector: a train's status in control mode, label of the slot for the strategy it follows",
     text: "Strategy",
   },
-  "train.status.standing": {
+  "state.train_standing": {
     where: "Inspector: a train's status in control mode, leg slot while it stands, before a link to its block",
     text: "Stationed at",
   },
-  "train.status.driving": {
+  "state.train_driving": {
     where: "Inspector: a train's status in control mode, leg slot while it drives, before a link to the block its leg ends in",
     text: "Moving to",
   },
-  "train.status.heading": {
+  "state.heading": {
     where: "Inspector: a train's status in control mode, leg and plan slots: after a block, the heading the train has there or is to have",
     text: (heading: string) => `facing ${heading}`,
   },
-  "train.status.bound": {
+  "state.train_bound": {
     where: "Inspector: a train's status in control mode, plan slot while it has a destination, before a link to that destination or to the blocks it was sent to",
     text: "Bound for",
   },
-  "train.status.unbound": {
+  "state.train_unbound": {
     where: "Inspector: a train's status in control mode, plan slot while it has no destination",
     text: "No destination",
   },
-  "train.status.strategy.none": {
+  "state.train_strategy_none": {
     where: "Inspector: a train's status in control mode, strategy slot of a train that follows no strategy",
     text: "None",
   },
-  "train.status.strategy.running": {
+  "state.strategy_running": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it runs",
     text: "plan set",
   },
-  "train.status.strategy.paused": {
+  "state.strategy_paused": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while it is paused",
     text: "paused",
   },
-  "train.status.strategy.failed": {
+  "state.strategy_failed": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, after it found no destination the train could go to and stopped",
     text: "failed",
   },
-  "train.status.strategy.dwelling": {
+  "state.strategy_dwelling": {
     where: "Inspector: a train's status in control mode, strategy slot, after a link to the strategy, while the train dwells before it is sent on",
     text: "waiting",
   },
@@ -864,7 +864,7 @@ export const entries = {
     where: "Inventory: heading over the strategies",
     text: "strategies",
   },
-  "strategy.mark.default": {
+  "mark.strategy_default": {
     where: "Mark on the default strategy",
     text: "default",
   },
@@ -997,11 +997,11 @@ export const entries = {
     where: "Inventory: heading over the pulse motors; inspector: label over the pulse motors related to a hub or a switch",
     text: "pulse motors",
   },
-  "hub.status.connection": {
+  "status.hub_connection": {
     where: "Inspector: a hub's status, label of the slot for how far it is toward being ready",
     text: "Connection",
   },
-  "hub.status.failure": {
+  "status.hub_failure": {
     where: "Inspector: a hub's status, label of the slot for why it became disconnected unasked",
     text: "Failure",
   },
@@ -1029,27 +1029,27 @@ export const entries = {
     where: "Inspector: a hub's status, connection slot",
     text: "Ready",
   },
-  "hub.mark.connecting": {
+  "mark.hub_connecting": {
     where: "Mark on a hub",
     text: "connecting",
   },
-  "hub.mark.downloading": {
+  "mark.hub_downloading": {
     where: "Mark on a hub while the hub program is sent to it",
     text: "downloading",
   },
-  "hub.mark.starting": {
+  "mark.hub_starting": {
     where: "Mark on a hub while the hub program starts",
     text: "starting",
   },
-  "hub.mark.configuring": {
+  "mark.hub_configuring": {
     where: "Mark on a hub while it takes its configuration",
     text: "configuring",
   },
-  "hub.mark.ready": {
+  "mark.hub_ready": {
     where: "Mark on a hub",
     text: "ready",
   },
-  "hub.mark.failed": {
+  "mark.hub_failed": {
     where: "Mark on a hub that became disconnected unasked",
     text: "failed",
   },

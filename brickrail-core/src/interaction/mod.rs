@@ -5,6 +5,7 @@
 //! `docs/design/interaction.md`.
 
 pub mod actions;
+pub mod descriptions;
 pub mod fields;
 pub mod link;
 pub mod request;

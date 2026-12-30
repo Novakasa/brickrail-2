@@ -12,11 +12,15 @@ import {
 import type { Session } from "./session";
 import {
   asks,
-  descriptions,
   fieldLabel,
+  kindWords,
   labelText,
+  markText,
   referencesTo,
+  statusLabel,
+  statusWords,
   titleOf,
+  titleText,
 } from "./subjects";
 import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
@@ -28,6 +32,7 @@ import type {
   Hint,
   LayoutCommand,
   Listing,
+  Mark,
   Notice,
   Related,
   Relation,
@@ -42,7 +47,7 @@ type Props = { session: Session; interaction: Interaction };
 
 /** So many of a kind of subject. */
 const count = (n: number, kind: SubjectKind) =>
-  t("count", n, descriptions[kind].name, descriptions[kind].plural);
+  t("count", n, kindWords[kind].name, kindWords[kind].plural);
 
 /** A notice in words. */
 function wording(notice: Notice, session: Session): Text {
@@ -442,7 +447,7 @@ function ReferenceField({
         ? fieldLabel(offer.label)
         : adds
           ? t("field.reference.add", label)
-          : t("field.reference.pick", descriptions[reference.of].name)}
+          : t("field.reference.pick", kindWords[reference.of].name)}
     </button>
   );
   return (
@@ -678,36 +683,14 @@ function LabelledFields({ fields, ...props }: Props & { fields: FieldView[] }) {
   );
 }
 
-/** The marks of a subject, as a row or a heading shows them. */
-function Marks({ subject, session }: { subject: Subject; session: Session }) {
-  const marks = descriptions[subjectKind(subject)].marks?.(subject, session) ?? [];
+/** Marks, as a row or a heading shows them. */
+function Marks({ marks }: { marks: Mark[] }) {
   return marks.map((mark) => (
     <span key={mark} className="mark">
-      {mark}
+      {markText(mark)}
     </span>
   ));
 }
-
-/** The kinds the inventory lists, in the order of its sections. */
-const INVENTORY: SubjectKind[] = [
-  "Train",
-  "Destination",
-  "Strategy",
-  "Hub",
-  "PulseMotor",
-  "Block",
-  "Marker",
-  "Switch",
-  "Connection",
-  "Track",
-];
-
-/**
- * The kinds made from nothing, by name: their sections start unfolded and
- * hold the action that creates one. What is made of tracks is created from
- * a selection, in the inspector.
- */
-const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy", "Hub", "PulseMotor"];
 
 /**
  * The panel that lists subjects by kind, each kind a section that folds,
@@ -715,25 +698,19 @@ const MADE_HERE: SubjectKind[] = ["Train", "Destination", "Strategy", "Hub", "Pu
  * one.
  */
 function Inventory({
-  session,
   interaction,
   offers,
   hidden,
 }: Props & { offers: Offered[]; hidden: boolean }) {
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
-  // Blocks are few enough to start unfolded too; the rest of what the
-  // track is made of is many, and starts folded.
   const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
   return (
     <aside id="inventory" hidden={hidden}>
-      {INVENTORY.map((kind) => {
-        const { plural, listed, create } = descriptions[kind];
-        if (!listed) return null;
-        const made = MADE_HERE.includes(kind);
-        const offer = made && offers.find(({ action }) => action === create);
-        const subjects = listed(session);
-        const shut = folded[kind] ?? !(made || kind === "Block");
+      {interaction.inventory().map(({ kind, create, starts_unfolded, rows }) => {
+        const { plural } = kindWords[kind];
+        const offer = offers.find(({ action }) => action === create);
+        const shut = folded[kind] ?? !starts_unfolded;
         return (
           <section key={kind}>
             <h3>
@@ -747,7 +724,7 @@ function Inventory({
                 ) : (
                   <ChevronDown size={12} aria-hidden />
                 )}
-                {plural} <span className="count">{subjects.length}</span>
+                {plural} <span className="count">{rows.length}</span>
               </button>
               {offer && (
                 // What is created shows: its section unfolds.
@@ -757,19 +734,15 @@ function Inventory({
               )}
             </h3>
             {!shut &&
-              subjects.map((subject) => (
+              rows.map(({ subject, title, marks }) => (
                 <div
                   key={JSON.stringify(subject)}
                   className="row"
                   aria-current={selected !== null && same(selected, subject)}
                 >
-                  <Link
-                    subjects={[subject]}
-                    label={titleOf(subject, session)}
-                    interaction={interaction}
-                  />
+                  <Link subjects={[subject]} label={titleText(title)} interaction={interaction} />
                   <span className="rest">
-                    <Marks subject={subject} session={session} />
+                    <Marks marks={marks} />
                   </span>
                 </div>
               ))}
@@ -814,7 +787,7 @@ function Relations({
     const label =
       relation in RELATION_LABELS
         ? t(RELATION_LABELS[relation as keyof typeof RELATION_LABELS])
-        : descriptions[kind].plural;
+        : kindWords[kind].plural;
     const group = groups.get(key) ?? { label, subjects: [] };
     groups.set(key, group);
     group.subjects.push(subject);
@@ -900,10 +873,10 @@ function Inspector({
     "Subject" in selection ? interaction.fields(selection.Subject) : [];
   // A request that a field shown here asks for says so at that field.
   const prompted = fields.some((field) => asks(field, request)) ? null : request;
-  const title =
-    "Subject" in selection
-      ? titleOf(selection.Subject, session)
-      : count(selection.Tracks.length, "Track");
+  const described = "Subject" in selection ? interaction.description(selection.Subject) : null;
+  const title = described
+    ? titleText(described.title)
+    : count("Tracks" in selection ? selection.Tracks.length : 0, "Track");
   // What a set of tracks covers beside the tracks themselves.
   const also = (["Block", "Marker", "Switch"] as SubjectKind[])
     .map((kind) => {
@@ -911,10 +884,7 @@ function Inspector({
       return n ? count(n, kind) : null;
     })
     .filter((line) => line !== null);
-  const status =
-    "Subject" in selection
-      ? (descriptions[subjectKind(selection.Subject)].status?.(selection.Subject, session) ?? [])
-      : [];
+  const status = described?.status ?? [];
   const button = (offer: Offered) => (
     <ActionButton key={offer.action} offer={offer} interaction={interaction} />
   );
@@ -922,7 +892,7 @@ function Inspector({
     <aside id="inspector" hidden={hidden}>
       <h2>
         {title}
-        {"Subject" in selection && <Marks subject={selection.Subject} session={session} />}
+        {described && <Marks marks={described.marks} />}
       </h2>
       {status.length > 0 && (
         <>
@@ -930,18 +900,18 @@ function Inspector({
           <dl className="status">
             {status.map(({ label, parts }) => (
               <div key={label}>
-                <dt>{label}</dt>
+                <dt>{statusLabel(label)}</dt>
                 <dd>
                   {parts.map((part, at) =>
-                    typeof part === "string" ? (
-                      <span key={at}>{part}</span>
-                    ) : (
+                    "Subject" in part ? (
                       <Link
                         key={at}
-                        subjects={[part]}
-                        label={titleOf(part, session)}
+                        subjects={[part.Subject]}
+                        label={titleOf(part.Subject, session)}
                         interaction={interaction}
                       />
+                    ) : (
+                      <span key={at}>{statusWords(part)}</span>
                     ),
                   )}
                 </dd>
@@ -1255,7 +1225,7 @@ function Panels({ session, interaction }: Props) {
         : { ...was, [side]: !was[side] },
     );
   // The actions that create a subject the inventory lists sit there.
-  const inInventory = new Set(MADE_HERE.map((kind) => descriptions[kind].create));
+  const inInventory = new Set(interaction.inventory().map(({ create }) => create));
   return (
     <>
       <div id="toolbar">

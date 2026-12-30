@@ -10,6 +10,7 @@ import type {
   FieldAddress,
   FieldAnswer,
   FieldView,
+  InventorySection,
   Handle,
   HandleKind,
   InteractionEffect,
@@ -22,6 +23,7 @@ import type {
   Selection,
   SelectionContext,
   Subject,
+  SubjectDescription,
   SubjectKind,
 } from "./types";
 
@@ -205,6 +207,22 @@ export class Interaction {
       this.cachedSlots = { key, slots: places };
     }
     return this.cachedSlots.slots;
+  }
+
+  /** What a panel says of a subject besides its fields. */
+  description(subject: Subject): SubjectDescription {
+    return this.session.withMirrors((layout, state, status) =>
+      JSON.parse(
+        this.core.description(layout, state, status, this.history(), JSON.stringify(subject)),
+      ),
+    );
+  }
+
+  /** The inventory: its sections in order, each with the subjects it lists. */
+  inventory(): InventorySection[] {
+    return this.session.withMirrors((layout, state, status) =>
+      JSON.parse(this.core.inventory(layout, state, status, this.history())),
+    );
   }
 
   /** The fields of a subject, as the core defines them. */

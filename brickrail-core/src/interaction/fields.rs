@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
 use crate::geometry::{Compass, track_heading};
+use crate::interaction::descriptions::subject_name;
 use crate::interaction::request::Pick;
 use crate::interaction::world::{InteractionEnvironment, LayoutCommandRefusal, fresh};
 use crate::interaction::{Subject, SubjectKind};
@@ -504,7 +505,7 @@ impl InteractionEnvironment<'_> {
     /// The fields of a subject, in the order a panel shows them: its name,
     /// where its kind is a named one, then those of its kind.
     pub fn fields(&self, subject: Subject) -> Vec<FieldView> {
-        let name_field = self.name_of(subject).map(|name| FieldView {
+        let name_field = subject_name(self.world.layout, subject).map(|name| FieldView {
             label: Some(Label::Named(FieldLabel::Name)),
             address: FieldAddress::Name { subject },
             content: FieldContent::Text {
@@ -514,26 +515,6 @@ impl InteractionEnvironment<'_> {
         let mut fields: Vec<FieldView> = name_field.into_iter().collect();
         fields.extend(self.fields_of_kind(subject));
         fields
-    }
-
-    /// The name of a subject of a named kind, or `None` for one of another
-    /// kind or one the layout lacks.
-    pub fn name_of(&self, subject: Subject) -> Option<&str> {
-        let layout = self.world.layout;
-        Some(match subject {
-            Subject::Block(block) => &layout.blocks.get(&block)?.name,
-            Subject::Train(train) => &layout.trains.get(&train)?.name,
-            Subject::Destination(destination) => &layout.destinations.get(&destination)?.name,
-            Subject::Strategy(strategy) => &layout.strategies.get(&strategy)?.name,
-            Subject::Hub(hub) => &layout.hubs.get(&hub)?.name,
-            Subject::PulseMotor(pulse_motor) => &layout.pulse_motors.get(&pulse_motor)?.name,
-            Subject::Track(_)
-            | Subject::Connection(_)
-            | Subject::Switch(_)
-            | Subject::OpenEnd(_)
-            | Subject::Marker(_)
-            | Subject::Slot(_) => return None,
-        })
     }
 
     /// The command that gives a subject of a named kind another name.

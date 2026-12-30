@@ -8,6 +8,7 @@
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::Compass;
 use brickrail_core::hardware::{HardwareMirror, HardwareStateChange};
+use brickrail_core::interaction::descriptions::subject_title;
 use brickrail_core::interaction::world::{self, ClientWorld, InteractionEnvironment};
 use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
@@ -186,6 +187,11 @@ impl LayoutMirror {
         let command: LayoutCommand = parse(command)?;
         let resolved = world::resolve(&self.layout, status.mode, &command);
         Ok(json(&resolved.err()))
+    }
+
+    /// What a `Subject` is called: a `SubjectTitle`.
+    pub fn title(&self, subject: &str) -> Result<String, String> {
+        Ok(json(&subject_title(&self.layout, parse(subject)?)))
     }
 
     /// The layout as a renderer draws it: a `LayoutView`, with every switch
@@ -450,6 +456,40 @@ impl Interaction {
             history,
         )?;
         Ok(json(&self.inner.offers(&environment)))
+    }
+
+    /// What a panel says of a `Subject` besides its fields: a
+    /// `SubjectDescription`.
+    pub fn description(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+        subject: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        Ok(json(&environment.description(parse(subject)?)))
+    }
+
+    /// The inventory: its `InventorySection`s in order.
+    pub fn inventory(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        Ok(json(&environment.inventory()))
     }
 
     /// The fields of a `Subject`, each a `FieldView`.

@@ -10,6 +10,7 @@ import type {
   HubID,
   HubStatus,
   Subject,
+  SubjectTitle,
   SessionInput,
   SessionMode,
   LayoutCommand,
@@ -75,6 +76,8 @@ export class Session {
   private cachedView: LayoutView | null = null;
   private cachedControl: ControlView | null = null;
   private cachedDefinitions: Definitions | null = null;
+  /** What each subject asked about is called, until the layout changes. */
+  private cachedTitles = new Map<string, SubjectTitle>();
 
   private constructor(private host: Host) {}
 
@@ -122,6 +125,7 @@ export class Session {
     this.version += 1;
     this.cachedView = this.cachedControl = null;
     this.cachedDefinitions = null;
+    this.cachedTitles.clear();
     this.onOpened();
     this.onChange();
   }
@@ -160,6 +164,7 @@ export class Session {
     this.version += 1;
     this.cachedView = this.cachedControl = null;
     this.cachedDefinitions = null;
+    this.cachedTitles.clear();
     this.onUpdated();
     this.onChange();
   }
@@ -361,6 +366,17 @@ export class Session {
    */
   definitions(): Definitions {
     return (this.cachedDefinitions ??= JSON.parse(this.mirror.definitions()));
+  }
+
+  /** What a subject is called, as the core has it. */
+  title(subject: Subject): SubjectTitle {
+    const key = JSON.stringify(subject);
+    let title = this.cachedTitles.get(key);
+    if (title === undefined) {
+      title = JSON.parse(this.mirror.title(key)) as SubjectTitle;
+      this.cachedTitles.set(key, title);
+    }
+    return title;
   }
 
   /** The train definitions, placed or not, by id. */
