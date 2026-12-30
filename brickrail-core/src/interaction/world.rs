@@ -104,6 +104,17 @@ impl ClientWorld<'_> {
         matches!(self.mode, SessionMode::Control { .. })
     }
 
+    /// Whether control ends by itself once the trains stand.
+    pub fn control_ends_once_trains_stand(&self) -> bool {
+        matches!(
+            self.mode,
+            SessionMode::Control {
+                ends_once_trains_stand: true,
+                ..
+            }
+        )
+    }
+
     pub fn in_edit_mode(&self) -> bool {
         self.mode == SessionMode::Edit
     }

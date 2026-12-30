@@ -42,6 +42,7 @@ use glam::Vec2;
 
 const VIRTUAL_RUN: SessionMode = SessionMode::Control {
     run: RunKind::Virtual,
+    ends_once_trains_stand: false,
 };
 
 /// Names as a test reads them.
@@ -500,6 +501,25 @@ fn an_action_that_cannot_be_had_says_why_and_does_nothing() {
 }
 
 #[test]
+fn control_that_ends_once_trains_stand_shows_as_under_way_and_can_go_on() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.mode = VIRTUAL_RUN;
+    assert!(!client.offer(Action::ModeEdit).unwrap().under_way);
+    assert_eq!(client.input(InteractionInput::Run(Action::ModeControl)), []);
+
+    client.mode = SessionMode::Control {
+        run: RunKind::Real,
+        ends_once_trains_stand: true,
+    };
+    assert!(client.offer(Action::ModeEdit).unwrap().under_way);
+    assert!(client.offer(Action::ModeControl).unwrap().pressed);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::ModeControl)),
+        [InteractionEffect::BeginControl]
+    );
+}
+
+#[test]
 fn an_emergency_stop_is_offered_while_control_runs() {
     let mut client = Client::new(straight_two_blocks().layout);
     let stop = client.offer(Action::EmergencyStop).unwrap();
@@ -905,7 +925,10 @@ fn whether_layout_is_virtual_only_is_set_the_other_way_and_shown() {
     );
 
     // A run shows its own kind.
-    client.mode = SessionMode::Control { run: RunKind::Real };
+    client.mode = SessionMode::Control {
+        run: RunKind::Real,
+        ends_once_trains_stand: false,
+    };
     let toggle = client.offer(Action::VirtualOnlyToggle).unwrap();
     assert!(!toggle.pressed);
     assert_eq!(toggle.reason, Some(ActionUnavailableReason::ControlRuns));

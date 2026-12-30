@@ -574,7 +574,9 @@ impl Interaction {
         self.pointed_at.clear();
         match step {
             // The mode it is in already is no change to ask for.
-            InteractionStep::Do(InteractionEffect::BeginControl) if !world.in_edit_mode() => {}
+            // But for control that is ending, which it lets go on.
+            InteractionStep::Do(InteractionEffect::BeginControl)
+                if !world.in_edit_mode() && !world.control_ends_once_trains_stand() => {}
             InteractionStep::Do(InteractionEffect::EndControl) if world.in_edit_mode() => {}
             InteractionStep::Do(effect) => {
                 self.set_preview(world, None, None);

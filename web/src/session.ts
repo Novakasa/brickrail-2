@@ -146,6 +146,12 @@ export class Session {
         this.setMode("Connecting");
       } else if (update === "ConnectingEnded") {
         this.setMode("Edit");
+      } else if (typeof update === "object" && "ControlEndsOnceTrainsStand" in update) {
+        if (typeof this.sessionMode === "object") {
+          const { run } = this.sessionMode.Control;
+          const ends_once_trains_stand = update.ControlEndsOnceTrainsStand;
+          this.setMode({ Control: { run, ends_once_trains_stand } });
+        }
       } else if (update === "ControlEnded") {
         this.state?.free();
         this.state = null;
@@ -161,7 +167,7 @@ export class Session {
       } else {
         this.state?.free();
         this.state = new StateMirror(JSON.stringify(update.ControlBegan.state));
-        this.setMode({ Control: { run: update.ControlBegan.run } });
+        this.setMode({ Control: { run: update.ControlBegan.run, ends_once_trains_stand: false } });
       }
     }
     this.resting?.free();

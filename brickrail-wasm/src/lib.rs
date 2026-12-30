@@ -924,7 +924,8 @@ mod tests {
         assert_eq!(definitions["trains"]["0"]["home"]["block"], a);
 
         client.send(json!("BeginControl"));
-        let virtual_run = json!({ "Control": { "run": "Virtual" } });
+        let virtual_run =
+            json!({ "Control": { "run": "Virtual", "ends_once_trains_stand": false } });
         client.status.set_mode(&virtual_run.to_string()).unwrap();
         let standing = value(&client.mirror.control_view(&client.state));
         assert_eq!(standing["trains"][0]["driving"], false);

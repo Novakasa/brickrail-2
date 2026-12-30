@@ -322,7 +322,15 @@ impl HostTask {
         if self.transport.is_none() {
             return;
         }
-        if self.host.session().mode() == (SessionMode::Control { run: RunKind::Real }) {
+        let mode = self.host.session().mode();
+        let in_real_run = matches!(
+            mode,
+            SessionMode::Control {
+                run: RunKind::Real,
+                ..
+            }
+        );
+        if in_real_run {
             log::info!("ending the real run in an emergency stop");
             // A train that a hub was driving gets its notice.
             let _ = self.handle_session_input(SessionInput::EmergencyStop);

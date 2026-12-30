@@ -44,6 +44,10 @@ pub enum SessionMode {
     Connecting,
     Control {
         run: RunKind,
+        /// Whether the command that ends control was given while a train
+        /// that a hub drives was moving: the trains have been told to
+        /// stop, and control ends by itself once those trains stand.
+        ends_once_trains_stand: bool,
     },
 }
 
@@ -65,6 +69,9 @@ pub enum SessionInput {
     LayoutCommand(LayoutCommand),
     /// Ask the simulation for something. Valid in control mode.
     ControlCommand(ControlCommand),
+    /// In control mode that ends once the trains stand: let control go on
+    /// after all. Otherwise:
+    ///
     /// Enter control mode on the layout as it stands. The run is a real
     /// one unless persistent state has the layout virtual only or the host has no
     /// transport. A real run whose bound hardware is not ready enters
@@ -75,8 +82,10 @@ pub enum SessionInput {
     /// alone. Valid in edit mode.
     SetLayoutVirtualOnly(bool),
     /// Leave control mode, or leave connecting mode. A virtual train that
-    /// drives comes to stand where its committed legs end; while a train
-    /// that a hub drives is moving, control does not end.
+    /// drives comes to stand where its committed legs end. While a train
+    /// that a hub drives is moving, control does not end yet: every train
+    /// is stopped as `ControlCommand::StopTrains` stops it, and control
+    /// ends by itself once those trains stand.
     EndControl,
     /// Stop every train at once and end control mode, whatever the trains
     /// are doing. Valid in control mode.
@@ -117,6 +126,9 @@ pub enum SessionUpdate {
     ConnectingBegan,
     /// Connecting mode ended without control beginning.
     ConnectingEnded,
+    /// Whether control ends once the trains that hubs drive stand is now
+    /// this.
+    ControlEndsOnceTrainsStand(bool),
     /// Control mode began with this control state: a state mirror starts
     /// from it. Connecting mode, if the session was in it, has ended.
     ControlBegan {
@@ -159,8 +171,9 @@ pub enum SessionRejection {
     /// Connecting mode takes neither a layout command nor a second
     /// beginning of control.
     InConnectingMode,
-    /// Control does not end while a train that a hub drives is moving.
-    HubDrivenTrainMoving(TrainID),
+    /// Control ends once the trains stand, and takes no command that
+    /// sends a train on.
+    ControlIsEnding,
     /// The host has no transport, so no hub is reached.
     NoTransport,
     HubCommandRejected(HardwareRejection),
@@ -213,8 +226,6 @@ pub struct SessionSnapshot {
     pub persistent_state: PersistentState,
 }
 
-const REAL_RUN: SessionMode = SessionMode::Control { run: RunKind::Real };
-
 /// How control mode ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ControlEnding {
@@ -237,6 +248,9 @@ struct ControlRun {
     /// component holds: in a real run, those whose sensor was bound as the
     /// run began. Every other train has a virtual driver.
     hub_driven_trains: BTreeSet<TrainID>,
+    /// Whether the command that ends control was given while a train that
+    /// a hub drives was moving, so that control ends once those stand.
+    ends_once_trains_stand: bool,
     virtual_drivers: BTreeMap<TrainID, VirtualDriver>,
     /// The time the simulation has been brought up to.
     simulation_time: Time,
@@ -575,8 +589,14 @@ impl Session {
             SessionModeState::Connecting { .. } => SessionMode::Connecting,
             SessionModeState::Control(control_run) => SessionMode::Control {
                 run: control_run.run,
+                ends_once_trains_stand: control_run.ends_once_trains_stand,
             },
         }
+    }
+
+    fn is_in_real_run(&self) -> bool {
+        self.control_run()
+            .is_some_and(|control_run| control_run.run == RunKind::Real)
     }
 
     pub fn is_in_control_mode(&self) -> bool {
@@ -639,10 +659,16 @@ impl Session {
         let reply = self.dispatch_input(now, input, &mut pending_outcome);
         self.route_between_hub_drivers_and_simulation(now, &mut pending_outcome);
         if let Some(cause) = pending_outcome.emergency_stop_cause.take()
-            && self.mode() == REAL_RUN
+            && self.is_in_real_run()
         {
             let ending = ControlEnding::EmergencyStop { cause: Some(cause) };
             self.end_control(now, ending, &mut pending_outcome);
+        }
+        if let Some(control_run) = self.control_run()
+            && control_run.ends_once_trains_stand
+            && control_run.moving_hub_driven_train().is_none()
+        {
+            self.end_control(now, ControlEnding::Command, &mut pending_outcome);
         }
         if let SessionModeState::Connecting { persistent_state } = &self.mode_state
             && self.hardware.is_bound_hardware_ready()
@@ -694,10 +720,18 @@ impl Session {
                 Ok(SessionReply::Done)
             }
             SessionInput::BeginControl => {
-                let persistent_state = match &self.mode_state {
+                let persistent_state = match &mut self.mode_state {
                     SessionModeState::Edit { persistent_state } => persistent_state.clone(),
                     SessionModeState::Connecting { .. } => {
                         return Err(SessionRejection::InConnectingMode);
+                    }
+                    SessionModeState::Control(control_run)
+                        if control_run.ends_once_trains_stand =>
+                    {
+                        control_run.ends_once_trains_stand = false;
+                        let goes_on = SessionUpdate::ControlEndsOnceTrainsStand(false);
+                        pending_outcome.updates.push(goes_on);
+                        return Ok(SessionReply::Done);
                     }
                     SessionModeState::Control(_) => {
                         return Err(SessionRejection::AlreadyInControlMode);
@@ -720,7 +754,7 @@ impl Session {
                 Ok(SessionReply::Done)
             }
             SessionInput::EndControl => {
-                match &self.mode_state {
+                match &mut self.mode_state {
                     SessionModeState::Edit { .. } => {
                         return Err(SessionRejection::NotInControlMode);
                     }
@@ -730,10 +764,23 @@ impl Session {
                         self.mode_state = SessionModeState::Edit { persistent_state };
                     }
                     SessionModeState::Control(control_run) => {
-                        if let Some(train) = control_run.moving_hub_driven_train() {
-                            return Err(SessionRejection::HubDrivenTrainMoving(train));
+                        if control_run.moving_hub_driven_train().is_none() {
+                            self.end_control(now, ControlEnding::Command, pending_outcome);
+                        } else if !control_run.ends_once_trains_stand {
+                            // The trains come to a stand where their
+                            // committed legs end, and control ends then.
+                            let output = control_run
+                                .simulation
+                                .handle_command(
+                                    control_run.simulation_time,
+                                    ControlCommand::StopTrains,
+                                )
+                                .map_err(SessionRejection::ControlCommandRejected)?;
+                            control_run.route_simulation_output(output, pending_outcome);
+                            control_run.ends_once_trains_stand = true;
+                            let ending = SessionUpdate::ControlEndsOnceTrainsStand(true);
+                            pending_outcome.updates.push(ending);
                         }
-                        self.end_control(now, ControlEnding::Command, pending_outcome);
                     }
                 }
                 Ok(SessionReply::Done)
@@ -800,6 +847,15 @@ impl Session {
                 let control_run = self
                     .control_run_mut()
                     .ok_or(SessionRejection::NotInControlMode)?;
+                let sends_a_train_on = matches!(
+                    command,
+                    ControlCommand::SetDestination { .. }
+                        | ControlCommand::StartStrategy { .. }
+                        | ControlCommand::StartStrategies
+                );
+                if control_run.ends_once_trains_stand && sends_a_train_on {
+                    return Err(SessionRejection::ControlIsEnding);
+                }
                 let output = control_run
                     .simulation
                     .handle_command(control_run.simulation_time, command)
@@ -944,6 +1000,7 @@ impl Session {
             layout_is_virtual_only: persistent_state.layout_is_virtual_only,
             simulation,
             hub_driven_trains,
+            ends_once_trains_stand: false,
             virtual_drivers: BTreeMap::new(),
             simulation_time: now,
             virtual_drivers_time: now,

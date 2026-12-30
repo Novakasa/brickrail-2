@@ -30,8 +30,12 @@ const PULSE_MOTOR: PulseMotorID = PulseMotorID(1);
 const BEGIN: SessionInput = SessionInput::BeginControl;
 const VIRTUAL_RUN: SessionMode = SessionMode::Control {
     run: RunKind::Virtual,
+    ends_once_trains_stand: false,
 };
-const REAL_RUN: SessionMode = SessionMode::Control { run: RunKind::Real };
+const REAL_RUN: SessionMode = SessionMode::Control {
+    run: RunKind::Real,
+    ends_once_trains_stand: false,
+};
 const READY: HubStatus = HubStatus {
     state: HubState::Ready,
     failure: None,
@@ -535,20 +539,69 @@ fn a_motor_on_a_puppet_hub_runs_as_the_pilot_hub_drives() {
     assert_eq!(t.motor_duty(SWITCH_HUB_NAME, 'C'), 0);
 }
 
+const ENDING_REAL_RUN: SessionMode = SessionMode::Control {
+    run: RunKind::Real,
+    ends_once_trains_stand: true,
+};
+
 #[test]
-fn control_does_not_end_while_a_train_that_a_hub_drives_is_moving() {
+fn ending_control_while_a_hub_drives_a_train_stops_the_trains_and_ends_once_they_stand() {
     let mut t = Table::in_real_run(layout());
     t.send_train_to_far_block();
+    t.updates.clear();
 
-    let moving = SessionRejection::HubDrivenTrainMoving(TRAIN);
-    assert_eq!(t.send(SessionInput::EndControl), Err(moving));
-    assert_eq!(t.session.mode(), REAL_RUN);
-    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+    assert_eq!(t.send(SessionInput::EndControl), Ok(SessionReply::Done));
+    assert_eq!(t.session.mode(), ENDING_REAL_RUN);
+    assert!(
+        t.updates
+            .contains(&SessionUpdate::ControlEndsOnceTrainsStand(true))
+    );
+    assert!(t.session.simulation().unwrap().plan(TRAIN).is_none());
+    assert!(
+        t.motor_duty(TRAIN_HUB_NAME, 'A') > 0,
+        "the leg is driven on"
+    );
 
-    t.pass_markers_until_the_train_stands();
-    t.send(SessionInput::EndControl).unwrap();
+    // Nothing sends a train on, and asking again changes nothing.
+    let destination = Destination::for_block(straight_two_blocks().a);
+    let send_on = ControlCommand::SetDestination {
+        train: TRAIN,
+        destination,
+    };
+    let ending = Err(SessionRejection::ControlIsEnding);
+    assert_eq!(t.send(SessionInput::ControlCommand(send_on)), ending);
+    assert_eq!(t.send(SessionInput::EndControl), Ok(SessionReply::Done));
+    assert_eq!(t.session.mode(), ENDING_REAL_RUN);
+
+    // Control ends by itself as the train comes to a stand.
+    for _ in 0..20 {
+        if t.session.mode() == SessionMode::Edit {
+            break;
+        }
+        t.pass_marker();
+    }
     assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert!(t.updates.contains(&SessionUpdate::ControlEnded));
     assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().b));
+    assert!(t.session.persistent_state().notices.is_empty());
+}
+
+#[test]
+fn control_that_is_ending_goes_on_when_control_is_asked_for_again() {
+    let mut t = Table::in_real_run(layout());
+    t.send_train_to_far_block();
+    t.send(SessionInput::EndControl).unwrap();
+    t.updates.clear();
+
+    assert_eq!(t.send(BEGIN), Ok(SessionReply::Done));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(
+        t.updates,
+        [SessionUpdate::ControlEndsOnceTrainsStand(false)]
+    );
+    t.pass_markers_until_the_train_stands();
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(t.send(BEGIN), Err(SessionRejection::AlreadyInControlMode));
 }
 
 #[test]

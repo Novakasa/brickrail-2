@@ -1051,12 +1051,13 @@ impl ActionContext<'_> {
                     world.layout_is_virtual_only || !world.has_transport
                 }
                 SessionMode::Connecting => false,
-                SessionMode::Control { run } => run == RunKind::Virtual,
+                SessionMode::Control { run, .. } => run == RunKind::Virtual,
             },
             _ => false,
         };
         let under_way = match action {
             Action::ModeControl => mode == SessionMode::Connecting,
+            Action::ModeEdit => self.environment.world.control_ends_once_trains_stand(),
             Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
             _ => false,
         };

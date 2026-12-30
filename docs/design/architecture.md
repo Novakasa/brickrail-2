@@ -135,9 +135,14 @@ told the state of each bound accessory.
 A **virtual run** drives no hardware: it ignores the bindings and needs no
 hardware to be ready.
 
-A command can end a run only when every train that hardware drives stands. A
-virtual train may be moving when control ends: the position recorded for it
-is the end of its committed legs, a block it holds. An
+A run ends by command only when every train that hardware drives stands.
+Given while one of them is moving, the command that ends control stops the
+trains instead: every strategy is paused and every plan dropped, so each
+train comes to a stand where its committed legs end, and control ends by
+itself once the trains that hardware drives stand. Until then nothing sends
+a train on, and the command that begins control lets the run go on after
+all. A virtual train may be moving when control ends: the position recorded
+for it is the end of its committed legs, a block it holds. An
 [emergency stop](train-simulation.md#emergency-stop) ends control too, and
 does not wait for the trains to stand. So when control ends, persistent state
 holds each train's position as far as it is known.

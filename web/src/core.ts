@@ -951,7 +951,13 @@ export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlComman
 /**
  * The mode the application is in.
  */
-export type SessionMode = "Edit" | "Connecting" | { "Control": { run: RunKind, } };
+export type SessionMode = "Edit" | "Connecting" | { "Control": { run: RunKind, 
+/**
+ * Whether the command that ends control was given while a train
+ * that a hub drives was moving: the trains have been told to
+ * stop, and control ends by itself once those trains stand.
+ */
+ends_once_trains_stand: boolean, } };
 
 /**
  * What one input produced.
@@ -1026,7 +1032,7 @@ persistent_state: PersistentState, };
 /**
  * One step of what every holder of the mirrors has to follow, in order.
  */
-export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "HardwareStateChanged": HardwareStateChange } | "ConnectingBegan" | "ConnectingEnded" | { "ControlBegan": { run: RunKind, state: SimulationState, } } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
+export type SessionUpdate = { "LayoutChanges": Array<LayoutChange> } | { "StateEvents": Array<StateEvent> } | { "HardwareStateChanged": HardwareStateChange } | "ConnectingBegan" | "ConnectingEnded" | { "ControlEndsOnceTrainsStand": boolean } | { "ControlBegan": { run: RunKind, state: SimulationState, } } | "ControlEnded" | { "PersistentStateChanged": PersistentState };
 
 /**
  * The area a handle takes on the canvas, in layout coordinates: what is
