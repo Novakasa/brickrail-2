@@ -343,7 +343,12 @@ optional: boolean, candidates: Array<ReferenceCandidate>,
 /**
  * Why it has no candidates, where it may have none.
  */
-unavailable: FieldLabel | null, pick: PickOffer | null, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, 
+unavailable: FieldLabel | null, pick: PickOffer | null, 
+/**
+ * What the reference offers to do as things stand, answered at its
+ * address.
+ */
+actions: Array<RowAction>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, 
 /**
  * The field that adds a row once it is answered: a reference at
  * the list's address, which takes the subject as a row to add.
@@ -878,10 +883,10 @@ export type Request = { "Pick": Pick } | { "Place": Place };
 export type RequestPrompt = { "Named": PromptLabel } | { "ForTrain": [TrainPromptLabel, SubjectTitle] };
 
 /**
- * Something a row or a list offers to do besides setting its fields. The UI
- * has the words for it under its name.
+ * Something a row, a list or a reference offers to do besides setting its
+ * fields. The UI has the words for it under its name.
  */
-export type RowAction = "pulse_motor_create" | "train_motor_add";
+export type RowAction = "pulse_motor_create" | "train_motor_add" | "hub_create";
 
 /**
  * A row of a list field.

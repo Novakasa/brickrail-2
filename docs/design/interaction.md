@@ -221,10 +221,11 @@ panel or by its pick, it gives the command that adds the row. A row may be
 taken out, and where the order of the rows says something it may change
 places with its neighbours.
 
-A row of a list may offer something to do besides setting its fields: an
-empty pulse motor slot of a switch offers to create its pulse motor. Like an
-[action](#actions) it gives a layout command, and it applies to its row
-where an action applies to the selection.
+A row of a list or a reference may offer something to do besides setting
+its fields: an empty pulse motor slot of a switch offers to create its pulse
+motor, and the hub reference of a part plugged in nowhere a hub to plug it
+into. Like an [action](#actions) it gives a layout command, and it applies
+where it is offered as an action applies to the selection.
 
 Every field and every row has an **address**, a value that names its place
 in its subject. The UI reads nothing from an address. It hands the address

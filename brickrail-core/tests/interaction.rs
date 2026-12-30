@@ -1738,6 +1738,77 @@ fn a_train_takes_a_strategy_a_home_by_a_pick_and_its_hardware() {
 }
 
 #[test]
+fn a_part_plugged_into_no_hub_offers_to_create_the_hub_it_is_plugged_into() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.act(InteractionInput::Run(Action::TrainAdd));
+    let train = *client.layout.trains.keys().next_back().unwrap();
+    let subject = Subject::Train(train);
+    let sensor_hub = FieldAddress::Train {
+        train,
+        field: TrainField::SensorHub,
+    };
+    let motor_hub = FieldAddress::TrainMotor {
+        train,
+        motor_number: 0,
+        field: TrainMotorField::Hub,
+    };
+    let motors = FieldAddress::Train {
+        train,
+        field: TrainField::Motors,
+    };
+    client.answer(motors, FieldAnswer::Run(RowAction::TrainMotorAdd));
+    let offered = |client: &Client, address: FieldAddress| {
+        let of_rows = |field: &FieldView| match &field.content {
+            FieldContent::List { rows, .. } => {
+                rows.iter().flat_map(|row| row.fields.clone()).collect()
+            }
+            _ => Vec::new(),
+        };
+        let fields = client.fields(subject);
+        let of_motors: Vec<FieldView> = fields.iter().flat_map(of_rows).collect();
+        let mut fields = fields.into_iter().chain(of_motors);
+        let field = fields.find(|field| field.address == address);
+        match field.expect("the field shows").content {
+            FieldContent::Reference { actions, .. } => actions,
+            other => panic!("no reference: {other:?}"),
+        }
+    };
+    let create = FieldAnswer::Run(RowAction::HubCreate);
+    assert_eq!(offered(&client, sensor_hub), [RowAction::HubCreate]);
+    assert_eq!(offered(&client, motor_hub), [RowAction::HubCreate]);
+
+    // Each takes a hub of its own, named as a new hub is, at its first port.
+    client.answer(sensor_hub, create.clone());
+    client.answer(motor_hub, create.clone());
+    let names: Vec<&str> = client.layout.hubs.values().map(|hub| &*hub.name).collect();
+    assert_eq!(names, ["Hub 1", "Hub 2"]);
+    let hubs: Vec<HubID> = client.layout.hubs.keys().copied().collect();
+    let hardware = &client.layout.trains[&train].hardware;
+    let bound = |hub| Some(Binding { hub, port: Port::A });
+    assert_eq!(hardware.sensor_binding, bound(hubs[0]));
+    assert_eq!(hardware.motors[0].binding, bound(hubs[1]));
+    assert_eq!(client.selection(), selected(subject));
+
+    // A part that is plugged in offers none.
+    assert!(offered(&client, sensor_hub).is_empty());
+    let command = client
+        .environment()
+        .field_command(motor_hub, create.clone());
+    assert_eq!(command, None);
+
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let pulse_motor = *client.layout.pulse_motors.keys().next().unwrap();
+    let pulse_motor_hub = FieldAddress::PulseMotor {
+        pulse_motor,
+        field: PulseMotorField::Hub,
+    };
+    client.answer(pulse_motor_hub, create);
+    let binding = client.layout.pulse_motors[&pulse_motor].binding;
+    assert_eq!(client.layout.hubs.len(), 3);
+    assert_eq!(binding.map(|binding| binding.port), Some(Port::A));
+}
+
+#[test]
 fn a_subject_of_a_named_kind_has_its_name_first_and_takes_another_that_is_not_empty() {
     let fixture = straight_two_blocks();
     let mut client = Client::new(fixture.layout.clone());

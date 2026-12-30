@@ -518,6 +518,7 @@ function ReferenceField({
         )}
         {asked && <Prompt request={asked} {...props} />}
         {pick}
+        <Offers {...props} address={field.address} actions={reference.actions} />
         {cleared && (
           <AnswerButton
             {...props}
@@ -533,7 +534,7 @@ function ReferenceField({
   );
 }
 
-/** What a row or a list offers to do, each as a button. */
+/** What a row, a list or a reference offers to do, each as a button. */
 function Offers({
   address,
   actions,
@@ -648,6 +649,7 @@ function FieldControl({ field, ...props }: Props & { field: FieldView }) {
       candidates: [],
       unavailable: null,
       pick: null,
+      actions: [],
     };
     return <ReferenceField field={field} reference={reference} {...props} />;
   }

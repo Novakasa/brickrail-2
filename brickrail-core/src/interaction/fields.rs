@@ -225,8 +225,8 @@ pub enum FieldChoice {
     DiscoveredHubName(String),
 }
 
-/// Something a row or a list offers to do besides setting its fields. The UI
-/// has the words for it under its name.
+/// Something a row, a list or a reference offers to do besides setting its
+/// fields. The UI has the words for it under its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -236,6 +236,8 @@ pub enum RowAction {
     PulseMotorCreate,
     /// A train takes one more motor, plugged in nowhere.
     TrainMotorAdd,
+    /// A part plugged into no hub takes a new hub, named as any new hub is.
+    HubCreate,
 }
 
 /// What the user gives at a field address.
@@ -259,7 +261,7 @@ pub enum FieldAnswer {
     MoveRowDown,
     /// Every row of a list that names this subject lets go of it.
     LetGoOf(Subject),
-    /// A row or a list does what it offers.
+    /// A row, a list or a reference does what it offers.
     Run(RowAction),
 }
 
@@ -469,6 +471,9 @@ pub enum FieldContent {
         /// Why it has no candidates, where it may have none.
         unavailable: Option<FieldLabel>,
         pick: Option<PickOffer>,
+        /// What the reference offers to do as things stand, answered at its
+        /// address.
+        actions: Vec<RowAction>,
     },
     /// Another subject that the field shows and does not set, or none.
     Shown {
@@ -652,6 +657,7 @@ impl InteractionEnvironment<'_> {
             FieldAddress::Train { train, field } => {
                 let mut data = self.world.layout.trains.get(&train)?.clone();
                 let hardware = &mut data.hardware;
+                let mut hub_creation = None;
                 match (field, answer) {
                     (TrainField::Strategy, FieldAnswer::Name(None)) => data.strategy = None,
                     (
@@ -663,6 +669,12 @@ impl InteractionEnvironment<'_> {
                     (TrainField::SensorHub, FieldAnswer::Name(hub)) => {
                         hardware.sensor_binding =
                             self.binding_to_hub(hardware.sensor_binding, hub)?;
+                    }
+                    (TrainField::SensorHub, FieldAnswer::Run(RowAction::HubCreate)) => {
+                        let (binding, creation) =
+                            self.binding_to_new_hub(hardware.sensor_binding)?;
+                        hardware.sensor_binding = Some(binding);
+                        hub_creation = Some(creation);
                     }
                     (TrainField::SensorPort, FieldAnswer::Choose(FieldChoice::Port(port))) => {
                         hardware.sensor_binding.as_mut()?.port = port;
@@ -692,7 +704,7 @@ impl InteractionEnvironment<'_> {
                     }
                     _ => return None,
                 }
-                Some(set_train(train, data))
+                Some(with_creation_first(hub_creation, set_train(train, data)))
             }
             FieldAddress::TrainMotor {
                 train,
@@ -702,12 +714,18 @@ impl InteractionEnvironment<'_> {
                 let mut data = self.world.layout.trains.get(&train)?.clone();
                 let motors = &mut data.hardware.motors;
                 let motor = motors.get_mut(motor_number)?;
+                let mut hub_creation = None;
                 match (field, answer) {
                     (TrainMotorField::Row, FieldAnswer::RemoveRow) => {
                         motors.remove(motor_number);
                     }
                     (TrainMotorField::Hub, FieldAnswer::Name(hub)) => {
                         motor.binding = self.binding_to_hub(motor.binding, hub)?;
+                    }
+                    (TrainMotorField::Hub, FieldAnswer::Run(RowAction::HubCreate)) => {
+                        let (binding, creation) = self.binding_to_new_hub(motor.binding)?;
+                        motor.binding = Some(binding);
+                        hub_creation = Some(creation);
                     }
                     (TrainMotorField::Port, FieldAnswer::Choose(FieldChoice::Port(port))) => {
                         motor.binding.as_mut()?.port = port;
@@ -717,7 +735,7 @@ impl InteractionEnvironment<'_> {
                     }
                     _ => return None,
                 }
-                Some(set_train(train, data))
+                Some(with_creation_first(hub_creation, set_train(train, data)))
             }
             FieldAddress::DestinationBlocks { destination } => {
                 let FieldAnswer::LetGoOf(Subject::Block(block)) = answer else {
@@ -811,11 +829,21 @@ impl InteractionEnvironment<'_> {
             }
             FieldAddress::PulseMotor { pulse_motor, field } => {
                 let data = self.world.layout.pulse_motors.get(&pulse_motor)?;
-                let data = self.pulse_motor_with_answer(data, field, answer)?;
-                Some(LayoutCommand::SetPulseMotor {
+                let set = |data: PulseMotorData| LayoutCommand::SetPulseMotor {
                     pulse_motor,
                     data: Some(data),
-                })
+                };
+                if field == PulseMotorField::Hub && answer == FieldAnswer::Run(RowAction::HubCreate)
+                {
+                    let (binding, creation) = self.binding_to_new_hub(data.binding)?;
+                    let binding = Some(binding);
+                    let data = PulseMotorData {
+                        binding,
+                        ..data.clone()
+                    };
+                    return Some(with_creation_first(Some(creation), set(data)));
+                }
+                Some(set(self.pulse_motor_with_answer(data, field, answer)?))
             }
             FieldAddress::SwitchSlots { switch } => {
                 let FieldAnswer::LetGoOf(Subject::PulseMotor(pulse_motor)) = answer else {
@@ -1144,6 +1172,7 @@ impl InteractionEnvironment<'_> {
                 candidates: strategies.collect(),
                 unavailable: None,
                 pick: None,
+                actions: Vec::new(),
             },
         );
         let home_field = field(
@@ -1162,6 +1191,7 @@ impl InteractionEnvironment<'_> {
                     label: None,
                     hint: None,
                 }),
+                actions: Vec::new(),
             },
         );
         let hardware = &data.hardware;
@@ -1316,6 +1346,7 @@ impl InteractionEnvironment<'_> {
                     label: None,
                     hint: None,
                 }),
+                actions: Vec::new(),
             },
         };
         vec![FieldView {
@@ -1444,6 +1475,7 @@ impl InteractionEnvironment<'_> {
                     )),
                     hint: Some(FieldLabel::StrategyStopsAddBlockHint),
                 }),
+                actions: Vec::new(),
             },
         };
         let stops_field = field(
@@ -1595,6 +1627,11 @@ impl InteractionEnvironment<'_> {
                 unavailable: None,
                 fallback: None,
                 pick: None,
+                // A part plugged in nowhere may have no hub to name yet.
+                actions: match binding {
+                    None => vec![RowAction::HubCreate],
+                    Some(_) => Vec::new(),
+                },
             },
         };
         let port_field = binding.map(|binding| {
@@ -1634,6 +1671,22 @@ impl InteractionEnvironment<'_> {
             })),
             Some(_) => None,
         }
+    }
+
+    /// The binding of a part that is plugged in nowhere to a new hub, at
+    /// the hub's first port, with the command that creates the hub, or
+    /// `None` where the part is plugged in.
+    fn binding_to_new_hub(&self, binding: Option<Binding>) -> Option<(Binding, LayoutCommand)> {
+        if binding.is_some() {
+            return None;
+        }
+        let layout = self.world.layout;
+        let hub = HubID(fresh(layout.hubs.keys().map(|id| &id.0)));
+        let data = Some(HubData {
+            name: self.new_name(SubjectKind::Hub),
+        });
+        let port = layout.first_free_port(hub);
+        Some((Binding { hub, port }, LayoutCommand::SetHub { hub, data }))
     }
 
     /// Why an answer at a field address is not to be had as things stand,
@@ -1683,6 +1736,7 @@ impl InteractionEnvironment<'_> {
                         unavailable: None,
                         fallback: None,
                         pick: None,
+                        actions: Vec::new(),
                     },
                 }],
                 title: None,
@@ -1836,6 +1890,15 @@ impl PolicyParts {
                 seed,
             },
         }
+    }
+}
+
+/// A command with the one that creates what it names before it, where there
+/// is one.
+fn with_creation_first(creation: Option<LayoutCommand>, command: LayoutCommand) -> LayoutCommand {
+    match creation {
+        Some(creation) => LayoutCommand::Batch(vec![creation, command]),
+        None => command,
     }
 }
 

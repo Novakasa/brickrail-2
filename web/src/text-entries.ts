@@ -1157,6 +1157,11 @@ export const entries = {
     where: "Inspector: button under a train's motors that adds a motor, plugged in nowhere yet",
     text: "Add motor",
   },
+  "row_action.hub_create": {
+    where: "Inspector: button beside the hub of a train's sensor, of one of a train's motors or of a pulse motor while it is plugged into none, which creates a hub and plugs the part into it",
+    text: "Create hub",
+    placeholder: true,
+  },
   "field.train_motor_title": {
     where: "Inspector: title of one motor in a train's motors, with its number counted from one",
     text: (number: string) => `Motor ${number}`,
