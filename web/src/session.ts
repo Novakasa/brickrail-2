@@ -18,6 +18,7 @@ import type {
   SessionInput,
   SessionMode,
   LayoutCommand,
+  Notice,
   LayoutView,
   LogicalBlockID,
   Listing,
@@ -221,6 +222,14 @@ export class Session {
   }
 
   /**
+   * The notices that stand, in either mode: in edit mode those of the
+   * resting state, which persistent state holds.
+   */
+  notices(): Notice[] {
+    return this.shownView().notices;
+  }
+
+  /**
    * The placed trains as they are drawn, in either mode: in edit mode each
    * stands where control would begin with it.
    */
@@ -277,6 +286,15 @@ export class Session {
    */
   async relocate(train: TrainID, block: LogicalBlockID): Promise<boolean> {
     return (await this.send({ RelocateTrain: { train, block } })) !== null;
+  }
+
+  /**
+   * Dismisses a notice: in control mode one of the simulation, otherwise one
+   * that persistent state holds. Answers whether it was carried out.
+   */
+  async dismissNotice(notice: Notice): Promise<boolean> {
+    if (typeof this.mode === "object") return this.control({ DismissNotice: { notice } });
+    return (await this.send({ DismissNotice: { notice } })) !== null;
   }
 
   /** Puts the host's last rejection away, once the user has seen it. */

@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 
 pub use event::StateEvent;
 pub use state::{
-    Notice, Plan, SimulationState, StateEventError, StrategyState, StrategyStatus, TrainState,
+    EmergencyStopCause, Notice, Plan, SimulationState, StateEventError, StrategyState,
+    StrategyStatus, TrainState,
 };
 
 use crate::driver::{DriverInstruction, MarkerHit};
@@ -232,6 +233,15 @@ impl Simulation {
                 );
             }
         }
+        // A recorded notice counts while the train it is about is placed.
+        for &notice in &persistent_state.notices {
+            let about_a_placed_train_or_none = notice
+                .train()
+                .is_none_or(|train| self.state.train_state(train).is_some());
+            if notice.outlives_run() && about_a_placed_train_or_none {
+                self.emit_state_event(&mut output, StateEvent::RaiseNotice(notice));
+            }
+        }
     }
 
     pub fn layout(&self) -> &Layout {
@@ -297,6 +307,9 @@ impl Simulation {
                     });
                 }
                 self.stand_train_in_block(train, block, &mut output);
+                // The user has said where the train stands.
+                let unverified = Notice::TrainPositionUnverified { train };
+                self.clear_notices_where(|notice| *notice == unverified, &mut output);
                 self.set_plan(train, None, &mut output);
             }
             ControlCommand::DismissNotice { notice } => {
@@ -632,7 +645,7 @@ impl Simulation {
     /// holdings go, then the train.
     fn take_train_off_track(&mut self, train: TrainID, output: &mut SimulationOutput) {
         self.set_plan(train, None, output);
-        self.clear_notices_where(|notice| notice.train() == train, output);
+        self.clear_notices_where(|notice| notice.train() == Some(train), output);
         for track in self.state.tracks_held_by(train) {
             self.emit_state_event(output, StateEvent::LockReleased { track });
         }

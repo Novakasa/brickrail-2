@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use crate::driver::DriverLeg;
+use crate::driver::{DriverFault, DriverLeg};
 use crate::hardware::link::DESIRED_SIZE;
 use crate::hardware::puppet::PORTS;
 use crate::layout::train::{MarkerRecognition, SpeedConfiguration};
@@ -126,6 +126,16 @@ pub enum PilotFault {
     NoSensor,
     /// A fault this build of the core has no name for.
     Other(u8),
+}
+
+impl From<PilotFault> for DriverFault {
+    fn from(fault: PilotFault) -> DriverFault {
+        match fault {
+            PilotFault::UnexpectedMarker => DriverFault::UnexpectedMarker,
+            PilotFault::NoSensor => DriverFault::NoSensor,
+            PilotFault::Other(_) => DriverFault::Unnamed,
+        }
+    }
 }
 
 /// A pilot hub's report.

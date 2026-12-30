@@ -19,8 +19,8 @@ use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
 use crate::primitives::{HubID, LogicalBlockID, TrainID};
 use crate::simulation::{
-    ControlCommand, ControlCommandError, LayoutChangeRefusal, MarkerHitError, Simulation,
-    SimulationOutput, SimulationState, StateEvent,
+    ControlCommand, ControlCommandError, EmergencyStopCause, LayoutChangeRefusal, MarkerHitError,
+    Notice, Simulation, SimulationOutput, SimulationState, StateEvent,
 };
 use crate::time::{Duration, Time};
 use crate::virtual_driver::{SpeedProfile, VirtualDriver};
@@ -81,6 +81,9 @@ pub enum SessionInput {
     /// Stop every train at once and end control mode, whatever the trains
     /// are doing. Valid in control mode.
     EmergencyStop,
+    /// Dismiss a notice that persistent state holds. Valid in edit mode;
+    /// control mode has a control command for it.
+    DismissNotice { notice: Notice },
     /// Ask the hardware component for something. Valid in every mode, on a
     /// host with a transport.
     HubCommand(HubCommand),
@@ -212,6 +215,17 @@ pub struct SessionSnapshot {
 
 const REAL_RUN: SessionMode = SessionMode::Control { run: RunKind::Real };
 
+/// How control mode ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ControlEnding {
+    /// By the command that ends it, with every train that a hub drives
+    /// standing.
+    Command,
+    /// At once, whatever the trains are doing. `cause` is `None` where the
+    /// user asked for it.
+    EmergencyStop { cause: Option<EmergencyStopCause> },
+}
+
 /// What exists only while control runs.
 #[derive(Clone, Debug)]
 struct ControlRun {
@@ -273,10 +287,9 @@ struct PendingOutcome {
     legs_for_hub_drivers: Vec<(TrainID, DriverLeg)>,
     /// Marker hits from hub drivers, which the simulation has yet to take.
     marker_hits_from_hub_drivers: Vec<MarkerHit>,
-    /// A hub raised a fault, hardware was lost or a hub reported a marker
-    /// the simulation cannot account for: a real run ends in an emergency
-    /// stop.
-    emergency_stop_is_due: bool,
+    /// Why a real run ends in an emergency stop, when it does: the first
+    /// cause there was.
+    emergency_stop_cause: Option<EmergencyStopCause>,
 }
 
 impl PendingOutcome {
@@ -293,8 +306,14 @@ impl PendingOutcome {
                     self.hub_log_lines.push(HubLogLine { hub, line })
                 }
                 HardwareOutput::MarkerHit(hit) => self.marker_hits_from_hub_drivers.push(hit),
-                HardwareOutput::TrainFaulted { .. } | HardwareOutput::HubLost { .. } => {
-                    self.emergency_stop_is_due = true
+                HardwareOutput::TrainFaulted { train, fault } => {
+                    let fault = fault.into();
+                    self.emergency_stop_cause
+                        .get_or_insert(EmergencyStopCause::TrainFaulted { train, fault });
+                }
+                HardwareOutput::HubLost { .. } => {
+                    self.emergency_stop_cause
+                        .get_or_insert(EmergencyStopCause::HardwareLost);
                 }
             }
         }
@@ -401,7 +420,14 @@ impl ControlRun {
                 .collect(),
             switches: state.switch_positions.clone(),
             layout_is_virtual_only: self.layout_is_virtual_only,
+            notices: self.notices_that_outlive_the_run(),
         }
+    }
+
+    /// The standing notices that persistent state holds.
+    fn notices_that_outlive_the_run(&self) -> BTreeSet<Notice> {
+        let notices = self.simulation.state().notices.iter().copied();
+        notices.filter(Notice::outlives_run).collect()
     }
 
     /// A train that a hub drives and that has not come to a stand.
@@ -418,8 +444,23 @@ impl ControlRun {
     /// taken to have driven on: it stands where its committed legs end, in a
     /// block it holds. A train that a hub drives moves only in an emergency
     /// stop, and is recorded in the block it last fully entered.
-    fn persistent_state_as_control_ends(&self) -> PersistentState {
+    ///
+    /// An emergency stop leaves notices: one for its cause, where it has
+    /// one, and one for each train whose position is unverified, which are
+    /// the trains that hubs were driving and the train the cause lies with.
+    fn persistent_state_as_control_ends(&self, ending: ControlEnding) -> PersistentState {
         let state = self.simulation.state();
+        let mut notices = self.notices_that_outlive_the_run();
+        if let ControlEnding::EmergencyStop { cause } = ending {
+            notices.extend(cause.map(|cause| Notice::EmergencyStop { cause }));
+            let cause_train = cause.and_then(|cause| cause.train());
+            for (&train, train_state) in &state.train_states {
+                let driven_by_a_hub = self.hub_driven_trains.contains(&train);
+                if driven_by_a_hub && (!train_state.is_standing() || cause_train == Some(train)) {
+                    notices.insert(Notice::TrainPositionUnverified { train });
+                }
+            }
+        }
         PersistentState {
             trains: state
                 .train_states
@@ -435,6 +476,7 @@ impl ControlRun {
                 .collect(),
             switches: state.switch_positions.clone(),
             layout_is_virtual_only: self.layout_is_virtual_only,
+            notices,
         }
     }
 
@@ -596,8 +638,11 @@ impl Session {
             .expect("time passing is not rejected");
         let reply = self.dispatch_input(now, input, &mut pending_outcome);
         self.route_between_hub_drivers_and_simulation(now, &mut pending_outcome);
-        if pending_outcome.emergency_stop_is_due && self.mode() == REAL_RUN {
-            self.end_control(now, &mut pending_outcome);
+        if let Some(cause) = pending_outcome.emergency_stop_cause.take()
+            && self.mode() == REAL_RUN
+        {
+            let ending = ControlEnding::EmergencyStop { cause: Some(cause) };
+            self.end_control(now, ending, &mut pending_outcome);
         }
         if let SessionModeState::Connecting { persistent_state } = &self.mode_state
             && self.hardware.is_bound_hardware_ready()
@@ -688,7 +733,7 @@ impl Session {
                         if let Some(train) = control_run.moving_hub_driven_train() {
                             return Err(SessionRejection::HubDrivenTrainMoving(train));
                         }
-                        self.end_control(now, pending_outcome);
+                        self.end_control(now, ControlEnding::Command, pending_outcome);
                     }
                 }
                 Ok(SessionReply::Done)
@@ -697,7 +742,24 @@ impl Session {
                 if !self.is_in_control_mode() {
                     return Err(SessionRejection::NotInControlMode);
                 }
-                self.end_control(now, pending_outcome);
+                // The user knows why: it leaves no notice of its cause.
+                let ending = ControlEnding::EmergencyStop { cause: None };
+                self.end_control(now, ending, pending_outcome);
+                Ok(SessionReply::Done)
+            }
+            SessionInput::DismissNotice { notice } => {
+                let SessionModeState::Edit { persistent_state } = &mut self.mode_state else {
+                    return Err(SessionRejection::NotInEditMode);
+                };
+                if !persistent_state.notices.remove(&notice) {
+                    let unknown = ControlCommandError::UnknownNotice(notice);
+                    return Err(SessionRejection::ControlCommandRejected(unknown));
+                }
+                pending_outcome
+                    .updates
+                    .push(SessionUpdate::PersistentStateChanged(
+                        persistent_state.clone(),
+                    ));
                 Ok(SessionReply::Done)
             }
             SessionInput::SetLayoutVirtualOnly(layout_is_virtual_only) => {
@@ -724,6 +786,9 @@ impl Session {
                     .handle_command(now, ControlCommand::RelocateTrain { train, block })
                     .map_err(SessionRejection::ControlCommandRejected)?;
                 persistent_state.trains.insert(train, block);
+                // The user has said where the train stands.
+                let unverified = Notice::TrainPositionUnverified { train };
+                persistent_state.notices.remove(&unverified);
                 pending_outcome
                     .updates
                     .push(SessionUpdate::PersistentStateChanged(
@@ -803,7 +868,12 @@ impl Session {
                 {
                     Ok(output) => control_run.route_simulation_output(output, pending_outcome),
                     // The train is not where the simulation has it.
-                    Err(_) => pending_outcome.emergency_stop_is_due = true,
+                    Err(_) => {
+                        let train = hit.train;
+                        pending_outcome
+                            .emergency_stop_cause
+                            .get_or_insert(EmergencyStopCause::UnaccountedMarkerHit { train });
+                    }
                 }
             }
         }
@@ -812,12 +882,17 @@ impl Session {
     /// Ends control mode, by a command or as an emergency stop: the trains
     /// that hubs drive are stopped and persistent state is what the run
     /// leaves.
-    fn end_control(&mut self, now: Time, pending_outcome: &mut PendingOutcome) {
+    fn end_control(
+        &mut self,
+        now: Time,
+        ending: ControlEnding,
+        pending_outcome: &mut PendingOutcome,
+    ) {
         let SessionModeState::Control(control_run) = &self.mode_state else {
             return;
         };
         let run = control_run.run;
-        let persistent_state = control_run.persistent_state_as_control_ends();
+        let persistent_state = control_run.persistent_state_as_control_ends(ending);
         pending_outcome.updates.push(SessionUpdate::ControlEnded);
         pending_outcome
             .updates
@@ -832,7 +907,7 @@ impl Session {
         // What the hubs said in the run that ended reaches no later one.
         pending_outcome.legs_for_hub_drivers.clear();
         pending_outcome.marker_hits_from_hub_drivers.clear();
-        pending_outcome.emergency_stop_is_due = false;
+        pending_outcome.emergency_stop_cause = None;
     }
 
     fn begin_control(
@@ -859,7 +934,7 @@ impl Session {
         }
         // Nothing a hub said before the run counts in it.
         pending_outcome.marker_hits_from_hub_drivers.clear();
-        pending_outcome.emergency_stop_is_due = false;
+        pending_outcome.emergency_stop_cause = None;
         pending_outcome.updates.push(SessionUpdate::ControlBegan {
             run,
             state: Box::new(simulation.state().clone()),

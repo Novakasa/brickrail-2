@@ -273,6 +273,12 @@ export type DirectedBlockID = { block: BlockID, direction: BlockDirection, };
 export type DirectedTrackID = { track: TrackID, direction: TrackDirection, };
 
 /**
+ * What a train's driver raises when it meets something it should not have.
+ * It stops the train, and the outcome is an emergency stop.
+ */
+export type DriverFault = "UnexpectedMarker" | "NoSensor" | "Unnamed";
+
+/**
  * What the editor answers a command with: the changes it applied, for every
  * mirror to apply in order, and the state of the history.
  */
@@ -290,6 +296,12 @@ export type EditorHistoryStatus = { can_undo: boolean, can_redo: boolean,
  * Whether the layout differs from its saved copy.
  */
 has_unsaved_changes: boolean, };
+
+/**
+ * Why an emergency stop ended control, where it was not the user who asked
+ * for it.
+ */
+export type EmergencyStopCause = { "TrainFaulted": { train: TrainID, fault: DriverFault, } } | "HardwareLost" | { "UnaccountedMarkerHit": { train: TrainID, } };
 
 /**
  * Whether a train's sensor is on the leading or trailing side relative to travel direction.
@@ -716,7 +728,7 @@ export type MarkerView = { track: TrackID, position: [number, number], color: Ma
  * is about and leaves the wording to the UI, and it stands until the user
  * dismisses it or what it is about is gone.
  */
-export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID, } } | { "DestinationUnreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } };
+export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID, } } | { "DestinationUnreachable": { train: TrainID, destination: DestinationID, } } | { "StrategyFailed": { train: TrainID, } } | { "EmergencyStop": { cause: EmergencyStopCause, } } | { "TrainPositionUnverified": { train: TrainID, } };
 
 /**
  * What a row is called after its number among the rows. The UI has the
@@ -749,9 +761,9 @@ guides?: StrokeGuides | null,
 box?: [[number, number], [number, number]] | null, link?: CarryLink | null, };
 
 /**
- * Where each train stands, how each switch is set and whether the layout
- * is virtual only. A cache: a record that no longer fits the layout is
- * ignored when control begins.
+ * Where each train stands, how each switch is set, the notices about the
+ * table that stand and whether the layout is virtual only. A cache: a
+ * record that no longer fits the layout is ignored when control begins.
  */
 export type PersistentState = unknown;
 
@@ -934,7 +946,7 @@ related: Array<Related>, };
  * Something that reaches the session from outside. Every input carries the
  * current time beside it.
  */
-export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | "EmergencyStop" | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
+export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | "EmergencyStop" | { "DismissNotice": { notice: Notice, } } | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
 
 /**
  * The mode the application is in.

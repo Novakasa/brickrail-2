@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
+use crate::driver::DriverFault;
 use crate::layout::destination::Destination;
 use crate::layout::switch::SwitchPositions;
 use crate::leg_progress::{LegProgress, Milestone};
@@ -129,6 +130,31 @@ pub struct StrategyState {
     pub next_destination_due: Option<Time>,
 }
 
+/// Why an emergency stop ended control, where it was not the user who asked
+/// for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum EmergencyStopCause {
+    /// The train's driver raised a fault.
+    TrainFaulted { train: TrainID, fault: DriverFault },
+    /// Hardware of the run was lost.
+    HardwareLost,
+    /// The train's driver reported a marker hit the simulation could not
+    /// account for.
+    UnaccountedMarkerHit { train: TrainID },
+}
+
+impl EmergencyStopCause {
+    /// The train the cause lies with.
+    pub fn train(&self) -> Option<TrainID> {
+        match *self {
+            EmergencyStopCause::TrainFaulted { train, .. }
+            | EmergencyStopCause::UnaccountedMarkerHit { train } => Some(train),
+            EmergencyStopCause::HardwareLost => None,
+        }
+    }
+}
+
 /// Something that happened which the user should know about. It says what it
 /// is about and leaves the wording to the UI, and it stands until the user
 /// dismisses it or what it is about is gone.
@@ -151,16 +177,34 @@ pub enum Notice {
     /// The train's strategy found none of its destinations for the train to
     /// go to, and failed.
     StrategyFailed { train: TrainID },
+    /// An emergency stop ended control, for this cause.
+    EmergencyStop { cause: EmergencyStopCause },
+    /// An emergency stop ended control while hardware drove the train, or
+    /// over the train itself: where it stands is unverified, and the user
+    /// must check it.
+    TrainPositionUnverified { train: TrainID },
 }
 
 impl Notice {
-    /// The train the notice is about.
-    pub fn train(&self) -> TrainID {
+    /// The train the notice is about, if it is about one.
+    pub fn train(&self) -> Option<TrainID> {
         match *self {
             Notice::TrainDisplaced { train, .. }
             | Notice::DestinationUnreachable { train, .. }
-            | Notice::StrategyFailed { train } => train,
+            | Notice::StrategyFailed { train }
+            | Notice::TrainPositionUnverified { train } => Some(train),
+            Notice::EmergencyStop { cause } => cause.train(),
         }
+    }
+
+    /// Whether the notice is about the table and so outlives the run it was
+    /// raised in: persistent state holds it until it is dismissed. Every
+    /// other notice ends with its run.
+    pub fn outlives_run(&self) -> bool {
+        matches!(
+            self,
+            Notice::EmergencyStop { .. } | Notice::TrainPositionUnverified { .. }
+        )
     }
 }
 

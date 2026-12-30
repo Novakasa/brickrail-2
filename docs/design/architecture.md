@@ -78,8 +78,10 @@ positions, each train's commitments and the state of each
 simulation and is new every time control mode begins.
 
 **Persistent state** is what the session knows of the table across runs. It
-holds the part of control state that stays true on the table, the position
-of each train and the state of each accessory. It also holds whether the
+holds the part of control state that stays true on the table: the position
+of each train, the state of each accessory and the
+[notices](train-simulation.md#notices) that are about the table. It also
+holds whether the
 layout is **virtual only**: detached from the table, so that every
 [run](#modes-and-runs) is a virtual one and what persistent state holds is
 no longer about the table. It is stored with its layout, and it is a cache,
@@ -87,7 +89,8 @@ not a save file.
 When control begins, a placed train takes its position from persistent state,
 and stands in its [home block](train-simulation.md) when none is recorded. An
 accessory takes its state from persistent state, and is
-[unknown](train-simulation.md#switch-positions) when none is recorded.
+[unknown](train-simulation.md#switch-positions) when none is recorded. The
+notices that persistent state holds stand in the new control state.
 
 **Hardware state** is what is known of the hardware the layout
 [binds](layout.md#hubs-and-what-they-drive): how far it is toward being

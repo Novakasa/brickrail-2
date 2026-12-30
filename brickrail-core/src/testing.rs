@@ -494,7 +494,7 @@ impl Harness {
         );
         for notice in &state.notices {
             assert!(
-                placed.contains(&notice.train()),
+                notice.train().is_none_or(|train| placed.contains(&train)),
                 "a notice for a train off the track"
             );
         }

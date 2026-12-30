@@ -46,6 +46,8 @@ type Showing = {
   bar?: BarGroup;
   /** Whether its control is a checkbox with the label beside it: it sets something that stays. */
   checkbox?: boolean;
+  /** Whether it is for when something is wrong: its control has the colour of that. */
+  urgent?: boolean;
   /** Whether it sits in the layout menu, with what else is done to a layout. */
   menu?: boolean;
   /**
@@ -69,7 +71,7 @@ const showings: Partial<Record<Action, Showing>> = {
   StrategiesStart: { icon: Play, bar: "control" },
   StrategiesPause: { icon: Pause, bar: "control" },
   TrainsStop: { icon: Square, bar: "control" },
-  EmergencyStop: { icon: OctagonAlert, bar: "control" },
+  EmergencyStop: { icon: OctagonAlert, bar: "control", urgent: true },
   Undo: { icon: Undo2, shortcut: "Mod+z", bar: "history" },
   Redo: { icon: Redo2, shortcut: "Mod+Shift+z", bar: "history" },
   // Saving a layout without unsaved changes does nothing, and the key must
@@ -123,6 +125,7 @@ export type Offered = {
   shortcut?: string;
   bar?: BarGroup;
   checkbox: boolean;
+  urgent: boolean;
   menu: boolean;
   common: boolean;
   pressed: boolean;
@@ -140,7 +143,7 @@ export type Offered = {
 /** The actions offered as things stand, each with what a control for it shows. */
 export function offered(interaction: Interaction): Offered[] {
   return interaction.offers().map((offer) => {
-    const { icon, shortcut, bar, checkbox, menu, common } = showings[offer.action] ?? {};
+    const { icon, shortcut, bar, checkbox, urgent, menu, common } = showings[offer.action] ?? {};
     return {
       action: offer.action,
       label: actionLabel(offer.label),
@@ -148,6 +151,7 @@ export function offered(interaction: Interaction): Offered[] {
       shortcut,
       bar,
       checkbox: checkbox ?? false,
+      urgent: urgent ?? false,
       menu: menu ?? false,
       common: common ?? false,
       pressed: offer.pressed,

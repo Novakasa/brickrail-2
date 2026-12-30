@@ -63,7 +63,21 @@ function wording(notice: Notice, session: Session): Text {
       titleOf({ Destination: destination }, session),
     );
   }
-  return t("notice.strategyFailed", titleOf({ Train: notice.StrategyFailed.train }, session));
+  if ("StrategyFailed" in notice) {
+    return t("notice.strategyFailed", titleOf({ Train: notice.StrategyFailed.train }, session));
+  }
+  if ("TrainPositionUnverified" in notice) {
+    const { train } = notice.TrainPositionUnverified;
+    return t("notice.positionUnverified", titleOf({ Train: train }, session));
+  }
+  const { cause } = notice.EmergencyStop;
+  if (cause === "HardwareLost") return t("notice.stopped.hardwareLost");
+  if ("UnaccountedMarkerHit" in cause) {
+    const { train } = cause.UnaccountedMarkerHit;
+    return t("notice.stopped.unaccountedMarkerHit", titleOf({ Train: train }, session));
+  }
+  const { train, fault } = cause.TrainFaulted;
+  return t(`notice.stopped.fault.${fault}`, titleOf({ Train: train }, session));
 }
 
 /** The size of a symbol on a control, in pixels. */
@@ -188,7 +202,7 @@ function ActionButton({ offer, interaction }: { offer: Offered; interaction: Int
   }
   return (
     <button
-      className={Icon && "icon"}
+      className={[Icon && "icon", offer.urgent && "urgent"].filter(Boolean).join(" ") || undefined}
       disabled={offer.reason !== null}
       {...says(Icon && offer.label, offer.shortcut, offer.reason)}
       aria-label={Icon && offer.label}
@@ -1095,10 +1109,12 @@ function LayoutMenu({ session, interaction, offers }: Props & { offers: Offered[
  * The panel of what happened that the user should know about, over the top
  * of the canvas: the host's rejection of what this client last asked, which
  * is this client's alone and goes with the next thing asked, and the
- * notices of the simulation, which stand for everyone until dismissed.
+ * notices of the simulation, which stand for everyone until dismissed. In
+ * edit mode they are those of the resting state, which persistent state
+ * holds.
  */
-function Events({ session, interaction }: Props) {
-  const notices = session.controlView()?.notices ?? [];
+function Events({ session }: { session: Session }) {
+  const notices = session.notices();
   if (session.rejection === null && notices.length === 0) return null;
   const dismiss = (onClick: () => void) => (
     <button
@@ -1121,7 +1137,7 @@ function Events({ session, interaction }: Props) {
       {notices.map((notice) => (
         <p key={JSON.stringify(notice)}>
           <span>{wording(notice, session)}</span>
-          {dismiss(() => void interaction.control({ DismissNotice: { notice } }))}
+          {dismiss(() => void session.dismissNotice(notice))}
         </p>
       ))}
     </div>
@@ -1230,7 +1246,7 @@ function Panels({ session, interaction }: Props) {
         })}
         <PanelToggle side="inspector" open={open.inspector} toggle={toggle} />
       </div>
-      <Events session={session} interaction={interaction} />
+      <Events session={session} />
       <Inventory
         session={session}
         interaction={interaction}

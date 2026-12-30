@@ -440,12 +440,26 @@ such as a displaced train. A notice says what it is about and leaves the
 wording to the UI. It stands until the user dismisses it, so a user who looks
 later still finds it.
 
+A notice about the run ends with the run, as one about a strategy does. A
+notice about the table outlives it: [persistent state](architecture.md#layout-and-state)
+holds it, edit mode shows it by the resting state, and it stands in every
+later run until it is dismissed. The notices of an
+[emergency stop](#emergency-stop) are of this kind.
+
 ## Emergency Stop
 
 An **emergency stop** stops all trains at once and ends control mode. It
 happens when a hub reports a [fault](drivers.md#pilot-hub-protocol), such as an
 unexpected marker, or when a hub of a real run is
 [lost](hubs.md#hardware-state). There is no resuming: control next
-begins as it does after any other end. Each train that was driving at the
-time raises a [notice](#notices), because its true position is unverified and
-the user must check it.
+begins as it does after any other end.
+
+The user can ask for an emergency stop too, in a virtual run as in a real
+one.
+
+An emergency stop raises [notices](#notices) that outlive the run. One says
+why control stopped, unless the user asked for the stop. One is raised for
+each train whose position is unverified, which the user must check: a train
+that hardware was driving at the time, and the train the cause lies with,
+such as the one whose hub raised the fault. A virtual train raises none.
+Relocating a train dismisses the notice about its position.

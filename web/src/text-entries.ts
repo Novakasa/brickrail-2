@@ -343,6 +343,36 @@ export const entries = {
     text: (train: string) =>
       `${train}: No destination in strategy reachable.`,
   },
+  "notice.positionUnverified": {
+    where: "Events panel, in either mode: an emergency stop ended control while a hub drove the train, or over the train itself",
+    text: (train: string) => `${train}: Position unverified after emergency stop. Check where it stands.`,
+    placeholder: true,
+  },
+  "notice.stopped.hardwareLost": {
+    where: "Events panel, in either mode: why an emergency stop ended control",
+    text: "Emergency stop: A hub was lost.",
+    placeholder: true,
+  },
+  "notice.stopped.unaccountedMarkerHit": {
+    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub reported a marker while the train had none to pass",
+    text: (train: string) => `Emergency stop: ${train} passed a marker it had no leg for.`,
+    placeholder: true,
+  },
+  "notice.stopped.fault.UnexpectedMarker": {
+    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub saw a marker of another colour than the next, or one with no leg to drive",
+    text: (train: string) => `Emergency stop: ${train} passed an unexpected marker.`,
+    placeholder: true,
+  },
+  "notice.stopped.fault.NoSensor": {
+    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub found no sensor on the port it is bound to",
+    text: (train: string) => `Emergency stop: ${train} has no sensor on its port.`,
+    placeholder: true,
+  },
+  "notice.stopped.fault.Unnamed": {
+    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub reported a fault this build has no name for",
+    text: (train: string) => `Emergency stop: ${train} reported a fault.`,
+    placeholder: true,
+  },
   "notice.dismiss": {
     where: "Events panel: tooltip and name of the button with a cross on each notice and on a rejection",
     text: "Dismiss",

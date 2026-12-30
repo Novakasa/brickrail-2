@@ -25,6 +25,7 @@
       label.check { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
       label.check[aria-disabled="true"] { color: var(--faint); cursor: default; }
       button.icon { padding: 5px 7px; }
+      button.urgent:not(:disabled) { color: var(--bad); border-color: var(--bad); }
       #toolbar .segmented { gap: 0; }
       .segmented button { position: relative; border-radius: 0; }
       .segmented button + button { margin-left: -1px; }

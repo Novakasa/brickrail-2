@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use brickrail_core::driver::DriverFault;
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::hardware::transport::TransportRequest;
 use brickrail_core::hardware::{HardwareMirror, HubCommand, HubFailure, HubState, HubStatus};
@@ -17,7 +18,7 @@ use brickrail_core::primitives::{HubID, LogicalBlockID, Port, PulseMotorID, Trai
 use brickrail_core::session::{
     RunKind, Session, SessionInput, SessionMode, SessionRejection, SessionReply, SessionUpdate,
 };
-use brickrail_core::simulation::ControlCommand;
+use brickrail_core::simulation::{ControlCommand, ControlCommandError, EmergencyStopCause, Notice};
 use brickrail_core::testing::hardware::{FakeAir, FakeHub};
 use brickrail_core::testing::*;
 use brickrail_core::time::{Duration, Time};
@@ -644,4 +645,118 @@ fn an_emergency_stop_on_request_stops_a_moving_train_and_ends_control() {
     t.run_for(secs(1));
     assert_eq!(t.motor_duty(TRAIN_HUB_NAME, 'A'), 0);
     assert_eq!(t.hub_status(TRAIN_HUB), READY);
+}
+
+const POSITION_UNVERIFIED: Notice = Notice::TrainPositionUnverified { train: TRAIN };
+
+#[test]
+fn an_emergency_stop_leaves_notices_that_stand_in_edit_mode_and_in_the_next_run() {
+    let mut t = Table::in_real_run(layout());
+
+    // A marker with no leg to drive: the fault lies with the standing train.
+    t.pass_marker();
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    let stopped = Notice::EmergencyStop {
+        cause: EmergencyStopCause::TrainFaulted {
+            train: TRAIN,
+            fault: DriverFault::UnexpectedMarker,
+        },
+    };
+    let notices = BTreeSet::from([stopped, POSITION_UNVERIFIED]);
+    assert_eq!(t.session.persistent_state().notices, notices);
+
+    // One is dismissed in edit mode, the other stands into the next run.
+    let dismiss = SessionInput::DismissNotice { notice: stopped };
+    t.send(dismiss.clone()).unwrap();
+    let unknown = ControlCommandError::UnknownNotice(stopped);
+    let rejected = Err(SessionRejection::ControlCommandRejected(unknown));
+    assert_eq!(t.send(dismiss), rejected);
+
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(5));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    let standing = BTreeSet::from([POSITION_UNVERIFIED]);
+    assert_eq!(t.session.simulation().unwrap().state().notices, standing);
+
+    // Dismissed in the run, it is gone from persistent state too.
+    let dismiss = ControlCommand::DismissNotice {
+        notice: POSITION_UNVERIFIED,
+    };
+    t.send(SessionInput::ControlCommand(dismiss)).unwrap();
+    assert!(t.session.persistent_state().notices.is_empty());
+    t.send(SessionInput::EndControl).unwrap();
+    assert!(t.session.persistent_state().notices.is_empty());
+}
+
+#[test]
+fn a_lost_hub_leaves_its_notice_and_one_for_each_train_a_hub_was_driving() {
+    let mut t = Table::in_real_run(layout());
+    t.air.power_off(t.now, SWITCH_HUB_NAME);
+    t.run_for(secs(2));
+    let lost = Notice::EmergencyStop {
+        cause: EmergencyStopCause::HardwareLost,
+    };
+    assert_eq!(t.session.persistent_state().notices, BTreeSet::from([lost]));
+
+    // Again, with the train under way.
+    t.air.power_on(t.now, SWITCH_HUB_NAME);
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(15));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    t.send_train_to_far_block();
+    t.air.power_off(t.now, SWITCH_HUB_NAME);
+    t.run_for(secs(2));
+    let notices = BTreeSet::from([lost, POSITION_UNVERIFIED]);
+    assert_eq!(t.session.persistent_state().notices, notices);
+}
+
+#[test]
+fn an_emergency_stop_on_request_leaves_a_notice_only_for_a_train_a_hub_was_driving() {
+    let mut t = Table::in_real_run(layout());
+    t.send(SessionInput::EmergencyStop).unwrap();
+    assert!(t.session.persistent_state().notices.is_empty());
+
+    t.send(BEGIN).unwrap();
+    t.send_train_to_far_block();
+    t.send(SessionInput::EmergencyStop).unwrap();
+    let notices = BTreeSet::from([POSITION_UNVERIFIED]);
+    assert_eq!(t.session.persistent_state().notices, notices);
+
+    // Saying where the train stands verifies its position.
+    let block = aligned_forward(straight_two_blocks().b);
+    t.send(SessionInput::RelocateTrain {
+        train: TRAIN,
+        block,
+    })
+    .unwrap();
+    assert!(t.session.persistent_state().notices.is_empty());
+}
+
+#[test]
+fn relocating_a_train_in_control_mode_verifies_its_position() {
+    let mut t = Table::in_real_run(layout());
+    t.send_train_to_far_block();
+    t.send(SessionInput::EmergencyStop).unwrap();
+    t.send(BEGIN).unwrap();
+    assert_eq!(t.session.mode(), REAL_RUN);
+
+    let block = aligned_forward(straight_two_blocks().b);
+    let relocate = ControlCommand::RelocateTrain {
+        train: TRAIN,
+        block,
+    };
+    t.send(SessionInput::ControlCommand(relocate)).unwrap();
+    assert!(t.session.simulation().unwrap().state().notices.is_empty());
+    assert!(t.session.persistent_state().notices.is_empty());
+}
+
+#[test]
+fn a_virtual_run_that_is_stopped_leaves_no_notice() {
+    let mut t = Table::new(layout());
+    t.send(SessionInput::SetLayoutVirtualOnly(true)).unwrap();
+    t.send(BEGIN).unwrap();
+    t.send_train_to_far_block();
+    t.send(SessionInput::EmergencyStop).unwrap();
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert!(t.session.persistent_state().notices.is_empty());
 }
