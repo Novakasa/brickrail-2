@@ -11,7 +11,6 @@ import type {
   Compass,
   Destination,
   DestinationID,
-  Duration,
   FieldAnswer,
   FieldChoice,
   FieldLabel,
@@ -32,7 +31,6 @@ import type {
   SpeedConfiguration,
   Strategy,
   StrategyID,
-  StrategyPolicy,
   Subject,
   TrainControl,
   TrainData,
@@ -330,24 +328,6 @@ const TURN: Record<Turn, Text> = {
 };
 
 /**
- * How a destination's block is reached, as a choice has it: any way round,
- * or with one of the block's two headings, each named by the way a train
- * standing there with it points.
- */
-function ways(block: BlockID, session: Session): { value: string; label: Text }[] {
-  const headings = session.view().blocks.find(({ id }) => id === block)?.headings;
-  return [
-    { value: "Any", label: t("way.any") },
-    ...(headings
-      ? [
-          { value: "Against", label: COMPASS[headings.against] },
-          { value: "Aligned", label: COMPASS[headings.aligned] },
-        ]
-      : []),
-  ];
-}
-
-/**
  * Which way round a train may wait in a block: either, one of the block's
  * two headings, each named by the way a train standing there with it
  * points, or neither. The block is passthrough-only for the other headings.
@@ -422,30 +402,6 @@ function blockFields(block: BlockID, session: Session): Field[] {
     passthroughSpeed("aligned"),
   ];
 }
-
-const seconds = ({ secs, nanos }: Duration) => String(secs + nanos / 1e9);
-function duration(value: string): Duration | null {
-  const length = Number(value);
-  if (value.trim() === "" || !Number.isFinite(length) || length < 0) return null;
-  const secs = Math.floor(length);
-  return { secs, nanos: Math.round((length - secs) * 1e9) };
-}
-
-/** A policy taken apart, whichever it is, and put together again. */
-type PolicyParts = {
-  kind: "Schedule" | "Random";
-  destinations: DestinationID[];
-  dwell: Duration;
-  seed: number;
-};
-const parts = (policy: StrategyPolicy): PolicyParts =>
-  "Schedule" in policy
-    ? { kind: "Schedule", seed: 0, ...policy.Schedule }
-    : { kind: "Random", ...policy.Random };
-const policy = ({ kind, destinations, dwell, seed }: PolicyParts): StrategyPolicy =>
-  kind === "Schedule"
-    ? { Schedule: { destinations, dwell } }
-    : { Random: { destinations, dwell, seed } };
 
 function trainFields(id: TrainID, session: Session): Field[] {
   const data = session.trains().get(id);
@@ -760,7 +716,7 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
     };
   }
   if ("Reference" in content) {
-    const { of, names, none, optional, candidates } = content.Reference;
+    const { of, names, none, optional, candidates, unavailable, pick } = content.Reference;
     return {
       kind: "reference",
       of,
@@ -771,6 +727,10 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       refusalOf: (subject) =>
         reason(candidates.find((candidate) => same(candidate.subject, subject))?.refusal ?? null),
       optional,
+      unavailable: unavailable === null ? undefined : fieldLabel(unavailable),
+      pick: pick?.pick,
+      pickLabel: pick?.label ? fieldLabel(pick.label) : undefined,
+      pickHint: pick?.hint ? fieldLabel(pick.hint) : undefined,
       set: (subject) => answer({ Name: subject }),
     };
   }
@@ -794,6 +754,11 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       fields: content.Group.fields.map((field) => fieldOfCore(field, interaction)),
     };
   }
+  // What adds a row is a reference that takes its answer as a row to add.
+  const add = content.List.add && fieldOfCore(content.List.add, interaction);
+  if (add?.kind === "reference") {
+    add.set = (subject) => (subject === null ? null : answer({ AddRow: subject }));
+  }
   return {
     kind: "list",
     label,
@@ -801,6 +766,8 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       key: JSON.stringify(row.address),
       fields: row.fields.map((field) => fieldOfCore(field, interaction)),
       remove: row.removable ? interaction.fieldCommand(row.address, "RemoveRow") : null,
+      up: row.movable_up ? interaction.fieldCommand(row.address, "MoveRowUp") : undefined,
+      down: row.movable_down ? interaction.fieldCommand(row.address, "MoveRowDown") : undefined,
       actions: row.actions.flatMap((action): RowAddition[] => {
         const command = interaction.fieldCommand(row.address, { Run: action });
         const label = t(`row_action.${action}`);
@@ -808,7 +775,7 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       }),
     })),
     without: (subject) => answer({ LetGoOf: subject }),
-    add: null,
+    add,
   };
 }
 
@@ -865,153 +832,6 @@ function hubMarks(hub: HubID, session: Session): Text[] {
   const { state, failure } = session.hubStatus(hub);
   const mark = failure === null ? HUB_MARK[state] : t("hub.mark.failed");
   return mark === null ? [] : [mark];
-}
-
-function destinationFields(id: DestinationID, session: Session): Field[] {
-  const data = session.definitions().destinations[id];
-  if (!data) return [];
-  const set = (blocks: Destination["blocks"]) => setDestination(id, { ...data, blocks });
-  const without = (block: BlockID) =>
-    Object.fromEntries(Object.entries(data.blocks).filter(([key]) => key !== block));
-  return [
-    {
-      kind: "list",
-      label: t("field.destination.blocks"),
-      rows: Object.entries(data.blocks).map(([block, heading]) => ({
-        key: block,
-        fields: [
-          {
-            kind: "reference",
-            of: "Block",
-            label: NO_TEXT,
-            value: { Block: block },
-            options: [],
-            optional: false,
-            set: () => null,
-          },
-          {
-            kind: "choice",
-            label: NO_TEXT,
-            value: heading ?? "Any",
-            options: ways(block, session),
-            set: (way) =>
-              set({ ...data.blocks, [block]: way === "Any" ? null : (way as BlockDirection) }),
-          },
-        ],
-        remove: set(without(block)),
-      })),
-      without: (subject) =>
-        "Block" in subject && subject.Block in data.blocks
-          ? set(without(subject.Block))
-          : null,
-      add: {
-        kind: "reference",
-        of: "Block",
-        label: t("field.destination.blocks.add"),
-        value: null,
-        options: [],
-        optional: false,
-        pick: { DestinationBlock: { destination: id } },
-        set: () => null,
-      },
-    },
-  ];
-}
-
-function strategyFields(id: StrategyID, session: Session): Field[] {
-  const { strategies, destinations } = session.definitions();
-  const data = strategies[id];
-  if (!data) return [];
-  const now = parts(data.policy);
-  const set = (change: Partial<PolicyParts>) =>
-    setStrategy(id, { ...data, policy: policy({ ...now, ...change }) });
-  const scheduled = now.kind === "Schedule";
-  const stops = now.destinations;
-  const swapped = (i: number, j: number) => {
-    const next = [...stops];
-    [next[i], next[j]] = [next[j], next[i]];
-    return set({ destinations: next });
-  };
-  const all = Object.keys(destinations).map(Number);
-  return [
-    {
-      kind: "choice",
-      label: t("field.strategy.kind"),
-      value: now.kind,
-      options: [
-        { value: "Schedule", label: t("field.strategy.kind.schedule") },
-        { value: "Random", label: t("field.strategy.kind.random") },
-      ],
-      set: (kind) => set({ kind: kind as PolicyParts["kind"] }),
-    },
-    text(t("field.strategy.dwell"), seconds(now.dwell), (value) => {
-      const dwell = duration(value);
-      return dwell && set({ dwell });
-    }),
-    ...(scheduled
-      ? []
-      : [
-          text(t("field.strategy.seed"), String(now.seed), (value) =>
-            /^\d+$/.test(value.trim()) ? set({ seed: Number(value) }) : null,
-          ),
-        ]),
-    {
-      kind: "list",
-      label: scheduled
-        ? t("field.strategy.stops")
-        : t("field.strategy.destinations"),
-      rows: stops.map((stop, at) => ({
-        key: `${at}:${stop}`,
-        fields: [
-          {
-            kind: "reference",
-            of: "Destination",
-            label: NO_TEXT,
-            value: { Destination: stop },
-            options: [],
-            optional: false,
-            set: () => null,
-          },
-        ],
-        remove: set({ destinations: stops.filter((_, i) => i !== at) }),
-        // The order says something only where the stops are taken in order.
-        up: scheduled && at > 0 ? swapped(at, at - 1) : undefined,
-        down: scheduled && at < stops.length - 1 ? swapped(at, at + 1) : undefined,
-      })),
-      without: (subject) =>
-        "Destination" in subject && stops.includes(subject.Destination)
-          ? set({ destinations: stops.filter((stop) => stop !== subject.Destination) })
-          : null,
-      add: {
-        kind: "reference",
-        of: "Destination",
-        label: scheduled
-          ? t("field.strategy.stops.add")
-          : t("field.strategy.destinations.add"),
-        value: null,
-        // A schedule may stop at a destination again; a set holds it once.
-        options: all
-          .filter((one) => scheduled || !stops.includes(one))
-          .map((one) => ({ Destination: one })),
-        unavailable:
-          all.length === 0
-            ? t("field.strategy.stops.add.none")
-            : t("field.strategy.destinations.add.all"),
-        // A block stands for the destination that names just it, which is
-        // made first where the layout has none.
-        pick: { StrategyStop: { strategy: id } },
-        pickLabel: scheduled
-          ? t("field.strategy.stops.add.block")
-          : t("field.strategy.destinations.add.block"),
-        pickHint: t("field.strategy.stops.add.block.hint"),
-        optional: false,
-        set: (subject) =>
-          subject && "Destination" in subject
-            ? set({ destinations: [...stops, subject.Destination] })
-            : null,
-      },
-    },
-  ];
 }
 
 /** The description of every kind of subject. */
@@ -1117,8 +937,6 @@ export const descriptions: Record<SubjectKind, Description> = {
       const data = session.definitions().destinations[id];
       return data ? [data, (data) => setDestination(id, data)] : null;
     }),
-    fields: (subject, session) =>
-      "Destination" in subject ? destinationFields(subject.Destination, session) : [],
     listed: (session) =>
       Object.keys(session.definitions().destinations).map((id) => ({
         Destination: Number(id),
@@ -1134,8 +952,6 @@ export const descriptions: Record<SubjectKind, Description> = {
       const data = session.definitions().strategies[id];
       return data ? [data, (data) => setStrategy(id, data)] : null;
     }),
-    fields: (subject, session) =>
-      "Strategy" in subject ? strategyFields(subject.Strategy, session) : [],
     marks: (subject, session) =>
       "Strategy" in subject &&
       session.definitions().default_strategy === subject.Strategy

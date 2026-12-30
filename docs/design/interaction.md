@@ -209,8 +209,17 @@ a toggle, a reference to another subject, a list whose rows are fields, a
 group of fields that belong together. A choice and a reference offer every
 value there is, each with the rejection of its command where the editor
 would reject it, and such a value is offered disabled. A reference shows as
-a panel handle for the subject it names, and can be set by a pick request
-where that subject has canvas handles.
+a panel handle for the subject it names.
+
+A reference may offer a [pick request](#actions) as another way to answer
+it, and the field names that request. The pick need not ask for the kind of
+subject the reference names: a strategy's stop names a destination, and its
+pick asks for a block that stands for one.
+
+A list that takes rows has a reference that adds one: answered from the
+panel or by its pick, it gives the command that adds the row. A row may be
+taken out, and where the order of the rows says something it may change
+places with its neighbours.
 
 A row of a list may offer something to do besides setting its fields: an
 empty pulse motor slot of a switch offers to create its pulse motor. Like an

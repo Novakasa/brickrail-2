@@ -271,17 +271,17 @@ export type Facing = "Forward" | "Backward";
  * Where a field or a row of a subject is. The UI reads nothing from it: it
  * hands it back with an answer.
  */
-export type FieldAddress = { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+export type FieldAddress = { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "DestinationBlocks": { destination: DestinationID, } } | { "DestinationBlock": { destination: DestinationID, block: BlockID, } } | { "Strategy": { strategy: StrategyID, field: StrategyField, } } | { "StrategyStop": { strategy: StrategyID, stop_number: number, } } | { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
 
 /**
  * What the user gives at a field address.
  */
-export type FieldAnswer = { "Text": string } | { "Toggle": boolean } | { "Name": Subject | null } | { "Choose": FieldChoice } | "RemoveRow" | { "LetGoOf": Subject } | { "Run": RowAction };
+export type FieldAnswer = { "Text": string } | { "Toggle": boolean } | { "Name": Subject | null } | { "Choose": FieldChoice } | { "AddRow": Subject } | "RemoveRow" | "MoveRowUp" | "MoveRowDown" | { "LetGoOf": Subject } | { "Run": RowAction };
 
 /**
  * What a choice field can be set to.
  */
-export type FieldChoice = { "TrackTravel": TrackTravel } | { "MarkerColor": MarkerColor } | { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
+export type FieldChoice = { "TrackTravel": TrackTravel } | { "MarkerColor": MarkerColor } | { "DestinationWay": BlockDirection | null } | { "StrategyKind": StrategyKind } | { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
 
 /**
  * What a field holds and can be set to, by its kind.
@@ -294,13 +294,22 @@ none: FieldLabel | null,
 /**
  * Whether it can be set to name nothing.
  */
-optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, } } | { "Group": { fields: Array<FieldView>, } };
+optional: boolean, candidates: Array<ReferenceCandidate>, 
+/**
+ * Why it has no candidates, where it may have none.
+ */
+unavailable: FieldLabel | null, pick: PickOffer | null, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, 
+/**
+ * The field that adds a row once it is answered: a reference at
+ * the list's address, which takes the subject as a row to add.
+ */
+add: FieldView | null, } } | { "Group": { fields: Array<FieldView>, } };
 
 /**
  * What a field or one of its options is called. The UI has the words for
  * each under its name.
  */
-export type FieldLabel = "track_travel" | "track_travel_both" | "track_travel_neither" | "marker_color" | "marker_color_any" | "marker_color_red" | "marker_color_yellow" | "marker_color_green" | "marker_color_blue" | "marker_color_cyan" | "marker_color_white" | "marker_color_black" | "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
+export type FieldLabel = "track_travel" | "track_travel_both" | "track_travel_neither" | "marker_color" | "marker_color_any" | "marker_color_red" | "marker_color_yellow" | "marker_color_green" | "marker_color_blue" | "marker_color_cyan" | "marker_color_white" | "marker_color_black" | "destination_blocks" | "destination_blocks_add" | "destination_way_any" | "strategy_kind" | "strategy_kind_schedule" | "strategy_kind_random" | "strategy_dwell" | "strategy_seed" | "strategy_stops" | "strategy_destinations" | "strategy_stops_add" | "strategy_destinations_add" | "strategy_stops_add_none" | "strategy_destinations_add_all" | "strategy_stops_add_block" | "strategy_destinations_add_block" | "strategy_stops_add_block_hint" | "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
 
 /**
  * A field of a subject as a panel shows it.
@@ -342,7 +351,7 @@ export type HardwareStateChange = { "HubStatusChanged": HubStatusChange } | "Hub
  * What a field or one of its options is called after a heading. The UI
  * has the words for each under its name, with the heading's place in them.
  */
-export type HeadingLabel = "track_travel_only";
+export type HeadingLabel = "track_travel_only" | "destination_way_facing";
 
 /**
  * The two headings of a block as the user sees them: the way a train
@@ -670,6 +679,20 @@ export type PersistentState = unknown;
 export type Pick = { "Relocate": { train: TrainID, } } | { "Put": { train: TrainID, } } | { "Send": { train: TrainID, } } | { "Home": { train: TrainID, } } | { "Portal": { from: DirectedTrackID, } } | { "DestinationBlock": { destination: DestinationID, } } | { "StrategyStop": { strategy: StrategyID, } };
 
 /**
+ * The pick request that sets a reference on the canvas.
+ */
+export type PickOffer = { pick: Pick, 
+/**
+ * What the control that starts it is called, where the pick is not of
+ * the kind of subject the field names.
+ */
+label: FieldLabel | null, 
+/**
+ * What the pick does, where its label cannot say all of it.
+ */
+hint: FieldLabel | null, };
+
+/**
  * A request for a place: how many cells east and north of where it is the
  * pointer carries what is moved.
  */
@@ -763,6 +786,11 @@ export type RowView = { address: FieldAddress, fields: Array<FieldView>,
  * Whether the row can be taken out of its list.
  */
 removable: boolean, 
+/**
+ * Whether it can change places with the row before it, and with the
+ * one after.
+ */
+movable_up: boolean, movable_down: boolean, 
 /**
  * What the row offers to do as things stand.
  */
@@ -959,9 +987,19 @@ export type StoreRequest = "Layouts" | { "Open": { name: string, } } | { "Create
 export type Strategy = { name: string, policy: StrategyPolicy, };
 
 /**
+ * A field of a strategy.
+ */
+export type StrategyField = "Kind" | "Dwell" | "Seed" | "Stops";
+
+/**
  * Numeric identifier of a strategy defined in the layout.
  */
 export type StrategyID = number;
+
+/**
+ * The kinds of policy a strategy can have.
+ */
+export type StrategyKind = "Schedule" | "Random";
 
 /**
  * What a strategy does. Either policy names the layout destinations it

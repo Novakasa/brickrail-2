@@ -207,4 +207,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-29 | The marks of a prohibited direction and the group of a train's speeds have not been looked at in the running UI | Web UI |
 | 2026-12-30 | The switch inspector with pulse motor slots and its create button has not been looked at in the running UI | Web UI |
 | 2026-12-30 | The panels still hold each kind of subject: its name, status, marks, inventory listing and the wording of actions, requests and hints are the UI's | Web UI |
-| 2026-12-30 | The core defines the fields of a track, marker, switch, hub and pulse motor; those of a block, train, destination and strategy are still built in the UI | Web UI |
+| 2026-12-30 | The core defines the fields of every kind of subject but the block and the train, whose fields are still built in the UI | Web UI |
+| 2026-12-30 | The destination and strategy inspectors, with the pick and the dropdown that add a row, have not been looked at in the running UI since the core defines them | Web UI |

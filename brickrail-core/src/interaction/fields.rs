@@ -2,21 +2,25 @@
 //! its value, what it can be set to and the layout command an answer comes
 //! to. See "Fields" in `docs/design/interaction.md`.
 //!
-//! The fields of a track, a marker, a switch, a hub and a pulse motor are
-//! defined here. Those of every other kind of subject are still the UI's.
+//! The fields of a block and of a train are still the UI's; those of every
+//! other kind of subject are defined here.
 
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
 use crate::geometry::{Compass, track_heading};
+use crate::interaction::request::Pick;
 use crate::interaction::world::{InteractionEnvironment, LayoutCommandRefusal, fresh};
 use crate::interaction::{Subject, SubjectKind};
+use crate::layout::destination::Destination;
 use crate::layout::hub::{Binding, HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
+use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::switch::{BranchMapping, SwitchData};
 use crate::primitives::{
-    DirectedTrackID, HubID, MarkerColor, Port, PulseMotorID, PulseState, SwitchID,
-    TrackConnectionID, TrackDirection, TrackID, Turn,
+    BlockDirection, BlockID, DestinationID, DirectedTrackID, HubID, MarkerColor, Port,
+    PulseMotorID, PulseState, StrategyID, SwitchID, TrackConnectionID, TrackDirection, TrackID,
+    Turn,
 };
 use crate::time::Duration;
 
@@ -33,6 +37,25 @@ pub enum PulseMotorField {
     PulseStrength,
 }
 
+/// A field of a strategy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum StrategyField {
+    Kind,
+    Dwell,
+    Seed,
+    /// The destinations its policy names.
+    Stops,
+}
+
+/// The kinds of policy a strategy can have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum StrategyKind {
+    Schedule,
+    Random,
+}
+
 /// Where a field or a row of a subject is. The UI reads nothing from it: it
 /// hands it back with an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +65,23 @@ pub enum FieldAddress {
     TrackTravel { track: TrackID },
     /// The colour of the marker on a track.
     MarkerColor { track: TrackID },
+    /// The blocks a destination names.
+    DestinationBlocks { destination: DestinationID },
+    /// One block a destination names, and the way it is reached.
+    DestinationBlock {
+        destination: DestinationID,
+        block: BlockID,
+    },
+    Strategy {
+        strategy: StrategyID,
+        field: StrategyField,
+    },
+    /// One of the destinations a strategy's policy names, by its place
+    /// among them.
+    StrategyStop {
+        strategy: StrategyID,
+        stop_number: usize,
+    },
     /// The name of a hub, as one of those discovery has heard.
     HubDiscoveredName { hub: HubID },
     PulseMotor {
@@ -86,6 +126,9 @@ pub enum TrackTravel {
 pub enum FieldChoice {
     TrackTravel(TrackTravel),
     MarkerColor(MarkerColor),
+    /// The heading a destination's block is reached with, or any.
+    DestinationWay(Option<BlockDirection>),
+    StrategyKind(StrategyKind),
     /// A state of a pulse motor, or none.
     PulseState(Option<PulseState>),
     Port(Port),
@@ -116,8 +159,13 @@ pub enum FieldAnswer {
     Name(Option<Subject>),
     /// A choice takes this option.
     Choose(FieldChoice),
+    /// A list takes one more row, for this subject.
+    AddRow(Subject),
     /// A row is taken out of its list.
     RemoveRow,
+    /// A row changes places with the one before it, or the one after.
+    MoveRowUp,
+    MoveRowDown,
     /// Every row of a list that names this subject lets go of it.
     LetGoOf(Subject),
     /// A row does what it offers.
@@ -143,6 +191,28 @@ pub enum FieldLabel {
     MarkerColorCyan,
     MarkerColorWhite,
     MarkerColorBlack,
+    DestinationBlocks,
+    DestinationBlocksAdd,
+    /// A destination's block reached any way round.
+    DestinationWayAny,
+    StrategyKind,
+    StrategyKindSchedule,
+    StrategyKindRandom,
+    StrategyDwell,
+    StrategySeed,
+    /// The destinations of a schedule, and those of a random policy.
+    StrategyStops,
+    StrategyDestinations,
+    StrategyStopsAdd,
+    StrategyDestinationsAdd,
+    /// Why nothing can be added: the layout has no destination, or the
+    /// policy names every one already.
+    StrategyStopsAddNone,
+    StrategyDestinationsAddAll,
+    /// Adding by picking a block, and what that does.
+    StrategyStopsAddBlock,
+    StrategyDestinationsAddBlock,
+    StrategyStopsAddBlockHint,
     SwitchPulseMotorSlots,
     /// The pulse motor in a slot of a switch.
     SwitchSlotPulseMotor,
@@ -177,6 +247,8 @@ pub enum FieldLabel {
 pub enum HeadingLabel {
     /// Trains travel along a track only with this heading.
     TrackTravelOnly,
+    /// A destination's block reached with this heading.
+    DestinationWayFacing,
 }
 
 /// What a field or an option of a choice is called: a name the UI has the
@@ -208,6 +280,18 @@ pub struct ReferenceCandidate {
     pub refusal: Option<LayoutCommandRefusal>,
 }
 
+/// The pick request that sets a reference on the canvas.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PickOffer {
+    pub pick: Pick,
+    /// What the control that starts it is called, where the pick is not of
+    /// the kind of subject the field names.
+    pub label: Option<FieldLabel>,
+    /// What the pick does, where its label cannot say all of it.
+    pub hint: Option<FieldLabel>,
+}
+
 /// A row of a list field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -216,6 +300,10 @@ pub struct RowView {
     pub fields: Vec<FieldView>,
     /// Whether the row can be taken out of its list.
     pub removable: bool,
+    /// Whether it can change places with the row before it, and with the
+    /// one after.
+    pub movable_up: bool,
+    pub movable_down: bool,
     /// What the row offers to do as things stand.
     pub actions: Vec<RowAction>,
 }
@@ -246,6 +334,9 @@ pub enum FieldContent {
         /// Whether it can be set to name nothing.
         optional: bool,
         candidates: Vec<ReferenceCandidate>,
+        /// Why it has no candidates, where it may have none.
+        unavailable: Option<FieldLabel>,
+        pick: Option<PickOffer>,
     },
     /// Another subject that the field shows and does not set, or none.
     Shown {
@@ -255,6 +346,9 @@ pub enum FieldContent {
     },
     List {
         rows: Vec<RowView>,
+        /// The field that adds a row once it is answered: a reference at
+        /// the list's address, which takes the subject as a row to add.
+        add: Option<Box<FieldView>>,
     },
     /// Fields that belong together and show as one.
     Group {
@@ -278,6 +372,8 @@ impl InteractionEnvironment<'_> {
         match subject {
             Subject::Track(track) => self.track_fields(track),
             Subject::Marker(track) => self.marker_fields(track),
+            Subject::Destination(destination) => self.destination_fields(destination),
+            Subject::Strategy(strategy) => self.strategy_fields(strategy),
             Subject::Switch(switch) => self.switch_fields(switch),
             Subject::Hub(hub) => self.hub_fields(hub),
             Subject::PulseMotor(pulse_motor) => self.pulse_motor_fields(pulse_motor),
@@ -315,6 +411,88 @@ impl InteractionEnvironment<'_> {
                 self.world.layout.markers.get(&track)?;
                 let marker = Some(MarkerData { color });
                 Some(LayoutCommand::SetMarker { track, marker })
+            }
+            FieldAddress::DestinationBlocks { destination } => {
+                let FieldAnswer::LetGoOf(Subject::Block(block)) = answer else {
+                    return None;
+                };
+                let mut data = self.world.layout.destinations.get(&destination)?.clone();
+                data.blocks.remove(&block)?;
+                Some(set_destination(destination, data))
+            }
+            FieldAddress::DestinationBlock { destination, block } => {
+                let mut data = self.world.layout.destinations.get(&destination)?.clone();
+                let way = data.blocks.get_mut(&block)?;
+                match answer {
+                    FieldAnswer::Choose(FieldChoice::DestinationWay(chosen)) => *way = chosen,
+                    FieldAnswer::RemoveRow => {
+                        data.blocks.remove(&block);
+                    }
+                    _ => return None,
+                }
+                Some(set_destination(destination, data))
+            }
+            FieldAddress::Strategy { strategy, field } => {
+                let data = self.world.layout.strategies.get(&strategy)?;
+                let mut policy = PolicyParts::of(&data.policy);
+                match (field, answer) {
+                    (StrategyField::Kind, FieldAnswer::Choose(FieldChoice::StrategyKind(kind))) => {
+                        policy.kind = kind;
+                    }
+                    (StrategyField::Dwell, FieldAnswer::Text(typed)) => {
+                        policy.dwell = seconds(&typed)?;
+                    }
+                    (StrategyField::Seed, FieldAnswer::Text(typed)) => {
+                        policy.seed = digits(&typed)?.parse().ok()?;
+                    }
+                    (
+                        StrategyField::Stops,
+                        FieldAnswer::AddRow(Subject::Destination(destination)),
+                    ) => {
+                        if !policy.takes(destination) {
+                            return None;
+                        }
+                        policy.destinations.push(destination);
+                    }
+                    (
+                        StrategyField::Stops,
+                        FieldAnswer::LetGoOf(Subject::Destination(destination)),
+                    ) => {
+                        if !policy.destinations.contains(&destination) {
+                            return None;
+                        }
+                        policy.destinations.retain(|&one| one != destination);
+                    }
+                    _ => return None,
+                }
+                Some(set_strategy(strategy, data, policy))
+            }
+            FieldAddress::StrategyStop {
+                strategy,
+                stop_number,
+            } => {
+                let data = self.world.layout.strategies.get(&strategy)?;
+                let mut policy = PolicyParts::of(&data.policy);
+                let stops = &mut policy.destinations;
+                if stop_number >= stops.len() {
+                    return None;
+                }
+                // The order says something only where stops are taken in
+                // order.
+                let ordered = policy.kind == StrategyKind::Schedule;
+                match answer {
+                    FieldAnswer::RemoveRow => {
+                        stops.remove(stop_number);
+                    }
+                    FieldAnswer::MoveRowUp if ordered && stop_number > 0 => {
+                        stops.swap(stop_number, stop_number - 1);
+                    }
+                    FieldAnswer::MoveRowDown if ordered && stop_number + 1 < stops.len() => {
+                        stops.swap(stop_number, stop_number + 1);
+                    }
+                    _ => return None,
+                }
+                Some(set_strategy(strategy, data, policy))
             }
             FieldAddress::HubDiscoveredName { hub } => {
                 let FieldAnswer::Choose(FieldChoice::DiscoveredHubName(name)) = answer else {
@@ -527,6 +705,215 @@ impl InteractionEnvironment<'_> {
         }]
     }
 
+    /// The blocks a destination names, each with the way it is reached:
+    /// any way round, or with one of the block's two headings, named by the
+    /// way a train standing there with it points. A block is added by
+    /// picking it.
+    fn destination_fields(&self, destination: DestinationID) -> Vec<FieldView> {
+        let layout = self.world.layout;
+        let Some(data) = layout.destinations.get(&destination) else {
+            return Vec::new();
+        };
+        let block_row = |(&block, &way): (&BlockID, &Option<BlockDirection>)| {
+            let address = FieldAddress::DestinationBlock { destination, block };
+            let chosen = FieldChoice::DestinationWay(way);
+            let option = |way: Option<BlockDirection>, label: Label| {
+                let choice = FieldChoice::DestinationWay(way);
+                self.option(address, Some(&chosen), choice, label)
+            };
+            let facing = |heading| Label::Heading(HeadingLabel::DestinationWayFacing, heading);
+            let any = option(None, Label::Named(FieldLabel::DestinationWayAny));
+            let headed = layout.headings(block).into_iter().flat_map(|headings| {
+                [
+                    option(Some(BlockDirection::Against), facing(headings.against)),
+                    option(Some(BlockDirection::Aligned), facing(headings.aligned)),
+                ]
+            });
+            RowView {
+                address,
+                fields: vec![
+                    FieldView {
+                        label: None,
+                        address,
+                        content: FieldContent::Shown {
+                            of: SubjectKind::Block,
+                            names: Some(Subject::Block(block)),
+                            none: None,
+                        },
+                    },
+                    FieldView {
+                        label: None,
+                        address,
+                        content: FieldContent::Choice {
+                            options: std::iter::once(any).chain(headed).collect(),
+                            chosen: Some(chosen),
+                        },
+                    },
+                ],
+                removable: true,
+                movable_up: false,
+                movable_down: false,
+                actions: Vec::new(),
+            }
+        };
+        let address = FieldAddress::DestinationBlocks { destination };
+        let add = FieldView {
+            label: Some(Label::Named(FieldLabel::DestinationBlocksAdd)),
+            address,
+            content: FieldContent::Reference {
+                of: SubjectKind::Block,
+                names: None,
+                none: None,
+                optional: false,
+                candidates: Vec::new(),
+                unavailable: None,
+                pick: Some(PickOffer {
+                    pick: Pick::DestinationBlock { destination },
+                    label: None,
+                    hint: None,
+                }),
+            },
+        };
+        vec![FieldView {
+            label: Some(Label::Named(FieldLabel::DestinationBlocks)),
+            address,
+            content: FieldContent::List {
+                rows: data.blocks.iter().map(block_row).collect(),
+                add: Some(Box::new(add)),
+            },
+        }]
+    }
+
+    /// A strategy's policy: its kind, its dwell, the seed of a random one,
+    /// and the destinations it names. Those of a schedule are in its order
+    /// and may repeat; a random policy names each once. A destination is
+    /// added from those of the layout, or by picking a block, which stands
+    /// for the destination that names just it.
+    fn strategy_fields(&self, strategy: StrategyID) -> Vec<FieldView> {
+        let layout = self.world.layout;
+        let Some(data) = layout.strategies.get(&strategy) else {
+            return Vec::new();
+        };
+        let policy = PolicyParts::of(&data.policy);
+        let scheduled = policy.kind == StrategyKind::Schedule;
+        let address = |field| FieldAddress::Strategy { strategy, field };
+        let field = |field, label, content| FieldView {
+            label: Some(Label::Named(label)),
+            address: address(field),
+            content,
+        };
+        let chosen = FieldChoice::StrategyKind(policy.kind);
+        let kind = |kind, label| {
+            let choice = FieldChoice::StrategyKind(kind);
+            let address = address(StrategyField::Kind);
+            self.option(address, Some(&chosen), choice, Label::Named(label))
+        };
+        let kind_field = field(
+            StrategyField::Kind,
+            FieldLabel::StrategyKind,
+            FieldContent::Choice {
+                options: vec![
+                    kind(StrategyKind::Schedule, FieldLabel::StrategyKindSchedule),
+                    kind(StrategyKind::Random, FieldLabel::StrategyKindRandom),
+                ],
+                chosen: Some(chosen.clone()),
+            },
+        );
+        let dwell_field = field(
+            StrategyField::Dwell,
+            FieldLabel::StrategyDwell,
+            FieldContent::Text {
+                value: policy.dwell.as_secs_f64().to_string(),
+            },
+        );
+        let seed_field = (!scheduled).then(|| {
+            let value = policy.seed.to_string();
+            field(
+                StrategyField::Seed,
+                FieldLabel::StrategySeed,
+                FieldContent::Text { value },
+            )
+        });
+
+        let stops = &policy.destinations;
+        let stop_row = |(stop_number, &stop): (usize, &DestinationID)| {
+            let address = FieldAddress::StrategyStop {
+                strategy,
+                stop_number,
+            };
+            RowView {
+                address,
+                fields: vec![FieldView {
+                    label: None,
+                    address,
+                    content: FieldContent::Shown {
+                        of: SubjectKind::Destination,
+                        names: Some(Subject::Destination(stop)),
+                        none: None,
+                    },
+                }],
+                removable: true,
+                movable_up: scheduled && stop_number > 0,
+                movable_down: scheduled && stop_number + 1 < stops.len(),
+                actions: Vec::new(),
+            }
+        };
+        let stops_address = address(StrategyField::Stops);
+        let addable = layout.destinations.keys().filter(|&&one| policy.takes(one));
+        let candidates: Vec<ReferenceCandidate> = addable
+            .map(|&destination| {
+                let subject = Subject::Destination(destination);
+                ReferenceCandidate {
+                    subject,
+                    refusal: self.refusal(stops_address, FieldAnswer::AddRow(subject)),
+                }
+            })
+            .collect();
+        let unavailable = if layout.destinations.is_empty() {
+            FieldLabel::StrategyStopsAddNone
+        } else {
+            FieldLabel::StrategyDestinationsAddAll
+        };
+        let unavailable = candidates.is_empty().then_some(unavailable);
+        let by_kind = |of_schedule, of_random| if scheduled { of_schedule } else { of_random };
+        let add = FieldView {
+            label: Some(Label::Named(by_kind(
+                FieldLabel::StrategyStopsAdd,
+                FieldLabel::StrategyDestinationsAdd,
+            ))),
+            address: stops_address,
+            content: FieldContent::Reference {
+                of: SubjectKind::Destination,
+                names: None,
+                none: None,
+                optional: false,
+                candidates,
+                unavailable,
+                pick: Some(PickOffer {
+                    pick: Pick::StrategyStop { strategy },
+                    label: Some(by_kind(
+                        FieldLabel::StrategyStopsAddBlock,
+                        FieldLabel::StrategyDestinationsAddBlock,
+                    )),
+                    hint: Some(FieldLabel::StrategyStopsAddBlockHint),
+                }),
+            },
+        };
+        let stops_field = field(
+            StrategyField::Stops,
+            by_kind(FieldLabel::StrategyStops, FieldLabel::StrategyDestinations),
+            FieldContent::List {
+                rows: stops.iter().enumerate().map(stop_row).collect(),
+                add: Some(Box::new(add)),
+            },
+        );
+        [kind_field, dwell_field]
+            .into_iter()
+            .chain(seed_field)
+            .chain([stops_field])
+            .collect()
+    }
+
     /// A hub's name as one of those discovery has heard, while it has heard
     /// any.
     fn hub_fields(&self, hub: HubID) -> Vec<FieldView> {
@@ -657,6 +1044,8 @@ impl InteractionEnvironment<'_> {
                 none: Some(FieldLabel::BindingNone),
                 optional: true,
                 candidates: candidates.collect(),
+                unavailable: None,
+                pick: None,
             },
         };
         let port_field = binding.map(|binding| {
@@ -742,9 +1131,13 @@ impl InteractionEnvironment<'_> {
                         none: Some(FieldLabel::SwitchSlotEmpty),
                         optional: true,
                         candidates: candidates.collect(),
+                        unavailable: None,
+                        pick: None,
                     },
                 }],
                 removable: true,
+                movable_up: false,
+                movable_down: false,
                 actions: match held {
                     None => vec![RowAction::PulseMotorCreate],
                     Some(_) => Vec::new(),
@@ -756,6 +1149,7 @@ impl InteractionEnvironment<'_> {
             address: FieldAddress::SwitchSlots { switch },
             content: FieldContent::List {
                 rows: slots.iter().enumerate().map(slot_row).collect(),
+                add: None,
             },
         };
         // A switch without slots has nothing to map its branches to.
@@ -806,6 +1200,8 @@ impl InteractionEnvironment<'_> {
                         },
                     ],
                     removable: false,
+                    movable_up: false,
+                    movable_down: false,
                     actions: Vec::new(),
                 }
             };
@@ -818,6 +1214,7 @@ impl InteractionEnvironment<'_> {
                 address: FieldAddress::SwitchBranch { switch, branch },
                 content: FieldContent::List {
                     rows: slots.iter().enumerate().map(state_row).collect(),
+                    add: None,
                 },
             })
         };
@@ -831,6 +1228,83 @@ impl InteractionEnvironment<'_> {
     }
 }
 
+/// A policy taken apart, whichever kind it is, to be put together again as
+/// either. A schedule has no seed: one made random starts at none.
+struct PolicyParts {
+    kind: StrategyKind,
+    destinations: Vec<DestinationID>,
+    dwell: Duration,
+    seed: u64,
+}
+
+impl PolicyParts {
+    fn of(policy: &StrategyPolicy) -> Self {
+        let (kind, destinations, dwell, seed) = match policy {
+            StrategyPolicy::Schedule {
+                destinations,
+                dwell,
+            } => (StrategyKind::Schedule, destinations, dwell, 0),
+            StrategyPolicy::Random {
+                destinations,
+                dwell,
+                seed,
+            } => (StrategyKind::Random, destinations, dwell, *seed),
+        };
+        PolicyParts {
+            kind,
+            destinations: destinations.clone(),
+            dwell: *dwell,
+            seed,
+        }
+    }
+
+    /// Whether the policy takes a destination as one more: a schedule may
+    /// stop at one again, a random policy names each once.
+    fn takes(&self, destination: DestinationID) -> bool {
+        self.kind == StrategyKind::Schedule || !self.destinations.contains(&destination)
+    }
+
+    fn into_policy(self) -> StrategyPolicy {
+        let PolicyParts {
+            kind,
+            destinations,
+            dwell,
+            seed,
+        } = self;
+        match kind {
+            StrategyKind::Schedule => StrategyPolicy::Schedule {
+                destinations,
+                dwell,
+            },
+            StrategyKind::Random => StrategyPolicy::Random {
+                destinations,
+                dwell,
+                seed,
+            },
+        }
+    }
+}
+
+fn set_destination(destination: DestinationID, data: Destination) -> LayoutCommand {
+    let data = Some(data);
+    LayoutCommand::SetDestination { destination, data }
+}
+
+fn set_strategy(strategy: StrategyID, data: &Strategy, policy: PolicyParts) -> LayoutCommand {
+    let data = Some(Strategy {
+        name: data.name.clone(),
+        policy: policy.into_policy(),
+    });
+    LayoutCommand::SetStrategy { strategy, data }
+}
+
+/// What was typed where it is digits and nothing else, or `None`.
+fn digits(typed: &str) -> Option<&str> {
+    let typed = typed.trim();
+    let digits_only = !typed.is_empty() && typed.bytes().all(|byte| byte.is_ascii_digit());
+    digits_only.then_some(typed)
+}
+
 /// A length of time typed in seconds, or `None` for anything else.
 fn seconds(typed: &str) -> Option<Duration> {
     let seconds: f64 = typed.trim().parse().ok()?;
@@ -840,9 +1314,7 @@ fn seconds(typed: &str) -> Option<Duration> {
 /// A whole number from nothing to `most` as it is typed, or `None` for
 /// anything else.
 fn whole_number(typed: &str, most: u8) -> Option<u8> {
-    let typed = typed.trim();
-    let digits_only = !typed.is_empty() && typed.bytes().all(|byte| byte.is_ascii_digit());
-    let number: u8 = typed.parse().ok().filter(|_| digits_only)?;
+    let number: u8 = digits(typed)?.parse().ok()?;
     (number <= most).then_some(number)
 }
 

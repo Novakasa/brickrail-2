@@ -10,7 +10,7 @@ use brickrail_core::hardware::{
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
 use brickrail_core::interaction::fields::{
     ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, HeadingLabel,
-    Label, PulseMotorField, RowAction, RowView, TrackTravel,
+    Label, PulseMotorField, RowAction, RowView, StrategyField, StrategyKind, TrackTravel,
 };
 use brickrail_core::interaction::request::{Pick, Request};
 use brickrail_core::interaction::state::{HighlightRole, Hint, Pointer};
@@ -24,6 +24,7 @@ use brickrail_core::interaction::{
 };
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
+use brickrail_core::layout::strategy::StrategyPolicy;
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
 use brickrail_core::session::{RunKind, SessionMode};
@@ -996,7 +997,7 @@ impl Client {
     fn rows(&self, subject: Subject, field_number: usize) -> Vec<RowView> {
         let field = self.fields(subject).swap_remove(field_number);
         match field.content {
-            FieldContent::List { rows } => rows,
+            FieldContent::List { rows, .. } => rows,
             other => panic!("no list: {other:?}"),
         }
     }
@@ -1419,4 +1420,148 @@ fn a_marker_takes_its_colour() {
     client.answer(address, FieldAnswer::Choose(blue.clone()));
     assert_eq!(client.layout.markers[&stem].color, MarkerColor::Blue);
     assert_eq!(first_choice(&client, Subject::Marker(stem)).0, blue);
+}
+
+/// The list field of a subject with this number: its rows and what adds one.
+fn list(client: &Client, subject: Subject, field_number: usize) -> (Vec<RowView>, FieldView) {
+    match client.fields(subject).swap_remove(field_number).content {
+        FieldContent::List { rows, add } => (rows, *add.expect("the list takes rows")),
+        other => panic!("no list: {other:?}"),
+    }
+}
+
+#[test]
+fn a_destination_takes_blocks_by_a_pick_and_each_the_way_it_is_reached() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    let destination = DestinationID(1);
+    let subject = Subject::Destination(destination);
+    let data = Destination {
+        name: "Platforms".into(),
+        ..Destination::for_blocks([fixture.a, fixture.b])
+    };
+    let data = Some(data);
+    client.apply(&LayoutCommand::SetDestination { destination, data });
+
+    let (rows, add) = list(&client, subject, 0);
+    let FieldContent::Reference {
+        candidates, pick, ..
+    } = add.content
+    else {
+        panic!("no reference");
+    };
+    assert!(candidates.is_empty());
+    let pick = pick.expect("a block is picked").pick;
+    assert_eq!(pick, Pick::DestinationBlock { destination });
+
+    // A block is reached any way round, or with one of its headings.
+    assert_eq!(rows.len(), 2);
+    let FieldContent::Choice { chosen, options } = &rows[0].fields[1].content else {
+        panic!("no choice");
+    };
+    assert_eq!(*chosen, Some(FieldChoice::DestinationWay(None)));
+    let headings: Vec<Compass> = options
+        .iter()
+        .filter_map(|option| match option.label {
+            Label::Heading(HeadingLabel::DestinationWayFacing, heading) => Some(heading),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(options.len(), 3);
+    assert!(headings == [Compass::E, Compass::W] || headings == [Compass::W, Compass::E]);
+
+    let aligned = FieldChoice::DestinationWay(Some(BlockDirection::Aligned));
+    client.answer(rows[0].address, FieldAnswer::Choose(aligned));
+    client.answer(rows[1].address, FieldAnswer::RemoveRow);
+    let blocks = &client.layout.destinations[&destination].blocks;
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[&fixture.a], Some(BlockDirection::Aligned));
+
+    let blocks_address = FieldAddress::DestinationBlocks { destination };
+    let let_go = |block| FieldAnswer::LetGoOf(Subject::Block(block));
+    let command = client
+        .environment()
+        .field_command(blocks_address, let_go(fixture.b));
+    assert_eq!(command, None);
+    client.answer(blocks_address, let_go(fixture.a));
+    assert!(client.layout.destinations[&destination].blocks.is_empty());
+}
+
+#[test]
+fn a_schedule_stops_at_a_destination_again_and_a_random_policy_names_each_once() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    let [first, second] = [DestinationID(1), DestinationID(2)];
+    for (destination, block) in [(first, fixture.a), (second, fixture.b)] {
+        let data = Some(Destination {
+            name: destination.0.to_string(),
+            ..Destination::for_block(block)
+        });
+        client.apply(&LayoutCommand::SetDestination { destination, data });
+    }
+    client.act(InteractionInput::Run(Action::StrategyAdd));
+    let strategy = *client.layout.strategies.keys().next().unwrap();
+    let subject = Subject::Strategy(strategy);
+    let at = |field| FieldAddress::Strategy { strategy, field };
+    let kind = |kind| FieldAnswer::Choose(FieldChoice::StrategyKind(kind));
+    let add = |destination| FieldAnswer::AddRow(Subject::Destination(destination));
+    let stops = |client: &Client| client.layout.strategies[&strategy].destinations().to_vec();
+    let candidates = |client: &Client| {
+        let field_number = client.fields(subject).len() - 1;
+        let (_, add) = list(client, subject, field_number);
+        let FieldContent::Reference {
+            candidates,
+            unavailable,
+            pick,
+            ..
+        } = add.content
+        else {
+            panic!("no reference");
+        };
+        let pick = pick.expect("a block is picked").pick;
+        assert_eq!(pick, Pick::StrategyStop { strategy });
+        (candidates.len(), unavailable.is_some())
+    };
+
+    client.answer(at(StrategyField::Kind), kind(StrategyKind::Schedule));
+    for destination in [first, second, first] {
+        client.answer(at(StrategyField::Stops), add(destination));
+    }
+    assert_eq!(stops(&client), [first, second, first]);
+    assert_eq!(candidates(&client), (2, false));
+    // A schedule has no seed, and its stops change places.
+    assert_eq!(client.fields(subject).len(), 3);
+    let rows = client.rows(subject, 2);
+    let movable: Vec<(bool, bool)> = rows
+        .iter()
+        .map(|row| (row.movable_up, row.movable_down))
+        .collect();
+    assert_eq!(movable, [(false, true), (true, true), (true, false)]);
+    client.answer(rows[2].address, FieldAnswer::MoveRowUp);
+    assert_eq!(stops(&client), [first, first, second]);
+    client.answer(rows[0].address, FieldAnswer::RemoveRow);
+    assert_eq!(stops(&client), [first, second]);
+
+    // A random policy has a seed, keeps no order and names each once.
+    client.answer(at(StrategyField::Kind), kind(StrategyKind::Random));
+    client.answer(at(StrategyField::Seed), FieldAnswer::Text("7".into()));
+    client.answer(at(StrategyField::Dwell), FieldAnswer::Text("2.5".into()));
+    let data = &client.layout.strategies[&strategy];
+    assert_eq!(data.dwell().as_millis(), 2500);
+    assert!(matches!(
+        data.policy,
+        StrategyPolicy::Random { seed: 7, .. }
+    ));
+    assert_eq!(client.fields(subject).len(), 4);
+    assert!(client.rows(subject, 3).iter().all(|row| !row.movable_up));
+    assert_eq!(candidates(&client), (0, true));
+    let again = client
+        .environment()
+        .field_command(at(StrategyField::Stops), add(first));
+    assert_eq!(again, None);
+
+    let let_go = FieldAnswer::LetGoOf(Subject::Destination(first));
+    client.answer(at(StrategyField::Stops), let_go);
+    assert_eq!(stops(&client), [second]);
+    assert_eq!(candidates(&client), (1, false));
 }

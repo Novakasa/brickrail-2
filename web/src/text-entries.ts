@@ -791,11 +791,11 @@ export const entries = {
     where: "Inspector action on a block, and on a selection of tracks that covers blocks",
     text: "Create destination",
   },
-  "field.destination.blocks": {
+  "field.destination_blocks": {
     where: "Inspector: label of a destination's blocks",
     text: "Blocks",
   },
-  "field.destination.blocks.add": {
+  "field.destination_blocks_add": {
     where: "Inspector: on the button that adds a block to a destination, before an ellipsis",
     text: "Add block",
   },
@@ -803,7 +803,13 @@ export const entries = {
     where: "Inspector and status bar: prompt while a destination waits for a pick of another block",
     text: "Click to add block",
   },
-  "way.any": {
+  "field.destination_way_facing": {
+    where:
+      "Inspector: how a destination's block is reached, by a train standing there that points the given compass direction",
+    text: (compass: string) => compass,
+    placeholder: true,
+  },
+  "field.destination_way_any": {
     where: "Inspector: how a destination's block is reached",
     text: "Any direction",
   },
@@ -878,45 +884,45 @@ export const entries = {
     where: "Inspector action on the default strategy",
     text: "Clear as default",
   },
-  "field.strategy.kind": {
+  "field.strategy_kind": {
     where: "Inspector: label of a strategy's kind",
     text: "Policy",
   },
-  "field.strategy.kind.schedule": {
+  "field.strategy_kind_schedule": {
     where: "Inspector: a strategy's kind",
     text: "Schedule",
   },
-  "field.strategy.kind.random": {
+  "field.strategy_kind_random": {
     where: "Inspector: a strategy's kind",
     text: "Random",
   },
-  "field.strategy.dwell": {
+  "field.strategy_dwell": {
     where: "Inspector: label of a strategy's dwell",
     text: "Wait duration",
   },
-  "field.strategy.seed": {
+  "field.strategy_seed": {
     where: "Inspector: label of a random strategy's seed",
     text: "Seed",
   },
-  "field.strategy.stops": {
+  "field.strategy_stops": {
     where: "Inspector: label of a schedule's destinations",
     text: "Stops",
   },
-  "field.strategy.stops.add": {
+  "field.strategy_stops_add": {
     where: "Inspector: in the dropdown that adds a destination to a schedule, before an ellipsis",
     text: "Add stop",
   },
-  "field.strategy.stops.add.block": {
+  "field.strategy_stops_add_block": {
     where:
       "Inspector: under a schedule's stops, the button that starts the pick of a block to add as a stop",
     text: "Add from block…",
   },
-  "field.strategy.destinations.add.block": {
+  "field.strategy_destinations_add_block": {
     where:
       "Inspector: under a random strategy's destinations, the button that starts the pick of a block to add as a destination",
     text: "Add from block…",
   },
-  "field.strategy.stops.add.block.hint": {
+  "field.strategy_stops_add_block_hint": {
     where:
       "Inspector: tooltip of the button under a schedule's stops or a random strategy's destinations that starts the pick of a block",
     text: "Will create new destination if none exists",
@@ -926,20 +932,20 @@ export const entries = {
       "Inspector and status bar: prompt while a schedule or a random strategy waits for the pick of a block to add as a destination",
     text: "Click block...",
   },
-  "field.strategy.stops.add.none": {
+  "field.strategy_stops_add_none": {
     where:
       "Inspector: tooltip of the disabled button that adds a destination to a schedule or a random strategy, while the layout has no destinations",
     text: "No destinations available",
   },
-  "field.strategy.destinations": {
+  "field.strategy_destinations": {
     where: "Inspector: label of a random strategy's destinations",
     text: "Destinations",
   },
-  "field.strategy.destinations.add": {
+  "field.strategy_destinations_add": {
     where: "Inspector: in the dropdown that adds a destination to a random strategy, before an ellipsis",
     text: "Add destination",
   },
-  "field.strategy.destinations.add.all": {
+  "field.strategy_destinations_add_all": {
     where:
       "Inspector: tooltip of the disabled button that adds a destination to a random strategy, while it already has every destination",
     text: "No destinations available",
