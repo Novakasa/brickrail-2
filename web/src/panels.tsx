@@ -711,6 +711,7 @@ function Marks({ marks }: { marks: Mark[] }) {
  * one.
  */
 function Inventory({
+  session,
   interaction,
   offers,
   hidden,
@@ -720,48 +721,51 @@ function Inventory({
   const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
   return (
     <aside id="inventory" hidden={hidden}>
-      {interaction.inventory().map(({ kind, create, starts_unfolded, rows }) => {
-        const { plural } = kindWords[kind];
-        const offer = offers.find(({ action }) => action === create);
-        const shut = folded[kind] ?? !starts_unfolded;
-        return (
-          <section key={kind}>
-            <h3>
-              <button
-                className="fold"
-                aria-expanded={!shut}
-                onClick={() => setFolded({ ...folded, [kind]: !shut })}
-              >
-                {shut ? (
-                  <ChevronRight size={12} aria-hidden />
-                ) : (
-                  <ChevronDown size={12} aria-hidden />
-                )}
-                {plural} <span className="count">{rows.length}</span>
-              </button>
-              {offer && (
-                // What is created shows: its section unfolds.
-                <span onClick={() => setFolded({ ...folded, [kind]: false })}>
-                  <ActionButton offer={offer} interaction={interaction} />
-                </span>
-              )}
-            </h3>
-            {!shut &&
-              rows.map(({ subject, title, marks }) => (
-                <div
-                  key={JSON.stringify(subject)}
-                  className="row"
-                  aria-current={selected !== null && same(selected, subject)}
+      <div className="sections">
+        {interaction.inventory().map(({ kind, create, starts_unfolded, rows }) => {
+          const { plural } = kindWords[kind];
+          const offer = offers.find(({ action }) => action === create);
+          const shut = folded[kind] ?? !starts_unfolded;
+          return (
+            <section key={kind}>
+              <h3>
+                <button
+                  className="fold"
+                  aria-expanded={!shut}
+                  onClick={() => setFolded({ ...folded, [kind]: !shut })}
                 >
-                  <Link subjects={[subject]} label={titleText(title)} interaction={interaction} />
-                  <span className="rest">
-                    <Marks marks={marks} />
+                  {shut ? (
+                    <ChevronRight size={12} aria-hidden />
+                  ) : (
+                    <ChevronDown size={12} aria-hidden />
+                  )}
+                  {plural} <span className="count">{rows.length}</span>
+                </button>
+                {offer && (
+                  // What is created shows: its section unfolds.
+                  <span onClick={() => setFolded({ ...folded, [kind]: false })}>
+                    <ActionButton offer={offer} interaction={interaction} />
                   </span>
-                </div>
-              ))}
-          </section>
-        );
-      })}
+                )}
+              </h3>
+              {!shut &&
+                rows.map(({ subject, title, marks }) => (
+                  <div
+                    key={JSON.stringify(subject)}
+                    className="row"
+                    aria-current={selected !== null && same(selected, subject)}
+                  >
+                    <Link subjects={[subject]} label={titleText(title)} interaction={interaction} />
+                    <span className="rest">
+                      <Marks marks={marks} />
+                    </span>
+                  </div>
+                ))}
+            </section>
+          );
+        })}
+      </div>
+      <Events session={session} />
     </aside>
   );
 }
@@ -1105,9 +1109,13 @@ function LayoutMenu({ session, interaction, offers }: Props & { offers: Offered[
   );
 }
 
+/** Whether there is something for the notices to show. */
+const somethingToNote = (session: Session) =>
+  session.rejection !== null || session.notices().length > 0;
+
 /**
- * The panel of what happened that the user should know about, over the top
- * of the canvas: the host's rejection of what this client last asked, which
+ * What happened that the user should know about, at the foot of the
+ * inventory: the host's rejection of what this client last asked, which
  * is this client's alone and goes with the next thing asked, and the
  * notices of the simulation, which stand for everyone until dismissed. In
  * edit mode they are those of the resting state, which persistent state
@@ -1115,7 +1123,7 @@ function LayoutMenu({ session, interaction, offers }: Props & { offers: Offered[
  */
 function Events({ session }: { session: Session }) {
   const notices = session.notices();
-  if (session.rejection === null && notices.length === 0) return null;
+  if (!somethingToNote(session)) return null;
   const dismiss = (onClick: () => void) => (
     <button
       className="icon"
@@ -1127,7 +1135,8 @@ function Events({ session }: { session: Session }) {
     </button>
   );
   return (
-    <div id="events">
+    <section id="events">
+      <h3>{t("notices.heading")}</h3>
       {session.rejection !== null && (
         <p className="rejection">
           <span>{t("reason.rejected", JSON.stringify(session.rejection))}</span>
@@ -1140,7 +1149,7 @@ function Events({ session }: { session: Session }) {
           {dismiss(() => void session.dismissNotice(notice))}
         </p>
       ))}
-    </div>
+    </section>
   );
 }
 
@@ -1180,21 +1189,28 @@ const NARROW = matchMedia("(max-width: 720px)");
 
 type Side = "inventory" | "inspector";
 
-/** The toolbar button that shows and shuts a side panel. */
+/**
+ * The toolbar button that shows and shuts a side panel. It is `urgent`
+ * while its panel is shut over something the user should see.
+ */
 function PanelToggle({
   side,
   open,
   toggle,
+  urgent,
 }: {
   side: Side;
   open: boolean;
   toggle: (side: Side) => void;
+  urgent?: boolean;
 }) {
   const label = t(`panel.${side}`);
   const Icon = side === "inventory" ? PanelLeft : PanelRight;
   return (
     <button
-      className={side === "inventory" ? "icon" : "icon end"}
+      className={[side === "inventory" ? "icon" : "icon end", urgent && "urgent"]
+        .filter(Boolean)
+        .join(" ")}
       {...says(label)}
       aria-label={label}
       aria-pressed={open}
@@ -1224,7 +1240,12 @@ function Panels({ session, interaction }: Props) {
   return (
     <>
       <div id="toolbar">
-        <PanelToggle side="inventory" open={open.inventory} toggle={toggle} />
+        <PanelToggle
+          side="inventory"
+          open={open.inventory}
+          toggle={toggle}
+          urgent={!open.inventory && somethingToNote(session)}
+        />
         {BAR_GROUPS.map((group) => {
           const shown = offers.filter(({ bar, otherMode }) => bar === group && !otherMode);
           // A group of the other mode's actions alone leaves no gap behind.
@@ -1246,7 +1267,6 @@ function Panels({ session, interaction }: Props) {
         })}
         <PanelToggle side="inspector" open={open.inspector} toggle={toggle} />
       </div>
-      <Events session={session} />
       <Inventory
         session={session}
         interaction={interaction}

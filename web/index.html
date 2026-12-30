@@ -47,8 +47,12 @@
       #layouts button.link[aria-current="true"] { font-weight: 600; }
       #layouts button.link:disabled { color: var(--faint); cursor: default; }
       #layouts .problem { margin: 4px 0 0; color: var(--bad); }
-      #events { grid-area: canvas; align-self: start; justify-self: center; z-index: 1; box-sizing: border-box; max-width: min(460px, 100% - 16px); max-height: calc(100% - 16px); overflow: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-      #events p { margin: 0; padding: 6px 6px 6px 12px; display: flex; gap: 8px; align-items: flex-start; background: var(--notice); border: 1px solid var(--notice-edge); border-radius: 6px; }
+      /* The inventory's sections scroll above the notices, which keep the foot of the panel. */
+      #inventory:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+      #inventory .sections { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px; }
+      #events { flex: none; max-height: 45%; overflow: auto; box-sizing: border-box; padding: 8px 12px 12px; border-top: 1px solid var(--edge); display: flex; flex-direction: column; gap: 6px; }
+      #inventory #events h3 { margin: 0; }
+      #events p { margin: 0; padding: 4px 4px 4px 8px; display: flex; gap: 4px; align-items: flex-start; background: var(--notice); border: 1px solid var(--notice-edge); border-radius: 6px; }
       #events p.rejection { background: var(--surface); border-color: var(--bad); color: var(--bad); }
       #events p span { flex: 1; padding: 3px 0; overflow-wrap: anywhere; }
       #events button { padding: 3px; color: inherit; background: none; border-color: transparent; }

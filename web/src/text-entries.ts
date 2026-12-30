@@ -105,7 +105,7 @@ export const entries = {
   },
   "reason.rejected": {
     where:
-      "Tooltip of a disabled action, field button or dropdown entry, under a field, in the events panel, and in the status bar: a rejection, shown as its JSON",
+      "Tooltip of a disabled action, field button or dropdown entry, under a field, among the notices at the foot of the inventory, and in the status bar: a rejection, shown as its JSON",
     text: (rejection: string) => `Rejected action: ${rejection}`,
   },
   "field.invalid": {
@@ -328,53 +328,58 @@ export const entries = {
       "Inspector: the heading of a selection of tracks, what it covers, the link to many related tracks, and a train's destination tag for several unnamed blocks",
     text: (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`),
   },
+  "notices.heading": {
+    where: "Inventory, at its foot: the heading over the notices and a rejection, shown while there is one",
+    text: "Notices",
+    placeholder: true,
+  },
   "notice.displaced": {
-    where: "Events panel, in control mode",
+    where: "Notices, at the foot of the inventory, in control mode",
     text: (train: string, block: string) =>
       `${train} was displaced to ${block}: Original block occupied.`,
   },
   "notice.unreachable": {
-    where: "Events panel, in control mode: a train's strategy passed over a destination the train could not reach",
+    where: "Notices, at the foot of the inventory, in control mode: a train's strategy passed over a destination the train could not reach",
     text: (train: string, destination: string) =>
       `${train}: ${destination} unreachable. Destination skipped.`,
   },
   "notice.strategyFailed": {
-    where: "Events panel, in control mode: a train's strategy found no destination the train could go to, and stopped",
+    where: "Notices, at the foot of the inventory, in control mode: a train's strategy found no destination the train could go to, and stopped",
     text: (train: string) =>
       `${train}: No destination in strategy reachable.`,
   },
   "notice.positionUnverified": {
-    where: "Events panel, in either mode: an emergency stop ended control while a hub drove the train, or over the train itself",
+    where: "Notices, at the foot of the inventory, in either mode: an emergency stop ended control while a hub drove the train, or over the train itself",
     text: (train: string) => `${train}: Position unverified after emergency stop. Check where it stands.`,
     placeholder: true,
   },
   "notice.stopped.hardwareLost": {
-    where: "Events panel, in either mode: why an emergency stop ended control",
+    where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control",
     text: "Emergency stop: A hub was lost.",
     placeholder: true,
   },
   "notice.stopped.unaccountedMarkerHit": {
-    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub reported a marker while the train had none to pass",
+    where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub reported a marker while the train had none to pass",
     text: (train: string) => `Emergency stop: ${train} passed a marker it had no leg for.`,
     placeholder: true,
   },
   "notice.stopped.fault.UnexpectedMarker": {
-    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub saw a marker of another colour than the next, or one with no leg to drive",
+    where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub saw a marker of another colour than the next, or one with no leg to drive",
     text: (train: string) => `Emergency stop: ${train} passed an unexpected marker.`,
     placeholder: true,
   },
   "notice.stopped.fault.NoSensor": {
-    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub found no sensor on the port it is bound to",
+    where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub found no sensor on the port it is bound to",
     text: (train: string) => `Emergency stop: ${train} has no sensor on its port.`,
     placeholder: true,
   },
   "notice.stopped.fault.Unnamed": {
-    where: "Events panel, in either mode: why an emergency stop ended control; the train's hub reported a fault this build has no name for",
+    where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub reported a fault this build has no name for",
     text: (train: string) => `Emergency stop: ${train} reported a fault.`,
     placeholder: true,
   },
   "notice.dismiss": {
-    where: "Events panel: tooltip and name of the button with a cross on each notice and on a rejection",
+    where: "Notices, at the foot of the inventory: tooltip and name of the button with a cross on each notice and on a rejection",
     text: "Dismiss",
   },
 

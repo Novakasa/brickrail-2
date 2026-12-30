@@ -216,4 +216,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-30 | A displaced train's notice shows in edit mode by the resting state, where dismissing it is rejected, as persistent state does not hold it | Web UI |
 | 2026-12-30 | A notice in persistent state about a train that is removed or unplaced stays recorded and is not shown; placing the train again brings it back | Layout and persistent-state files |
 | 2026-12-30 | The emergency stop action has no key; its button is red with an octagon symbol and a placeholder text, in the toolbar's control group, and has not been looked at in the running UI | Web UI |
-| 2026-12-30 | A notice box that covers the track under it cannot be moved aside; with two or more notices it hides a good part of a small layout | Web UI |
+| 2026-12-30 | The notices and a rejection sit at the foot of the inventory, under a heading, and take at most 45% of its height; while the inventory is shut over one, its toggle is red, and whether a new notice should open the panel is open | Web UI |
