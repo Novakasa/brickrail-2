@@ -115,6 +115,67 @@ actions! {
     PulseMotorAdd,
 }
 
+/// What an action is called. The UI has the words for each under its name.
+/// Actions that every kind of subject has in its own way share one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ActionLabel {
+    ModeEdit,
+    ModeControl,
+    RunVirtualOnly,
+    StrategiesStart,
+    StrategiesPause,
+    TrainsStop,
+    Undo,
+    Redo,
+    LayoutSave,
+    LayoutRevert,
+    Move,
+    Delete,
+    TrainPlace,
+    DestinationWrap,
+    TrainSend,
+    TrainHalt,
+    TrainStrategyStart,
+    TrainStrategyPause,
+    SwitchThrow,
+    StrategyDefaultSet,
+    StrategyDefaultUnset,
+    HubConnect,
+    HubDisconnect,
+    HubsDiscover,
+    SwitchPulseMotorSlotsCreate,
+    SwitchPulseMotorSlotAdd,
+    BlockAdd,
+    MarkerAdd,
+    PortalAdd,
+    TrainAdd,
+    DestinationAdd,
+    StrategyAdd,
+    HubAdd,
+    PulseMotorAdd,
+}
+
+/// What an action is called that takes away so many of a kind. The UI has
+/// the words for each under its name, with the number's place in them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum CountedActionLabel {
+    TrackDelete,
+    BlockRemove,
+    MarkerRemove,
+}
+
+/// What an action is called as it is offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ActionWording {
+    Named(ActionLabel),
+    Counted(CountedActionLabel, usize),
+}
+
 /// The mode an action belongs to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ActionMode {
@@ -123,6 +184,54 @@ enum ActionMode {
 }
 
 impl Action {
+    /// What it is called where nothing is counted.
+    fn label(self) -> ActionLabel {
+        match self {
+            Action::ModeEdit => ActionLabel::ModeEdit,
+            Action::ModeControl => ActionLabel::ModeControl,
+            Action::VirtualOnlyToggle => ActionLabel::RunVirtualOnly,
+            Action::StrategiesStart => ActionLabel::StrategiesStart,
+            Action::StrategiesPause => ActionLabel::StrategiesPause,
+            Action::TrainsStop => ActionLabel::TrainsStop,
+            Action::Undo => ActionLabel::Undo,
+            Action::Redo => ActionLabel::Redo,
+            Action::LayoutSave => ActionLabel::LayoutSave,
+            Action::LayoutRevert => ActionLabel::LayoutRevert,
+            Action::TrackMove | Action::TrainRelocate | Action::TrainPut => ActionLabel::Move,
+            Action::TrainPlace => ActionLabel::TrainPlace,
+            Action::DestinationWrap => ActionLabel::DestinationWrap,
+            Action::TrainSend => ActionLabel::TrainSend,
+            Action::TrainHalt => ActionLabel::TrainHalt,
+            Action::TrainStrategyStart => ActionLabel::TrainStrategyStart,
+            Action::TrainStrategyPause => ActionLabel::TrainStrategyPause,
+            Action::SwitchThrow => ActionLabel::SwitchThrow,
+            Action::StrategyDefaultSet => ActionLabel::StrategyDefaultSet,
+            Action::StrategyDefaultUnset => ActionLabel::StrategyDefaultUnset,
+            Action::DeleteTracks
+            | Action::DeleteBlocks
+            | Action::DeleteMarkers
+            | Action::DeletePortals
+            | Action::DeleteTrain
+            | Action::DeleteDestination
+            | Action::DeleteStrategy
+            | Action::DeleteHub
+            | Action::DeletePulseMotor => ActionLabel::Delete,
+            Action::HubConnect => ActionLabel::HubConnect,
+            Action::HubDisconnect => ActionLabel::HubDisconnect,
+            Action::HubsDiscover => ActionLabel::HubsDiscover,
+            Action::SwitchPulseMotorSlotsCreate => ActionLabel::SwitchPulseMotorSlotsCreate,
+            Action::SwitchPulseMotorSlotAdd => ActionLabel::SwitchPulseMotorSlotAdd,
+            Action::BlockAdd => ActionLabel::BlockAdd,
+            Action::MarkerAdd => ActionLabel::MarkerAdd,
+            Action::PortalAdd => ActionLabel::PortalAdd,
+            Action::TrainAdd => ActionLabel::TrainAdd,
+            Action::DestinationAdd => ActionLabel::DestinationAdd,
+            Action::StrategyAdd => ActionLabel::StrategyAdd,
+            Action::HubAdd => ActionLabel::HubAdd,
+            Action::PulseMotorAdd => ActionLabel::PulseMotorAdd,
+        }
+    }
+
     /// Whether it gives a step in every context. Such an action keeps its
     /// place in the mode it does not belong to, disabled.
     pub fn standing(self) -> bool {
@@ -194,8 +303,10 @@ impl Action {
     }
 }
 
-/// Why an action that applies cannot be had just now.
+/// Why an action that applies cannot be had just now. The UI has the words
+/// for each under its name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ActionUnavailableReason {
     /// It belongs to edit mode, and control runs.
@@ -227,6 +338,7 @@ pub enum ActionUnavailableReason {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ActionOffer {
     pub action: Action,
+    pub label: ActionWording,
     /// Whether a control for it shows as pressed.
     pub pressed: bool,
     /// Whether what it asks for is under way and not yet there: control
@@ -235,9 +347,10 @@ pub struct ActionOffer {
     pub under_way: bool,
     /// Why it is offered disabled, or `None`.
     pub reason: Option<ActionUnavailableReason>,
-    /// How many subjects it takes away, where the selection is a set of
-    /// tracks: it may cover several kinds, each taken away on its own.
-    pub count: Option<usize>,
+    /// Whether it is disabled for belonging to the other mode alone, and
+    /// shows nothing there: a toolbar leaves such an action out, so that it
+    /// shows a mode's own.
+    pub other_mode_only: bool,
 }
 
 /// What actions are decided from: the world, and the selection with what it
@@ -941,19 +1054,40 @@ impl ActionContext<'_> {
             Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
             _ => false,
         };
+        // A set of tracks may cover several kinds, each taken away on its
+        // own: what takes one away is named for how many it takes.
         let set = matches!(self.selection, Some(Selection::Tracks(_)));
-        let count = match action {
-            Action::DeleteTracks if set => Some(self.tracks().len()),
-            Action::DeleteBlocks if set => Some(self.blocks().len()),
-            Action::DeleteMarkers if set => Some(self.of_kind(SubjectKind::Marker).len()),
+        let counted = match action {
+            Action::DeleteTracks if set => {
+                Some((CountedActionLabel::TrackDelete, self.tracks().len()))
+            }
+            Action::DeleteBlocks if set => {
+                Some((CountedActionLabel::BlockRemove, self.blocks().len()))
+            }
+            Action::DeleteMarkers if set => {
+                let markers = self.of_kind(SubjectKind::Marker).len();
+                Some((CountedActionLabel::MarkerRemove, markers))
+            }
             _ => None,
         };
+        let label = match counted {
+            Some((label, count)) => ActionWording::Counted(label, count),
+            None => ActionWording::Named(action.label()),
+        };
+        // The toggle of the run says in control mode what kind of run
+        // this is.
+        let of_other_mode = matches!(
+            reason,
+            Some(ActionUnavailableReason::ControlRuns | ActionUnavailableReason::ControlOnly)
+        );
+        let other_mode_only = of_other_mode && action != Action::VirtualOnlyToggle;
         let offer = ActionOffer {
             action,
+            label,
             pressed,
             under_way,
             reason,
-            count,
+            other_mode_only,
         };
         Some((offer, step))
     }

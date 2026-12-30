@@ -9,6 +9,10 @@ import type {
   HubDiscovery,
   HubID,
   HubStatus,
+  Hint,
+  HintWording,
+  Request,
+  RequestPrompt,
   Subject,
   SubjectTitle,
   SessionInput,
@@ -377,6 +381,16 @@ export class Session {
       this.cachedTitles.set(key, title);
     }
     return title;
+  }
+
+  /** What a request asks, as the core names it. */
+  prompt(request: Request): RequestPrompt {
+    return JSON.parse(this.mirror.prompt(JSON.stringify(request)));
+  }
+
+  /** A hint as the status bar says it, or `null` for one there is nothing to say of. */
+  hintWording(hint: Hint): HintWording | null {
+    return JSON.parse(this.mirror.hintWording(JSON.stringify(hint)));
   }
 
   /** The train definitions, placed or not, by id. */

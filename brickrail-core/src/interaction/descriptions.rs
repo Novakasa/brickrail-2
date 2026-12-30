@@ -1,6 +1,8 @@
 //! What a panel says of a subject besides its fields: what it is called,
-//! its marks and its status, and the subjects the inventory lists. See "The
-//! inspector" and "The inventory" in `docs/design/interaction.md`.
+//! its marks and its status, and the subjects the inventory lists. And
+//! what a request asks and a hint says, each named for the UI to put in
+//! words. See "The inspector", "The inventory" and "Hints" in
+//! `docs/design/interaction.md`.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,8 +10,10 @@ use crate::control_view::TrainControl;
 use crate::geometry::Compass;
 use crate::hardware::{HubFailure, HubState};
 use crate::interaction::actions::Action;
+use crate::interaction::request::{Pick, Request};
+use crate::interaction::state::Hint;
 use crate::interaction::world::InteractionEnvironment;
-use crate::interaction::{Subject, SubjectKind};
+use crate::interaction::{Handle, Subject, SubjectKind};
 use crate::layout::Layout;
 use crate::primitives::{
     BlockDirection, BlockID, Facing, HubID, LogicalBlockID, SwitchID, TrainID, Turn,
@@ -139,6 +143,122 @@ pub struct InventorySection {
     /// made of is many.
     pub starts_unfolded: bool,
     pub rows: Vec<InventoryRow>,
+}
+
+/// What a request asks. The UI has the words for each under its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PromptLabel {
+    TrackMove,
+    PortalAdd,
+    DestinationBlocksAdd,
+    StrategyStopsAdd,
+}
+
+/// What a request asks about a train. The UI has the words for each under
+/// its name, with the train's place in them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TrainPromptLabel {
+    /// Where the train stands, set in edit mode or while control runs.
+    TrainRelocate,
+    TrainSend,
+    TrainHome,
+}
+
+/// What a request asks, as a panel or the status bar says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum RequestPrompt {
+    Named(PromptLabel),
+    ForTrain(TrainPromptLabel, SubjectTitle),
+}
+
+/// What a hint says where it has words of its own. The UI has the words for
+/// each under its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum HintLabel {
+    /// A drag lays track, or selects tracks.
+    Stroke,
+    Select,
+    /// A drag carries a train to send it, to set its home, or to say where
+    /// it stands.
+    CarrySend,
+    CarryHome,
+    CarryRelocate,
+    /// Where track is laid on from, and a slot it may be laid from.
+    Grip,
+    Slot,
+}
+
+/// A hint as the status bar says it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum HintWording {
+    Named(HintLabel),
+    Prompt(RequestPrompt),
+    /// A control for the action: what it is called, its key and why it
+    /// cannot be had.
+    Action(Action),
+    /// A subject, by what it is called.
+    Title(SubjectTitle),
+    /// The home of the train so called.
+    HomeOf(SubjectTitle),
+}
+
+/// What a request asks.
+pub fn request_prompt(layout: &Layout, request: &Request) -> RequestPrompt {
+    let for_train =
+        |label, train| RequestPrompt::ForTrain(label, subject_title(layout, Subject::Train(train)));
+    match *request {
+        Request::Place(_) => RequestPrompt::Named(PromptLabel::TrackMove),
+        Request::Pick(Pick::Relocate { train } | Pick::Put { train }) => {
+            for_train(TrainPromptLabel::TrainRelocate, train)
+        }
+        Request::Pick(Pick::Send { train }) => for_train(TrainPromptLabel::TrainSend, train),
+        Request::Pick(Pick::Home { train }) => for_train(TrainPromptLabel::TrainHome, train),
+        Request::Pick(Pick::Portal { .. }) => RequestPrompt::Named(PromptLabel::PortalAdd),
+        Request::Pick(Pick::DestinationBlock { .. }) => {
+            RequestPrompt::Named(PromptLabel::DestinationBlocksAdd)
+        }
+        Request::Pick(Pick::StrategyStop { .. }) => {
+            RequestPrompt::Named(PromptLabel::StrategyStopsAdd)
+        }
+    }
+}
+
+/// A hint as the status bar says it, or `None` for one there is nothing to
+/// say of.
+pub fn hint_wording(layout: &Layout, hint: &Hint) -> Option<HintWording> {
+    let title = |subject| subject_title(layout, subject);
+    Some(match hint {
+        Hint::Request(request) => HintWording::Prompt(request_prompt(layout, request)),
+        // The requests a drag of a train answers.
+        Hint::Carry(Pick::Send { .. }) => HintWording::Named(HintLabel::CarrySend),
+        Hint::Carry(Pick::Home { .. }) => HintWording::Named(HintLabel::CarryHome),
+        Hint::Carry(Pick::Relocate { .. }) => HintWording::Named(HintLabel::CarryRelocate),
+        Hint::Carry(_) => return None,
+        Hint::Stroke => HintWording::Named(HintLabel::Stroke),
+        Hint::Select => HintWording::Named(HintLabel::Select),
+        Hint::Action(action) => HintWording::Action(*action),
+        // Several subjects have no one name.
+        Hint::Subjects(subjects) => match subjects[..] {
+            [subject] => HintWording::Title(title(subject)),
+            _ => return None,
+        },
+        Hint::Handle(Handle::HomeRing(train)) => HintWording::HomeOf(title(Subject::Train(*train))),
+        // What a drag lays track from says so: it is no more than that. A
+        // slot says how it comes to be that.
+        Hint::Handle(Handle::TrackGrip(_) | Handle::SlotGrip(_)) => {
+            HintWording::Named(HintLabel::Grip)
+        }
+        Hint::Handle(Handle::Slot(_)) => HintWording::Named(HintLabel::Slot),
+        Hint::Handle(handle) => HintWording::Title(title(handle.subject())),
+    })
 }
 
 /// The name of a subject of a named kind, or `None` for one of another kind

@@ -158,11 +158,11 @@ An action is offered where it gives an effect. One whose command the
 its reason. Some actions, such as undo, give an effect in every context.
 
 All actions sit in one list, and every place that offers them, a button, a
-keyboard shortcut or a menu, reads that list. What an action is called, the
-key that runs it and where its control sits are the UI's. Hovering a control
-for an action
-shows what it would do: the [preview](editing.md) of its command, or hover on
-the subjects it would select.
+keyboard shortcut or a menu, reads that list. The core names what an action
+is called as it is offered, and the UI has the words under that name. The key
+that runs an action and where its control sits are the UI's. Hovering a
+control for an action shows what it would do: the [preview](editing.md) of
+its command, or hover on the subjects it would select.
 
 A **pick request** is an action asking for one more choice on the canvas,
 such as the block a train moves to. It is a value that names what is asked,

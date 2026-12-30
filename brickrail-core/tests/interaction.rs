@@ -7,9 +7,12 @@ use brickrail_core::geometry::{Compass, SlotID, track_centre};
 use brickrail_core::hardware::{
     HardwareMirror, HardwareStateChange, HubCommand, HubState, HubStatus, HubStatusChange,
 };
-use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
+use brickrail_core::interaction::actions::{
+    Action, ActionLabel, ActionOffer, ActionUnavailableReason, ActionWording, CountedActionLabel,
+};
 use brickrail_core::interaction::descriptions::{
-    Mark, StatusLabel, StatusPart, StatusSlot, StatusWord, SubjectTitle, subject_name,
+    HintLabel, HintWording, Mark, RequestPrompt, StatusLabel, StatusPart, StatusSlot, StatusWord,
+    SubjectTitle, TrainPromptLabel, hint_wording, request_prompt, subject_name,
 };
 use brickrail_core::interaction::fields::{
     BlockField, BlockWaiting, ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent,
@@ -1839,4 +1842,62 @@ fn control_state_shows_as_status_while_control_runs_and_a_hubs_always() {
     };
     let block = Subject::Block(fixture.a);
     assert_eq!(client.environment().status(block), [held]);
+}
+
+#[test]
+fn an_action_a_request_and_a_hint_are_named_for_the_ui_to_put_in_words() {
+    let (mut client, fixture) = with_train_at_home();
+    let train = Subject::Train(fixture.train);
+    let red = SubjectTitle::Named("red".into());
+
+    // Every kind of subject is deleted and moved under one name.
+    client.act(InteractionInput::Select(selected(train)));
+    let label = |client: &Client, action| client.offer(action).unwrap().label;
+    let named = ActionWording::Named;
+    assert_eq!(
+        label(&client, Action::DeleteTrain),
+        named(ActionLabel::Delete)
+    );
+    assert_eq!(
+        label(&client, Action::TrainRelocate),
+        named(ActionLabel::Move)
+    );
+    // What a set of tracks covers is taken away by kind, so many of each.
+    let tracks = [ew(1, 0), ew(2, 0)].into_iter().collect();
+    let set = Some(Selection::Tracks(tracks));
+    client.act(InteractionInput::Select(set));
+    let two_tracks = ActionWording::Counted(CountedActionLabel::TrackDelete, 2);
+    assert_eq!(label(&client, Action::DeleteTracks), two_tracks);
+
+    // An action of the other mode alone says so, but for the run's toggle.
+    client.mode = VIRTUAL_RUN;
+    assert!(client.offer(Action::LayoutRevert).unwrap().other_mode_only);
+    assert!(
+        !client
+            .offer(Action::VirtualOnlyToggle)
+            .unwrap()
+            .other_mode_only
+    );
+    assert!(!client.offer(Action::TrainsStop).unwrap().other_mode_only);
+
+    let layout = &client.layout;
+    let home = Request::Pick(Pick::Home {
+        train: fixture.train,
+    });
+    let prompt = RequestPrompt::ForTrain(TrainPromptLabel::TrainHome, red.clone());
+    assert_eq!(request_prompt(layout, &home), prompt);
+    let wording = |hint| hint_wording(layout, &hint);
+    assert_eq!(
+        wording(Hint::Request(home)),
+        Some(HintWording::Prompt(prompt))
+    );
+    let stroke = HintWording::Named(HintLabel::Stroke);
+    assert_eq!(wording(Hint::Stroke), Some(stroke));
+    let ring = Hint::Handle(Handle::HomeRing(fixture.train));
+    assert_eq!(wording(ring), Some(HintWording::HomeOf(red.clone())));
+    let symbol = Hint::Handle(Handle::Symbol(fixture.train));
+    assert_eq!(wording(symbol), Some(HintWording::Title(red)));
+    // Several subjects have no one name.
+    let both = vec![Subject::Block(fixture.a), Subject::Block(fixture.b)];
+    assert_eq!(wording(Hint::Subjects(both)), None);
 }

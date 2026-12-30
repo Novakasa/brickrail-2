@@ -1,11 +1,10 @@
 import { ChevronDown, ChevronRight, PanelLeft, PanelRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { BAR_GROUPS, offered, promptOf, refusalText, type Offered } from "./actions";
+import { BAR_GROUPS, offered, promptOf, promptText, refusalText, type Offered } from "./actions";
 import {
   same,
   subjectKind,
-  subjectOf,
   type Interaction,
   type SubjectKind,
 } from "./interaction";
@@ -1131,36 +1130,16 @@ function Events({ session, interaction }: Props) {
 
 /** A hint in words, or `null` for one there is nothing to say of. */
 function HintWords({ hint, session, offers }: { hint: Hint; session: Session; offers: Offered[] }) {
-  if (hint === "Stroke") return <span>{t("hint.stroke")}</span>;
-  if (hint === "Select") return <span>{t("hint.select")}</span>;
-  if ("Request" in hint) return <span>{promptOf(hint.Request, session)}</span>;
-  if ("Carry" in hint) {
-    // The requests a drag of a train answers.
-    const pick = hint.Carry;
-    if ("Send" in pick) return <span>{t("hint.carry.send")}</span>;
-    if ("Home" in pick) return <span>{t("hint.carry.home")}</span>;
-    if ("Relocate" in pick) return <span>{t("hint.carry.relocate")}</span>;
-    return null;
-  }
-  if ("Action" in hint) {
-    const offer = offers.find(({ action }) => action === hint.Action);
-    return offer ? (
-      <Said what={offer.label} keys={offer.shortcut} reason={offer.reason ?? undefined} />
-    ) : null;
-  }
-  if ("Subjects" in hint) {
-    const [first, ...rest] = hint.Subjects;
-    return rest.length === 0 ? <span>{titleOf(first, session)}</span> : null;
-  }
-  const handle = hint.Handle;
-  if ("HomeRing" in handle) {
-    return <span>{t("hint.home", titleOf({ Train: handle.HomeRing }, session))}</span>;
-  }
-  // What a drag lays track from says so: it is no more than that. A slot
-  // says how it comes to be that.
-  if ("TrackGrip" in handle || "SlotGrip" in handle) return <span>{t("hint.grip")}</span>;
-  if ("Slot" in handle) return <span>{t("hint.slot")}</span>;
-  return <span>{titleOf(subjectOf(handle), session)}</span>;
+  const wording = session.hintWording(hint);
+  if (wording === null) return null;
+  if ("Named" in wording) return <span>{t(`hint.${wording.Named}`)}</span>;
+  if ("Prompt" in wording) return <span>{promptText(wording.Prompt)}</span>;
+  if ("Title" in wording) return <span>{titleText(wording.Title)}</span>;
+  if ("HomeOf" in wording) return <span>{t("hint.home", titleText(wording.HomeOf))}</span>;
+  const offer = offers.find(({ action }) => action === wording.Action);
+  return offer ? (
+    <Said what={offer.label} keys={offer.shortcut} reason={offer.reason ?? undefined} />
+  ) : null;
 }
 
 /**

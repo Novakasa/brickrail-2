@@ -18,11 +18,11 @@ export type Entry = {
 export const entries = {
   // Modes and the toolbar.
 
-  "action.mode.edit": {
+  "action.mode_edit": {
     where: "Toolbar: the button that enters edit mode",
     text: "Edit",
   },
-  "action.mode.control": {
+  "action.mode_control": {
     where: "Toolbar: the button that enters control mode",
     text: "Control",
   },
@@ -30,7 +30,7 @@ export const entries = {
     where: "Toolbar",
     text: "Undo",
   },
-  "action.undo.nothing": {
+  "reason.nothing_to_undo": {
     where: "Tooltip of Undo while it is disabled",
     text: "Nothing to undo",
   },
@@ -38,47 +38,47 @@ export const entries = {
     where: "Toolbar",
     text: "Redo",
   },
-  "action.redo.nothing": {
+  "reason.nothing_to_redo": {
     where: "Tooltip of Redo while it is disabled",
     text: "Nothing to redo",
   },
-  "action.strategies.start": {
+  "action.strategies_start": {
     where: "Toolbar, in control mode: starts the strategy of every train",
     text: "Start strategies",
   },
-  "action.strategies.pause": {
+  "action.strategies_pause": {
     where: "Toolbar, in control mode: pauses the strategy of every train",
     text: "Pause strategies",
   },
-  "action.strategies.none": {
+  "reason.no_strategies": {
     where: "Toolbar, in control mode: why Start strategies and Pause strategies are disabled when no train on the track follows a strategy",
     text: "No active strategies",
   },
-  "action.strategies.start.all": {
+  "reason.all_strategies_run": {
     where: "Toolbar, in control mode: why Start strategies is disabled when every strategy runs",
     text: "No inactive strategies",
   },
-  "action.strategies.pause.none": {
+  "reason.no_strategy_runs": {
     where: "Toolbar, in control mode: why Pause strategies is disabled when no strategy runs",
     text: "No active strategies",
   },
-  "action.trains.stop": {
+  "action.trains_stop": {
     where: "Toolbar, in control mode, beside Start strategies and Pause strategies: pauses every strategy and clears every train's destination",
     text: "Stop trains",
   },
-  "action.trains.stop.nothing": {
+  "reason.nothing_to_stop": {
     where: "Toolbar, in control mode: why Stop trains is disabled when no train has a destination and no strategy runs",
     text: "No active strategies or plans",
   },
-  "action.layout.save": {
+  "action.layout_save": {
     where: "Toolbar",
     text: "Save",
   },
-  "action.layout.revert": {
+  "action.layout_revert": {
     where: "Layout menu: button under the list of layouts",
     text: "Revert",
   },
-  "action.layout.revert.nothing": {
+  "reason.nothing_to_revert": {
     where: "Tooltip of Revert while it is disabled",
     text: "No unsaved changes",
   },
@@ -130,15 +130,15 @@ export const entries = {
     where: "Status bar, while the pointer is on a train's home ring",
     text: (train: string) => `Home of ${train}`,
   },
-  "hint.carry.send": {
+  "hint.carry_send": {
     where: "Status bar, in control mode, while a train is dragged by its symbol",
     text: "Release to send here",
   },
-  "hint.carry.relocate": {
+  "hint.carry_relocate": {
     where: "Status bar, in edit mode, while a train is dragged by its symbol",
     text: "Release to teleport",
   },
-  "hint.carry.home": {
+  "hint.carry_home": {
     where: "Status bar, while a train's home ring is dragged",
     text: "Release to move home",
   },
@@ -428,11 +428,11 @@ export const entries = {
     where: "Inspector action on a selected subject, beside Move",
     text: "Delete",
   },
-  "action.track.delete": {
+  "action.track_delete": {
     where: "Inspector action on a selection of tracks",
     text: (n: number) => (n === 1 ? "Delete track" : `Delete ${n} tracks`),
   },
-  "action.track.move.prompt": {
+  "prompt.track_move": {
     where: "Inspector and status bar: prompt while Move waits for a place on the canvas",
     text: "Click to place",
   },
@@ -483,7 +483,7 @@ export const entries = {
     where: "Inspector: the fast speed, an option of a block's passthrough speed field",
     text: "Fast",
   },
-  "action.block.remove": {
+  "action.block_remove": {
     where: "Inspector action on a selection of tracks that covers blocks",
     text: (n: number) => (n === 1 ? "Remove block" : `Remove ${n} blocks`),
   },
@@ -491,7 +491,7 @@ export const entries = {
     where: "The name a new block is given, with the first number no block's name has yet",
     text: (n: number) => `Block ${n}`,
   },
-  "action.block.add": {
+  "action.block_add": {
     where: "Inspector action on tracks that can form a block",
     text: "Create block",
   },
@@ -506,11 +506,11 @@ export const entries = {
     where: "Counts in the inspector, and inventory: heading over the markers",
     text: "markers",
   },
-  "action.marker.remove": {
+  "action.marker_remove": {
     where: "Inspector action on a selection of tracks that covers markers",
     text: (n: number) => (n === 1 ? "Remove marker" : `Remove ${n} markers`),
   },
-  "action.marker.add": {
+  "action.marker_add": {
     where: "Inspector action on a track without a marker",
     text: "Create marker",
   },
@@ -561,11 +561,11 @@ export const entries = {
     where: "Inventory: heading over the portals",
     text: "portals",
   },
-  "action.portal.add": {
+  "action.portal_add": {
     where: "Inspector action on an open end",
     text: "Create portal",
   },
-  "action.portal.add.prompt": {
+  "prompt.portal_add": {
     where: "Inspector and status bar: prompt while Add portal waits for a pick",
     text: "Click to connect",
   },
@@ -593,11 +593,11 @@ export const entries = {
     where: "Inspector: a switch's status in control mode, its position while set to the branch that leads right; and in the label of that branch's pulse motor states",
     text: "Right",
   },
-  "action.switch.throw": {
+  "action.switch_throw": {
     where: "Inspector action on a switch, in control mode",
     text: "Cycle switch position",
   },
-  "action.switch.throw.held": {
+  "reason.switch_held": {
     where: "Tooltip of Throw switch while it is disabled",
     text: "Locked by train",
   },
@@ -636,44 +636,44 @@ export const entries = {
     where: "Mark on a train that has no home",
     text: "inactive",
   },
-  "action.train.add": {
+  "action.train_add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the trains",
     text: "Create train",
   },
-  "action.train.place": {
+  "action.train_place": {
     where: "Inspector action on a block that is no train's home",
     text: "Place train",
   },
-  "action.train.home.prompt": {
+  "prompt.train_home": {
     where: "Inspector and status bar: prompt while a train's home waits for a pick, from its field or its home ring",
     text: (_train: string) => `Click to set home`,
   },
-  "action.train.relocate.prompt": {
+  "prompt.train_relocate": {
     where: "Inspector and status bar: prompt while Move waits for a pick of where a train stands",
     text: (_train: string) => `Click to relocate`,
   },
-  "action.train.relocate.driving": {
+  "reason.train_drives": {
     where: "Tooltip of Move on a train while it is disabled, in control mode",
     text: "Train busy",
   },
-  "action.train.send": {
+  "action.train_send": {
     where: "Inspector action on a train, in control mode",
     text: "Send to block",
   },
-  "action.train.send.prompt": {
+  "prompt.train_send": {
     where: "Inspector and status bar: prompt while Send to block or marker waits for a pick",
     text: (_train: string) =>
       `Click to send to block`,
   },
-  "action.train.halt": {
+  "action.train_halt": {
     where: "Inspector action on a train with a destination, in control mode",
     text: "Clear destination",
   },
-  "action.train.strategy.start": {
+  "action.train_strategy_start": {
     where: "Inspector action on a train whose strategy is paused, in control mode",
     text: "Start strategy",
   },
-  "action.train.strategy.pause": {
+  "action.train_strategy_pause": {
     where: "Inspector action on a train whose strategy runs, in control mode",
     text: "Pause strategy",
   },
@@ -783,11 +783,11 @@ export const entries = {
       "The name a destination made from a block is given while another destination has the name it would get, with that name and the first number from 2 that makes it new",
     text: (name: string, n: number) => `${name} (${n})`,
   },
-  "action.destination.add": {
+  "action.destination_add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the destinations",
     text: "Create destination",
   },
-  "action.destination.wrap": {
+  "action.destination_wrap": {
     where: "Inspector action on a block, and on a selection of tracks that covers blocks",
     text: "Create destination",
   },
@@ -799,7 +799,7 @@ export const entries = {
     where: "Inspector: on the button that adds a block to a destination, before an ellipsis",
     text: "Add block",
   },
-  "field.destination.blocks.add.prompt": {
+  "prompt.destination_blocks_add": {
     where: "Inspector and status bar: prompt while a destination waits for a pick of another block",
     text: "Click to add block",
   },
@@ -872,15 +872,15 @@ export const entries = {
     where: "The name a new strategy is given, with the first number no strategy's name has yet",
     text: (n: number) => `Strategy ${n}`,
   },
-  "action.strategy.add": {
+  "action.strategy_add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the strategies",
     text: "Create strategy",
   },
-  "action.strategy.default.set": {
+  "action.strategy_default_set": {
     where: "Inspector action on a strategy that is not the default",
     text: "Set as default",
   },
-  "action.strategy.default.unset": {
+  "action.strategy_default_unset": {
     where: "Inspector action on the default strategy",
     text: "Clear as default",
   },
@@ -927,7 +927,7 @@ export const entries = {
       "Inspector: tooltip of the button under a schedule's stops or a random strategy's destinations that starts the pick of a block",
     text: "Will create new destination if none exists",
   },
-  "field.strategy.stops.add.prompt": {
+  "prompt.strategy_stops_add": {
     where:
       "Inspector and status bar: prompt while a schedule or a random strategy waits for the pick of a block to add as a destination",
     text: "Click block...",
@@ -953,7 +953,7 @@ export const entries = {
 
   // Hubs, what is bound to them, and real runs.
 
-  "action.run.virtual_only": {
+  "action.run_virtual_only": {
     where: "Toolbar, beside the mode switch: label of the checkbox that makes every run a virtual one, which drives no hub; checked while it is set, during a virtual run, and on a host that cannot reach hubs",
     text: "Virtual only",
   },
@@ -965,19 +965,19 @@ export const entries = {
     where: "Tooltip of the virtual only checkbox and of a hub's Connect, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
     text: "This host has no hardware",
   },
-  "action.hub.connect": {
+  "action.hub_connect": {
     where: "Inspector action on a hub that is disconnected",
     text: "Connect",
   },
-  "action.hub.disconnect": {
+  "action.hub_disconnect": {
     where: "Inspector action on a hub that is connected or on its way there",
     text: "Disconnect",
   },
-  "action.hub.add": {
+  "action.hub_add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the hubs",
     text: "Create hub",
   },
-  "action.pulse_motor.add": {
+  "action.pulse_motor_add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the pulse motors",
     text: "Create pulse motor",
   },
@@ -1170,12 +1170,12 @@ export const entries = {
     text: "No motor",
     placeholder: true,
   },
-  "action.switch.pulse_motor_slots.create": {
+  "action.switch_pulse_motor_slots_create": {
     where: "Inspector action on a switch that has fewer pulse motor slots than its branches need: adds the missing ones, empty, and maps every branch",
     text: "Create motor slots",
     placeholder: true,
   },
-  "action.switch.pulse_motor_slot.add": {
+  "action.switch_pulse_motor_slot_add": {
     where: "Inspector action on a switch: adds one empty pulse motor slot, beside those it has",
     text: "Add motor slot",
     placeholder: true,
@@ -1229,7 +1229,7 @@ export const entries = {
     text: "Branch right",
     placeholder: true,
   },
-  "action.hubs.discover": {
+  "action.hubs_discover": {
     where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",
     text: "Discover hubs",
   },

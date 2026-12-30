@@ -6,9 +6,15 @@
 export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
+ * What an action is called. The UI has the words for each under its name.
+ * Actions that every kind of subject has in its own way share one.
+ */
+export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hub_connect" | "hub_disconnect" | "hubs_discover" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
+
+/**
  * An action as a context offers it.
  */
-export type ActionOffer = { action: Action, 
+export type ActionOffer = { action: Action, label: ActionWording, 
 /**
  * Whether a control for it shows as pressed.
  */
@@ -24,15 +30,22 @@ under_way: boolean,
  */
 reason: ActionUnavailableReason | null, 
 /**
- * How many subjects it takes away, where the selection is a set of
- * tracks: it may cover several kinds, each taken away on its own.
+ * Whether it is disabled for belonging to the other mode alone, and
+ * shows nothing there: a toolbar leaves such an action out, so that it
+ * shows a mode's own.
  */
-count: number | null, };
+other_mode_only: boolean, };
 
 /**
- * Why an action that applies cannot be had just now.
+ * Why an action that applies cannot be had just now. The UI has the words
+ * for each under its name.
  */
-export type ActionUnavailableReason = "ControlRuns" | "Connecting" | "ControlOnly" | "NoTransport" | "NoStrategies" | "AllStrategiesRun" | "NoStrategyRuns" | "NothingToStop" | "NothingToUndo" | "NothingToRedo" | "NothingToRevert" | "TrainDrives" | "SwitchHeld" | { "Refused": LayoutCommandRefusal };
+export type ActionUnavailableReason = "control_runs" | "connecting" | "control_only" | "no_transport" | "no_strategies" | "all_strategies_run" | "no_strategy_runs" | "nothing_to_stop" | "nothing_to_undo" | "nothing_to_redo" | "nothing_to_revert" | "train_drives" | "switch_held" | { "refused": LayoutCommandRefusal };
+
+/**
+ * What an action is called as it is offered.
+ */
+export type ActionWording = { "Named": ActionLabel } | { "Counted": [CountedActionLabel, number] };
 
 /**
  * Where a part, a motor or a sensor, is plugged in: one port of one hub.
@@ -205,6 +218,12 @@ export type ControlCommand = { "RelocateTrain": { train: TrainID, block: Logical
  * Control state as a renderer draws it.
  */
 export type ControlView = { trains: Array<TrainControl>, switches: Array<SwitchControl>, blocks: Array<BlockControl>, notices: Array<Notice>, };
+
+/**
+ * What an action is called that takes away so many of a kind. The UI has
+ * the words for each under its name, with the number's place in them.
+ */
+export type CountedActionLabel = "track_delete" | "block_remove" | "marker_remove";
 
 /**
  * An end of a track with no connection, as a renderer draws it: rail from
@@ -392,6 +411,17 @@ export type HighlightRole = "selected" | "hovered" | "candidate" | "engaged" | "
  * thing nearest to hand, as `Back` takes it.
  */
 export type Hint = { "Request": Request } | { "Carry": Pick } | "Stroke" | "Select" | { "Action": Action } | { "Subjects": Array<Subject> } | { "Handle": Handle };
+
+/**
+ * What a hint says where it has words of its own. The UI has the words for
+ * each under its name.
+ */
+export type HintLabel = "stroke" | "select" | "carry_send" | "carry_home" | "carry_relocate" | "grip" | "slot";
+
+/**
+ * A hint as the status bar says it.
+ */
+export type HintWording = { "Named": HintLabel } | { "Prompt": RequestPrompt } | { "Action": Action } | { "Title": SubjectTitle } | { "HomeOf": SubjectTitle };
 
 /**
  * Host → client. A client is sent `Opened` first, when it connects.
@@ -770,6 +800,11 @@ export type Port = "A" | "B" | "C" | "D" | "E" | "F";
 export type PortalView = { id: TrackConnectionID, rails: [[[number, number], [number, number]], [[number, number], [number, number]]], };
 
 /**
+ * What a request asks. The UI has the words for each under its name.
+ */
+export type PromptLabel = "track_move" | "portal_add" | "destination_blocks_add" | "strategy_stops_add";
+
+/**
  * A pulse motor's entry in the layout: a motor beside the track that is
  * powered briefly to throw something over. Which of its two states it is in
  * is control state.
@@ -824,6 +859,11 @@ export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy
  * An action asking for one more choice on the canvas.
  */
 export type Request = { "Pick": Pick } | { "Place": Place };
+
+/**
+ * What a request asks, as a panel or the status bar says it.
+ */
+export type RequestPrompt = { "Named": PromptLabel } | { "ForTrain": [TrainPromptLabel, SubjectTitle] };
 
 /**
  * Something a row or a list offers to do besides setting its fields. The UI
@@ -1425,6 +1465,12 @@ inverted: boolean, };
  * A motor of a train as a row, or a field of it.
  */
 export type TrainMotorField = "Row" | "Hub" | "Port" | "Inverted";
+
+/**
+ * What a request asks about a train. The UI has the words for each under
+ * its name, with the train's place in them.
+ */
+export type TrainPromptLabel = "train_relocate" | "train_send" | "train_home";
 
 /**
  * Discrete speed level for trains.

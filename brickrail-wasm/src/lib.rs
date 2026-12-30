@@ -8,7 +8,8 @@
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::geometry::Compass;
 use brickrail_core::hardware::{HardwareMirror, HardwareStateChange};
-use brickrail_core::interaction::descriptions::subject_title;
+use brickrail_core::interaction::descriptions::{hint_wording, request_prompt, subject_title};
+use brickrail_core::interaction::request::Request;
 use brickrail_core::interaction::world::{self, ClientWorld, InteractionEnvironment};
 use brickrail_core::interaction::{SubjectKind, state};
 use brickrail_core::layout::switch::SwitchPositions;
@@ -187,6 +188,19 @@ impl LayoutMirror {
         let command: LayoutCommand = parse(command)?;
         let resolved = world::resolve(&self.layout, status.mode, &command);
         Ok(json(&resolved.err()))
+    }
+
+    /// What a `Request` asks: a `RequestPrompt`.
+    pub fn prompt(&self, request: &str) -> Result<String, String> {
+        let request: Request = parse(request)?;
+        Ok(json(&request_prompt(&self.layout, &request)))
+    }
+
+    /// A `Hint` as the status bar says it: an `Option<HintWording>`.
+    #[wasm_bindgen(js_name = hintWording)]
+    pub fn hint_wording(&self, hint: &str) -> Result<String, String> {
+        let hint: state::Hint = parse(hint)?;
+        Ok(json(&hint_wording(&self.layout, &hint)))
     }
 
     /// What a `Subject` is called: a `SubjectTitle`.
@@ -899,7 +913,7 @@ mod tests {
                 .find(|offer| offer["action"] == action)
                 .cloned()
         };
-        assert_eq!(offered("Undo").unwrap()["reason"], "NothingToUndo");
+        assert_eq!(offered("Undo").unwrap()["reason"], "nothing_to_undo");
         assert_eq!(offered("TrainPlace").unwrap()["reason"], Value::Null);
 
         client.input(json!({ "Select": { "Subject": { "Block": a } } }));
