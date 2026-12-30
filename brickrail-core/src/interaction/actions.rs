@@ -3,8 +3,6 @@
 //! What an action is called, the key that runs it and where its control sits
 //! are the UI's. See "Actions" in `docs/design/interaction.md`.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
@@ -90,11 +88,12 @@ actions! {
     /// The hubs that advertise are discovered, for a selected hub to take
     /// its name from.
     HubsDiscover,
-    /// A switch that lists fewer pulse motors than its branches need takes
-    /// new ones for the rest, and each of its branches a mapping.
-    SwitchPulseMotorsCreate,
-    /// A switch takes one new pulse motor beside those it lists.
-    SwitchPulseMotorAdd,
+    /// A switch that has fewer pulse motor slots than its branches need
+    /// takes empty ones for the rest, and each of its branches a mapping.
+    SwitchPulseMotorSlotsCreate,
+    /// A switch takes one more pulse motor slot, empty, beside those it
+    /// has.
+    SwitchPulseMotorSlotAdd,
     DeleteTracks,
     DeleteBlocks,
     DeleteMarkers,
@@ -168,8 +167,8 @@ impl Action {
             | Action::HubConnect
             | Action::HubDisconnect
             | Action::HubsDiscover
-            | Action::SwitchPulseMotorsCreate
-            | Action::SwitchPulseMotorAdd
+            | Action::SwitchPulseMotorSlotsCreate
+            | Action::SwitchPulseMotorSlotAdd
             | Action::DeleteHub
             | Action::DeletePulseMotor
             | Action::HubAdd
@@ -353,47 +352,13 @@ impl ActionContext<'_> {
         }
     }
 
-    /// A new pulse motor named as the `n`th of a switch, with the command
-    /// that creates it. `created` are the commands that create others
-    /// before it: it takes neither an id nor a name of theirs.
-    fn new_pulse_motor_for_switch(
-        &self,
-        switch: SwitchID,
-        n: usize,
-        created: &[LayoutCommand],
-    ) -> (PulseMotorID, LayoutCommand) {
-        let layout = self.layout();
-        let created = created.iter().filter_map(|command| match command {
-            LayoutCommand::SetPulseMotor {
-                pulse_motor,
-                data: Some(data),
-            } => Some((pulse_motor.0, &*data.name)),
-            _ => None,
-        });
-        let existing = layout.pulse_motors.iter();
-        let existing = existing.map(|(id, data)| (id.0, &*data.name));
-        let (ids, names): (BTreeSet<u32>, BTreeSet<&str>) = existing.chain(created).unzip();
-        let wording = self.environment.name_wording;
-        let own = wording.pulse_motor_name_for_switch(&switch.to_string(), n);
-        let name = std::iter::once(own.clone())
-            .chain((2..).map(|again| wording.repeated_name(&own, again)))
-            .find(|name| !names.contains(&**name))
-            .expect("some number is free");
-        let pulse_motor = PulseMotorID(fresh(ids.iter()));
-        let data = Some(PulseMotorData::unbound(name));
-        (
-            pulse_motor,
-            LayoutCommand::SetPulseMotor { pulse_motor, data },
-        )
-    }
-
-    /// The command that gives a switch the pulse motors its branches need,
-    /// new ones beside those it lists, and maps its branches to their
-    /// states, or `None` where it lists that many already. One pulse motor
+    /// The command that gives a switch the pulse motor slots its branches
+    /// need, empty ones beside those it has, and maps its branches to their
+    /// states, or `None` where it has that many already. One pulse motor
     /// tells two branches apart and two tell three: by the way they turn,
     /// the first branch has every motor at A, the last has every motor at
     /// B, and the one between has the first motor alone at B.
-    fn pulse_motors_for_switch(&self, switch: SwitchID) -> Option<LayoutCommand> {
+    fn pulse_motor_slots_for_switch(&self, switch: SwitchID) -> Option<LayoutCommand> {
         let layout = self.layout();
         let entry = layout.switches.get(&switch)?;
         let mut branches = layout.branches(switch);
@@ -407,41 +372,34 @@ impl ActionContext<'_> {
             3 => 2,
             _ => return None,
         };
-        let listed = entry.pulse_motors.len();
-        if listed >= needed {
+        if entry.pulse_motor_slots.len() >= needed {
             return None;
         }
-        let mut commands = Vec::new();
-        let mut pulse_motors: Vec<PulseMotorID> = entry.pulse_motors.iter().copied().collect();
-        for n in listed + 1..=needed {
-            let (pulse_motor, create) = self.new_pulse_motor_for_switch(switch, n, &commands);
-            pulse_motors.push(pulse_motor);
-            commands.push(create);
-        }
+        let mut pulse_motor_slots = entry.pulse_motor_slots.clone();
+        pulse_motor_slots.resize(needed, None);
         let last = branches.len() - 1;
-        let state_of = |branch_number: usize, motor_number: usize| {
-            if branch_number == last || (branch_number > 0 && motor_number == 0) {
+        let state_of = |branch_number: usize, slot_number: usize| {
+            if branch_number == last || (branch_number > 0 && slot_number == 0) {
                 PulseState::B
             } else {
                 PulseState::A
             }
         };
         let branch_mappings = branches.iter().enumerate().map(|(branch_number, branch)| {
-            let states = pulse_motors.iter().enumerate();
+            let slot_numbers = 0..needed;
             BranchMapping {
                 branch: *branch,
-                pulse_motor_states: states
-                    .map(|(motor_number, motor)| (*motor, state_of(branch_number, motor_number)))
+                slot_states: slot_numbers
+                    .map(|slot_number| state_of(branch_number, slot_number))
                     .collect(),
             }
         });
         let data = SwitchData {
             branch_mappings: branch_mappings.collect(),
-            pulse_motors: pulse_motors.iter().copied().collect(),
+            pulse_motor_slots,
         }
         .with_mappings_in_branch_order();
-        commands.push(LayoutCommand::SetSwitch { switch, data });
-        Some(LayoutCommand::Batch(commands))
+        Some(LayoutCommand::SetSwitch { switch, data })
     }
 
     fn controlled_train(&self, id: TrainID) -> Option<ControlledTrain> {
@@ -636,30 +594,24 @@ impl ActionContext<'_> {
                     HubCommand::DiscoverHubs,
                 )))
             }
-            Action::SwitchPulseMotorsCreate => {
+            Action::SwitchPulseMotorSlotsCreate => {
                 let switch = self.switch()?;
                 Some(InteractionStep::command(
-                    self.pulse_motors_for_switch(switch)?,
+                    self.pulse_motor_slots_for_switch(switch)?,
                     None,
                 ))
             }
-            Action::SwitchPulseMotorAdd => {
+            Action::SwitchPulseMotorSlotAdd => {
                 let switch = self.switch()?;
-                let entry = layout.switches.get(&switch)?;
-                let (pulse_motor, create) =
-                    self.new_pulse_motor_for_switch(switch, entry.pulse_motors.len() + 1, &[]);
                 // The branches mapped already keep their states of the
-                // others, and have the new one at its first.
-                let mut data = entry.clone();
-                data.pulse_motors.insert(pulse_motor);
+                // others, and have the new slot at its first.
+                let mut data = layout.switches.get(&switch)?.clone();
+                data.pulse_motor_slots.push(None);
                 for mapping in &mut data.branch_mappings {
-                    mapping
-                        .pulse_motor_states
-                        .insert(pulse_motor, PulseState::A);
+                    mapping.slot_states.push(PulseState::A);
                 }
-                let list = LayoutCommand::SetSwitch { switch, data };
                 Some(InteractionStep::command(
-                    LayoutCommand::Batch(vec![create, list]),
+                    LayoutCommand::SetSwitch { switch, data },
                     None,
                 ))
             }

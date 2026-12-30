@@ -197,12 +197,16 @@ strength and an inverted flag. The flag swaps the two states, for a motor
 mounted the other way round, and leaves every switch entry's mapping as it
 is.
 
-A [switch](#switches) entry lists the pulse motors that move the switch. A
-switch with two branches needs one and a switch with three needs two; a
-switch that nothing moves lists none. One pulse motor may be listed in
-several switch entries, and those switches then move as one.
+A [switch](#switches) entry has a **slot** for each pulse motor that moves
+the switch. A slot holds one pulse motor or is empty, and a branch's mapping
+gives a state for each slot. The mappings therefore stand before any pulse
+motor is chosen, and they stay when the pulse motor in a slot is replaced or
+removed. A switch with two branches needs one slot and a switch with three
+needs two; a switch that nothing moves has none. One pulse motor may be in
+slots of several switch entries, and those switches then move as one. Within
+one entry it is in a single slot.
 
 Switches come and go with the connections, so an entry can fall short of its
 switch: a connection that gives a switch its third branch leaves the entry
-with one pulse motor and no mapping for the new branch. A branch without a
-mapping cannot be set.
+with one slot and no mapping for the new branch. A branch without a mapping
+cannot be set.

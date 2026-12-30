@@ -1785,19 +1785,17 @@ fn switch_with_two_branches() -> SwitchFixture {
     }
 }
 
-fn mapping(branch: TrackConnectionID, states: &[(u32, PulseState)]) -> BranchMapping {
+fn mapping(branch: TrackConnectionID, slot_states: &[PulseState]) -> BranchMapping {
     BranchMapping {
         branch,
-        pulse_motor_states: states
-            .iter()
-            .map(|&(id, state)| (PulseMotorID(id), state))
-            .collect(),
+        slot_states: slot_states.to_vec(),
     }
 }
 
-fn switch_data(pulse_motors: &[u32], branch_mappings: Vec<BranchMapping>) -> SwitchData {
+/// An entry with a slot for each of `pulse_motors`, empty for a `None`.
+fn switch_data(pulse_motors: &[Option<u32>], branch_mappings: Vec<BranchMapping>) -> SwitchData {
     SwitchData {
-        pulse_motors: pulse_motors.iter().map(|&id| PulseMotorID(id)).collect(),
+        pulse_motor_slots: pulse_motors.iter().map(|id| id.map(PulseMotorID)).collect(),
         branch_mappings,
     }
 }
@@ -1813,21 +1811,30 @@ fn a_switch_entry_lists_pulse_motors_and_maps_branches_to_their_states() {
     // Mappings are stored by branch, whichever way round they are given.
     let (first, second) = (f.straight.min(f.right), f.straight.max(f.right));
     f.client.command_must_apply(set(switch_data(
-        &[1],
+        &[Some(1)],
         vec![
-            mapping(second, &[(1, PulseState::B)]),
-            mapping(first, &[(1, PulseState::A)]),
+            mapping(second, &[PulseState::B]),
+            mapping(first, &[PulseState::A]),
         ],
     )));
     let stored = &f.client.layout().switches[&f.switch];
     assert_eq!(stored.branch_mappings[0].branch, first);
     assert_eq!(stored.branch_mappings[1].branch, second);
 
-    // An entry may fall short: a pulse motor and no mapping, or one branch.
-    f.client.command_must_apply(set(switch_data(&[1], vec![])));
+    // An entry may fall short: a slot and no mapping, or one branch, or a
+    // slot that is empty, with its states all the same.
     f.client.command_must_apply(set(switch_data(
-        &[1],
-        vec![mapping(f.right, &[(1, PulseState::A)])],
+        &[None, Some(1), None],
+        vec![
+            mapping(first, &[PulseState::A, PulseState::A, PulseState::B]),
+            mapping(second, &[PulseState::B, PulseState::A, PulseState::A]),
+        ],
+    )));
+    f.client
+        .command_must_apply(set(switch_data(&[Some(1)], vec![])));
+    f.client.command_must_apply(set(switch_data(
+        &[Some(1)],
+        vec![mapping(f.right, &[PulseState::A])],
     )));
 }
 
@@ -1841,13 +1848,13 @@ fn a_switch_entry_that_does_not_fit_its_switch_is_rejected() {
             .unwrap_err()
     };
     assert_eq!(
-        rejection(switch_data(&[7], vec![])),
+        rejection(switch_data(&[Some(7)], vec![])),
         LayoutCommandRejection::UnknownPulseMotor(PulseMotorID(7))
     );
     assert_eq!(
         rejection(switch_data(
-            &[1],
-            vec![mapping(f.left, &[(1, PulseState::A)])]
+            &[Some(1)],
+            vec![mapping(f.left, &[PulseState::A])]
         )),
         LayoutCommandRejection::NotABranch {
             switch,
@@ -1856,10 +1863,10 @@ fn a_switch_entry_that_does_not_fit_its_switch_is_rejected() {
     );
     assert_eq!(
         rejection(switch_data(
-            &[1],
+            &[Some(1)],
             vec![
-                mapping(f.right, &[(1, PulseState::A)]),
-                mapping(f.right, &[(1, PulseState::B)]),
+                mapping(f.right, &[PulseState::A]),
+                mapping(f.right, &[PulseState::B]),
             ]
         )),
         LayoutCommandRejection::BranchMappedTwice {
@@ -1867,14 +1874,10 @@ fn a_switch_entry_that_does_not_fit_its_switch_is_rejected() {
             branch: f.right
         }
     );
-    for states in [
-        &[][..],
-        &[(2, PulseState::A)],
-        &[(1, PulseState::A), (2, PulseState::A)],
-    ] {
+    for states in [&[][..], &[PulseState::A, PulseState::A]] {
         assert_eq!(
-            rejection(switch_data(&[1], vec![mapping(f.right, states)])),
-            LayoutCommandRejection::BranchMappingNamesOtherPulseMotors {
+            rejection(switch_data(&[Some(1)], vec![mapping(f.right, states)])),
+            LayoutCommandRejection::BranchMappingNotForEverySlot {
                 switch,
                 branch: f.right
             }
@@ -1882,17 +1885,24 @@ fn a_switch_entry_that_does_not_fit_its_switch_is_rejected() {
     }
     assert_eq!(
         rejection(switch_data(&[], vec![mapping(f.right, &[])])),
-        LayoutCommandRejection::BranchMappedWithoutPulseMotors {
+        LayoutCommandRejection::BranchMappedWithoutSlots {
             switch,
             branch: f.right
         }
     );
     assert_eq!(
+        rejection(switch_data(&[Some(1), Some(1)], vec![])),
+        LayoutCommandRejection::PulseMotorInTwoSlots {
+            switch,
+            pulse_motor: PulseMotorID(1)
+        }
+    );
+    assert_eq!(
         rejection(switch_data(
-            &[1],
+            &[Some(1)],
             vec![
-                mapping(f.straight, &[(1, PulseState::A)]),
-                mapping(f.right, &[(1, PulseState::A)]),
+                mapping(f.straight, &[PulseState::A]),
+                mapping(f.right, &[PulseState::A]),
             ]
         )),
         LayoutCommandRejection::BranchesMappedAlike {
@@ -1914,10 +1924,10 @@ fn a_switch_entry_that_does_not_fit_its_switch_is_rejected() {
 fn a_switch_entry_stays_as_branches_come_and_go() {
     let mut f = switch_with_two_branches();
     let two_way = switch_data(
-        &[1],
+        &[Some(1)],
         vec![
-            mapping(f.straight, &[(1, PulseState::A)]),
-            mapping(f.right, &[(1, PulseState::B)]),
+            mapping(f.straight, &[PulseState::A]),
+            mapping(f.right, &[PulseState::B]),
         ],
     )
     .with_mappings_in_branch_order();
@@ -1937,7 +1947,7 @@ fn a_switch_entry_stays_as_branches_come_and_go() {
         .command_must_apply(LayoutCommand::RemoveConnection(f.right));
     assert_eq!(
         f.client.layout().switches[&f.switch],
-        switch_data(&[1], vec![mapping(f.straight, &[(1, PulseState::A)])])
+        switch_data(&[Some(1)], vec![mapping(f.straight, &[PulseState::A])])
     );
 
     // With its last but one branch the switch goes, and its entry with it;
@@ -1953,13 +1963,13 @@ fn a_switch_entry_stays_as_branches_come_and_go() {
     );
     f.client.undo();
     assert_eq!(
-        f.client.layout().switches[&f.switch].pulse_motors,
-        two_way.pulse_motors
+        f.client.layout().switches[&f.switch].pulse_motor_slots,
+        two_way.pulse_motor_slots
     );
 }
 
 #[test]
-fn removing_a_pulse_motor_takes_it_out_of_every_switch_entry() {
+fn removing_a_pulse_motor_empties_its_slot_in_every_switch_entry() {
     let mut f = switch_with_two_branches();
     f.client
         .command_must_apply(LayoutCommand::AddTracks(vec![ew(1, 0), f.left_track]));
@@ -1967,31 +1977,37 @@ fn removing_a_pulse_motor_takes_it_out_of_every_switch_entry() {
     f.client.command_must_apply(LayoutCommand::SetSwitch {
         switch: f.switch,
         data: switch_data(
-            &[1, 2],
+            &[Some(1), Some(2)],
             vec![
-                mapping(f.left, &[(1, A), (2, A)]),
-                mapping(f.straight, &[(1, B), (2, A)]),
-                mapping(f.right, &[(1, B), (2, B)]),
+                mapping(f.left, &[A, A]),
+                mapping(f.straight, &[B, A]),
+                mapping(f.right, &[B, B]),
             ],
         ),
     });
 
-    // Without the second pulse motor the first no longer tells straight on
-    // from right: both mappings go, and the one it still tells stays.
+    // The slot of a pulse motor that goes is empty, and the mappings stay
+    // as they are for the pulse motor that takes its place.
+    let mappings = f.client.layout().switches[&f.switch]
+        .branch_mappings
+        .clone();
     f.client.command_must_apply(LayoutCommand::SetPulseMotor {
         pulse_motor: PulseMotorID(2),
         data: None,
     });
     assert_eq!(
         f.client.layout().switches[&f.switch],
-        switch_data(&[1], vec![mapping(f.left, &[(1, A)])])
+        switch_data(&[Some(1), None], mappings.clone())
     );
 
     f.client.command_must_apply(LayoutCommand::SetPulseMotor {
         pulse_motor: PulseMotorID(1),
         data: None,
     });
-    assert_eq!(f.client.layout().switches[&f.switch], SwitchData::default());
+    assert_eq!(
+        f.client.layout().switches[&f.switch],
+        switch_data(&[None, None], mappings)
+    );
     assert_eq!(
         f.client.command(LayoutCommand::SetPulseMotor {
             pulse_motor: PulseMotorID(1),
@@ -2005,10 +2021,10 @@ fn removing_a_pulse_motor_takes_it_out_of_every_switch_entry() {
 fn a_moved_switch_keeps_its_entry() {
     let mut f = switch_with_two_branches();
     let data = switch_data(
-        &[1],
+        &[Some(1)],
         vec![
-            mapping(f.straight, &[(1, PulseState::A)]),
-            mapping(f.right, &[(1, PulseState::B)]),
+            mapping(f.straight, &[PulseState::A]),
+            mapping(f.right, &[PulseState::B]),
         ],
     );
     f.client.command_must_apply(LayoutCommand::SetSwitch {
@@ -2030,10 +2046,10 @@ fn a_moved_switch_keeps_its_entry() {
     assert_eq!(
         *moved,
         switch_data(
-            &[1],
+            &[Some(1)],
             vec![
-                mapping(straight, &[(1, PulseState::A)]),
-                mapping(right, &[(1, PulseState::B)]),
+                mapping(straight, &[PulseState::A]),
+                mapping(right, &[PulseState::B]),
             ]
         )
         .with_mappings_in_branch_order()

@@ -60,6 +60,45 @@ struct LayoutRead {
     layout: Layout,
 }
 
+/// Brings a layout document written before switch entries had slots to the
+/// form with them: an entry that lists its pulse motors gets a slot for
+/// each, and a mapping that gives its states by pulse motor gives them by
+/// slot, in the same order.
+fn settle_switch_slots(document: &mut serde_json::Value) {
+    let switches = document
+        .pointer_mut("/layout/switches")
+        .and_then(|switches| switches.as_object_mut());
+    for entry in switches.into_iter().flat_map(|all| all.values_mut()) {
+        let Some(entry) = entry.as_object_mut() else {
+            continue;
+        };
+        let Some(serde_json::Value::Array(mut listed)) = entry.remove("pulse_motors") else {
+            continue;
+        };
+        listed.sort_by_key(|pulse_motor| pulse_motor.as_u64());
+        let mappings = entry
+            .get_mut("branch_mappings")
+            .and_then(|mappings| mappings.as_array_mut());
+        for mapping in mappings.into_iter().flatten() {
+            let Some(mapping) = mapping.as_object_mut() else {
+                continue;
+            };
+            let Some(serde_json::Value::Object(by_pulse_motor)) =
+                mapping.remove("pulse_motor_states")
+            else {
+                continue;
+            };
+            let state_of = |pulse_motor: &serde_json::Value| {
+                let key = pulse_motor.as_u64()?.to_string();
+                by_pulse_motor.get(&key).cloned()
+            };
+            let slot_states: Vec<_> = listed.iter().filter_map(state_of).collect();
+            mapping.insert("slot_states".into(), slot_states.into());
+        }
+        entry.insert("pulse_motor_slots".into(), listed.into());
+    }
+}
+
 #[derive(Serialize)]
 struct StateWritten<'a> {
     version: u32,
@@ -94,7 +133,10 @@ pub fn encode_layout(layout: &Layout) -> String {
 
 /// Reads a layout from its stored form. The layout it answers is valid.
 pub fn decode_layout(text: &str) -> Result<Layout, DecodeError> {
-    let LayoutRead { mut layout } = read(text)?;
+    let malformed = |error: serde_json::Error| DecodeError::Malformed(error.to_string());
+    let mut document: serde_json::Value = read(text)?;
+    settle_switch_slots(&mut document);
+    let LayoutRead { mut layout } = serde_json::from_value(document).map_err(malformed)?;
     settle_names(&mut layout.blocks, |id| id.to_string());
     settle_names(&mut layout.trains, |id| id.0.to_string());
     settle_names(&mut layout.destinations, |id| id.0.to_string());

@@ -196,7 +196,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-29 | A discovery lasts ten seconds, a guess; a name discovery heard stays offered after its hub has gone, until the layout is opened again | Hubs |
 | 2026-12-29 | Every dropdown asks the editor about each of its entries whenever the panels draw; what that costs on a layout with many hubs or strategies is unmeasured | Web UI |
 | 2026-12-29 | A pulse motor created for a switch is named after the switch's id, which is long and says little; a switch has no name of its own | Web UI |
-| 2026-12-29 | Listing another pulse motor in place of one a switch created leaves the created one in the layout, bound to nothing | Web UI |
 | 2026-12-29 | Drawing a highlight while the canvas has no size throws, seen once in a headless browser as it took a clipped screenshot | Web UI |
 | 2026-12-29 | Export in the desktop app goes through the webview's own download, untried; the design gives it the system's file dialog | Desktop app |
 | 2026-12-29 | The layout menu asks through the browser's prompt and confirm, which a webview may not show on every system | Desktop app |
@@ -206,3 +205,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-29 | A train's marker recognition has no fields in the web UI | Web UI |
 | 2026-12-29 | A prohibited direction is set on one track at a time, in its inspector; a one-way run of tracks takes no more than one of them, and nothing sets it for a selection | Web UI |
 | 2026-12-29 | The marks of a prohibited direction and the group of a train's speeds have not been looked at in the running UI | Web UI |
+| 2026-12-30 | The core defines the fields of a switch only; those of every other kind of subject are still built in the UI | Web UI |
+| 2026-12-30 | The switch inspector with pulse motor slots and its create button has not been looked at in the running UI | Web UI |

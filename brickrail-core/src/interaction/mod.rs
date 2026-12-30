@@ -5,6 +5,7 @@
 //! `docs/design/interaction.md`.
 
 pub mod actions;
+pub mod fields;
 pub mod link;
 pub mod request;
 pub mod state;
@@ -1119,7 +1120,7 @@ impl Layout {
             }
             Subject::Switch(switch) => {
                 if let Some(data) = self.switches.get(&switch) {
-                    for &pulse_motor in &data.pulse_motors {
+                    for pulse_motor in data.pulse_motors() {
                         name(Relation::MovedBy, Subject::PulseMotor(pulse_motor));
                     }
                 }
@@ -1188,7 +1189,7 @@ impl Layout {
                     name(Relation::BoundTo, Subject::Hub(binding.hub));
                 }
                 for (&switch, data) in &self.switches {
-                    if data.pulse_motors.contains(&pulse_motor) {
+                    if data.pulse_motors().any(|held| held == pulse_motor) {
                         name(Relation::Moves, Subject::Switch(switch));
                     }
                 }

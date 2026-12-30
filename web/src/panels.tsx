@@ -328,8 +328,11 @@ function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choi
         aria-label={field.label}
         onChange={(event) => setProblem(commit(props, field.set(event.target.value)))}
       >
-        {field.options.map(({ value, label }) => {
-          const reason = refused(props, value === field.value, field.set(value));
+        {field.options.map(({ value, label, refusal }) => {
+          const reason =
+            refusal !== undefined
+              ? refusal
+              : refused(props, value === field.value, field.set(value));
           return (
             <option key={value} value={value} disabled={reason !== null} title={reason ?? undefined}>
               {label}
@@ -431,7 +434,9 @@ function ReferenceField({
               )
             )}
             {field.options.map((subject, option) => {
-              const reason = refused(props, option === at, field.set(subject));
+              const reason = field.refusalOf
+                ? field.refusalOf(subject)
+                : refused(props, option === at, field.set(subject));
               return (
                 <option
                   key={option}
@@ -473,6 +478,15 @@ function ListRow({ row, ...props }: Props & { row: Row }) {
       <span className="rest">
         {others.map((field, at) => (
           <FieldControl key={at} field={field} {...props} />
+        ))}
+        {row.actions?.map((action) => (
+          <CommandButton
+            key={action.label}
+            {...props}
+            command={action.command}
+            label={action.label}
+            title={action.label}
+          />
         ))}
         {row.up && (
           <CommandButton
@@ -579,7 +593,9 @@ function FieldControl({ field, ...props }: Props & { field: Field }) {
 
 /** The fields of a subject, each under its label. */
 function Fields({ subject, ...props }: Props & { subject: Subject }) {
-  return <LabelledFields fields={fieldsOf(subject, props.session)} {...props} />;
+  return (
+    <LabelledFields fields={fieldsOf(subject, props.session, props.interaction)} {...props} />
+  );
 }
 
 /** Fields, each under its label. */
@@ -726,7 +742,7 @@ function Relations({
   const { session, interaction } = props;
   const groups = new Map<string, { label: Text; subjects: Subject[] }>();
   for (const { relation, subject } of related) {
-    if (selected && referencesTo(selected, subject, session).shown) continue;
+    if (selected && referencesTo(selected, subject, session, interaction).shown) continue;
     const kind = subjectKind(subject);
     const key = `${relation} ${kind}`;
     const label =
@@ -741,7 +757,7 @@ function Relations({
   const row = (subject: Subject) => {
     const title = titleOf(subject, session);
     const { count: n, remove } = selected
-      ? referencesTo(subject, selected, session)
+      ? referencesTo(subject, selected, session, interaction)
       : { count: 0, remove: null };
     return (
       <div key={JSON.stringify(subject)} className="row">
@@ -814,7 +830,8 @@ function Inspector({
       </aside>
     );
   }
-  const fields = "Subject" in selection ? fieldsOf(selection.Subject, session) : [];
+  const fields =
+    "Subject" in selection ? fieldsOf(selection.Subject, session, interaction) : [];
   // A request that a field shown here asks for says so at that field.
   const prompted = fields.some((field) => asks(field, request)) ? null : request;
   const title =

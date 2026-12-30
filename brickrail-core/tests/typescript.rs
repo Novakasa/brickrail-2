@@ -78,6 +78,8 @@ fn write_the_declarations() {
     found.visit::<ActionOffer>();
     found.visit::<InteractionView>();
     found.visit::<HandleKind>();
+    found.visit::<brickrail_core::interaction::fields::FieldView>();
+    found.visit::<brickrail_core::interaction::fields::FieldAnswer>();
 
     let mut text = String::from("// Derived from the core by `npm run types`. Not to be edited.\n");
     for declaration in found.declarations.values() {

@@ -1,37 +1,40 @@
-import { same, type SubjectKind } from "./interaction";
+import { refusalText } from "./actions";
+import { same, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
 import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
+  Action,
   Binding,
   BlockData,
   BlockDirection,
   BlockID,
-  Action,
   Compass,
   Destination,
   DestinationID,
   Duration,
+  FieldAnswer,
+  FieldChoice,
+  FieldLabel,
+  FieldView,
   HubData,
   HubFailure,
   HubID,
   HubState,
   LayoutCommand,
+  LayoutCommandRefusal,
   LogicalBlockID,
   MarkerColor,
   Pick,
   Port,
   PulseMotorData,
   PulseMotorID,
-  PulseState,
-  SpeedConfiguration,
-  StrategyPolicy,
   Request,
+  RowAction,
+  SpeedConfiguration,
   Strategy,
   StrategyID,
-  SwitchData,
-  SwitchID,
+  StrategyPolicy,
   Subject,
-  TrackConnectionID,
   TrackDirection,
   TrackID,
   TrainControl,
@@ -55,7 +58,11 @@ export type Field = { label: Text } & (
   | {
       kind: "choice";
       value: string;
-      options: { value: string; label: Text }[];
+      /**
+       * The options, each with why it cannot be had as things stand where
+       * the core says so: one that does not say is asked of the editor.
+       */
+      options: { value: string; label: Text; refusal?: Text | null }[];
       set(value: string): LayoutCommand | null;
     }
   | {
@@ -77,6 +84,11 @@ export type Field = { label: Text } & (
       none?: Text;
       /** The subjects it can be set to from the panel. */
       options: Subject[];
+      /**
+       * Why it cannot be set to one of its options as things stand, where
+       * the core says so: without this each is asked of the editor.
+       */
+      refusalOf?(option: Subject): Text | null;
       /**
        * Why it has no options, where it may have none. Its control then
        * shows disabled, with this as the reason.
@@ -124,13 +136,14 @@ export function referencesTo(
   from: Subject,
   to: Subject,
   session: Session,
+  interaction: Interaction,
 ): { count: number; shown: boolean; remove: LayoutCommand | null } {
   const names = (field: Field) =>
     field.kind === "reference" && field.value !== null && same(field.value, to);
   let count = 0;
   let shown = false;
   const removes: (LayoutCommand | null)[] = [];
-  for (const field of fieldsOf(from, session)) {
+  for (const field of fieldsOf(from, session, interaction)) {
     if (names(field) && field.kind === "reference") {
       count += 1;
       removes.push(field.optional ? field.set(null) : null);
@@ -180,6 +193,8 @@ export type Row = {
    */
   title?: Text;
   fields: Field[];
+  /** What the row offers to do besides setting its fields. */
+  actions?: RowAddition[];
   remove: LayoutCommand | null;
   up?: LayoutCommand | null;
   down?: LayoutCommand | null;
@@ -212,7 +227,7 @@ export type Description = {
    * nothing to say in edit mode.
    */
   status?(subject: Subject, session: Session): StatusSlot[];
-  fields?(subject: Subject, session: Session): Field[];
+  fields?(subject: Subject, session: Session, interaction: Interaction): Field[];
   /** Short flags that say what the title does not. Derived, never stored. */
   marks?(subject: Subject, session: Session): Text[];
   /** The subjects of the kind, where the inventory lists it. */
@@ -248,7 +263,7 @@ const naming = <D extends { name: string }>(
  * The fields of a subject: its name, where its kind is a named one, then
  * those of its kind. A name is never empty.
  */
-export function fieldsOf(subject: Subject, session: Session): Field[] {
+export function fieldsOf(subject: Subject, session: Session, interaction: Interaction): Field[] {
   const { named, fields } = descriptions[Object.keys(subject)[0] as SubjectKind];
   const name = named?.of(subject, session);
   return [
@@ -259,7 +274,7 @@ export function fieldsOf(subject: Subject, session: Session): Field[] {
           ),
         ]
       : []),
-    ...(fields?.(subject, session) ?? []),
+    ...(fields?.(subject, session, interaction) ?? []),
   ];
 }
 
@@ -781,142 +796,101 @@ function pulseMotorFields(id: PulseMotorID, session: Session): Field[] {
   ];
 }
 
-const PULSE_STATES: { value: PulseState | "None"; label: Text }[] = [
-  { value: "None", label: t("pulse.state.none") },
-  { value: "A", label: t("pulse.state.a") },
-  { value: "B", label: t("pulse.state.b") },
-];
+/** What the core calls a field or one of its options, in words. */
+function fieldLabel(label: FieldLabel): Text {
+  if (typeof label !== "string") return t("field.switch.branch", TURN[label.SwitchBranch]);
+  switch (label) {
+    case "SwitchPulseMotorSlots":
+      return t("field.switch.pulse_motors");
+    case "SwitchSlotPulseMotor":
+      return t("field.switch.pulse_motors.other");
+    case "SwitchSlotEmpty":
+      return t("field.switch.pulse_motors.none");
+    case "PulseStateNone":
+      return t("pulse.state.none");
+    case "PulseStateA":
+      return t("pulse.state.a");
+    case "PulseStateB":
+      return t("pulse.state.b");
+  }
+}
+
+/** What a row offers to do, in words. */
+const ROW_ACTIONS: Record<RowAction, Text> = {
+  PulseMotorCreate: t("field.switch.pulse_motors.create"),
+};
 
 /**
- * A switch's entry: the pulse motors that move it, and for each branch the
- * state every one of them is in. A branch with no state set has no mapping
- * and cannot be set.
+ * A field the core defines, as a panel shows it. What it holds, what it can
+ * be set to and why not are the core's, and so is the command an answer
+ * comes to: here are only its words.
  */
-function switchFields(id: SwitchID, session: Session): Field[] {
-  const { switches, switch_branches, pulse_motors } = session.definitions();
-  const data = switches[id];
-  if (!data) return [];
-  const set = (change: Partial<SwitchData>): LayoutCommand => ({
-    SetSwitch: { switch: id, data: { ...data, ...change } },
-  });
-  const motors = data.pulse_motors;
-  const is = (branch: TrackConnectionID) => (mapping: { branch: TrackConnectionID }) =>
-    JSON.stringify(mapping.branch) === JSON.stringify(branch);
-  // Without a pulse motor a mapping that no longer tells its branch from
-  // another goes too, as it does where the pulse motor is removed.
-  const without = (motor: PulseMotorID) => {
-    const left = data.branch_mappings.map((mapping) => ({
-      ...mapping,
-      pulse_motor_states: Object.fromEntries(
-        Object.entries(mapping.pulse_motor_states).filter(([key]) => Number(key) !== motor),
-      ),
-    }));
-    const states = (mapping: (typeof left)[number]) => JSON.stringify(mapping.pulse_motor_states);
-    const told = left.filter(
-      (mapping) =>
-        motors.length > 1 && left.filter((one) => states(one) === states(mapping)).length === 1,
-    );
-    return set({ pulse_motors: motors.filter((one) => one !== motor), branch_mappings: told });
-  };
-  const all = Object.keys(pulse_motors).map(Number);
-  // Another pulse motor where one is listed, as a switch that shares the
-  // motor of another has it: it takes over the states of the one it replaces.
-  // One the switch lists already cannot be listed again.
-  const inPlaceOf = (listed: PulseMotorID, other: PulseMotorID) =>
-    motors.includes(other)
-      ? null
-      : set({
-          pulse_motors: motors.map((one) => (one === listed ? other : one)),
-          branch_mappings: data.branch_mappings.map((mapping) => ({
-            ...mapping,
-            pulse_motor_states: Object.fromEntries(
-              Object.entries(mapping.pulse_motor_states).map(([key, state]) => [
-                Number(key) === listed ? other : key,
-                state,
-              ]),
-            ),
-          })),
-        });
-  const motor = (id: PulseMotorID): Field => ({
-    kind: "reference",
-    of: "PulseMotor",
-    label: NO_TEXT,
-    value: { PulseMotor: id },
-    options: [],
-    optional: false,
-    set: () => null,
-  });
-  return [
-    {
-      kind: "list",
-      label: t("field.switch.pulse_motors"),
-      rows: motors.map((one) => ({
-        key: String(one),
-        fields: [
-          {
-            kind: "reference",
-            of: "PulseMotor",
-            label: t("field.switch.pulse_motors.other"),
-            value: { PulseMotor: one },
-            options: all.map((each) => ({ PulseMotor: each })),
-            optional: false,
-            set: (subject) =>
-              subject && "PulseMotor" in subject ? inPlaceOf(one, subject.PulseMotor) : null,
-          },
-        ],
-        remove: without(one),
+function fieldOfCore(view: FieldView, interaction: Interaction): Field {
+  const label = view.label === null ? NO_TEXT : fieldLabel(view.label);
+  const answer = (answer: FieldAnswer) => interaction.fieldCommand(view.address, answer);
+  const reason = (refusal: LayoutCommandRefusal | null) => refusal && refusalText(refusal);
+  const content = view.content;
+  if ("Choice" in content) {
+    const { chosen, options } = content.Choice;
+    const key = (choice: FieldChoice) => JSON.stringify(choice);
+    return {
+      kind: "choice",
+      label,
+      value: key(chosen),
+      options: options.map((option) => ({
+        value: key(option.choice),
+        label: fieldLabel(option.label),
+        refusal: reason(option.refusal),
       })),
-      without: (subject) =>
-        "PulseMotor" in subject && motors.includes(subject.PulseMotor)
-          ? without(subject.PulseMotor)
-          : null,
-      // The action that creates a switch's pulse motors adds them.
-      add: null,
-    },
-    ...(motors.length === 0 ? [] : (switch_branches[id] ?? [])).map(
-      ({ branch, turn }): Field => {
-        const mapping = data.branch_mappings.find(is(branch));
-        const others = data.branch_mappings.filter((one) => !is(branch)(one));
-        return {
-          kind: "list",
-          label: t("field.switch.branch", TURN[turn]),
-          rows: motors.map((one) => ({
-            key: String(one),
-            fields: [
-              motor(one),
-              {
-                kind: "choice",
-                label: NO_TEXT,
-                value: mapping?.pulse_motor_states[one] ?? "None",
-                options: PULSE_STATES,
-                // A mapping gives every pulse motor a state: one that is
-                // new starts the others at their first.
-                set: (state) =>
-                  state === "None"
-                    ? set({ branch_mappings: others })
-                    : set({
-                        branch_mappings: [
-                          ...others,
-                          {
-                            branch,
-                            pulse_motor_states: {
-                              ...(mapping?.pulse_motor_states ??
-                                Object.fromEntries(motors.map((each) => [each, "A"]))),
-                              [one]: state as PulseState,
-                            },
-                          },
-                        ],
-                      }),
-              },
-            ],
-            remove: null,
-          })),
-          without: () => null,
-          add: null,
-        };
+      set: (value) => {
+        const found = options.find((option) => key(option.choice) === value);
+        return found ? answer({ Choose: found.choice }) : null;
       },
-    ),
-  ];
+    };
+  }
+  if ("Reference" in content) {
+    const { of, names, none, optional, candidates } = content.Reference;
+    return {
+      kind: "reference",
+      of,
+      label,
+      value: names,
+      none: none === null ? undefined : fieldLabel(none),
+      options: candidates.map((candidate) => candidate.subject),
+      refusalOf: (subject) =>
+        reason(candidates.find((candidate) => same(candidate.subject, subject))?.refusal ?? null),
+      optional,
+      set: (subject) => answer({ Name: subject }),
+    };
+  }
+  if ("Shown" in content) {
+    const { of, names, none } = content.Shown;
+    return {
+      kind: "reference",
+      of,
+      label,
+      value: names,
+      none: none === null ? undefined : fieldLabel(none),
+      options: [],
+      optional: false,
+      set: () => null,
+    };
+  }
+  return {
+    kind: "list",
+    label,
+    rows: content.List.rows.map((row) => ({
+      key: JSON.stringify(row.address),
+      fields: row.fields.map((field) => fieldOfCore(field, interaction)),
+      remove: row.removable ? interaction.fieldCommand(row.address, "RemoveRow") : null,
+      actions: row.actions.flatMap((action): RowAddition[] => {
+        const command = interaction.fieldCommand(row.address, { Run: action });
+        return command ? [{ kind: "command", label: ROW_ACTIONS[action], command }] : [];
+      }),
+    })),
+    without: (subject) => answer({ LetGoOf: subject }),
+    add: null,
+  };
 }
 
 const HUB_STATE: Record<HubState, Text> = {
@@ -1206,8 +1180,8 @@ export const descriptions: Record<SubjectKind, Description> = {
         ? [{ label: t("switch.status.position"), parts: [TURN[found.turn]] }]
         : [];
     },
-    fields: (subject, session) =>
-      "Switch" in subject ? switchFields(subject.Switch, session) : [],
+    fields: (subject, _session, interaction) =>
+      interaction.fields(subject).map((field) => fieldOfCore(field, interaction)),
     listed: (session) =>
       session
         .view()

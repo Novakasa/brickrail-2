@@ -159,3 +159,57 @@ fn a_document_from_before_prohibited_directions_is_read_with_none() {
     let read = decode_layout(&document.to_string()).unwrap();
     assert_eq!(read, fixture.layout);
 }
+
+#[test]
+fn a_document_from_before_switch_slots_is_read_with_a_slot_for_each_pulse_motor() {
+    use brickrail_core::layout::hub::PulseMotorData;
+    use brickrail_core::layout::switch::{BranchMapping, SwitchData};
+    use brickrail_core::primitives::{PulseMotorID, PulseState};
+
+    let mut layout = oval_with_siding().layout;
+    let (&switch, _) = layout.switches.iter().next().unwrap();
+    let branches = layout.branches(switch);
+    for id in [3, 12] {
+        let data = PulseMotorData::unbound(format!("motor {id}"));
+        layout.pulse_motors.insert(PulseMotorID(id), data);
+    }
+    let entry = SwitchData {
+        pulse_motor_slots: vec![Some(PulseMotorID(3)), Some(PulseMotorID(12))],
+        branch_mappings: vec![
+            BranchMapping {
+                branch: branches[0],
+                slot_states: vec![PulseState::A, PulseState::B],
+            },
+            BranchMapping {
+                branch: branches[1],
+                slot_states: vec![PulseState::B, PulseState::B],
+            },
+        ],
+    };
+    layout.switches.insert(switch, entry);
+
+    // The form before: the pulse motors listed, in any order, and each
+    // mapping's states by pulse motor.
+    let mut document: serde_json::Value = serde_json::from_str(&encode_layout(&layout)).unwrap();
+    let stored = document["layout"]["switches"][switch.to_string()]
+        .as_object_mut()
+        .unwrap();
+    stored.remove("pulse_motor_slots").unwrap();
+    stored.insert("pulse_motors".into(), serde_json::json!([12, 3]));
+    let states_before = [("A", "B"), ("B", "B")];
+    for (mapping, (first, second)) in stored["branch_mappings"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(states_before)
+    {
+        let mapping = mapping.as_object_mut().unwrap();
+        mapping.remove("slot_states").unwrap();
+        mapping.insert(
+            "pulse_motor_states".into(),
+            serde_json::json!({ "3": first, "12": second }),
+        );
+    }
+
+    assert_eq!(decode_layout(&document.to_string()), Ok(layout));
+}

@@ -717,14 +717,14 @@ impl CommandResolver {
         self.set_entry::<HubData>(hub, None);
     }
 
-    /// Removes a pulse motor and takes it out of every switch entry that
-    /// lists it.
+    /// Removes a pulse motor and empties every slot of a switch entry that
+    /// holds it.
     fn remove_pulse_motor(&mut self, pulse_motor: PulseMotorID) {
         let listing: Vec<(SwitchID, SwitchData)> = self
             .scratch_layout
             .switches
             .iter()
-            .filter(|(_, data)| data.pulse_motors.contains(&pulse_motor))
+            .filter(|(_, data)| data.pulse_motors().any(|held| held == pulse_motor))
             .map(|(id, data)| (*id, data.clone().without_pulse_motor(pulse_motor)))
             .collect();
         for (switch, remaining) in listing {
@@ -787,6 +787,12 @@ fn switch_rejection(switch: SwitchID, error: SwitchError) -> LayoutCommandReject
         SwitchError::UnknownPulseMotor(pulse_motor) => {
             LayoutCommandRejection::UnknownPulseMotor(pulse_motor)
         }
+        SwitchError::PulseMotorInTwoSlots(pulse_motor) => {
+            LayoutCommandRejection::PulseMotorInTwoSlots {
+                switch,
+                pulse_motor,
+            }
+        }
         SwitchError::NotABranch(connection) => {
             LayoutCommandRejection::NotABranch { switch, connection }
         }
@@ -795,11 +801,11 @@ fn switch_rejection(switch: SwitchID, error: SwitchError) -> LayoutCommandReject
         SwitchError::BranchMappedTwice(branch) | SwitchError::BranchMappingsOutOfOrder(branch) => {
             LayoutCommandRejection::BranchMappedTwice { switch, branch }
         }
-        SwitchError::BranchMappingNamesOtherPulseMotors(branch) => {
-            LayoutCommandRejection::BranchMappingNamesOtherPulseMotors { switch, branch }
+        SwitchError::BranchMappingNotForEverySlot(branch) => {
+            LayoutCommandRejection::BranchMappingNotForEverySlot { switch, branch }
         }
-        SwitchError::BranchMappedWithoutPulseMotors(branch) => {
-            LayoutCommandRejection::BranchMappedWithoutPulseMotors { switch, branch }
+        SwitchError::BranchMappedWithoutSlots(branch) => {
+            LayoutCommandRejection::BranchMappedWithoutSlots { switch, branch }
         }
         SwitchError::BranchesMappedAlike(one, other) => {
             LayoutCommandRejection::BranchesMappedAlike {

@@ -1152,23 +1152,35 @@ export const entries = {
     text: "Pulse dc (%)",
   },
   "field.switch.pulse_motors": {
-    where: "Inspector: label of the pulse motors that move a switch",
+    where: "Inspector: label of a switch's pulse motor slots, each with the pulse motor in it",
     text: "Motors",
   },
   "field.switch.pulse_motors.other": {
-    where: "Inspector: accessible name of the dropdown on a switch's pulse motor that lists another pulse motor in its place",
+    where: "Inspector: accessible name of the dropdown on a switch's pulse motor slot that puts a pulse motor in it",
     text: "Pulse motor",
   },
-  "action.switch.pulse_motors.create": {
-    where: "Inspector action on a switch that lists fewer pulse motors than its branches need: creates the missing ones and maps every branch",
-    text: "Create motors",
+  "field.switch.pulse_motors.none": {
+    where: "Inspector: a switch's pulse motor slot while no pulse motor is in it, that option of the slot's dropdown, and the slot's name beside its state for a branch",
+    text: "No motor",
+    placeholder: true,
   },
-  "action.switch.pulse_motor.add": {
-    where: "Inspector action on a switch: creates one pulse motor and lists it on the switch, beside those it has",
-    text: "Add motor",
+  "action.switch.pulse_motor_slots.create": {
+    where: "Inspector action on a switch that has fewer pulse motor slots than its branches need: adds the missing ones, empty, and maps every branch",
+    text: "Create motor slots",
+    placeholder: true,
+  },
+  "action.switch.pulse_motor_slot.add": {
+    where: "Inspector action on a switch: adds one empty pulse motor slot, beside those it has",
+    text: "Add motor slot",
+    placeholder: true,
+  },
+  "field.switch.pulse_motors.create": {
+    where: "Inspector: button on a switch's pulse motor slot while it is empty, which creates a pulse motor for the slot, named after the switch and the slot",
+    text: "Create motor",
+    placeholder: true,
   },
   "pulse_motor.name_for_switch": {
-    where: "The name a pulse motor created for a switch is given: the switch's id, then a letter for the motor's number among those of the switch, a for the first",
+    where: "The name a pulse motor created for a switch's slot is given: the switch's id, then a letter for the slot's number among those of the switch, a for the first",
     text: (switchId: string, n: number) => `${switchId} ${String.fromCharCode(96 + n)}`,
   },
   "pulse.state.none": {
@@ -1192,7 +1204,7 @@ export const entries = {
     text: (n: number) => `Pulse motor ${n}`,
   },
   "field.switch.branch": {
-    where: "Inspector: label over the state each pulse motor of a switch is in for one branch, with where the branch leads",
+    where: "Inspector: label over the state the pulse motor of each slot of a switch is in for one branch, with where the branch leads",
     text: (turn: string) => `Branch ${turn.toLowerCase()}`,
   },
   "action.hubs.discover": {

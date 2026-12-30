@@ -182,18 +182,20 @@ impl From<TrainError> for LayoutError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SwitchError {
     UnknownPulseMotor(PulseMotorID),
+    /// This pulse motor is in two slots of the entry.
+    PulseMotorInTwoSlots(PulseMotorID),
     /// A mapping is for a connection that is no branch of the switch.
     NotABranch(TrackConnectionID),
     /// Two mappings are for this branch.
     BranchMappedTwice(TrackConnectionID),
     /// The mapping of this branch comes after one of a greater branch.
     BranchMappingsOutOfOrder(TrackConnectionID),
-    /// The mapping of this branch does not give a state to every pulse motor
-    /// of the switch and to no other.
-    BranchMappingNamesOtherPulseMotors(TrackConnectionID),
-    /// This branch has a mapping though the entry lists no pulse motor, so
-    /// nothing could set the switch to it.
-    BranchMappedWithoutPulseMotors(TrackConnectionID),
+    /// The mapping of this branch does not give one state to each slot of
+    /// the entry.
+    BranchMappingNotForEverySlot(TrackConnectionID),
+    /// This branch has a mapping though the entry has no slot, so nothing
+    /// could set the switch to it.
+    BranchMappedWithoutSlots(TrackConnectionID),
     /// These two branches are mapped to the same pulse motor states, so the
     /// states would not tell which of them the switch is set to.
     BranchesMappedAlike(TrackConnectionID, TrackConnectionID),
@@ -582,15 +584,19 @@ impl Layout {
         self.check_names().map_err(InvalidLayout::InvalidNames)
     }
 
-    /// Checks that an entry for `switch` names only pulse motors the layout
-    /// has, and that its mappings are for branches of the switch, one for a
-    /// branch at most and ordered by branch, each giving a state to exactly
-    /// the entry's pulse motors and no two of them the same states. An entry
-    /// without pulse motors has no mappings.
+    /// Checks that the slots of an entry for `switch` hold only pulse
+    /// motors the layout has, none of them twice, and that its mappings are
+    /// for branches of the switch, one for a branch at most and ordered by
+    /// branch, each giving one state to each slot and no two of them the
+    /// same states. An entry without slots has no mappings.
     pub fn check_switch(&self, switch: SwitchID, data: &SwitchData) -> Result<(), SwitchError> {
-        for pulse_motor in &data.pulse_motors {
-            if !self.pulse_motors.contains_key(pulse_motor) {
-                return Err(SwitchError::UnknownPulseMotor(*pulse_motor));
+        let mut in_a_slot = BTreeSet::new();
+        for pulse_motor in data.pulse_motors() {
+            if !self.pulse_motors.contains_key(&pulse_motor) {
+                return Err(SwitchError::UnknownPulseMotor(pulse_motor));
+            }
+            if !in_a_slot.insert(pulse_motor) {
+                return Err(SwitchError::PulseMotorInTwoSlots(pulse_motor));
             }
         }
         let branches = self.branches(switch);
@@ -598,13 +604,11 @@ impl Layout {
             if !branches.contains(&mapping.branch) {
                 return Err(SwitchError::NotABranch(mapping.branch));
             }
-            if data.pulse_motors.is_empty() {
-                return Err(SwitchError::BranchMappedWithoutPulseMotors(mapping.branch));
+            if data.pulse_motor_slots.is_empty() {
+                return Err(SwitchError::BranchMappedWithoutSlots(mapping.branch));
             }
-            if !mapping.pulse_motor_states.keys().eq(&data.pulse_motors) {
-                return Err(SwitchError::BranchMappingNamesOtherPulseMotors(
-                    mapping.branch,
-                ));
+            if mapping.slot_states.len() != data.pulse_motor_slots.len() {
+                return Err(SwitchError::BranchMappingNotForEverySlot(mapping.branch));
             }
             for earlier in &data.branch_mappings[..index] {
                 if earlier.branch == mapping.branch {
@@ -613,7 +617,7 @@ impl Layout {
                 if earlier.branch > mapping.branch {
                     return Err(SwitchError::BranchMappingsOutOfOrder(mapping.branch));
                 }
-                if earlier.pulse_motor_states == mapping.pulse_motor_states {
+                if earlier.slot_states == mapping.slot_states {
                     return Err(SwitchError::BranchesMappedAlike(
                         earlier.branch,
                         mapping.branch,

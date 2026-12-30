@@ -3,7 +3,7 @@
 /**
  * Every action there is.
  */
-export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorsCreate" | "SwitchPulseMotorAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
+export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
  * An action as a context offers it.
@@ -125,14 +125,14 @@ symbol: Array<[number, number]> | null,
 headings: Headings | null, };
 
 /**
- * The state each of a switch's pulse motors is in when the switch is set to
- * one of its branches.
+ * The state the pulse motor of each of a switch's slots is in when the
+ * switch is set to one of its branches.
  */
 export type BranchMapping = { branch: TrackConnectionID, 
 /**
- * A state for every pulse motor of the switch, and for no other.
+ * A state for every slot of the switch, in the slots' order.
  */
-pulse_motor_states: { [key in PulseMotorID]: PulseState }, };
+slot_states: Array<PulseState>, };
 
 export type Cardinal = "N" | "S" | "E" | "W";
 
@@ -145,6 +145,15 @@ export type Cardinal = "N" | "S" | "E" | "W";
 export type CarryLink = { train: TrainID, from: [number, number], out: [number, number] | null, to: [number, number], in: [number, number] | null, stands: Stands | null, };
 
 export type CellID = { x: number, y: number, l: number, };
+
+/**
+ * An option of a choice field.
+ */
+export type ChoiceOption = { choice: FieldChoice, label: FieldLabel, 
+/**
+ * Why the field cannot be set to it as things stand, or `None`.
+ */
+refusal: LayoutCommandRefusal | null, };
 
 /**
  * Client → host. The host answers with a reply of the same `id`.
@@ -257,6 +266,49 @@ has_unsaved_changes: boolean, };
  * Whether a train's sensor is on the leading or trailing side relative to travel direction.
  */
 export type Facing = "Forward" | "Backward";
+
+/**
+ * Where a field or a row of a subject is. The UI reads nothing from it: it
+ * hands it back with an answer.
+ */
+export type FieldAddress = { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+
+/**
+ * What the user gives at a field address.
+ */
+export type FieldAnswer = { "Name": Subject | null } | { "Choose": FieldChoice } | "RemoveRow" | { "LetGoOf": Subject } | { "Run": RowAction };
+
+/**
+ * What a choice field can be set to.
+ */
+export type FieldChoice = { "PulseState": PulseState | null };
+
+/**
+ * What a field holds and can be set to, by its kind.
+ */
+export type FieldContent = { "Choice": { chosen: FieldChoice, options: Array<ChoiceOption>, } } | { "Reference": { of: SubjectKind, names: Subject | null, 
+/**
+ * What naming nothing is called.
+ */
+none: FieldLabel | null, 
+/**
+ * Whether it can be set to name nothing.
+ */
+optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, } };
+
+/**
+ * What a field or one of its options is called. The UI has the words.
+ */
+export type FieldLabel = "SwitchPulseMotorSlots" | "SwitchSlotPulseMotor" | "SwitchSlotEmpty" | { "SwitchBranch": Turn } | "PulseStateNone" | "PulseStateA" | "PulseStateB";
+
+/**
+ * A field of a subject as a panel shows it.
+ */
+export type FieldView = { 
+/**
+ * What the field is called, where its place does not say it.
+ */
+label: FieldLabel | null, address: FieldAddress, content: FieldContent, };
 
 /**
  * Something the canvas shows that stands for one subject: its kind, with
@@ -655,6 +707,15 @@ export type PulseMotorID = number;
 export type PulseState = "A" | "B";
 
 /**
+ * A subject a reference field can name.
+ */
+export type ReferenceCandidate = { subject: Subject, 
+/**
+ * Why the field cannot name it as things stand, or `None`.
+ */
+refusal: LayoutCommandRefusal | null, };
+
+/**
  * A subject one relation away from another, with what it is to that one.
  */
 export type Related = { relation: Relation, subject: Subject, };
@@ -669,6 +730,24 @@ export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy
  * An action asking for one more choice on the canvas.
  */
 export type Request = { "Pick": Pick } | { "Place": Place };
+
+/**
+ * Something a row offers to do besides setting its fields.
+ */
+export type RowAction = "PulseMotorCreate";
+
+/**
+ * A row of a list field.
+ */
+export type RowView = { address: FieldAddress, fields: Array<FieldView>, 
+/**
+ * Whether the row can be taken out of its list.
+ */
+removable: boolean, 
+/**
+ * What the row offers to do as things stand.
+ */
+actions: Array<RowAction>, };
 
 /**
  * Whether a run drives the hardware the layout binds.
@@ -942,24 +1021,27 @@ turn: Turn,
 held_by: TrainID | null, };
 
 /**
- * A switch's configuration in the layout: the pulse motors that move it and
- * the states they are in for each branch. A switch is identified by the
- * track end its branches leave from and exists exactly while that end has
- * several connections; which branch it is set to is control state.
+ * A switch's configuration in the layout: the slots for the pulse motors
+ * that move it and the states they are in for each branch. A switch is
+ * identified by the track end its branches leave from and exists exactly
+ * while that end has several connections; which branch it is set to is
+ * control state.
  *
- * A switch with two branches needs one pulse motor and one with three
- * needs two, but the entry may fall short of its switch: a branch without
- * a mapping cannot be set.
+ * A switch with two branches needs one slot and one with three needs two,
+ * but the entry may fall short of its switch: a branch without a mapping
+ * cannot be set, and neither can a switch with an empty slot.
  */
 export type SwitchData = { 
 /**
- * The pulse motors that move the switch. One pulse motor may move
- * several switches.
+ * The slots for the pulse motors that move the switch, in the order
+ * the mappings give their states. A slot is empty until a pulse motor
+ * is put in it. A pulse motor is in one slot of a switch at most, and
+ * may be in slots of several switches.
  */
-pulse_motors: Array<PulseMotorID>, 
+pulse_motor_slots: Array<PulseMotorID | null>, 
 /**
  * At most one mapping for each branch, ordered by branch, and none
- * while the entry lists no pulse motor.
+ * while the entry has no slot.
  */
 branch_mappings: Array<BranchMapping>, };
 

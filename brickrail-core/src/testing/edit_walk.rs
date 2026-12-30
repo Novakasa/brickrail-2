@@ -9,7 +9,7 @@
 //! step is reproduced by the layout before it and its command alone. Both
 //! are printed when a walk panics.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::editing::{LayoutCommand, LayoutEditor};
 use crate::layout::Layout;
@@ -371,13 +371,13 @@ fn switch(layout: &Layout, draws: &mut Draws) -> SwitchID {
     }
 }
 
-/// An entry for a switch: some pulse motors, and mappings for some of its
-/// branches that give each of those pulse motors a state. Now and then a
-/// mapping for a connection that may be no branch, or one that leaves the
-/// pulse motors out.
+/// An entry for a switch: some slots, each empty or with a pulse motor, and
+/// mappings for some of its branches that give each of those slots a state.
+/// Now and then a mapping for a connection that may be no branch, or one
+/// that leaves a slot out.
 fn switch_data(layout: &Layout, switch: SwitchID, draws: &mut Draws) -> SwitchData {
-    let pulse_motors: BTreeSet<PulseMotorID> = (0..draws.below(3))
-        .map(|_| pulse_motor_id(layout, draws))
+    let pulse_motor_slots: Vec<Option<PulseMotorID>> = (0..draws.below(3))
+        .map(|_| (!draws.one_in(4)).then(|| pulse_motor_id(layout, draws)))
         .collect();
     let mut branches = layout.branches(switch);
     if draws.one_in(10) {
@@ -388,19 +388,19 @@ fn switch_data(layout: &Layout, switch: SwitchID, draws: &mut Draws) -> SwitchDa
         if draws.one_in(3) {
             continue;
         }
-        let mut pulse_motor_states = BTreeMap::new();
-        for pulse_motor in &pulse_motors {
+        let mut slot_states = vec![];
+        for _ in &pulse_motor_slots {
             if !draws.one_in(20) {
-                pulse_motor_states.insert(*pulse_motor, draws.of(&[PulseState::A, PulseState::B]));
+                slot_states.push(draws.of(&[PulseState::A, PulseState::B]));
             }
         }
         branch_mappings.push(BranchMapping {
             branch,
-            pulse_motor_states,
+            slot_states,
         });
     }
     SwitchData {
-        pulse_motors,
+        pulse_motor_slots,
         branch_mappings,
     }
 }

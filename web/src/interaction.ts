@@ -3,21 +3,24 @@ import type { Session } from "./session";
 import type { Timed } from "./perf";
 import { given, t, type Text } from "./text";
 import type {
-  Point,
   Action,
+  ActionOffer,
   Compass,
   ControlCommand,
-  InteractionEffect,
+  FieldAddress,
+  FieldAnswer,
+  FieldView,
   Handle,
   HandleKind,
+  InteractionEffect,
   InteractionInput,
+  InteractionView,
   LayoutCommand,
   LayoutView,
-  ActionOffer,
   Pick,
+  Point,
   Selection,
   SelectionContext,
-  InteractionView,
   Subject,
   SubjectKind,
 } from "./types";
@@ -202,6 +205,32 @@ export class Interaction {
       this.cachedSlots = { key, slots: places };
     }
     return this.cachedSlots.slots;
+  }
+
+  /** The fields of a subject, as the core defines them. */
+  fields(subject: Subject): FieldView[] {
+    return this.session.withMirrors((layout, state, status) =>
+      JSON.parse(this.core.fields(layout, state, status, this.history(), JSON.stringify(subject))),
+    );
+  }
+
+  /**
+   * The layout command an answer at a field address comes to, or `null`
+   * where the address takes no such answer.
+   */
+  fieldCommand(address: FieldAddress, answer: FieldAnswer): LayoutCommand | null {
+    return this.session.withMirrors((layout, state, status) =>
+      JSON.parse(
+        this.core.fieldCommand(
+          layout,
+          state,
+          status,
+          this.history(),
+          JSON.stringify(address),
+          JSON.stringify(answer),
+        ),
+      ),
+    );
   }
 
   /** The actions offered as things stand. */

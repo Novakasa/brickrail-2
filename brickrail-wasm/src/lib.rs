@@ -452,6 +452,45 @@ impl Interaction {
         Ok(json(&self.inner.offers(&environment)))
     }
 
+    /// The fields of a `Subject`, each a `FieldView`.
+    pub fn fields(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+        subject: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        Ok(json(&environment.fields(parse(subject)?)))
+    }
+
+    /// The `LayoutCommand` a `FieldAnswer` at a `FieldAddress` comes to, or
+    /// `null` where the address takes no such answer.
+    #[wasm_bindgen(js_name = fieldCommand)]
+    pub fn field_command(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+        address: &str,
+        answer: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        Ok(json(
+            &environment.field_command(parse(address)?, parse(answer)?),
+        ))
+    }
+
     /// Where the slots that have a handle lie in the box two corners span, for a
     /// renderer to show each: for one after the other its `x` and `y`,
     /// and `x` and `y` of the direction it lies along, across its cell side.
@@ -579,7 +618,7 @@ mod tests {
             .iter()
             .next()
             .unwrap();
-        assert_eq!(entry["pulse_motors"], json!([]));
+        assert_eq!(entry["pulse_motor_slots"], json!([]));
         let branches = definitions["switch_branches"][switch].as_array().unwrap();
         let turns: Vec<&Value> = branches.iter().map(|branch| &branch["turn"]).collect();
         assert_eq!(turns.len(), 2);

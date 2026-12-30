@@ -411,14 +411,16 @@ simulation.
 
 The **position** of a switch is the branch it is set to: the branch a train
 takes when it leaves the switch's track end. It is the branch whose mapping
-in the [switch entry](layout.md#switches) equals the current states of the
-switch's pulse motors. A switch has no position when any of its pulse motors
-is unknown, or when no branch maps the combination of states they are in. A
-switch without pulse motors never has a position: nothing moves it, and the
-user sets it by hand on the table.
+in the [switch entry](layout.md#hubs-and-what-they-drive) equals the current
+states of the pulse motors in the switch's slots. A switch has no position
+when any of its slots is empty or holds a pulse motor that is unknown, or
+when no branch maps the combination of states they are in. A switch without
+slots never has a position: nothing moves it, and the user sets it by hand on
+the table.
 
-**Setting a switch** to a branch puts each of its pulse motors in the state
-that branch requires, skipping the motors already known to be in that state.
+**Setting a switch** to a branch puts the pulse motor in each of its slots in
+the state that branch requires, skipping the motors already known to be in
+that state. A switch with an empty slot cannot be set.
 Committing a leg sets each switch the leg reaches from its branching side to
 the branch the leg uses. A switch the leg reaches through one of its branches
 is not set: switches are sprung, so a train passes whatever the position. A

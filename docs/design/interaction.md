@@ -198,18 +198,32 @@ nothing else: the bar still says what a gesture does and what a request asks.
 
 ## Fields
 
-A **field** is one part of a subject that the user can change. The UI defines
-it as a function of the subject: it gives the part's value and, for a new
-value, the layout command that sets it. A value whose command the editor
-would reject is not committed and shows the rejection as its reason.
+A **field** is one part of a subject that the user can change. The core
+defines it as a function of the subject: it gives the part's value, the
+values it can be set to and, for an answer, the layout command that sets it.
+An answer whose command the editor would reject is not committed and shows
+the rejection as its reason.
 
 A field has a kind, which decides the control it shows as: a text, a choice,
 a toggle, a reference to another subject, a list whose rows are fields, a
-group of fields that belong together. A
-choice and a reference offer every value there is, and one whose command the
-editor would reject is offered disabled. A reference
-shows as a panel handle for the subject it names, and can be set by a pick
-request where that subject has canvas handles.
+group of fields that belong together. A choice and a reference offer every
+value there is, each with the rejection of its command where the editor
+would reject it, and such a value is offered disabled. A reference shows as
+a panel handle for the subject it names, and can be set by a pick request
+where that subject has canvas handles.
+
+A row of a list may offer something to do besides setting its fields: an
+empty pulse motor slot of a switch offers to create its pulse motor. Like an
+[action](#actions) it gives a layout command, and it applies to its row
+where an action applies to the selection.
+
+Every field and every row has an **address**, a value that names its place
+in its subject. The UI reads nothing from an address. It hands the address
+back with the user's answer, and the core gives the command.
+
+The UI has a control for each kind of field and the words: what a field, an
+option and what a row offers are called. It holds nothing else about any one
+field.
 
 A reference that names nothing may have a subject that stands in, as the
 [default strategy](train-simulation.md) does for a train with no strategy of
@@ -226,7 +240,7 @@ A field and a canvas handle that stand for the same part of a subject give
 the same effect: a train's home is set by the pick request that dragging its
 home ring answers.
 
-The UI describes each kind of subject once: its name, its fields, its
+The UI describes each kind of subject once: its name, its
 [status](#the-inspector) and its [marks](#the-inventory). Every panel reads
 that description.
 

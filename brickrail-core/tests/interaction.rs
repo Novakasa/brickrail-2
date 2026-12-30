@@ -8,12 +8,15 @@ use brickrail_core::hardware::{
     HardwareMirror, HardwareStateChange, HubCommand, HubState, HubStatus, HubStatusChange,
 };
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
+use brickrail_core::interaction::fields::{
+    FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, RowAction, RowView,
+};
 use brickrail_core::interaction::request::{Pick, Request};
 use brickrail_core::interaction::state::{HighlightRole, Hint, Pointer};
 use brickrail_core::interaction::step::{
     InteractionStep, LayoutStoreRequest, SelectionAfterCommand,
 };
-use brickrail_core::interaction::world::{EditorHistoryStatus, NameWording};
+use brickrail_core::interaction::world::{EditorHistoryStatus, LayoutCommandRefusal, NameWording};
 use brickrail_core::interaction::{
     ClientWorld, Handle, Interaction, InteractionEffect, InteractionEnvironment, InteractionInput,
     InteractionView, Selection, Subject, SubjectKind, created_subjects,
@@ -950,7 +953,7 @@ fn mapped_states(layout: &Layout, switch: SwitchID) -> Vec<(Turn, Vec<PulseState
     let mut states: Vec<(Turn, Vec<PulseState>)> = mappings
         .map(|mapping| {
             let turn = mapping.branch.turn_from(switch.0.track).unwrap();
-            (turn, mapping.pulse_motor_states.values().copied().collect())
+            (turn, mapping.slot_states.clone())
         })
         .collect();
     states.sort_by_key(|(turn, _)| {
@@ -961,14 +964,58 @@ fn mapped_states(layout: &Layout, switch: SwitchID) -> Vec<(Turn, Vec<PulseState
     states
 }
 
+/// The pulse motor slot of a switch with this number.
+fn slot(switch: SwitchID, slot_number: usize) -> FieldAddress {
+    FieldAddress::SwitchSlot {
+        switch,
+        slot_number,
+    }
+}
+
+impl Client {
+    /// Carries out the layout command an answer at a field address comes
+    /// to.
+    fn answer(&mut self, address: FieldAddress, answer: FieldAnswer) {
+        let command = self.environment().field_command(address, answer);
+        self.apply(&command.expect("the address takes the answer"));
+    }
+
+    /// The rows of the list field of a subject with this number.
+    fn rows(&self, subject: Subject, field_number: usize) -> Vec<RowView> {
+        let field = self.environment().fields(subject).swap_remove(field_number);
+        match field.content {
+            FieldContent::List { rows } => rows,
+            other => panic!("no list: {other:?}"),
+        }
+    }
+}
+
 #[test]
-fn a_switch_with_two_branches_takes_one_pulse_motor_named_after_it() {
+fn a_switch_with_two_branches_takes_one_slot_and_then_a_pulse_motor_named_after_it() {
     let stem = track(0, 0, Orientation::NE);
     let switch = SwitchID(toward(stem, Cardinal::E));
     let mut client = Client::new(oval_with_siding().layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorsCreate));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
 
+    // The slot is empty and the branches are mapped all the same.
+    assert!(client.layout.pulse_motors.is_empty());
+    assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None]);
+    let states = mapped_states(&client.layout, switch);
+    let only_states: Vec<&[PulseState]> = states.iter().map(|(_, states)| &states[..]).collect();
+    assert_eq!(only_states, [[PulseState::A], [PulseState::B]]);
+    assert_eq!(client.selection(), selected(Subject::Switch(switch)));
+    assert_eq!(client.offer(Action::SwitchPulseMotorSlotsCreate), None);
+
+    // The row of the empty slot offers to create its pulse motor, and the
+    // mappings stay.
+    let rows = client.rows(Subject::Switch(switch), 0);
+    assert_eq!(rows[0].actions, [RowAction::PulseMotorCreate]);
+    let mappings = client.layout.switches[&switch].branch_mappings.clone();
+    client.answer(
+        slot(switch, 0),
+        FieldAnswer::Run(RowAction::PulseMotorCreate),
+    );
     let names: Vec<&str> = client
         .layout
         .pulse_motors
@@ -976,16 +1023,20 @@ fn a_switch_with_two_branches_takes_one_pulse_motor_named_after_it() {
         .map(|one| &*one.name)
         .collect();
     assert_eq!(names, [format!("{switch} motor 1")]);
-    assert_eq!(client.layout.switches[&switch].pulse_motors.len(), 1);
-    let states = mapped_states(&client.layout, switch);
-    let only_states: Vec<&[PulseState]> = states.iter().map(|(_, states)| &states[..]).collect();
-    assert_eq!(only_states, [[PulseState::A], [PulseState::B]]);
-    assert_eq!(client.selection(), selected(Subject::Switch(switch)));
-    assert_eq!(client.offer(Action::SwitchPulseMotorsCreate), None);
+    let created = *client.layout.pulse_motors.keys().next().unwrap();
+    let entry = &client.layout.switches[&switch];
+    assert_eq!(entry.pulse_motor_slots, [Some(created)]);
+    assert_eq!(entry.branch_mappings, mappings);
+    // A slot that has its pulse motor offers none.
+    let rows = client.rows(Subject::Switch(switch), 0);
+    assert!(rows[0].actions.is_empty());
+    let create = FieldAnswer::Run(RowAction::PulseMotorCreate);
+    let command = client.environment().field_command(slot(switch, 0), create);
+    assert_eq!(command, None);
 }
 
 #[test]
-fn a_switch_with_three_branches_takes_two_pulse_motors() {
+fn a_pulse_motor_created_for_a_slot_is_named_by_the_slot_and_told_from_others() {
     let mut layout = Layout::default();
     add_chain(&mut layout, &[ew(0, 0), ew(1, 0)]);
     add_chain(&mut layout, &[ew(0, 0), track(1, 0, Orientation::NW)]);
@@ -993,8 +1044,7 @@ fn a_switch_with_three_branches_takes_two_pulse_motors() {
     let switch = SwitchID(toward(ew(0, 0), Cardinal::E));
     let mut client = Client::new(layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    // A pulse motor that has the first name already: the new one is told
-    // from it.
+    // A pulse motor that has the first slot's name already.
     client.act(InteractionInput::Run(Action::PulseMotorAdd));
     let taken = *client.layout.pulse_motors.keys().next().unwrap();
     let data = brickrail_core::layout::hub::PulseMotorData::unbound(format!("{switch} motor 1"));
@@ -1003,20 +1053,8 @@ fn a_switch_with_three_branches_takes_two_pulse_motors() {
         data: Some(data),
     });
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorsCreate));
-
-    let entry = &client.layout.switches[&switch];
-    assert_eq!(entry.pulse_motors.len(), 2);
-    assert!(!entry.pulse_motors.contains(&taken));
-    let names: Vec<&str> = entry
-        .pulse_motors
-        .iter()
-        .map(|id| &*client.layout.pulse_motors[id].name)
-        .collect();
-    assert_eq!(
-        names,
-        [format!("{switch} motor 1 (2)"), format!("{switch} motor 2")]
-    );
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
+    assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None; 2]);
     use PulseState::{A, B};
     assert_eq!(
         mapped_states(&client.layout, switch),
@@ -1026,34 +1064,163 @@ fn a_switch_with_three_branches_takes_two_pulse_motors() {
             (Turn::Right, vec![B, B]),
         ]
     );
+
+    // The second slot first: its pulse motor is named by the slot's place,
+    // and the first slot stays empty.
+    let create = FieldAnswer::Run(RowAction::PulseMotorCreate);
+    client.answer(slot(switch, 1), create);
+    let entry = &client.layout.switches[&switch];
+    let second = entry.pulse_motor_slots[1].unwrap();
+    assert_eq!(entry.pulse_motor_slots[0], None);
+    assert_eq!(
+        client.layout.pulse_motors[&second].name,
+        format!("{switch} motor 2")
+    );
+    client.answer(slot(switch, 0), create);
+    let first = client.layout.switches[&switch].pulse_motor_slots[0].unwrap();
+    assert_ne!(first, taken);
+    assert_eq!(
+        client.layout.pulse_motors[&first].name,
+        format!("{switch} motor 1 (2)")
+    );
 }
 
 #[test]
-fn a_switch_takes_one_more_pulse_motor_that_its_mapped_branches_have_at_a() {
+fn a_switch_takes_one_more_slot_that_its_mapped_branches_have_at_a() {
     let stem = track(0, 0, Orientation::NE);
     let switch = SwitchID(toward(stem, Cardinal::E));
     let mut client = Client::new(oval_with_siding().layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorAdd));
-    assert_eq!(client.layout.switches[&switch].pulse_motors.len(), 1);
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None]);
     assert!(client.layout.switches[&switch].branch_mappings.is_empty());
+    assert!(client.layout.pulse_motors.is_empty());
 
     let mut client = Client::new(oval_with_siding().layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorsCreate));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorAdd));
-    let entry = &client.layout.switches[&switch];
-    let names: Vec<&str> = entry
-        .pulse_motors
-        .iter()
-        .map(|id| &*client.layout.pulse_motors[id].name)
-        .collect();
-    assert_eq!(
-        names,
-        [format!("{switch} motor 1"), format!("{switch} motor 2")]
-    );
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None; 2]);
     use PulseState::{A, B};
     let states = mapped_states(&client.layout, switch);
     let states: Vec<&[PulseState]> = states.iter().map(|(_, states)| &states[..]).collect();
     assert_eq!(states, [[A, A], [B, A]]);
+}
+
+#[test]
+fn a_slot_of_a_switch_is_set_to_a_pulse_motor_no_other_slot_of_it_holds() {
+    let stem = track(0, 0, Orientation::NE);
+    let switch = SwitchID(toward(stem, Cardinal::E));
+    let subject = Subject::Switch(switch);
+    let mut client = Client::new(oval_with_siding().layout);
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let motors: Vec<PulseMotorID> = client.layout.pulse_motors.keys().copied().collect();
+    client.act(InteractionInput::Select(selected(subject)));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    let mappings = client.layout.switches[&switch].branch_mappings.clone();
+
+    // A pulse motor goes into a slot that is mapped already.
+    let name = |pulse_motor| FieldAnswer::Name(Some(Subject::PulseMotor(pulse_motor)));
+    client.answer(slot(switch, 0), name(motors[0]));
+    let entry = &client.layout.switches[&switch];
+    assert_eq!(entry.pulse_motor_slots, [Some(motors[0]), None]);
+    assert_eq!(entry.branch_mappings, mappings);
+
+    // The other slot can take any pulse motor but the one the first holds.
+    let candidates = |client: &Client, slot_number: usize| {
+        let row = client.rows(subject, 0).swap_remove(slot_number);
+        match &row.fields[0].content {
+            FieldContent::Reference { candidates, .. } => candidates.clone(),
+            other => panic!("no reference: {other:?}"),
+        }
+    };
+    let offered = candidates(&client, 1);
+    assert_eq!(offered[0].subject, Subject::PulseMotor(motors[0]));
+    assert!(matches!(
+        offered[0].refusal,
+        Some(LayoutCommandRefusal::Rejected(
+            editing::LayoutCommandRejection::PulseMotorInTwoSlots { .. }
+        ))
+    ));
+    assert_eq!(offered[1].refusal, None);
+    // What a slot holds is always to be had.
+    assert_eq!(candidates(&client, 0)[0].refusal, None);
+
+    // Naming nothing empties the slot, and so does letting go of the pulse
+    // motor from the list.
+    client.answer(slot(switch, 1), name(motors[1]));
+    client.answer(slot(switch, 0), FieldAnswer::Name(None));
+    let slots = FieldAddress::SwitchSlots { switch };
+    client.answer(slots, FieldAnswer::LetGoOf(Subject::PulseMotor(motors[1])));
+    let entry = &client.layout.switches[&switch];
+    assert_eq!(entry.pulse_motor_slots, [None; 2]);
+    assert_eq!(entry.branch_mappings, mappings);
+}
+
+#[test]
+fn a_branch_of_a_switch_is_mapped_one_slot_at_a_time() {
+    let stem = track(0, 0, Orientation::NE);
+    let switch = SwitchID(toward(stem, Cardinal::E));
+    let subject = Subject::Switch(switch);
+    let mut client = Client::new(oval_with_siding().layout);
+    client.act(InteractionInput::Select(selected(subject)));
+    // A switch without slots has no branch to map.
+    assert_eq!(client.environment().fields(subject).len(), 1);
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    let fields = client.environment().fields(subject);
+    assert_eq!(fields.len(), 3);
+    let branch = |field: &FieldView| match field.address {
+        FieldAddress::SwitchBranch { branch, .. } => branch,
+        other => panic!("no branch: {other:?}"),
+    };
+    let (first, second) = (branch(&fields[1]), branch(&fields[2]));
+    let state_of = |branch, slot_number| FieldAddress::SwitchBranchSlot {
+        switch,
+        branch,
+        slot_number,
+    };
+    let choose = |state| FieldAnswer::Choose(FieldChoice::PulseState(state));
+    use PulseState::{A, B};
+
+    // A new mapping starts the other slot at A.
+    client.answer(state_of(first, 1), choose(Some(B)));
+    let entry = &client.layout.switches[&switch];
+    assert_eq!(entry.branch_mappings.len(), 1);
+    assert_eq!(entry.branch_mappings[0].slot_states, [A, B]);
+
+    // The other branch may take any states but those of the first.
+    client.answer(state_of(second, 0), choose(Some(B)));
+    let rows = client.rows(subject, 2);
+    let FieldContent::Choice { chosen, options } = &rows[1].fields[1].content else {
+        panic!("no choice");
+    };
+    assert_eq!(*chosen, FieldChoice::PulseState(Some(A)));
+    let refusals: Vec<bool> = options.iter().map(|one| one.refusal.is_some()).collect();
+    assert_eq!(refusals, [false, false, false]);
+    // With its second slot at B too, its first slot at A would map it as
+    // the first branch is.
+    client.answer(state_of(second, 1), choose(Some(B)));
+    let rows = client.rows(subject, 2);
+    let FieldContent::Choice { options, .. } = &rows[0].fields[1].content else {
+        panic!("no choice");
+    };
+    assert!(matches!(
+        options[1].refusal,
+        Some(LayoutCommandRefusal::Rejected(
+            editing::LayoutCommandRejection::BranchesMappedAlike { .. }
+        ))
+    ));
+
+    // No state takes the mapping away.
+    client.answer(state_of(first, 0), choose(None));
+    assert_eq!(client.layout.switches[&switch].branch_mappings.len(), 1);
+
+    // Without a slot the mapping that is left gives the other its state.
+    client.answer(slot(switch, 0), FieldAnswer::RemoveRow);
+    let entry = &client.layout.switches[&switch];
+    assert_eq!(entry.pulse_motor_slots, [None]);
+    assert_eq!(entry.branch_mappings[0].slot_states, [B]);
 }

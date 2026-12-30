@@ -105,10 +105,11 @@ pub enum LayoutCommand {
     /// follows, which must exist, or with `None` leave the layout without a
     /// default.
     SetDefaultStrategy(Option<StrategyID>),
-    /// Replace a switch's entry: the pulse motors that move it, which must
-    /// exist, and a mapping for any of its branches. Each mapping gives a
-    /// state to exactly the entry's pulse motors, and no two the same
-    /// states; an entry without pulse motors has no mappings.
+    /// Replace a switch's entry: the slots for the pulse motors that move
+    /// it, each empty or holding a pulse motor that exists and that no
+    /// other slot of the entry holds, and a mapping for any of its
+    /// branches. Each mapping gives one state to each slot, and no two the
+    /// same states; an entry without slots has no mappings.
     SetSwitch {
         switch: SwitchID,
         data: SwitchData,
@@ -120,9 +121,8 @@ pub enum LayoutCommand {
         data: Option<HubData>,
     },
     /// Add, change or remove a pulse motor. Its binding must fit the
-    /// layout's other bindings. Removing it takes it out of every switch
-    /// entry, where a mapping that no longer tells its branch from another
-    /// goes too.
+    /// layout's other bindings. Removing it empties every slot of a switch
+    /// entry that holds it; the mappings stay.
     SetPulseMotor {
         pulse_motor: PulseMotorID,
         data: Option<PulseMotorData>,
@@ -192,17 +192,21 @@ pub enum LayoutCommandRejection {
         switch: SwitchID,
         branch: TrackConnectionID,
     },
-    /// The mapping of this branch does not give a state to every pulse motor
-    /// of the switch entry and to no other.
-    BranchMappingNamesOtherPulseMotors {
+    /// The mapping of this branch does not give one state to each slot of
+    /// the switch entry.
+    BranchMappingNotForEverySlot {
         switch: SwitchID,
         branch: TrackConnectionID,
     },
-    /// A switch entry has a mapping for this branch and lists no pulse
-    /// motor.
-    BranchMappedWithoutPulseMotors {
+    /// A switch entry has a mapping for this branch and no slot.
+    BranchMappedWithoutSlots {
         switch: SwitchID,
         branch: TrackConnectionID,
+    },
+    /// A switch entry holds this pulse motor in two of its slots.
+    PulseMotorInTwoSlots {
+        switch: SwitchID,
+        pulse_motor: PulseMotorID,
     },
     /// A switch entry maps these two branches to the same pulse motor
     /// states.
