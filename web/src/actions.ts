@@ -1,4 +1,14 @@
-import { Pause, Play, Plus, Redo2, Save, Square, Undo2, type LucideIcon } from "lucide-react";
+import {
+  OctagonAlert,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  Save,
+  Square,
+  Undo2,
+  type LucideIcon,
+} from "lucide-react";
 import type { Interaction } from "./interaction";
 import type { Session } from "./session";
 import { titleText } from "./subjects";
@@ -59,6 +69,7 @@ const showings: Partial<Record<Action, Showing>> = {
   StrategiesStart: { icon: Play, bar: "control" },
   StrategiesPause: { icon: Pause, bar: "control" },
   TrainsStop: { icon: Square, bar: "control" },
+  EmergencyStop: { icon: OctagonAlert, bar: "control" },
   Undo: { icon: Undo2, shortcut: "Mod+z", bar: "history" },
   Redo: { icon: Redo2, shortcut: "Mod+Shift+z", bar: "history" },
   // Saving a layout without unsaved changes does nothing, and the key must

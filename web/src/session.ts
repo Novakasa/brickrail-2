@@ -314,6 +314,11 @@ export class Session {
     return (await this.send("EndControl")) !== null;
   }
 
+  /** Stops every train at once and ends control mode. Answers whether it did. */
+  async emergencyStop(): Promise<boolean> {
+    return (await this.send("EmergencyStop")) !== null;
+  }
+
   /** Sends a hub command. Answers whether it was carried out. */
   async hubCommand(command: HubCommand): Promise<boolean> {
     return (await this.send({ HubCommand: command })) !== null;

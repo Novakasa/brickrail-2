@@ -55,6 +55,7 @@ actions! {
     StrategiesStart,
     StrategiesPause,
     TrainsStop,
+    EmergencyStop,
     Undo,
     Redo,
     LayoutSave,
@@ -127,6 +128,7 @@ pub enum ActionLabel {
     StrategiesStart,
     StrategiesPause,
     TrainsStop,
+    EmergencyStop,
     Undo,
     Redo,
     LayoutSave,
@@ -193,6 +195,7 @@ impl Action {
             Action::StrategiesStart => ActionLabel::StrategiesStart,
             Action::StrategiesPause => ActionLabel::StrategiesPause,
             Action::TrainsStop => ActionLabel::TrainsStop,
+            Action::EmergencyStop => ActionLabel::EmergencyStop,
             Action::Undo => ActionLabel::Undo,
             Action::Redo => ActionLabel::Redo,
             Action::LayoutSave => ActionLabel::LayoutSave,
@@ -243,6 +246,7 @@ impl Action {
                 | Action::StrategiesStart
                 | Action::StrategiesPause
                 | Action::TrainsStop
+                | Action::EmergencyStop
                 | Action::Undo
                 | Action::Redo
                 | Action::LayoutSave
@@ -264,6 +268,7 @@ impl Action {
             Action::StrategiesStart
             | Action::StrategiesPause
             | Action::TrainsStop
+            | Action::EmergencyStop
             | Action::TrainSend
             | Action::TrainHalt
             | Action::TrainStrategyStart
@@ -698,6 +703,7 @@ impl ActionContext<'_> {
         match action {
             Action::ModeEdit => Some(InteractionStep::Do(InteractionEffect::EndControl)),
             Action::ModeControl => Some(InteractionStep::Do(InteractionEffect::BeginControl)),
+            Action::EmergencyStop => Some(InteractionStep::Do(InteractionEffect::EmergencyStop)),
             Action::VirtualOnlyToggle => Some(InteractionStep::Do(
                 InteractionEffect::SetLayoutVirtualOnly(!world.layout_is_virtual_only),
             )),

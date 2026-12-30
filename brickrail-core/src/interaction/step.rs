@@ -42,6 +42,8 @@ pub enum InteractionEffect {
     SetLayoutVirtualOnly(bool),
     /// End control mode, or connecting mode.
     EndControl,
+    /// Stop every train at once and end control mode.
+    EmergencyStop,
     SendHubCommand(HubCommand),
     AskLayoutStore(LayoutStoreRequest),
 }

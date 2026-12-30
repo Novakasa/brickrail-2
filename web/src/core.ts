@@ -3,13 +3,13 @@
 /**
  * Every action there is.
  */
-export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
+export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "EmergencyStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubConnect" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
  * What an action is called. The UI has the words for each under its name.
  * Actions that every kind of subject has in its own way share one.
  */
-export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hub_connect" | "hub_disconnect" | "hubs_discover" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
+export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "emergency_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hub_connect" | "hub_disconnect" | "hubs_discover" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
 
 /**
  * An action as a context offers it.
@@ -502,7 +502,7 @@ export type HubStatusChange = { hub: HubID, status: HubStatus, };
  * Something for the UI to carry out: the interaction changes nothing but
  * itself.
  */
-export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | { "SendHubCommand": HubCommand } | { "AskLayoutStore": LayoutStoreRequest };
+export type InteractionEffect = { "SendLayoutCommand": { command: LayoutCommand, select_after: SelectionAfterCommand | null, } } | { "SendControlCommand": ControlCommand } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | "EmergencyStop" | { "SendHubCommand": HubCommand } | { "AskLayoutStore": LayoutStoreRequest };
 
 /**
  * Something that reaches the interaction from outside. The pointer comes
@@ -934,7 +934,7 @@ related: Array<Related>, };
  * Something that reaches the session from outside. Every input carries the
  * current time beside it.
  */
-export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
+export type SessionInput = { "LayoutCommand": LayoutCommand } | { "ControlCommand": ControlCommand } | "BeginControl" | { "SetLayoutVirtualOnly": boolean } | "EndControl" | "EmergencyStop" | { "HubCommand": HubCommand } | { "Transport": TransportEvent } | { "RelocateTrain": { train: TrainID, block: LogicalBlockID, } } | { "MarkerHit": MarkerHit } | "AdvanceTime";
 
 /**
  * The mode the application is in.

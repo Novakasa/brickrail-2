@@ -78,6 +78,9 @@ pub enum SessionInput {
     /// drives comes to stand where its committed legs end; while a train
     /// that a hub drives is moving, control does not end.
     EndControl,
+    /// Stop every train at once and end control mode, whatever the trains
+    /// are doing. Valid in control mode.
+    EmergencyStop,
     /// Ask the hardware component for something. Valid in every mode, on a
     /// host with a transport.
     HubCommand(HubCommand),
@@ -688,6 +691,13 @@ impl Session {
                         self.end_control(now, pending_outcome);
                     }
                 }
+                Ok(SessionReply::Done)
+            }
+            SessionInput::EmergencyStop => {
+                if !self.is_in_control_mode() {
+                    return Err(SessionRejection::NotInControlMode);
+                }
+                self.end_control(now, pending_outcome);
                 Ok(SessionReply::Done)
             }
             SessionInput::SetLayoutVirtualOnly(layout_is_virtual_only) => {

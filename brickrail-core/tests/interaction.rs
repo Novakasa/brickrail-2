@@ -500,6 +500,20 @@ fn an_action_that_cannot_be_had_says_why_and_does_nothing() {
 }
 
 #[test]
+fn an_emergency_stop_is_offered_while_control_runs() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    let stop = client.offer(Action::EmergencyStop).unwrap();
+    assert_eq!(stop.reason, Some(ActionUnavailableReason::ControlOnly));
+
+    client.mode = VIRTUAL_RUN;
+    assert_eq!(client.offer(Action::EmergencyStop).unwrap().reason, None);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::EmergencyStop)),
+        [InteractionEffect::EmergencyStop]
+    );
+}
+
+#[test]
 fn an_action_of_the_other_mode_keeps_its_place_only_if_it_stands_in_every_context() {
     let mut client = Client::new(straight_two_blocks().layout);
     client.drag(track_centre(ew(4, 0)), track_centre(ew(5, 0)));

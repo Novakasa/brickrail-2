@@ -212,3 +212,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-30 | Ending control while a hub drives a moving train is rejected and shows as the rejection's JSON; the control button is offered all the same | Web UI |
 | 2026-12-30 | A train on a fake hub passes a marker every two seconds whatever the distance, so the control view's position for it is not what a virtual train's would be | Host library and daemon |
 | 2026-12-30 | A pilot hub whose train names no marker colour is configured with red, yellow, green and blue at their assumed hues; a tile whose hue is more than the window off the assumption is not seen, and nothing but a capture shows it | Hubs |
+| 2026-12-30 | Idea: sensor profiles that trains share, in place of marker recognition held per train: a train names a profile, and one that names none takes a default profile | Layout model and layout commands |
+| 2026-12-30 | The emergency stop action has no key, and its button sits in the toolbar's control group as any other, with a placeholder text and an octagon symbol; how it stands out is for the running UI | Web UI |

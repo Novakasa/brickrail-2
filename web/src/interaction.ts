@@ -134,6 +134,8 @@ export class Interaction {
       await this.session.endControl();
     } else if (effect === "BeginControl") {
       await this.session.beginControl();
+    } else if (effect === "EmergencyStop") {
+      await this.session.emergencyStop();
     } else if ("SendLayoutCommand" in effect) {
       const { command, select_after } = effect.SendLayoutCommand;
       const created = await this.session.command(command);

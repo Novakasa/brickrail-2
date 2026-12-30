@@ -623,3 +623,25 @@ fn a_fake_train_that_rolls_by_itself_arrives() {
     assert!(t.train_stands());
     assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().b));
 }
+
+#[test]
+fn an_emergency_stop_on_request_stops_a_moving_train_and_ends_control() {
+    let mut t = Table::in_real_run(layout());
+    assert_eq!(t.send(SessionInput::EmergencyStop), Ok(SessionReply::Done));
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    let not_in_control = Err(SessionRejection::NotInControlMode);
+    assert_eq!(t.send(SessionInput::EmergencyStop), not_in_control);
+
+    t.send(BEGIN).unwrap();
+    t.send_train_to_far_block();
+    assert!(t.motor_duty(TRAIN_HUB_NAME, 'A') > 0);
+    t.updates.clear();
+
+    t.send(SessionInput::EmergencyStop).unwrap();
+    assert_eq!(t.session.mode(), SessionMode::Edit);
+    assert_eq!(t.updates[0], SessionUpdate::ControlEnded);
+    assert_eq!(t.recorded_block(), aligned_forward(straight_two_blocks().a));
+    t.run_for(secs(1));
+    assert_eq!(t.motor_duty(TRAIN_HUB_NAME, 'A'), 0);
+    assert_eq!(t.hub_status(TRAIN_HUB), READY);
+}

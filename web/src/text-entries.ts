@@ -66,6 +66,11 @@ export const entries = {
     where: "Toolbar, in control mode, beside Start strategies and Pause strategies: pauses every strategy and clears every train's destination",
     text: "Stop trains",
   },
+  "action.emergency_stop": {
+    where: "Toolbar, in control mode, after Stop trains: stops every train at once and ends control mode",
+    text: "Emergency stop",
+    placeholder: true,
+  },
   "reason.nothing_to_stop": {
     where: "Toolbar, in control mode: why Stop trains is disabled when no train has a destination and no strategy runs",
     text: "No active strategies or plans",
