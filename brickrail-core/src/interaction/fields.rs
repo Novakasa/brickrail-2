@@ -49,8 +49,10 @@ pub enum FieldChoice {
     PulseState(Option<PulseState>),
 }
 
-/// Something a row offers to do besides setting its fields.
+/// Something a row offers to do besides setting its fields. The UI has the
+/// words for it under its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum RowAction {
     /// An empty pulse motor slot takes a new pulse motor, named after its
@@ -74,8 +76,10 @@ pub enum FieldAnswer {
     Run(RowAction),
 }
 
-/// What a field or one of its options is called. The UI has the words.
+/// What a field or one of its options is called. The UI has the words for
+/// each under its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldLabel {
     SwitchPulseMotorSlots,
@@ -84,8 +88,11 @@ pub enum FieldLabel {
     /// A slot of a switch that holds no pulse motor.
     SwitchSlotEmpty,
     SwitchBranchMappings,
-    /// The states of a switch's slots for the branch that turns this way.
-    SwitchBranch(Turn),
+    /// The states of a switch's slots for the branch that leads straight
+    /// on, and for those that turn off.
+    SwitchBranchStraight,
+    SwitchBranchLeft,
+    SwitchBranchRight,
     PulseStateNone,
     PulseStateA,
     PulseStateB,
@@ -399,7 +406,11 @@ impl InteractionEnvironment<'_> {
                 }
             };
             Some(FieldView {
-                label: Some(FieldLabel::SwitchBranch(turn)),
+                label: Some(match turn {
+                    Turn::Straight => FieldLabel::SwitchBranchStraight,
+                    Turn::Left => FieldLabel::SwitchBranchLeft,
+                    Turn::Right => FieldLabel::SwitchBranchRight,
+                }),
                 address: FieldAddress::SwitchBranch { switch, branch },
                 content: FieldContent::List {
                     rows: slots.iter().enumerate().map(state_row).collect(),

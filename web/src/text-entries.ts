@@ -1151,15 +1151,15 @@ export const entries = {
     where: "Inspector: label of the duty of a pulse motor's pulse, in percent",
     text: "Pulse dc (%)",
   },
-  "field.switch.pulse_motors": {
+  "field.switch_pulse_motor_slots": {
     where: "Inspector: label of a switch's pulse motor slots, each with the pulse motor in it",
     text: "Motors",
   },
-  "field.switch.pulse_motors.other": {
+  "field.switch_slot_pulse_motor": {
     where: "Inspector: accessible name of the dropdown on a switch's pulse motor slot that puts a pulse motor in it",
     text: "Pulse motor",
   },
-  "field.switch.pulse_motors.none": {
+  "field.switch_slot_empty": {
     where: "Inspector: a switch's pulse motor slot while no pulse motor is in it, that option of the slot's dropdown, and the slot's name beside its state for a branch",
     text: "No motor",
     placeholder: true,
@@ -1174,7 +1174,7 @@ export const entries = {
     text: "Add motor slot",
     placeholder: true,
   },
-  "field.switch.pulse_motors.create": {
+  "row_action.pulse_motor_create": {
     where: "Inspector: button on a switch's pulse motor slot while it is empty, which creates a pulse motor for the slot, named after the switch and the slot",
     text: "Create motor",
     placeholder: true,
@@ -1183,15 +1183,15 @@ export const entries = {
     where: "The name a pulse motor created for a switch's slot is given: the switch's id, then a letter for the slot's number among those of the switch, a for the first",
     text: (switchId: string, n: number) => `${switchId} ${String.fromCharCode(96 + n)}`,
   },
-  "pulse.state.none": {
+  "field.pulse_state_none": {
     where: "Inspector: on a switch, the state of a pulse motor for a branch that has no mapping",
     text: "None",
   },
-  "pulse.state.a": {
+  "field.pulse_state_a": {
     where: "Inspector: on a switch, one of the two states of a pulse motor",
     text: "L",
   },
-  "pulse.state.b": {
+  "field.pulse_state_b": {
     where: "Inspector: on a switch, the other of the two states of a pulse motor",
     text: "R",
   },
@@ -1203,14 +1203,25 @@ export const entries = {
     where: "The name a new pulse motor is given, with the first number no pulse motor's name has yet",
     text: (n: number) => `Pulse motor ${n}`,
   },
-  "field.switch.branch_mappings": {
+  "field.switch_branch_mappings": {
     where: "Inspector: label of the group on a switch that holds the mapping of each of its branches",
     text: "Branch mappings",
     placeholder: true,
   },
-  "field.switch.branch": {
-    where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for one branch, with where the branch leads",
-    text: (turn: string) => `Branch ${turn.toLowerCase()}`,
+  "field.switch_branch_straight": {
+    where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that leads straight on",
+    text: "Branch straight",
+    placeholder: true,
+  },
+  "field.switch_branch_left": {
+    where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that turns off to the left",
+    text: "Branch left",
+    placeholder: true,
+  },
+  "field.switch_branch_right": {
+    where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that turns off to the right",
+    text: "Branch right",
+    placeholder: true,
   },
   "action.hubs.discover": {
     where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",

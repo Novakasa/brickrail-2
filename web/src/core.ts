@@ -297,9 +297,10 @@ none: FieldLabel | null,
 optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, } } | { "Group": { fields: Array<FieldView>, } };
 
 /**
- * What a field or one of its options is called. The UI has the words.
+ * What a field or one of its options is called. The UI has the words for
+ * each under its name.
  */
-export type FieldLabel = "SwitchPulseMotorSlots" | "SwitchSlotPulseMotor" | "SwitchSlotEmpty" | "SwitchBranchMappings" | { "SwitchBranch": Turn } | "PulseStateNone" | "PulseStateA" | "PulseStateB";
+export type FieldLabel = "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b";
 
 /**
  * A field of a subject as a panel shows it.
@@ -732,9 +733,10 @@ export type Relation = "Structure" | "Home" | "HomeOf" | "Follows" | "FollowedBy
 export type Request = { "Pick": Pick } | { "Place": Place };
 
 /**
- * Something a row offers to do besides setting its fields.
+ * Something a row offers to do besides setting its fields. The UI has the
+ * words for it under its name.
  */
-export type RowAction = "PulseMotorCreate";
+export type RowAction = "pulse_motor_create";
 
 /**
  * A row of a list field.

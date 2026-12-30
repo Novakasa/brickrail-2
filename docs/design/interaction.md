@@ -222,8 +222,8 @@ in its subject. The UI reads nothing from an address. It hands the address
 back with the user's answer, and the core gives the command.
 
 The UI has a control for each kind of field and the words: what a field, an
-option and what a row offers are called. It holds nothing else about any one
-field.
+option and what a row offers are called, each text under the name the core
+gives it. It holds nothing else about any one field.
 
 A reference that names nothing may have a subject that stands in, as the
 [default strategy](train-simulation.md) does for a train with no strategy of
@@ -240,9 +240,11 @@ A field and a canvas handle that stand for the same part of a subject give
 the same effect: a train's home is set by the pick request that dragging its
 home ring answers.
 
-The UI describes each kind of subject once: its name, its
+The core describes each kind of subject once: its fields, its
 [status](#the-inspector) and its [marks](#the-inventory). Every panel reads
-that description.
+that description, and the panels hold nothing about any one kind of subject
+besides its words. The canvas stands apart: how each kind of thing is drawn
+is the UI's.
 
 A subject of a [named](layout.md) kind is called by its name, and its
 description says once how that name is read and set: the name field and what

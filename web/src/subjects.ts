@@ -29,7 +29,6 @@ import type {
   PulseMotorData,
   PulseMotorID,
   Request,
-  RowAction,
   SpeedConfiguration,
   Strategy,
   StrategyID,
@@ -796,31 +795,11 @@ function pulseMotorFields(id: PulseMotorID, session: Session): Field[] {
   ];
 }
 
-/** What the core calls a field or one of its options, in words. */
-function fieldLabel(label: FieldLabel): Text {
-  if (typeof label !== "string") return t("field.switch.branch", TURN[label.SwitchBranch]);
-  switch (label) {
-    case "SwitchPulseMotorSlots":
-      return t("field.switch.pulse_motors");
-    case "SwitchSlotPulseMotor":
-      return t("field.switch.pulse_motors.other");
-    case "SwitchSlotEmpty":
-      return t("field.switch.pulse_motors.none");
-    case "SwitchBranchMappings":
-      return t("field.switch.branch_mappings");
-    case "PulseStateNone":
-      return t("pulse.state.none");
-    case "PulseStateA":
-      return t("pulse.state.a");
-    case "PulseStateB":
-      return t("pulse.state.b");
-  }
-}
-
-/** What a row offers to do, in words. */
-const ROW_ACTIONS: Record<RowAction, Text> = {
-  PulseMotorCreate: t("field.switch.pulse_motors.create"),
-};
+/**
+ * What the core calls a field or one of its options, in words: the entry
+ * that has the core's name for it.
+ */
+const fieldLabel = (label: FieldLabel): Text => t(`field.${label}`);
 
 /**
  * A field the core defines, as a panel shows it. What it holds, what it can
@@ -894,7 +873,8 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
       remove: row.removable ? interaction.fieldCommand(row.address, "RemoveRow") : null,
       actions: row.actions.flatMap((action): RowAddition[] => {
         const command = interaction.fieldCommand(row.address, { Run: action });
-        return command ? [{ kind: "command", label: ROW_ACTIONS[action], command }] : [];
+        const label = t(`row_action.${action}`);
+        return command ? [{ kind: "command", label, command }] : [];
       }),
     })),
     without: (subject) => answer({ LetGoOf: subject }),
