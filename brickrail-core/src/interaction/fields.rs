@@ -2,23 +2,43 @@
 //! its value, what it can be set to and the layout command an answer comes
 //! to. See "Fields" in `docs/design/interaction.md`.
 //!
-//! The fields of a switch are defined here. Those of every other kind of
-//! subject are still the UI's.
+//! The fields of a switch, a hub and a pulse motor are defined here. Those
+//! of every other kind of subject are still the UI's.
 
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
 use crate::interaction::world::{InteractionEnvironment, LayoutCommandRefusal, fresh};
 use crate::interaction::{Subject, SubjectKind};
-use crate::layout::hub::PulseMotorData;
+use crate::layout::hub::{Binding, HubData, PulseMotorData};
 use crate::layout::switch::{BranchMapping, SwitchData};
-use crate::primitives::{PulseMotorID, PulseState, SwitchID, TrackConnectionID, Turn};
+use crate::primitives::{HubID, Port, PulseMotorID, PulseState, SwitchID, TrackConnectionID, Turn};
+use crate::time::Duration;
+
+/// A field of a pulse motor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PulseMotorField {
+    /// The hub it is plugged into.
+    Hub,
+    /// The port of its hub it is plugged into.
+    Port,
+    Inverted,
+    PulseLength,
+    PulseStrength,
+}
 
 /// Where a field or a row of a subject is. The UI reads nothing from it: it
 /// hands it back with an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldAddress {
+    /// The name of a hub, as one of those discovery has heard.
+    HubDiscoveredName { hub: HubID },
+    PulseMotor {
+        pulse_motor: PulseMotorID,
+        field: PulseMotorField,
+    },
     /// The pulse motor slots of a switch.
     SwitchSlots { switch: SwitchID },
     /// One pulse motor slot of a switch, and the pulse motor in it.
@@ -42,11 +62,14 @@ pub enum FieldAddress {
 }
 
 /// What a choice field can be set to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldChoice {
     /// A state of a pulse motor, or none.
     PulseState(Option<PulseState>),
+    Port(Port),
+    /// The Bluetooth name of a hub that discovery has heard.
+    DiscoveredHubName(String),
 }
 
 /// Something a row offers to do besides setting its fields. The UI has the
@@ -61,9 +84,13 @@ pub enum RowAction {
 }
 
 /// What the user gives at a field address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldAnswer {
+    /// A text field takes what was typed.
+    Text(String),
+    /// A toggle is set on or off.
+    Toggle(bool),
     /// A reference names this subject, or nothing.
     Name(Option<Subject>),
     /// A choice takes this option.
@@ -96,6 +123,25 @@ pub enum FieldLabel {
     PulseStateNone,
     PulseStateA,
     PulseStateB,
+    /// The hub a part is plugged into.
+    BindingHub,
+    /// The port of its hub a part is plugged into.
+    BindingPort,
+    /// A part that is plugged into no hub.
+    BindingNone,
+    MotorInverted,
+    PulseMotorPulseLength,
+    PulseMotorPulseStrength,
+    HubDiscoveredName,
+}
+
+/// What an option of a choice is called: a name the UI has the words for,
+/// or the user's own data as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum OptionLabel {
+    Named(FieldLabel),
+    Verbatim(String),
 }
 
 /// An option of a choice field.
@@ -103,7 +149,7 @@ pub enum FieldLabel {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceOption {
     pub choice: FieldChoice,
-    pub label: FieldLabel,
+    pub label: OptionLabel,
     /// Why the field cannot be set to it as things stand, or `None`.
     pub refusal: Option<LayoutCommandRefusal>,
 }
@@ -133,9 +179,17 @@ pub struct RowView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldContent {
-    /// One of a few options.
+    /// What the user types. The core reads the answer: one it cannot
+    /// read comes to no command.
+    Text {
+        value: String,
+    },
+    Toggle {
+        on: bool,
+    },
+    /// One of a few options, or none of them yet.
     Choice {
-        chosen: FieldChoice,
+        chosen: Option<FieldChoice>,
         options: Vec<ChoiceOption>,
     },
     /// Another subject, or none.
@@ -178,6 +232,8 @@ impl InteractionEnvironment<'_> {
     pub fn fields(&self, subject: Subject) -> Vec<FieldView> {
         match subject {
             Subject::Switch(switch) => self.switch_fields(switch),
+            Subject::Hub(hub) => self.hub_fields(hub),
+            Subject::PulseMotor(pulse_motor) => self.pulse_motor_fields(pulse_motor),
             _ => Vec::new(),
         }
     }
@@ -190,6 +246,22 @@ impl InteractionEnvironment<'_> {
         answer: FieldAnswer,
     ) -> Option<LayoutCommand> {
         match address {
+            FieldAddress::HubDiscoveredName { hub } => {
+                let FieldAnswer::Choose(FieldChoice::DiscoveredHubName(name)) = answer else {
+                    return None;
+                };
+                self.world.layout.hubs.get(&hub)?;
+                let data = Some(HubData { name });
+                Some(LayoutCommand::SetHub { hub, data })
+            }
+            FieldAddress::PulseMotor { pulse_motor, field } => {
+                let data = self.world.layout.pulse_motors.get(&pulse_motor)?;
+                let data = self.pulse_motor_with_answer(data, field, answer)?;
+                Some(LayoutCommand::SetPulseMotor {
+                    pulse_motor,
+                    data: Some(data),
+                })
+            }
             FieldAddress::SwitchSlots { switch } => {
                 let FieldAnswer::LetGoOf(Subject::PulseMotor(pulse_motor)) = answer else {
                     return None;
@@ -289,6 +361,194 @@ impl InteractionEnvironment<'_> {
         )
     }
 
+    /// An option of the choice at an address. The one that is chosen is
+    /// always to be had.
+    fn option(
+        &self,
+        address: FieldAddress,
+        chosen: Option<&FieldChoice>,
+        choice: FieldChoice,
+        label: OptionLabel,
+    ) -> ChoiceOption {
+        let asked = (chosen != Some(&choice)).then(|| FieldAnswer::Choose(choice.clone()));
+        ChoiceOption {
+            refusal: asked.and_then(|answer| self.refusal(address, answer)),
+            choice,
+            label,
+        }
+    }
+
+    /// A hub's name as one of those discovery has heard, while it has heard
+    /// any.
+    fn hub_fields(&self, hub: HubID) -> Vec<FieldView> {
+        let Some(data) = self.world.layout.hubs.get(&hub) else {
+            return Vec::new();
+        };
+        let discovered = &self.world.hardware_state.discovery.discovered_hub_names;
+        if discovered.is_empty() {
+            return Vec::new();
+        }
+        let address = FieldAddress::HubDiscoveredName { hub };
+        // A name that is none of them leaves the choice still to make.
+        let chosen = discovered
+            .contains(&data.name)
+            .then(|| FieldChoice::DiscoveredHubName(data.name.clone()));
+        let option = |name: &String| {
+            let choice = FieldChoice::DiscoveredHubName(name.clone());
+            self.option(
+                address,
+                chosen.as_ref(),
+                choice,
+                OptionLabel::Verbatim(name.clone()),
+            )
+        };
+        vec![FieldView {
+            label: Some(FieldLabel::HubDiscoveredName),
+            address,
+            content: FieldContent::Choice {
+                options: discovered.iter().map(option).collect(),
+                chosen,
+            },
+        }]
+    }
+
+    /// A pulse motor's entry: where it is plugged in, whether it is
+    /// inverted, and its pulse.
+    fn pulse_motor_fields(&self, pulse_motor: PulseMotorID) -> Vec<FieldView> {
+        let Some(data) = self.world.layout.pulse_motors.get(&pulse_motor) else {
+            return Vec::new();
+        };
+        let address = |field| FieldAddress::PulseMotor { pulse_motor, field };
+        let field = |field, label, content| FieldView {
+            label: Some(label),
+            address: address(field),
+            content,
+        };
+        let mut fields = self.binding_fields(
+            data.binding,
+            address(PulseMotorField::Hub),
+            address(PulseMotorField::Port),
+        );
+        fields.extend([
+            field(
+                PulseMotorField::Inverted,
+                FieldLabel::MotorInverted,
+                FieldContent::Toggle { on: data.inverted },
+            ),
+            field(
+                PulseMotorField::PulseLength,
+                FieldLabel::PulseMotorPulseLength,
+                FieldContent::Text {
+                    value: data.pulse_length.as_secs_f64().to_string(),
+                },
+            ),
+            field(
+                PulseMotorField::PulseStrength,
+                FieldLabel::PulseMotorPulseStrength,
+                FieldContent::Text {
+                    value: data.pulse_strength.to_string(),
+                },
+            ),
+        ]);
+        fields
+    }
+
+    /// A pulse motor's entry with the answer at one of its fields, or
+    /// `None` where the field cannot read the answer.
+    fn pulse_motor_with_answer(
+        &self,
+        data: &PulseMotorData,
+        field: PulseMotorField,
+        answer: FieldAnswer,
+    ) -> Option<PulseMotorData> {
+        let mut data = data.clone();
+        match (field, answer) {
+            (PulseMotorField::Hub, FieldAnswer::Name(hub)) => {
+                data.binding = self.binding_to_hub(data.binding, hub)?;
+            }
+            (PulseMotorField::Port, FieldAnswer::Choose(FieldChoice::Port(port))) => {
+                data.binding.as_mut()?.port = port;
+            }
+            (PulseMotorField::Inverted, FieldAnswer::Toggle(inverted)) => data.inverted = inverted,
+            (PulseMotorField::PulseLength, FieldAnswer::Text(typed)) => {
+                data.pulse_length = seconds(&typed)?;
+            }
+            (PulseMotorField::PulseStrength, FieldAnswer::Text(typed)) => {
+                data.pulse_strength = whole_number(&typed, 100)?;
+            }
+            _ => return None,
+        }
+        Some(data)
+    }
+
+    /// Where a part is plugged in: its hub, and the port of that hub once
+    /// it has one.
+    fn binding_fields(
+        &self,
+        binding: Option<Binding>,
+        hub_address: FieldAddress,
+        port_address: FieldAddress,
+    ) -> Vec<FieldView> {
+        let hubs = self.world.layout.hubs.keys();
+        let candidates = hubs.map(|&hub| {
+            let subject = Subject::Hub(hub);
+            let is_named = binding.is_some_and(|binding| binding.hub == hub);
+            let asked = (!is_named).then_some(FieldAnswer::Name(Some(subject)));
+            ReferenceCandidate {
+                subject,
+                refusal: asked.and_then(|answer| self.refusal(hub_address, answer)),
+            }
+        });
+        let hub_field = FieldView {
+            label: Some(FieldLabel::BindingHub),
+            address: hub_address,
+            content: FieldContent::Reference {
+                of: SubjectKind::Hub,
+                names: binding.map(|binding| Subject::Hub(binding.hub)),
+                none: Some(FieldLabel::BindingNone),
+                optional: true,
+                candidates: candidates.collect(),
+            },
+        };
+        let port_field = binding.map(|binding| {
+            let chosen = FieldChoice::Port(binding.port);
+            let option = |port: Port| {
+                let label = OptionLabel::Verbatim(port.letter().to_string());
+                self.option(port_address, Some(&chosen), FieldChoice::Port(port), label)
+            };
+            FieldView {
+                label: Some(FieldLabel::BindingPort),
+                address: port_address,
+                content: FieldContent::Choice {
+                    options: Port::ALL.into_iter().map(option).collect(),
+                    chosen: Some(chosen),
+                },
+            }
+        });
+        std::iter::once(hub_field).chain(port_field).collect()
+    }
+
+    /// The binding of a part whose hub field names `hub`, or `None` where
+    /// it names no hub at all: plugged in nowhere for no hub, as it is for
+    /// the hub it has, and at the first free port of another.
+    fn binding_to_hub(
+        &self,
+        binding: Option<Binding>,
+        hub: Option<Subject>,
+    ) -> Option<Option<Binding>> {
+        match hub {
+            None => Some(None),
+            Some(Subject::Hub(hub)) => Some(Some(match binding {
+                Some(binding) if binding.hub == hub => binding,
+                _ => Binding {
+                    hub,
+                    port: self.world.layout.first_free_port(hub),
+                },
+            })),
+            Some(_) => None,
+        }
+    }
+
     /// Why an answer at a field address is not to be had as things stand,
     /// or `None`.
     fn refusal(&self, address: FieldAddress, answer: FieldAnswer) -> Option<LayoutCommandRefusal> {
@@ -366,12 +626,7 @@ impl InteractionEnvironment<'_> {
                 let chosen = FieldChoice::PulseState(chosen.copied());
                 let option = |state: Option<PulseState>, label: FieldLabel| {
                     let choice = FieldChoice::PulseState(state);
-                    let asked = (choice != chosen).then_some(FieldAnswer::Choose(choice));
-                    ChoiceOption {
-                        choice,
-                        label,
-                        refusal: asked.and_then(|answer| self.refusal(address, answer)),
-                    }
+                    self.option(address, Some(&chosen), choice, OptionLabel::Named(label))
                 };
                 RowView {
                     address,
@@ -392,12 +647,12 @@ impl InteractionEnvironment<'_> {
                             label: None,
                             address,
                             content: FieldContent::Choice {
-                                chosen,
                                 options: vec![
                                     option(None, FieldLabel::PulseStateNone),
                                     option(Some(PulseState::A), FieldLabel::PulseStateA),
                                     option(Some(PulseState::B), FieldLabel::PulseStateB),
                                 ],
+                                chosen: Some(chosen),
                             },
                         },
                     ],
@@ -425,6 +680,21 @@ impl InteractionEnvironment<'_> {
         });
         std::iter::once(slots_field).chain(mappings_field).collect()
     }
+}
+
+/// A length of time typed in seconds, or `None` for anything else.
+fn seconds(typed: &str) -> Option<Duration> {
+    let seconds: f64 = typed.trim().parse().ok()?;
+    Duration::try_from_secs_f64(seconds).ok()
+}
+
+/// A whole number from nothing to `most` as it is typed, or `None` for
+/// anything else.
+fn whole_number(typed: &str, most: u8) -> Option<u8> {
+    let typed = typed.trim();
+    let digits_only = !typed.is_empty() && typed.bytes().all(|byte| byte.is_ascii_digit());
+    let number: u8 = typed.parse().ok().filter(|_| digits_only)?;
+    (number <= most).then_some(number)
 }
 
 fn set_switch(switch: SwitchID, data: SwitchData) -> LayoutCommand {

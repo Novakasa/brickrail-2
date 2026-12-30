@@ -16,6 +16,8 @@ pub mod train;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::primitives::Port;
+
 use serde::{Deserialize, Serialize};
 
 use crate::primitives::{
@@ -626,6 +628,18 @@ impl Layout {
             }
         }
         Ok(())
+    }
+
+    /// The first port of a hub that no part is bound to, or its first port
+    /// where every one is taken.
+    pub fn first_free_port(&self, hub: HubID) -> Port {
+        let bindings = self.bindings_with_owning_train();
+        let taken = |port: &Port| {
+            let at_port = |(binding, _): &(Binding, _)| binding.hub == hub && binding.port == *port;
+            bindings.iter().any(at_port)
+        };
+        let free = Port::ALL.into_iter().find(|port| !taken(port));
+        free.unwrap_or(Port::A)
     }
 
     /// The binding of every bound part, with the train the part belongs to

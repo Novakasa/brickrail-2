@@ -149,7 +149,7 @@ export type CellID = { x: number, y: number, l: number, };
 /**
  * An option of a choice field.
  */
-export type ChoiceOption = { choice: FieldChoice, label: FieldLabel, 
+export type ChoiceOption = { choice: FieldChoice, label: OptionLabel, 
 /**
  * Why the field cannot be set to it as things stand, or `None`.
  */
@@ -271,22 +271,22 @@ export type Facing = "Forward" | "Backward";
  * Where a field or a row of a subject is. The UI reads nothing from it: it
  * hands it back with an answer.
  */
-export type FieldAddress = { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+export type FieldAddress = { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
 
 /**
  * What the user gives at a field address.
  */
-export type FieldAnswer = { "Name": Subject | null } | { "Choose": FieldChoice } | "RemoveRow" | { "LetGoOf": Subject } | { "Run": RowAction };
+export type FieldAnswer = { "Text": string } | { "Toggle": boolean } | { "Name": Subject | null } | { "Choose": FieldChoice } | "RemoveRow" | { "LetGoOf": Subject } | { "Run": RowAction };
 
 /**
  * What a choice field can be set to.
  */
-export type FieldChoice = { "PulseState": PulseState | null };
+export type FieldChoice = { "PulseState": PulseState | null } | { "Port": Port } | { "DiscoveredHubName": string };
 
 /**
  * What a field holds and can be set to, by its kind.
  */
-export type FieldContent = { "Choice": { chosen: FieldChoice, options: Array<ChoiceOption>, } } | { "Reference": { of: SubjectKind, names: Subject | null, 
+export type FieldContent = { "Text": { value: string, } } | { "Toggle": { on: boolean, } } | { "Choice": { chosen: FieldChoice | null, options: Array<ChoiceOption>, } } | { "Reference": { of: SubjectKind, names: Subject | null, 
 /**
  * What naming nothing is called.
  */
@@ -300,7 +300,7 @@ optional: boolean, candidates: Array<ReferenceCandidate>, } } | { "Shown": { of:
  * What a field or one of its options is called. The UI has the words for
  * each under its name.
  */
-export type FieldLabel = "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b";
+export type FieldLabel = "switch_pulse_motor_slots" | "switch_slot_pulse_motor" | "switch_slot_empty" | "switch_branch_mappings" | "switch_branch_straight" | "switch_branch_left" | "switch_branch_right" | "pulse_state_none" | "pulse_state_a" | "pulse_state_b" | "binding_hub" | "binding_port" | "binding_none" | "motor_inverted" | "pulse_motor_pulse_length" | "pulse_motor_pulse_strength" | "hub_discovered_name";
 
 /**
  * A field of a subject as a panel shows it.
@@ -626,6 +626,12 @@ export type Notice = { "TrainDisplaced": { train: TrainID, block: LogicalBlockID
 export type Opened = { name: string, snapshot: SessionSnapshot, };
 
 /**
+ * What an option of a choice is called: a name the UI has the words for,
+ * or the user's own data as it is.
+ */
+export type OptionLabel = { "Named": FieldLabel } | { "Verbatim": string };
+
+/**
  * A handle with its shape and the direction of the line it lies along, for
  * a renderer to draw it by.
  */
@@ -696,6 +702,11 @@ inverted: boolean, pulse_length: { secs: number, nanos: number },
  * The duty of a pulse, in percent.
  */
 pulse_strength: number, };
+
+/**
+ * A field of a pulse motor.
+ */
+export type PulseMotorField = "Hub" | "Port" | "Inverted" | "PulseLength" | "PulseStrength";
 
 /**
  * Numeric identifier of a pulse motor defined in the layout.

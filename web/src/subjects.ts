@@ -226,7 +226,8 @@ export type Description = {
    * nothing to say in edit mode.
    */
   status?(subject: Subject, session: Session): StatusSlot[];
-  fields?(subject: Subject, session: Session, interaction: Interaction): Field[];
+  /** The fields of the kind, where the core does not define them yet. */
+  fields?(subject: Subject, session: Session): Field[];
   /** Short flags that say what the title does not. Derived, never stored. */
   marks?(subject: Subject, session: Session): Text[];
   /** The subjects of the kind, where the inventory lists it. */
@@ -260,7 +261,8 @@ const naming = <D extends { name: string }>(
 
 /**
  * The fields of a subject: its name, where its kind is a named one, then
- * those of its kind. A name is never empty.
+ * those of its kind, which the core defines for the kinds it has taken
+ * over. A name is never empty.
  */
 export function fieldsOf(subject: Subject, session: Session, interaction: Interaction): Field[] {
   const { named, fields } = descriptions[Object.keys(subject)[0] as SubjectKind];
@@ -273,7 +275,8 @@ export function fieldsOf(subject: Subject, session: Session, interaction: Intera
           ),
         ]
       : []),
-    ...(fields?.(subject, session, interaction) ?? []),
+    ...(fields?.(subject, session) ?? []),
+    ...interaction.fields(subject).map((field) => fieldOfCore(field, interaction)),
   ];
 }
 
@@ -659,7 +662,7 @@ function bindingFields(
       of: "Hub",
       label: labels.hub,
       value: binding ? { Hub: binding.hub } : null,
-      none: t("field.binding.none"),
+      none: t("field.binding_none"),
       options: hubsOf(session),
       optional: true,
       set: (subject) => {
@@ -723,14 +726,14 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
         title: t("field.train.motor.title", String(at + 1)),
         fields: [
           ...bindingFields(
-            { hub: t("field.binding.hub"), port: t("field.binding.port") },
+            { hub: t("field.binding_hub"), port: t("field.binding_port") },
             motor.binding,
             (binding) => setMotor(at, { binding }),
             session,
           ),
           {
             kind: "toggle",
-            label: t("field.motor.inverted"),
+            label: t("field.motor_inverted"),
             value: motor.inverted,
             set: (inverted) => setMotor(at, { inverted }),
           },
@@ -767,34 +770,6 @@ function trainHardwareFields(id: TrainID, data: TrainData, session: Session): Fi
   ];
 }
 
-function pulseMotorFields(id: PulseMotorID, session: Session): Field[] {
-  const data = session.definitions().pulse_motors[id];
-  if (!data) return [];
-  const set = (change: Partial<PulseMotorData>) => setPulseMotor(id, { ...data, ...change });
-  return [
-    ...bindingFields(
-      { hub: t("field.binding.hub"), port: t("field.binding.port") },
-      data.binding,
-      (binding) => set({ binding }),
-      session,
-    ),
-    {
-      kind: "toggle",
-      label: t("field.motor.inverted"),
-      value: data.inverted,
-      set: (inverted) => set({ inverted }),
-    },
-    text(t("field.pulse_motor.length"), seconds(data.pulse_length), (value) => {
-      const pulse_length = duration(value);
-      return pulse_length && set({ pulse_length });
-    }),
-    text(t("field.pulse_motor.strength"), String(data.pulse_strength), (value) => {
-      const pulse_strength = wholeNumber(value, 100);
-      return pulse_strength === null ? null : set({ pulse_strength });
-    }),
-  ];
-}
-
 /**
  * What the core calls a field or one of its options, in words: the entry
  * that has the core's name for it.
@@ -811,18 +786,41 @@ function fieldOfCore(view: FieldView, interaction: Interaction): Field {
   const answer = (answer: FieldAnswer) => interaction.fieldCommand(view.address, answer);
   const reason = (refusal: LayoutCommandRefusal | null) => refusal && refusalText(refusal);
   const content = view.content;
+  if ("Text" in content) {
+    return {
+      kind: "text",
+      label,
+      value: content.Text.value,
+      set: (typed) => answer({ Text: typed }),
+    };
+  }
+  if ("Toggle" in content) {
+    return {
+      kind: "toggle",
+      label,
+      value: content.Toggle.on,
+      set: (on) => answer({ Toggle: on }),
+    };
+  }
   if ("Choice" in content) {
     const { chosen, options } = content.Choice;
     const key = (choice: FieldChoice) => JSON.stringify(choice);
     return {
       kind: "choice",
       label,
-      value: key(chosen),
-      options: options.map((option) => ({
-        value: key(option.choice),
-        label: fieldLabel(option.label),
-        refusal: reason(option.refusal),
-      })),
+      value: chosen === null ? "" : key(chosen),
+      options: [
+        // With none chosen yet the choice still to make shows as one.
+        ...(chosen === null ? [{ value: "", label: t("field.reference.choose") }] : []),
+        ...options.map((option) => ({
+          value: key(option.choice),
+          label:
+            "Named" in option.label
+              ? fieldLabel(option.label.Named)
+              : verbatim(option.label.Verbatim),
+          refusal: reason(option.refusal),
+        })),
+      ],
       set: (value) => {
         const found = options.find((option) => key(option.choice) === value);
         return found ? answer({ Choose: found.choice }) : null;
@@ -931,26 +929,6 @@ function hubStatus(hub: HubID, session: Session): StatusSlot[] {
  * The name of a hub as a choice among the hubs discovery has heard. There is
  * nothing to choose from before a discovery.
  */
-function hubFields(hub: HubID, session: Session): Field[] {
-  const data = session.definitions().hubs[hub];
-  const discovered = session.hubDiscovery().discovered_hub_names;
-  if (!data || discovered.length === 0) return [];
-  const named = discovered.includes(data.name);
-  return [
-    {
-      kind: "choice",
-      label: t("field.hub.discovered"),
-      value: named ? data.name : "",
-      options: [
-        // A name that is none of them shows as the choice still to make.
-        ...(named ? [] : [{ value: "", label: t("field.reference.choose") }]),
-        ...discovered.map((name) => ({ value: name, label: verbatim(name) })),
-      ],
-      set: (name) => (name === "" ? null : setHub(hub, { ...data, name })),
-    },
-  ];
-}
-
 function hubMarks(hub: HubID, session: Session): Text[] {
   const { state, failure } = session.hubStatus(hub);
   const mark = failure === null ? HUB_MARK[state] : t("hub.mark.failed");
@@ -1169,8 +1147,6 @@ export const descriptions: Record<SubjectKind, Description> = {
         ? [{ label: t("switch.status.position"), parts: [TURN[found.turn]] }]
         : [];
     },
-    fields: (subject, _session, interaction) =>
-      interaction.fields(subject).map((field) => fieldOfCore(field, interaction)),
     listed: (session) =>
       session
         .view()
@@ -1253,7 +1229,6 @@ export const descriptions: Record<SubjectKind, Description> = {
       return data ? [data, (data) => setHub(id, data)] : null;
     }),
     status: (subject, session) => ("Hub" in subject ? hubStatus(subject.Hub, session) : []),
-    fields: (subject, session) => ("Hub" in subject ? hubFields(subject.Hub, session) : []),
     marks: (subject, session) => ("Hub" in subject ? hubMarks(subject.Hub, session) : []),
     listed: hubsOf,
     create: "HubAdd",
@@ -1267,8 +1242,6 @@ export const descriptions: Record<SubjectKind, Description> = {
       const data = session.definitions().pulse_motors[id];
       return data ? [data, (data) => setPulseMotor(id, data)] : null;
     }),
-    fields: (subject, session) =>
-      "PulseMotor" in subject ? pulseMotorFields(subject.PulseMotor, session) : [],
     listed: (session) =>
       Object.keys(session.definitions().pulse_motors).map((id) => ({
         PulseMotor: Number(id),

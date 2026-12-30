@@ -1083,15 +1083,15 @@ export const entries = {
     where: "Inspector: a hub's status, failure slot: the connection ended or could not be made",
     text: "Connection lost",
   },
-  "field.binding.hub": {
+  "field.binding_hub": {
     where: "Inspector: label of the hub a pulse motor or one of a train's motors is plugged into",
     text: "Hub",
   },
-  "field.binding.port": {
+  "field.binding_port": {
     where: "Inspector: label of the port of its hub a pulse motor or one of a train's motors is plugged into",
     text: "Port",
   },
-  "field.binding.none": {
+  "field.binding_none": {
     where: "Inspector: a part's hub while it is plugged into none, and that option of the hub's dropdown",
     text: "No hub",
   },
@@ -1139,15 +1139,15 @@ export const entries = {
     where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors falls, in percent per second, zero for at once",
     text: "Deceleration (%/s)",
   },
-  "field.motor.inverted": {
+  "field.motor_inverted": {
     where: "Inspector: label of whether a pulse motor or one of a train's motors is inverted",
     text: "Invert direction",
   },
-  "field.pulse_motor.length": {
+  "field.pulse_motor_pulse_length": {
     where: "Inspector: label of how long a pulse motor is powered, in seconds",
     text: "Pulse duration (s)",
   },
-  "field.pulse_motor.strength": {
+  "field.pulse_motor_pulse_strength": {
     where: "Inspector: label of the duty of a pulse motor's pulse, in percent",
     text: "Pulse dc (%)",
   },
@@ -1227,7 +1227,7 @@ export const entries = {
     where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",
     text: "Discover hubs",
   },
-  "field.hub.discovered": {
+  "field.hub_discovered_name": {
     where: "Inspector: label of the dropdown that sets a hub's name to one of the hubs discovery has heard",
     text: "Discovered hub",
   },

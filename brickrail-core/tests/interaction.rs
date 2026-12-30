@@ -9,7 +9,8 @@ use brickrail_core::hardware::{
 };
 use brickrail_core::interaction::actions::{Action, ActionOffer, ActionUnavailableReason};
 use brickrail_core::interaction::fields::{
-    FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, RowAction, RowView,
+    FieldAddress, FieldAnswer, FieldChoice, FieldContent, FieldView, OptionLabel, PulseMotorField,
+    RowAction, RowView,
 };
 use brickrail_core::interaction::request::{Pick, Request};
 use brickrail_core::interaction::state::{HighlightRole, Hint, Pointer};
@@ -1079,7 +1080,7 @@ fn a_pulse_motor_created_for_a_slot_is_named_by_the_slot_and_told_from_others() 
     // The second slot first: its pulse motor is named by the slot's place,
     // and the first slot stays empty.
     let create = FieldAnswer::Run(RowAction::PulseMotorCreate);
-    client.answer(slot(switch, 1), create);
+    client.answer(slot(switch, 1), create.clone());
     let entry = &client.layout.switches[&switch];
     let second = entry.pulse_motor_slots[1].unwrap();
     assert_eq!(entry.pulse_motor_slots[0], None);
@@ -1210,7 +1211,7 @@ fn a_branch_of_a_switch_is_mapped_one_slot_at_a_time() {
     let FieldContent::Choice { chosen, options } = &rows[1].fields[1].content else {
         panic!("no choice");
     };
-    assert_eq!(*chosen, FieldChoice::PulseState(Some(A)));
+    assert_eq!(*chosen, Some(FieldChoice::PulseState(Some(A))));
     let refusals: Vec<bool> = options.iter().map(|one| one.refusal.is_some()).collect();
     assert_eq!(refusals, [false, false, false]);
     // With its second slot at B too, its first slot at A would map it as
@@ -1236,4 +1237,130 @@ fn a_branch_of_a_switch_is_mapped_one_slot_at_a_time() {
     let entry = &client.layout.switches[&switch];
     assert_eq!(entry.pulse_motor_slots, [None]);
     assert_eq!(entry.branch_mappings[0].slot_states, [B]);
+}
+
+#[test]
+fn a_pulse_motor_is_plugged_in_at_the_first_free_port_of_its_hub() {
+    let mut client = Client::new(Layout::default());
+    client.act(InteractionInput::Run(Action::HubAdd));
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let hub = *client.layout.hubs.keys().next().unwrap();
+    let motors: Vec<PulseMotorID> = client.layout.pulse_motors.keys().copied().collect();
+    let at = |pulse_motor, field| FieldAddress::PulseMotor { pulse_motor, field };
+    let name_hub = || FieldAnswer::Name(Some(Subject::Hub(hub)));
+    let binding = |client: &Client, pulse_motor| client.layout.pulse_motors[&pulse_motor].binding;
+
+    // Plugged in nowhere a pulse motor has no port to choose.
+    assert_eq!(
+        client
+            .environment()
+            .fields(Subject::PulseMotor(motors[0]))
+            .len(),
+        4
+    );
+    client.answer(at(motors[0], PulseMotorField::Hub), name_hub());
+    client.answer(at(motors[1], PulseMotorField::Hub), name_hub());
+    assert_eq!(binding(&client, motors[0]).unwrap().port, Port::A);
+    assert_eq!(binding(&client, motors[1]).unwrap().port, Port::B);
+
+    // The port another part has is refused, and its own is to be had.
+    let fields = client.environment().fields(Subject::PulseMotor(motors[1]));
+    assert_eq!(fields.len(), 5);
+    let FieldContent::Choice { chosen, options } = &fields[1].content else {
+        panic!("no choice");
+    };
+    assert_eq!(*chosen, Some(FieldChoice::Port(Port::B)));
+    let refused: Vec<bool> = options.iter().map(|one| one.refusal.is_some()).collect();
+    assert_eq!(refused, [true, false, false, false, false, false]);
+    assert_eq!(options[2].label, OptionLabel::Verbatim("C".into()));
+    let port = FieldAnswer::Choose(FieldChoice::Port(Port::F));
+    client.answer(at(motors[1], PulseMotorField::Port), port);
+    assert_eq!(binding(&client, motors[1]).unwrap().port, Port::F);
+
+    // The hub it has leaves it where it is, and no hub unplugs it.
+    client.answer(at(motors[1], PulseMotorField::Hub), name_hub());
+    assert_eq!(binding(&client, motors[1]).unwrap().port, Port::F);
+    client.answer(at(motors[1], PulseMotorField::Hub), FieldAnswer::Name(None));
+    assert_eq!(binding(&client, motors[1]), None);
+}
+
+#[test]
+fn a_pulse_motors_pulse_is_typed_and_what_cannot_be_read_comes_to_nothing() {
+    let mut client = Client::new(Layout::default());
+    client.act(InteractionInput::Run(Action::PulseMotorAdd));
+    let pulse_motor = *client.layout.pulse_motors.keys().next().unwrap();
+    let at = |field| FieldAddress::PulseMotor { pulse_motor, field };
+    let typed = |text: &str| FieldAnswer::Text(text.into());
+
+    let fields = client
+        .environment()
+        .fields(Subject::PulseMotor(pulse_motor));
+    let values: Vec<&FieldContent> = fields.iter().map(|field| &field.content).collect();
+    assert_eq!(
+        values[1..],
+        [
+            &FieldContent::Toggle { on: false },
+            &FieldContent::Text {
+                value: "0.2".into()
+            },
+            &FieldContent::Text { value: "80".into() },
+        ]
+    );
+
+    client.answer(at(PulseMotorField::Inverted), FieldAnswer::Toggle(true));
+    client.answer(at(PulseMotorField::PulseLength), typed(" 1.5 "));
+    client.answer(at(PulseMotorField::PulseStrength), typed("100"));
+    let data = &client.layout.pulse_motors[&pulse_motor];
+    assert!(data.inverted);
+    assert_eq!(data.pulse_length.as_millis(), 1500);
+    assert_eq!(data.pulse_strength, 100);
+
+    let command = |field, text| client.environment().field_command(at(field), typed(text));
+    for text in ["", "fast", "-1", "inf"] {
+        assert_eq!(command(PulseMotorField::PulseLength, text), None, "{text}");
+    }
+    for text in ["", "101", "-1", "+5", "1.5"] {
+        assert_eq!(
+            command(PulseMotorField::PulseStrength, text),
+            None,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_hub_takes_its_name_from_those_discovery_has_heard() {
+    let mut client = Client::new(Layout::default());
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = *client.layout.hubs.keys().next().unwrap();
+    let subject = Subject::Hub(hub);
+    // With nothing heard there is nothing to choose from.
+    assert!(client.environment().fields(subject).is_empty());
+
+    for hub_name in ["Crab", "Whale"] {
+        let hub_name = hub_name.to_string();
+        client
+            .hardware_state
+            .apply_change(&HardwareStateChange::HubDiscovered { hub_name });
+    }
+    // The hub's name is none of them: the choice is still to make.
+    let fields = client.environment().fields(subject);
+    let FieldContent::Choice { chosen, options } = &fields[0].content else {
+        panic!("no choice");
+    };
+    assert_eq!(*chosen, None);
+    let labels: Vec<&OptionLabel> = options.iter().map(|one| &one.label).collect();
+    let verbatim = |name: &str| OptionLabel::Verbatim(name.into());
+    assert_eq!(labels, [&verbatim("Crab"), &verbatim("Whale")]);
+
+    let whale = FieldChoice::DiscoveredHubName("Whale".into());
+    let address = FieldAddress::HubDiscoveredName { hub };
+    client.answer(address, FieldAnswer::Choose(whale.clone()));
+    assert_eq!(client.layout.hubs[&hub].name, "Whale");
+    let fields = client.environment().fields(subject);
+    let FieldContent::Choice { chosen, .. } = &fields[0].content else {
+        panic!("no choice");
+    };
+    assert_eq!(*chosen, Some(whale));
 }
