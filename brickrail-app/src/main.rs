@@ -27,12 +27,8 @@ fn main() -> Result<(), DaemonError> {
     let daemon_runtime = tokio::runtime::Runtime::new()?;
     let daemon = daemon_runtime.block_on(start_daemon(args.daemon))?;
     let web_ui_url = daemon.local_url().parse()?;
-    daemon_runtime.spawn(async move {
-        if let Err(error) = daemon.wait_until_serving_ends().await {
-            log::error!("the daemon stopped serving: {error}");
-        }
-    });
-    tauri::Builder::default()
+    let daemon_shutdown = daemon.shutdown();
+    let app = tauri::Builder::default()
         .setup(move |app| {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(web_ui_url))
                 .title("Brickrail")
@@ -44,6 +40,22 @@ fn main() -> Result<(), DaemonError> {
             let _ = window;
             Ok(())
         })
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?;
+    // A daemon that has ended, as when the process was asked to terminate,
+    // takes the window with it.
+    let app_handle = app.handle().clone();
+    daemon_runtime.spawn(async move {
+        if let Err(error) = daemon.wait_until_serving_ends().await {
+            log::error!("the daemon stopped serving: {error}");
+        }
+        app_handle.exit(0);
+    });
+    // The app ends the daemon as it exits, as when the window is closed, so
+    // the daemon lets go of the hubs first.
+    app.run(move |_, event| {
+        if let tauri::RunEvent::Exit = event {
+            daemon_runtime.block_on(daemon_shutdown.clone().shut_down());
+        }
+    });
     Ok(())
 }

@@ -395,3 +395,62 @@ async fn clients_edit_one_layout_and_a_real_run_begins_once_the_fake_hub_is_read
         [Connecting, Downloading, Starting, Configuring, Ready]
     );
 }
+
+#[tokio::test]
+async fn a_host_asked_to_end_stops_a_real_run_and_lets_go_of_its_hubs() {
+    let dir = StoreDir::new();
+    let host = dir.host();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let transport = Some(TransportLink::fake_hubs());
+    let (ask_to_end, asked_to_end) = tokio::sync::oneshot::channel::<()>();
+    let asked_to_end = async {
+        let _ = asked_to_end.await;
+    };
+    let serving = tokio::spawn(server::serve_until(listener, host, transport, asked_to_end));
+
+    let mut client = Client::connect(address).await;
+    client.next_message().await;
+    client.send(set_hub("train hub")).await.1.unwrap();
+    client.send(set_pulse_motor()).await.1.unwrap();
+    client.send(SessionInput::BeginControl).await.1.unwrap();
+    loop {
+        let HostMessage::Updates(updates) = client.next_message().await else {
+            panic!("only updates are under way");
+        };
+        let began = |update: &SessionUpdate| matches!(update, SessionUpdate::ControlBegan { .. });
+        if updates.iter().any(began) {
+            break;
+        }
+    }
+
+    ask_to_end.send(()).unwrap();
+    let served = tokio::time::timeout(Duration::from_secs(10), serving).await;
+    served
+        .expect("the host ends in time")
+        .unwrap()
+        .expect("serving ended without a failure");
+
+    // What it did on its way out, every client was told.
+    let mut control_ended = false;
+    let mut last_hub_state = None;
+    let quiet = Duration::from_millis(300);
+    while let Ok(Some(Ok(Message::Text(text)))) =
+        tokio::time::timeout(quiet, client.socket.next()).await
+    {
+        let HostMessage::Updates(updates) = serde_json::from_str(text.as_str()).unwrap() else {
+            panic!("only updates are under way");
+        };
+        for update in updates {
+            match update {
+                SessionUpdate::ControlEnded => control_ended = true,
+                SessionUpdate::HardwareStateChanged(HardwareStateChange::HubStatusChanged(
+                    change,
+                )) => last_hub_state = Some(change.status.state),
+                _ => {}
+            }
+        }
+    }
+    assert!(control_ended, "the real run ended");
+    assert_eq!(last_hub_state, Some(HubState::Disconnected));
+}

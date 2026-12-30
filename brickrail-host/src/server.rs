@@ -15,13 +15,16 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
 use brickrail_core::client_protocol::{ClientMessage, ClientRequest, HostMessage};
+use brickrail_core::hardware::HubCommand;
 use brickrail_core::hardware::transport::{TransportEvent, TransportRequest};
-use brickrail_core::session::{SessionInput, SessionRejection, SessionReply};
+use brickrail_core::primitives::HubID;
+use brickrail_core::session::{RunKind, SessionInput, SessionMode, SessionRejection, SessionReply};
 use brickrail_core::testing::hardware::{FakeAir, FakeHub};
 use brickrail_core::time::{Duration, Time};
 use futures::{SinkExt, StreamExt};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::oneshot;
 
 use crate::ble::{self, BleTransport};
 use crate::layout_host::LayoutHost;
@@ -129,7 +132,15 @@ enum ToHost {
     Disconnected {
         client: u64,
     },
+    /// The host is ending: stop what hubs drive and let go of every hub,
+    /// then say so.
+    LetGoOfHardware {
+        let_go: oneshot::Sender<()>,
+    },
 }
+
+/// How long the radio has to let go of the hubs as the host ends.
+const LET_GO_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(Clone)]
 struct ServerState {
@@ -144,16 +155,39 @@ pub async fn serve(
     host: LayoutHost,
     transport: Option<TransportLink>,
 ) -> std::io::Result<()> {
+    serve_until(listener, host, transport, std::future::pending()).await
+}
+
+/// Serves clients as `serve` does, until `asked_to_end` completes or
+/// serving fails. Before it returns it ends a real run in an emergency
+/// stop and lets go of every hub, so that the radio holds none when the
+/// process ends: a hub the radio still holds cannot be connected to, also
+/// not from the next process.
+pub async fn serve_until(
+    listener: TcpListener,
+    host: LayoutHost,
+    transport: Option<TransportLink>,
+    asked_to_end: impl Future<Output = ()>,
+) -> std::io::Result<()> {
     let (to_host, from_clients) = unbounded_channel();
     tokio::spawn(run_layout_host(host, transport, from_clients));
     let state = ServerState {
-        to_host,
+        to_host: to_host.clone(),
         next_client: Arc::new(AtomicU64::new(0)),
     };
     let router = Router::new()
         .route(SOCKET_PATH, get(upgrade_to_socket))
         .fallback(web_ui::serve_web_ui_file);
-    axum::serve(listener, router.with_state(state)).await
+    let served = tokio::select! {
+        served = async { axum::serve(listener, router.with_state(state)).await } => served,
+        _ = asked_to_end => Ok(()),
+    };
+    let (let_go, when_let_go) = oneshot::channel();
+    if to_host.send(ToHost::LetGoOfHardware { let_go }).is_ok() {
+        // The task that owns the layout host ends with it.
+        let _ = when_let_go.await;
+    }
+    served
 }
 
 async fn upgrade_to_socket(
@@ -209,6 +243,8 @@ struct HostTask {
     clients: BTreeMap<u64, UnboundedSender<HostMessage>>,
     began: Instant,
     wake_at: Option<Time>,
+    /// The hubs the radio was asked to connect to and has not let go of.
+    hub_names_held_by_radio: BTreeSet<String>,
 }
 
 async fn run_layout_host(
@@ -222,6 +258,7 @@ async fn run_layout_host(
         clients: BTreeMap::new(),
         began: Instant::now(),
         wake_at: None,
+        hub_names_held_by_radio: BTreeSet::new(),
     };
     loop {
         let wake = async {
@@ -241,15 +278,18 @@ async fn run_layout_host(
         };
         tokio::select! {
             to_host = from_clients.recv() => match to_host {
+                Some(ToHost::LetGoOfHardware { let_go }) => {
+                    task.let_go_of_hardware().await;
+                    // Whoever asked may have stopped waiting.
+                    let _ = let_go.send(());
+                    return;
+                }
                 Some(to_host) => task.handle_client(to_host),
                 // The server is gone.
                 None => return,
             },
             event = transport_event => match event {
-                Some(event) => {
-                    task.handle_session_input(SessionInput::Transport(event))
-                        .expect("what the transport says is not rejected");
-                }
+                Some(event) => task.handle_transport_event(event),
                 None => {
                     log::error!("the transport ended");
                     task.transport = None;
@@ -268,8 +308,57 @@ impl HostTask {
         Time::from_millis(self.began.elapsed().as_millis() as u64)
     }
 
+    fn handle_transport_event(&mut self, event: TransportEvent) {
+        if let TransportEvent::Disconnected { hub } = &event {
+            self.hub_names_held_by_radio.remove(hub);
+        }
+        self.handle_session_input(SessionInput::Transport(event))
+            .expect("what the transport says is not rejected");
+    }
+
+    /// Ends a real run in an emergency stop, disconnects every hub and
+    /// waits, for a while, until the radio has let go of them all.
+    async fn let_go_of_hardware(&mut self) {
+        if self.transport.is_none() {
+            return;
+        }
+        if self.host.session().mode() == (SessionMode::Control { run: RunKind::Real }) {
+            log::info!("ending the real run in an emergency stop");
+            // A train that a hub was driving gets its notice.
+            let _ = self.handle_session_input(SessionInput::EmergencyStop);
+        }
+        let hubs: Vec<HubID> = self.host.session().hardware().hubs().collect();
+        for hub in hubs {
+            let disconnect = SessionInput::HubCommand(HubCommand::Disconnect { hub });
+            let _ = self.handle_session_input(disconnect);
+        }
+        if self.hub_names_held_by_radio.is_empty() {
+            return;
+        }
+        log::info!("letting go of {:?}", self.hub_names_held_by_radio);
+        let all_let_go = async {
+            while !self.hub_names_held_by_radio.is_empty() {
+                let Some(transport) = &mut self.transport else {
+                    return;
+                };
+                match transport.events.recv().await {
+                    Some(event) => self.handle_transport_event(event),
+                    None => return,
+                }
+            }
+        };
+        if tokio::time::timeout(LET_GO_WITHIN, all_let_go)
+            .await
+            .is_err()
+        {
+            log::warn!("the radio still holds {:?}", self.hub_names_held_by_radio);
+        }
+    }
+
     fn handle_client(&mut self, to_host: ToHost) {
         match to_host {
+            // The task's loop takes it before a client's message.
+            ToHost::LetGoOfHardware { .. } => {}
             ToHost::Connected { client, messages } => {
                 let opened = HostMessage::Opened(Box::new(self.host.opened()));
                 if messages.send(opened).is_ok() {
@@ -331,10 +420,13 @@ impl HostTask {
         outcome.reply
     }
 
-    fn send_transport_requests(&self, requests: Vec<TransportRequest>) {
+    fn send_transport_requests(&mut self, requests: Vec<TransportRequest>) {
         // A session on a host without a transport asks nothing of it.
         if let Some(transport) = &self.transport {
             for request in requests {
+                if let TransportRequest::Connect { hub } = &request {
+                    self.hub_names_held_by_radio.insert(hub.clone());
+                }
                 (transport.send_request)(request);
             }
         }

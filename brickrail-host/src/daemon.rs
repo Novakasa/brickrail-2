@@ -4,8 +4,10 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tokio::net::TcpListener;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::layout_host::LayoutHost;
@@ -50,6 +52,49 @@ pub struct RunningDaemon {
     /// The address the daemon listens on.
     pub listen_address: SocketAddr,
     serving: JoinHandle<std::io::Result<()>>,
+    shutdown: DaemonShutdown,
+}
+
+/// The way to end a running daemon from the program around it, as when its
+/// window is closed.
+#[derive(Clone)]
+pub struct DaemonShutdown {
+    requested: Arc<Notify>,
+    has_ended: watch::Receiver<bool>,
+}
+
+impl DaemonShutdown {
+    /// Asks the daemon to end and waits until it has: a real run is ended
+    /// in an emergency stop and the radio has let go of every hub. Returns
+    /// at once when the daemon has ended already.
+    pub async fn shut_down(mut self) {
+        self.requested.notify_one();
+        // An error means the daemon's task is gone, which is as ended.
+        let _ = self.has_ended.wait_for(|has_ended| *has_ended).await;
+    }
+}
+
+/// Completes when the process is asked to end: by ctrl-c, or on Unix by
+/// the signal that asks a process to terminate.
+async fn asked_to_terminate() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await
+        }
+    };
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => tokio::select! {
+                _ = ctrl_c => {}
+                _ = terminate.recv() => {}
+            },
+            Err(_) => ctrl_c.await,
+        }
+    }
+    #[cfg(not(unix))]
+    ctrl_c.await
 }
 
 impl RunningDaemon {
@@ -62,8 +107,14 @@ impl RunningDaemon {
         format!("http://{address}")
     }
 
-    /// Waits until the daemon stops serving, which it does on a failure
-    /// only.
+    /// The way to end this daemon.
+    pub fn shutdown(&self) -> DaemonShutdown {
+        self.shutdown.clone()
+    }
+
+    /// Waits until the daemon has ended: on a failure, when the process is
+    /// asked to terminate, or when its `DaemonShutdown` asks. However it
+    /// ends, the radio has let go of the hubs by then.
     pub async fn wait_until_serving_ends(self) -> Result<(), DaemonError> {
         Ok(self.serving.await??)
     }
@@ -91,9 +142,34 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<RunningDaemon, Daemo
     } else {
         log::warn!("serving the socket alone on {listen_address}: this build carries no web UI");
     }
-    let serving = tokio::spawn(server::serve(listener, host, transport));
+    let requested = Arc::new(Notify::new());
+    let (ended, has_ended) = watch::channel(false);
+    let shutdown = DaemonShutdown {
+        requested: requested.clone(),
+        has_ended,
+    };
+    let serving = tokio::spawn(async move {
+        let asked_to_end = async {
+            tokio::select! {
+                _ = requested.notified() => {}
+                _ = asked_to_terminate() => {
+                    log::info!("asked to end; once more ends at once");
+                    // Whoever asks again does not wait for the radio.
+                    tokio::spawn(async {
+                        asked_to_terminate().await;
+                        std::process::exit(130);
+                    });
+                }
+            }
+        };
+        let served = server::serve_until(listener, host, transport, asked_to_end).await;
+        // Nobody may be waiting.
+        let _ = ended.send(true);
+        served
+    });
     Ok(RunningDaemon {
         listen_address,
         serving,
+        shutdown,
     })
 }
