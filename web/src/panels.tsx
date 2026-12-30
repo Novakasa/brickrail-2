@@ -13,14 +13,18 @@ import type { Session } from "./session";
 import {
   asks,
   descriptions,
-  fieldsOf,
+  fieldLabel,
+  labelText,
   referencesTo,
   titleOf,
-  type Field,
-  type Row,
 } from "./subjects";
-import { t, verbatim, type Text } from "./text";
+import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
+  ChoiceOption,
+  FieldAddress,
+  FieldAnswer,
+  FieldChoice,
+  FieldView,
   Hint,
   LayoutCommand,
   Listing,
@@ -29,6 +33,8 @@ import type {
   Relation,
   Request,
   Result,
+  RowAction,
+  RowView,
   Subject,
 } from "./types";
 
@@ -275,25 +281,52 @@ function CommandButton({
   );
 }
 
-function TextField({ field, ...props }: Props & { field: Field & { kind: "text" } }) {
-  const [value, setValue] = useState(field.value);
+/** What a field is called, or no text where its place says it. */
+const labelOf = (field: FieldView): Text =>
+  field.label === null ? NO_TEXT : labelText(field.label);
+
+/**
+ * Commits an answer at a field address: asks the core for its command and
+ * sends it. Answers why it was not committed, or `null`.
+ */
+function answer(props: Props, address: FieldAddress, given: FieldAnswer): Text | null {
+  return commit(props, props.interaction.fieldCommand(address, given));
+}
+
+/**
+ * A button for an answer at a field address that needs nothing more from
+ * the user, where the address takes it.
+ */
+function AnswerButton({
+  address,
+  given,
+  label,
+  title,
+  ...props
+}: Props & { address: FieldAddress; given: FieldAnswer; label: Text; title: Text }) {
+  const command = props.interaction.fieldCommand(address, given);
+  return command && <CommandButton {...props} command={command} label={label} title={title} />;
+}
+
+function TextField({ field, held, ...props }: Props & { field: FieldView; held: string }) {
+  const [value, setValue] = useState(held);
   const [problem, setProblem] = useState<Text | null>(null);
   const done = () => {
-    if (value === field.value) return setProblem(null);
-    setProblem(commit(props, field.set(value)));
+    if (value === held) return setProblem(null);
+    setProblem(answer(props, field.address, { Text: value }));
   };
   return (
     <>
       <input
         value={value}
-        aria-label={field.label}
+        aria-label={labelOf(field)}
         aria-invalid={problem !== null}
         onChange={(event) => setValue(event.target.value)}
         onBlur={done}
         onKeyDown={(event) => {
           if (event.key === "Enter") done();
           if (event.key === "Escape") {
-            setValue(field.value);
+            setValue(held);
             setProblem(null);
           }
         }}
@@ -304,38 +337,39 @@ function TextField({ field, ...props }: Props & { field: Field & { kind: "text" 
 }
 
 /**
- * Why a value a field offers cannot be had as things stand, or `null`: it is
- * none, or the editor would reject its command. The value the field has is
- * always to be had.
+ * A choice: its options, each disabled with the reason where it cannot be
+ * had as things stand. With none chosen yet the choice still to make shows
+ * in their place.
  */
-function refused(
-  { session }: Props,
-  current: boolean,
-  command: LayoutCommand | null,
-): Text | null {
-  if (current) return null;
-  if (!command) return t("field.invalid");
-  const rejected = session.check(command);
-  return rejected && refusalText(rejected);
-}
-
-function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choice" } }) {
+function ChoiceField({
+  field,
+  chosen,
+  options,
+  ...props
+}: Props & { field: FieldView; chosen: FieldChoice | null; options: ChoiceOption[] }) {
   const [problem, setProblem] = useState<Text | null>(null);
+  const key = chosen === null ? null : JSON.stringify(chosen);
+  const at = options.findIndex((option) => JSON.stringify(option.choice) === key);
   return (
     <>
       <select
-        value={field.value}
-        aria-label={field.label}
-        onChange={(event) => setProblem(commit(props, field.set(event.target.value)))}
+        value={at < 0 ? "" : at}
+        aria-label={labelOf(field)}
+        onChange={(event) => {
+          const { choice } = options[Number(event.target.value)];
+          setProblem(answer(props, field.address, { Choose: choice }));
+        }}
       >
-        {field.options.map(({ value, label, refusal }) => {
-          const reason =
-            refusal !== undefined
-              ? refusal
-              : refused(props, value === field.value, field.set(value));
+        {at < 0 && (
+          <option value="" disabled>
+            {t("field.reference.choose")}
+          </option>
+        )}
+        {options.map(({ label, refusal }, option) => {
+          const reason = refusal && refusalText(refusal);
           return (
-            <option key={value} value={value} disabled={reason !== null} title={reason ?? undefined}>
-              {label}
+            <option key={option} value={option} disabled={reason !== null} title={reason ?? undefined}>
+              {labelText(label)}
             </option>
           );
         })}
@@ -345,21 +379,27 @@ function ChoiceField({ field, ...props }: Props & { field: Field & { kind: "choi
   );
 }
 
-function ToggleField({ field, ...props }: Props & { field: Field & { kind: "toggle" } }) {
+function ToggleField({ field, on, ...props }: Props & { field: FieldView; on: boolean }) {
   const [problem, setProblem] = useState<Text | null>(null);
+  const label = labelOf(field);
   return (
     <>
       <input
         type="checkbox"
-        checked={field.value}
-        aria-label={field.label}
-        {...says(field.label)}
-        onChange={(event) => setProblem(commit(props, field.set(event.target.checked)))}
+        checked={on}
+        aria-label={label}
+        {...says(label)}
+        onChange={(event) =>
+          setProblem(answer(props, field.address, { Toggle: event.target.checked }))
+        }
       />
       {problem !== null && <span className="problem">{problem}</span>}
     </>
   );
 }
+
+/** A reference as a panel reads it, whether the field sets it or only shows it. */
+type Reference = Extract<FieldView["content"], { Reference: unknown }>["Reference"];
 
 /**
  * A reference to another subject: a panel handle for the subject it names,
@@ -372,71 +412,73 @@ function ToggleField({ field, ...props }: Props & { field: Field & { kind: "togg
  */
 function ReferenceField({
   field,
+  reference,
   adds,
   ...props
-}: Props & { field: Field & { kind: "reference" }; adds?: boolean }) {
+}: Props & { field: FieldView; reference: Reference; adds?: boolean }) {
   const { session, interaction } = props;
   const [problem, setProblem] = useState<Text | null>(null);
-  const dropdown = field.options.length > 0;
-  const shown = field.value ?? field.fallback ?? null;
+  const { names, fallback, candidates, optional, unavailable } = reference;
+  const label = labelOf(field);
+  const none = reference.none === null ? null : fieldLabel(reference.none);
+  const dropdown = candidates.length > 0;
+  const shown = names ?? fallback;
+  // One that adds a row takes the subject as a row to add.
+  const naming = (subject: Subject | null): FieldAnswer =>
+    adds && subject !== null ? { AddRow: subject } : { Name: subject };
   // Where a dropdown offers naming nothing, that is how it is cleared.
-  const cleared = field.optional && field.value && !dropdown ? field.set(null) : null;
-  const at = field.options.findIndex((one) => field.value !== null && same(one, field.value));
-  const prompt = adds ? t("field.reference.add", field.label) : t("field.reference.choose");
+  const cleared = optional && names && !dropdown;
+  const at = candidates.findIndex((one) => names !== null && same(one.subject, names));
+  const prompt = adds ? t("field.reference.add", label) : t("field.reference.choose");
   const request = interaction.shown().request;
   const asked = asks(field, request) ? request : null;
-  const pick = field.pick && !asked && (
-    <button {...says(field.pickHint)} onClick={() => interaction.ask(field.pick!)}>
-      {field.pickLabel ??
-        (adds
-          ? t("field.reference.add", field.label)
-          : t("field.reference.pick", descriptions[field.of].name))}
+  const offer = reference.pick;
+  const pick = offer && !asked && (
+    <button
+      {...says(offer.hint === null ? undefined : fieldLabel(offer.hint))}
+      onClick={() => interaction.ask(offer.pick)}
+    >
+      {offer.label !== null
+        ? fieldLabel(offer.label)
+        : adds
+          ? t("field.reference.add", label)
+          : t("field.reference.pick", descriptions[reference.of].name)}
     </button>
-  );
-  const clear = cleared && (
-    <CommandButton
-      {...props}
-      command={cleared}
-      label={t("field.reference.clear")}
-      title={t("field.reference.clear")}
-    />
   );
   return (
     <div className="row">
-      {shown === null ? null : field.value === null && field.none ? (
+      {shown === null ? null : names === null && none ? (
         // One that only stands in shows inside what naming nothing is called.
         <span className="standin">
-          {field.none} (
+          {none} (
           <Link subjects={[shown]} label={titleOf(shown, session)} interaction={interaction} />)
         </span>
       ) : (
         <Link subjects={[shown]} label={titleOf(shown, session)} interaction={interaction} />
       )}
-      {shown === null && !dropdown && field.none && <span className="none">{field.none}</span>}
+      {shown === null && !dropdown && none && <span className="none">{none}</span>}
       <span className="rest">
         {dropdown && (
           <select
             value={at < 0 ? "" : at}
-            aria-label={field.label}
+            aria-label={label}
             onChange={(event) => {
               const chosen = event.target.value;
-              const to = chosen === "" ? null : field.options[Number(chosen)];
-              setProblem(commit(props, field.set(to)));
+              const to = chosen === "" ? null : candidates[Number(chosen)].subject;
+              setProblem(answer(props, field.address, naming(to)));
             }}
           >
-            {field.optional ? (
-              <option value="">{field.none}</option>
+            {optional ? (
+              <option value="">{none}</option>
             ) : (
-              field.value === null && (
+              names === null && (
                 <option value="" disabled>
                   {prompt}
                 </option>
               )
             )}
-            {field.options.map((subject, option) => {
-              const reason = field.refusalOf
-                ? field.refusalOf(subject)
-                : refused(props, option === at, field.set(subject));
+            {candidates.map(({ subject, refusal }, option) => {
+              const reason = refusal && refusalText(refusal);
               return (
                 <option
                   key={option}
@@ -450,18 +492,62 @@ function ReferenceField({
             })}
           </select>
         )}
-        {adds && !dropdown && field.unavailable && (
+        {adds && !dropdown && unavailable !== null && (
           // Nothing to add right now: the control stays, and says why.
-          <button disabled {...says(undefined, undefined, field.unavailable)}>
+          <button disabled {...says(undefined, undefined, fieldLabel(unavailable))}>
             {prompt}
           </button>
         )}
         {asked && <Prompt request={asked} {...props} />}
         {pick}
-        {clear}
+        {cleared && (
+          <AnswerButton
+            {...props}
+            address={field.address}
+            given={{ Name: null }}
+            label={t("field.reference.clear")}
+            title={t("field.reference.clear")}
+          />
+        )}
       </span>
       {problem !== null && <span className="problem">{problem}</span>}
     </div>
+  );
+}
+
+/** What a row or a list offers to do, each as a button. */
+function Offers({
+  address,
+  actions,
+  ...props
+}: Props & { address: FieldAddress; actions: RowAction[] }) {
+  return actions.map((action) => {
+    const label = t(`row_action.${action}`);
+    return (
+      <AnswerButton
+        key={action}
+        {...props}
+        address={address}
+        given={{ Run: action }}
+        label={label}
+        title={label}
+      />
+    );
+  });
+}
+
+/** The control that takes a row out of its list, where it can be taken out. */
+function RowRemoval({ row, ...props }: Props & { row: RowView }) {
+  return (
+    row.removable && (
+      <AnswerButton
+        {...props}
+        address={row.address}
+        given="RemoveRow"
+        label={t("row.remove.symbol")}
+        title={t("row.remove")}
+      />
+    )
   );
 }
 
@@ -469,9 +555,9 @@ function ReferenceField({
  * A row of a list: its first field says what the row is, and its other
  * fields and the commands on the row are the rest of it.
  */
-function ListRow({ row, ...props }: Props & { row: Row }) {
+function ListRow({ row, ...props }: Props & { row: RowView }) {
   const [first, ...others] = row.fields;
-  if (row.title !== undefined) return <RowGroup row={row} title={row.title} {...props} />;
+  if (row.title !== null) return <RowGroup row={row} title={labelText(row.title)} {...props} />;
   return (
     <div className="row">
       {first && <FieldControl field={first} {...props} />}
@@ -479,39 +565,26 @@ function ListRow({ row, ...props }: Props & { row: Row }) {
         {others.map((field, at) => (
           <FieldControl key={at} field={field} {...props} />
         ))}
-        {row.actions?.map((action) => (
-          <CommandButton
-            key={action.label}
+        <Offers {...props} address={row.address} actions={row.actions} />
+        {row.movable_up && (
+          <AnswerButton
             {...props}
-            command={action.command}
-            label={action.label}
-            title={action.label}
-          />
-        ))}
-        {row.up && (
-          <CommandButton
-            {...props}
-            command={row.up}
+            address={row.address}
+            given="MoveRowUp"
             label={t("row.up.symbol")}
             title={t("row.up")}
           />
         )}
-        {row.down && (
-          <CommandButton
+        {row.movable_down && (
+          <AnswerButton
             {...props}
-            command={row.down}
+            address={row.address}
+            given="MoveRowDown"
             label={t("row.down.symbol")}
             title={t("row.down")}
           />
         )}
-        {row.remove && (
-          <CommandButton
-            {...props}
-            command={row.remove}
-            label={t("row.remove.symbol")}
-            title={t("row.remove")}
-          />
-        )}
+        <RowRemoval row={row} {...props} />
       </span>
     </div>
   );
@@ -521,20 +594,13 @@ function ListRow({ row, ...props }: Props & { row: Row }) {
  * A row that has a title: the title with the commands on the row, then its
  * fields, each under its label as the fields of a subject are.
  */
-function RowGroup({ row, title, ...props }: Props & { row: Row; title: Text }) {
+function RowGroup({ row, title, ...props }: Props & { row: RowView; title: Text }) {
   return (
     <div className="group">
       <div className="row">
         <span className="title">{title}</span>
         <span className="rest">
-          {row.remove && (
-            <CommandButton
-              {...props}
-              command={row.remove}
-              label={t("row.remove.symbol")}
-              title={t("row.remove")}
-            />
-          )}
+          <RowRemoval row={row} {...props} />
         </span>
       </div>
       <LabelledFields fields={row.fields} {...props} />
@@ -543,68 +609,68 @@ function RowGroup({ row, title, ...props }: Props & { row: Row; title: Text }) {
 }
 
 /** The control a field shows as, by its kind. */
-function FieldControl({ field, ...props }: Props & { field: Field }) {
-  switch (field.kind) {
-    case "text":
-      // A value set from elsewhere starts the control anew.
-      return <TextField key={field.value} field={field} {...props} />;
-    case "choice":
-      return <ChoiceField field={field} {...props} />;
-    case "toggle":
-      return <ToggleField field={field} {...props} />;
-    case "reference":
-      return <ReferenceField field={field} {...props} />;
-    case "group":
-      return (
-        <div className="list">
-          <div className="group">
-            <LabelledFields fields={field.fields} {...props} />
-          </div>
-        </div>
-      );
-    case "list":
-      return (
-        <div className="list">
-          {field.rows.map((row) => (
-            <ListRow key={row.key} row={row} {...props} />
-          ))}
-          {field.add &&
-            (field.add.kind === "command" ? (
-              <div className="row">
-                <CommandButton
-                  {...props}
-                  command={field.add.command}
-                  label={field.add.label}
-                  title={field.add.label}
-                />
-              </div>
-            ) : field.add.kind === "reference" ? (
-              <ReferenceField field={field.add} adds {...props} />
-            ) : (
-              <div className="row">
-                <span className="none">{field.add.label}</span>
-                <FieldControl field={field.add} {...props} />
-              </div>
-            ))}
-        </div>
-      );
+function FieldControl({ field, ...props }: Props & { field: FieldView }) {
+  const content = field.content;
+  if ("Text" in content) {
+    // A value set from elsewhere starts the control anew.
+    const held = content.Text.value;
+    return <TextField key={held} field={field} held={held} {...props} />;
   }
+  if ("Choice" in content) return <ChoiceField field={field} {...content.Choice} {...props} />;
+  if ("Toggle" in content) return <ToggleField field={field} on={content.Toggle.on} {...props} />;
+  if ("Reference" in content) {
+    return <ReferenceField field={field} reference={content.Reference} {...props} />;
+  }
+  if ("Shown" in content) {
+    // One that is only shown is a reference with no way to set it.
+    const reference: Reference = {
+      ...content.Shown,
+      fallback: null,
+      optional: false,
+      candidates: [],
+      unavailable: null,
+      pick: null,
+    };
+    return <ReferenceField field={field} reference={reference} {...props} />;
+  }
+  if ("Group" in content) {
+    return (
+      <div className="list">
+        <div className="group">
+          <LabelledFields fields={content.Group.fields} {...props} />
+        </div>
+      </div>
+    );
+  }
+  const { rows, add, actions } = content.List;
+  const adding = add && "Reference" in add.content ? add.content.Reference : null;
+  return (
+    <div className="list">
+      {rows.map((row) => (
+        <ListRow key={JSON.stringify(row.address)} row={row} {...props} />
+      ))}
+      {add && adding && <ReferenceField field={add} reference={adding} adds {...props} />}
+      {actions.length > 0 && (
+        <div className="row">
+          <Offers {...props} address={field.address} actions={actions} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The fields of a subject, each under its label. */
 function Fields({ subject, ...props }: Props & { subject: Subject }) {
-  return (
-    <LabelledFields fields={fieldsOf(subject, props.session, props.interaction)} {...props} />
-  );
+  return <LabelledFields fields={props.interaction.fields(subject)} {...props} />;
 }
 
 /** Fields, each under its label. */
-function LabelledFields({ fields, ...props }: Props & { fields: Field[] }) {
+function LabelledFields({ fields, ...props }: Props & { fields: FieldView[] }) {
   return (
     <div className="fields">
       {fields.map((field) => (
-        <div key={field.label} className="field">
-          <span className="label">{field.label}</span>
+        <div key={JSON.stringify(field.address)} className="field">
+          <span className="label">{labelOf(field)}</span>
           <FieldControl field={field} {...props} />
         </div>
       ))}
@@ -742,7 +808,7 @@ function Relations({
   const { session, interaction } = props;
   const groups = new Map<string, { label: Text; subjects: Subject[] }>();
   for (const { relation, subject } of related) {
-    if (selected && referencesTo(selected, subject, session, interaction).shown) continue;
+    if (selected && referencesTo(selected, subject, interaction).shown) continue;
     const kind = subjectKind(subject);
     const key = `${relation} ${kind}`;
     const label =
@@ -757,7 +823,7 @@ function Relations({
   const row = (subject: Subject) => {
     const title = titleOf(subject, session);
     const { count: n, remove } = selected
-      ? referencesTo(subject, selected, session, interaction)
+      ? referencesTo(subject, selected, interaction)
       : { count: 0, remove: null };
     return (
       <div key={JSON.stringify(subject)} className="row">
@@ -831,7 +897,7 @@ function Inspector({
     );
   }
   const fields =
-    "Subject" in selection ? fieldsOf(selection.Subject, session, interaction) : [];
+    "Subject" in selection ? interaction.fields(selection.Subject) : [];
   // A request that a field shown here asks for says so at that field.
   const prompted = fields.some((field) => asks(field, request)) ? null : request;
   const title =

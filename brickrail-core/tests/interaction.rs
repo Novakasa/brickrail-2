@@ -984,10 +984,13 @@ impl Client {
         self.apply(&command.expect("the address takes the answer"));
     }
 
-    /// The fields of a subject, those of a group in the group's place.
+    /// The fields of a subject besides its name, those of a group in the
+    /// group's place.
     fn fields(&self, subject: Subject) -> Vec<FieldView> {
         let fields = self.environment().fields(subject).into_iter();
+        let name = FieldAddress::Name { subject };
         fields
+            .filter(|field| field.address != name)
             .flat_map(|field| match field.content {
                 FieldContent::Group { fields } => fields,
                 _ => vec![field],
@@ -1255,20 +1258,14 @@ fn a_pulse_motor_is_plugged_in_at_the_first_free_port_of_its_hub() {
     let binding = |client: &Client, pulse_motor| client.layout.pulse_motors[&pulse_motor].binding;
 
     // Plugged in nowhere a pulse motor has no port to choose.
-    assert_eq!(
-        client
-            .environment()
-            .fields(Subject::PulseMotor(motors[0]))
-            .len(),
-        4
-    );
+    assert_eq!(client.fields(Subject::PulseMotor(motors[0])).len(), 4);
     client.answer(at(motors[0], PulseMotorField::Hub), name_hub());
     client.answer(at(motors[1], PulseMotorField::Hub), name_hub());
     assert_eq!(binding(&client, motors[0]).unwrap().port, Port::A);
     assert_eq!(binding(&client, motors[1]).unwrap().port, Port::B);
 
     // The port another part has is refused, and its own is to be had.
-    let fields = client.environment().fields(Subject::PulseMotor(motors[1]));
+    let fields = client.fields(Subject::PulseMotor(motors[1]));
     assert_eq!(fields.len(), 5);
     let FieldContent::Choice { chosen, options } = &fields[1].content else {
         panic!("no choice");
@@ -1296,9 +1293,7 @@ fn a_pulse_motors_pulse_is_typed_and_what_cannot_be_read_comes_to_nothing() {
     let at = |field| FieldAddress::PulseMotor { pulse_motor, field };
     let typed = |text: &str| FieldAnswer::Text(text.into());
 
-    let fields = client
-        .environment()
-        .fields(Subject::PulseMotor(pulse_motor));
+    let fields = client.fields(Subject::PulseMotor(pulse_motor));
     let values: Vec<&FieldContent> = fields.iter().map(|field| &field.content).collect();
     assert_eq!(
         values[1..],
@@ -1339,7 +1334,7 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
     let hub = *client.layout.hubs.keys().next().unwrap();
     let subject = Subject::Hub(hub);
     // With nothing heard there is nothing to choose from.
-    assert!(client.environment().fields(subject).is_empty());
+    assert!(client.fields(subject).is_empty());
 
     for hub_name in ["Crab", "Whale"] {
         let hub_name = hub_name.to_string();
@@ -1348,7 +1343,7 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
             .apply_change(&HardwareStateChange::HubDiscovered { hub_name });
     }
     // The hub's name is none of them: the choice is still to make.
-    let fields = client.environment().fields(subject);
+    let fields = client.fields(subject);
     let FieldContent::Choice { chosen, options } = &fields[0].content else {
         panic!("no choice");
     };
@@ -1361,7 +1356,7 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
     let address = FieldAddress::HubDiscoveredName { hub };
     client.answer(address, FieldAnswer::Choose(whale.clone()));
     assert_eq!(client.layout.hubs[&hub].name, "Whale");
-    let fields = client.environment().fields(subject);
+    let fields = client.fields(subject);
     let FieldContent::Choice { chosen, .. } = &fields[0].content else {
         panic!("no choice");
     };
@@ -1625,7 +1620,7 @@ fn a_train_takes_a_strategy_a_home_by_a_pick_and_its_hardware() {
     let at = |field| FieldAddress::Train { train, field };
     let default_strategy = client.layout.default_strategy.map(Subject::Strategy);
 
-    let fields = client.environment().fields(subject);
+    let fields = client.fields(subject);
     let FieldContent::Reference {
         names,
         fallback,
@@ -1697,4 +1692,34 @@ fn a_train_takes_a_strategy_a_home_by_a_pick_and_its_hardware() {
     let speeds = client.layout.trains[&train].hardware.speed_configuration;
     assert_eq!((speeds.slow, speeds.acceleration), (25, 255));
     assert_eq!(client.environment().field_command(slow, typed("101")), None);
+}
+
+#[test]
+fn a_subject_of_a_named_kind_has_its_name_first_and_takes_another_that_is_not_empty() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = Subject::Hub(*client.layout.hubs.keys().next().unwrap());
+    let block = Subject::Block(fixture.a);
+    for subject in [hub, block] {
+        let address = FieldAddress::Name { subject };
+        let typed = |text: &str| FieldAnswer::Text(text.into());
+        client.answer(address, typed("  Quay "));
+        let first = client.environment().fields(subject).swap_remove(0);
+        assert_eq!(first.address, address);
+        let value = "Quay".to_string();
+        assert_eq!(first.content, FieldContent::Text { value });
+        assert_eq!(client.environment().name_of(subject), Some("Quay"));
+        assert_eq!(
+            client.environment().field_command(address, typed("  ")),
+            None
+        );
+    }
+
+    // A track has no name.
+    let track = Subject::Track(ew(5, 0));
+    assert_eq!(client.environment().name_of(track), None);
+    let name = FieldAddress::Name { subject: track };
+    let fields = client.environment().fields(track);
+    assert!(fields.iter().all(|field| field.address != name));
 }

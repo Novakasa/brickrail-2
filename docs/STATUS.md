@@ -205,7 +205,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-29 | A train's marker recognition has no fields in the web UI | Web UI |
 | 2026-12-29 | A prohibited direction is set on one track at a time, in its inspector; a one-way run of tracks takes no more than one of them, and nothing sets it for a selection | Web UI |
 | 2026-12-29 | The marks of a prohibited direction and the group of a train's speeds have not been looked at in the running UI | Web UI |
-| 2026-12-30 | The switch inspector with pulse motor slots and its create button has not been looked at in the running UI | Web UI |
-| 2026-12-30 | The panels still hold each kind of subject: its name, status, marks, inventory listing and the wording of actions, requests and hints are the UI's | Web UI |
-| 2026-12-30 | No inspector has been looked at in the running UI since the core defines every field; the picks and controls that add a row are the newest part | Web UI |
-| 2026-12-30 | The UI turns each field the core defines into a field type of its own before a panel shows it; the panels could read the core's fields as they are | Web UI |
+| 2026-12-30 | The panels still hold each kind of subject: what it is called, its status, marks, inventory listing and the wording of actions, requests and hints are the UI's | Web UI |
+| 2026-12-30 | The panels have not been looked at in the running UI since they read the core's fields as they are, the name field among them | Web UI |

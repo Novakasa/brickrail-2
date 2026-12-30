@@ -9,6 +9,7 @@ use crate::geometry::{Compass, track_heading};
 use crate::interaction::request::Pick;
 use crate::interaction::world::{InteractionEnvironment, LayoutCommandRefusal, fresh};
 use crate::interaction::{Subject, SubjectKind};
+use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
 use crate::layout::hub::{Binding, HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
@@ -116,6 +117,10 @@ pub enum StrategyKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldAddress {
+    /// The name of a subject of a named kind.
+    Name {
+        subject: Subject,
+    },
     /// Which ways trains may travel along a track.
     TrackTravel {
         track: TrackID,
@@ -263,6 +268,7 @@ pub enum FieldAnswer {
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum FieldLabel {
+    Name,
     TrackTravel,
     TrackTravelBoth,
     TrackTravelNeither,
@@ -495,8 +501,84 @@ pub struct FieldView {
 }
 
 impl InteractionEnvironment<'_> {
-    /// The fields of a subject, in the order a panel shows them.
+    /// The fields of a subject, in the order a panel shows them: its name,
+    /// where its kind is a named one, then those of its kind.
     pub fn fields(&self, subject: Subject) -> Vec<FieldView> {
+        let name_field = self.name_of(subject).map(|name| FieldView {
+            label: Some(Label::Named(FieldLabel::Name)),
+            address: FieldAddress::Name { subject },
+            content: FieldContent::Text {
+                value: name.to_string(),
+            },
+        });
+        let mut fields: Vec<FieldView> = name_field.into_iter().collect();
+        fields.extend(self.fields_of_kind(subject));
+        fields
+    }
+
+    /// The name of a subject of a named kind, or `None` for one of another
+    /// kind or one the layout lacks.
+    pub fn name_of(&self, subject: Subject) -> Option<&str> {
+        let layout = self.world.layout;
+        Some(match subject {
+            Subject::Block(block) => &layout.blocks.get(&block)?.name,
+            Subject::Train(train) => &layout.trains.get(&train)?.name,
+            Subject::Destination(destination) => &layout.destinations.get(&destination)?.name,
+            Subject::Strategy(strategy) => &layout.strategies.get(&strategy)?.name,
+            Subject::Hub(hub) => &layout.hubs.get(&hub)?.name,
+            Subject::PulseMotor(pulse_motor) => &layout.pulse_motors.get(&pulse_motor)?.name,
+            Subject::Track(_)
+            | Subject::Connection(_)
+            | Subject::Switch(_)
+            | Subject::OpenEnd(_)
+            | Subject::Marker(_)
+            | Subject::Slot(_) => return None,
+        })
+    }
+
+    /// The command that gives a subject of a named kind another name.
+    fn rename_command(&self, subject: Subject, name: String) -> Option<LayoutCommand> {
+        let layout = self.world.layout;
+        Some(match subject {
+            Subject::Block(block) => {
+                let data = layout.blocks.get(&block)?.clone();
+                let data = BlockData { name, ..data };
+                LayoutCommand::SetBlock { block, data }
+            }
+            Subject::Train(train) => {
+                let data = layout.trains.get(&train)?.clone();
+                set_train(train, TrainData { name, ..data })
+            }
+            Subject::Destination(destination) => {
+                let data = layout.destinations.get(&destination)?.clone();
+                set_destination(destination, Destination { name, ..data })
+            }
+            Subject::Strategy(strategy) => {
+                let data = layout.strategies.get(&strategy)?.clone();
+                let data = Some(Strategy { name, ..data });
+                LayoutCommand::SetStrategy { strategy, data }
+            }
+            Subject::Hub(hub) => {
+                layout.hubs.get(&hub)?;
+                let data = Some(HubData { name });
+                LayoutCommand::SetHub { hub, data }
+            }
+            Subject::PulseMotor(pulse_motor) => {
+                let data = layout.pulse_motors.get(&pulse_motor)?.clone();
+                let data = Some(PulseMotorData { name, ..data });
+                LayoutCommand::SetPulseMotor { pulse_motor, data }
+            }
+            Subject::Track(_)
+            | Subject::Connection(_)
+            | Subject::Switch(_)
+            | Subject::OpenEnd(_)
+            | Subject::Marker(_)
+            | Subject::Slot(_) => return None,
+        })
+    }
+
+    /// The fields a subject has by its kind.
+    fn fields_of_kind(&self, subject: Subject) -> Vec<FieldView> {
         match subject {
             Subject::Track(track) => self.track_fields(track),
             Subject::Marker(track) => self.marker_fields(track),
@@ -519,6 +601,15 @@ impl InteractionEnvironment<'_> {
         answer: FieldAnswer,
     ) -> Option<LayoutCommand> {
         match address {
+            // A name is never empty.
+            FieldAddress::Name { subject } => {
+                let FieldAnswer::Text(typed) = answer else {
+                    return None;
+                };
+                let name = typed.trim();
+                let name = (!name.is_empty()).then(|| name.to_string())?;
+                self.rename_command(subject, name)
+            }
             FieldAddress::TrackTravel { track } => {
                 let FieldAnswer::Choose(FieldChoice::TrackTravel(travel)) = answer else {
                     return None;

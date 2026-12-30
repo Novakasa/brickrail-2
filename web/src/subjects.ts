@@ -1,120 +1,51 @@
-import { refusalText } from "./actions";
 import { same, type Interaction, type SubjectKind } from "./interaction";
 import type { Session } from "./session";
-import { NO_TEXT, t, verbatim, type Text } from "./text";
+import { t, verbatim, type Text } from "./text";
 import type {
   Action,
-  BlockData,
   BlockDirection,
   BlockID,
   Compass,
-  Destination,
-  DestinationID,
-  FieldAddress,
-  FieldAnswer,
-  FieldChoice,
   FieldLabel,
   FieldView,
   Label,
-  HubData,
   HubFailure,
   HubID,
   HubState,
   LayoutCommand,
-  LayoutCommandRefusal,
   LogicalBlockID,
-  Pick,
-  PulseMotorData,
-  PulseMotorID,
   Request,
-  RowAction,
-  Strategy,
-  StrategyID,
   Subject,
   TrainControl,
-  TrainData,
   TrainID,
   Turn,
 } from "./types";
 
 /**
- * One part of a subject that the user can change: its value and, for a new
- * value, the layout command that sets it, or `null` for a value that is
- * none. Its kind decides the control it shows as. See "Fields" in
- * `docs/design/interaction.md`.
+ * What the core calls a field or one of its options, in words: the entry
+ * that has the core's name for it.
  */
-export type Field = { label: Text } & (
-  | { kind: "text"; value: string; set(value: string): LayoutCommand | null }
-  | { kind: "toggle"; value: boolean; set(value: boolean): LayoutCommand | null }
-  | {
-      kind: "choice";
-      value: string;
-      /**
-       * The options, each with why it cannot be had as things stand where
-       * the core says so: one that does not say is asked of the editor.
-       */
-      options: { value: string; label: Text; refusal?: Text | null }[];
-      set(value: string): LayoutCommand | null;
-    }
-  | {
-      /** Another subject, shown as a panel handle for it. */
-      kind: "reference";
-      /** The kind of subject it names. */
-      of: SubjectKind;
-      value: Subject | null;
-      /**
-       * The subject that stands in while it names nothing, such as the
-       * default strategy for a train with none of its own. It shows as the
-       * panel handle; the field still names nothing.
-       */
-      fallback?: Subject | null;
-      /**
-       * What naming nothing is called. The panel handle of the subject
-       * that stands in shows inside it.
-       */
-      none?: Text;
-      /** The subjects it can be set to from the panel. */
-      options: Subject[];
-      /**
-       * Why it cannot be set to one of its options as things stand, where
-       * the core says so: without this each is asked of the editor.
-       */
-      refusalOf?(option: Subject): Text | null;
-      /**
-       * Why it has no options, where it may have none. Its control then
-       * shows disabled, with this as the reason.
-       */
-      unavailable?: Text;
-      /** The pick request that sets it on the canvas. */
-      pick?: Pick;
-      /**
-       * What the control that starts the pick says, where the pick is not
-       * of the kind of subject the field names.
-       */
-      pickLabel?: Text;
-      /** What the pick does, where its label cannot say all of it. */
-      pickHint?: Text;
-      /** Whether it can be set to nothing. */
-      optional: boolean;
-      set(value: Subject | null): LayoutCommand | null;
-    }
-  | {
-      kind: "list";
-      rows: Row[];
-      /** What adds a row: a field, once it is set, or a command. */
-      add: Field | RowAddition | null;
-      /**
-       * The command that takes out every row that names `subject`, or
-       * `null` where none does.
-       */
-      without(subject: Subject): LayoutCommand | null;
-    }
-  | {
-      /** Fields that belong together and show as one, none of them itself a reference. */
-      kind: "group";
-      fields: Field[];
-    }
-);
+export const fieldLabel = (label: FieldLabel): Text => t(`field.${label}`);
+
+/** A label of the core in words, or the user's own data as it is. */
+export function labelText(label: Label): Text {
+  if ("Named" in label) return fieldLabel(label.Named);
+  if ("Verbatim" in label) return verbatim(label.Verbatim);
+  if ("Numbered" in label) {
+    const [name, number] = label.Numbered;
+    return t(`field.${name}`, String(number));
+  }
+  const [name, heading] = label.Heading;
+  return t(`field.${name}`, COMPASS[heading]);
+}
+
+/** The subject a field names, whether it sets it or only shows it. */
+function named(field: FieldView): Subject | null {
+  const content = field.content;
+  if ("Reference" in content) return content.Reference.names;
+  if ("Shown" in content) return content.Shown.names;
+  return null;
+}
 
 /**
  * The references `from` holds to `to`: how many of its fields name it, rows
@@ -126,25 +57,29 @@ export type Field = { label: Text } & (
 export function referencesTo(
   from: Subject,
   to: Subject,
-  session: Session,
   interaction: Interaction,
 ): { count: number; shown: boolean; remove: LayoutCommand | null } {
-  const names = (field: Field) =>
-    field.kind === "reference" && field.value !== null && same(field.value, to);
+  const names = (field: FieldView) => {
+    const subject = named(field);
+    return subject !== null && same(subject, to);
+  };
   let count = 0;
   let shown = false;
   const removes: (LayoutCommand | null)[] = [];
-  for (const field of fieldsOf(from, session, interaction)) {
-    if (names(field) && field.kind === "reference") {
+  for (const field of interaction.fields(from)) {
+    const content = field.content;
+    if (names(field)) {
       count += 1;
-      removes.push(field.optional ? field.set(null) : null);
-    } else if (field.kind === "reference") {
-      shown ||= field.value === null && !!field.fallback && same(field.fallback, to);
-    } else if (field.kind === "list") {
-      const rows = field.rows.filter((row) => row.fields.some(names)).length;
+      const optional = "Reference" in content && content.Reference.optional;
+      removes.push(optional ? interaction.fieldCommand(field.address, { Name: null }) : null);
+    } else if ("Reference" in content) {
+      const { fallback } = content.Reference;
+      shown ||= fallback !== null && same(fallback, to);
+    } else if ("List" in content) {
+      const rows = content.List.rows.filter((row) => row.fields.some(names)).length;
       if (rows === 0) continue;
       count += rows;
-      removes.push(field.without(to));
+      removes.push(interaction.fieldCommand(field.address, { LetGoOf: to }));
     }
   }
   // A command stands for one field, and those of two fields do not combine.
@@ -159,37 +94,19 @@ export function referencesTo(
  * Whether `request` is the pick request a control of the field starts: the
  * field's own, or that of a row of it or of the field that adds one.
  */
-export function asks(field: Field, request: Request | null): boolean {
+export function asks(field: FieldView, request: Request | null): boolean {
   if (request === null || !("Pick" in request)) return false;
-  if (field.kind === "reference") {
-    return (
-      field.pick !== undefined && JSON.stringify(field.pick) === JSON.stringify(request.Pick)
-    );
+  const content = field.content;
+  if ("Reference" in content) {
+    const offer = content.Reference.pick;
+    return offer !== null && JSON.stringify(offer.pick) === JSON.stringify(request.Pick);
   }
-  if (field.kind !== "list") return false;
-  return [...field.rows.flatMap((row) => row.fields), field.add].some(
-    (one) => one !== null && one.kind !== "command" && asks(one, request),
+  if (!("List" in content)) return false;
+  const { rows, add } = content.List;
+  return [...rows.flatMap((row) => row.fields), ...(add ? [add] : [])].some((one) =>
+    asks(one, request),
   );
 }
-
-/** The command that adds a row to a list, where the new row needs no value to begin with. */
-export type RowAddition = { kind: "command"; label: Text; command: LayoutCommand };
-
-/** A row of a list: its fields, and the commands that take it out or move it. */
-export type Row = {
-  key: string;
-  /**
-   * What the row is called, where its fields do not say it. Such a row
-   * shows as a group: its title, then each field under its own label.
-   */
-  title?: Text;
-  fields: Field[];
-  /** What the row offers to do besides setting its fields. */
-  actions?: RowAddition[];
-  remove: LayoutCommand | null;
-  up?: LayoutCommand | null;
-  down?: LayoutCommand | null;
-};
 
 /** A part of a status slot: words, or a subject shown as its panel handle. */
 export type StatusPart = Text | Subject;
@@ -208,8 +125,7 @@ export type Description = {
   /**
    * What makes the kind one the user names. Every subject of a named kind
    * has a name and no two of the kind share theirs; a kind without this has
-   * no names at all. The name field and what a subject is called come from
-   * it.
+   * no names at all. What a subject is called comes from it.
    */
   named?: Naming;
   /**
@@ -230,56 +146,7 @@ export type Description = {
 export type Naming = {
   /** The name of one subject of the kind. */
   of(subject: Subject, session: Session): string | undefined;
-  /** The command that gives it another name. */
-  rename(subject: Subject, session: Session, name: string): LayoutCommand | null;
 };
-
-/**
- * The naming of a kind whose definition holds the name: `found` gives a
- * subject's definition and the command that sets it, or `null` for a subject
- * of another kind or one the layout lacks.
- */
-const naming = <D extends { name: string }>(
-  found: (subject: Subject, session: Session) => [D, (data: D) => LayoutCommand] | null,
-): Naming => ({
-  of: (subject, session) => found(subject, session)?.[0].name,
-  rename: (subject, session, name) => {
-    const [data, set] = found(subject, session) ?? [];
-    return data && set ? set({ ...data, name }) : null;
-  },
-});
-
-/**
- * The fields of a subject: its name, where its kind is a named one, then
- * those of its kind, which the core defines. A name is never empty.
- */
-export function fieldsOf(subject: Subject, session: Session, interaction: Interaction): Field[] {
-  const { named } = descriptions[Object.keys(subject)[0] as SubjectKind];
-  const name = named?.of(subject, session);
-  return [
-    ...(named && name !== undefined
-      ? [
-          text(t("field.name"), name, (to) =>
-            to.trim() ? named.rename(subject, session, to.trim()) : null,
-          ),
-        ]
-      : []),
-    ...interaction.fields(subject).map((field) => fieldOfCore(field, interaction)),
-  ];
-}
-
-export const setTrain = (train: TrainID, data: TrainData | null): LayoutCommand => ({
-  SetTrain: { train, data },
-});
-
-export const setDestination = (
-  destination: DestinationID,
-  data: Destination | null,
-): LayoutCommand => ({ SetDestination: { destination, data } });
-
-const setStrategy = (strategy: StrategyID, data: Strategy | null): LayoutCommand => ({
-  SetStrategy: { strategy, data },
-});
 
 /**
  * The heading of a train that stands in a logical block: the direction it
@@ -287,12 +154,6 @@ const setStrategy = (strategy: StrategyID, data: Strategy | null): LayoutCommand
  */
 const headingOf = ({ direction, facing }: LogicalBlockID): BlockDirection =>
   (direction === "Aligned") === (facing === "Forward") ? "Aligned" : "Against";
-
-const text = (
-  label: Text,
-  value: string,
-  set: (value: string) => LayoutCommand | null,
-): Field => ({ kind: "text", label, value, set });
 
 const COMPASS: Record<Compass, Text> = {
   N: t("compass.n"),
@@ -373,155 +234,9 @@ function trainStatus(id: TrainID, session: Session): StatusSlot[] {
   ];
 }
 
-const setHub = (hub: HubID, data: HubData | null): LayoutCommand => ({
-  SetHub: { hub, data },
-});
-
-const setPulseMotor = (
-  pulse_motor: PulseMotorID,
-  data: PulseMotorData | null,
-): LayoutCommand => ({ SetPulseMotor: { pulse_motor, data } });
-
 /** The hubs of the layout, as the inventory lists them and a reference offers them. */
 const hubsOf = (session: Session): Subject[] =>
   Object.keys(session.definitions().hubs).map((id) => ({ Hub: Number(id) }));
-
-/**
- * What the core calls a field or one of its options, in words: the entry
- * that has the core's name for it.
- */
-const fieldLabel = (label: FieldLabel): Text => t(`field.${label}`);
-
-/** A label of the core in words, or the user's own data as it is. */
-function labelText(label: Label): Text {
-  if ("Named" in label) return fieldLabel(label.Named);
-  if ("Verbatim" in label) return verbatim(label.Verbatim);
-  if ("Numbered" in label) {
-    const [name, number] = label.Numbered;
-    return t(`field.${name}`, String(number));
-  }
-  const [name, heading] = label.Heading;
-  return t(`field.${name}`, COMPASS[heading]);
-}
-
-/**
- * A field the core defines, as a panel shows it. What it holds, what it can
- * be set to and why not are the core's, and so is the command an answer
- * comes to: here are only its words.
- */
-function fieldOfCore(view: FieldView, interaction: Interaction): Field {
-  const label = view.label === null ? NO_TEXT : labelText(view.label);
-  const answer = (answer: FieldAnswer) => interaction.fieldCommand(view.address, answer);
-  const reason = (refusal: LayoutCommandRefusal | null) => refusal && refusalText(refusal);
-  const content = view.content;
-  if ("Text" in content) {
-    return {
-      kind: "text",
-      label,
-      value: content.Text.value,
-      set: (typed) => answer({ Text: typed }),
-    };
-  }
-  if ("Toggle" in content) {
-    return {
-      kind: "toggle",
-      label,
-      value: content.Toggle.on,
-      set: (on) => answer({ Toggle: on }),
-    };
-  }
-  if ("Choice" in content) {
-    const { chosen, options } = content.Choice;
-    const key = (choice: FieldChoice) => JSON.stringify(choice);
-    return {
-      kind: "choice",
-      label,
-      value: chosen === null ? "" : key(chosen),
-      options: [
-        // With none chosen yet the choice still to make shows as one.
-        ...(chosen === null ? [{ value: "", label: t("field.reference.choose") }] : []),
-        ...options.map((option) => ({
-          value: key(option.choice),
-          label: labelText(option.label),
-          refusal: reason(option.refusal),
-        })),
-      ],
-      set: (value) => {
-        const found = options.find((option) => key(option.choice) === value);
-        return found ? answer({ Choose: found.choice }) : null;
-      },
-    };
-  }
-  if ("Reference" in content) {
-    const { of, names, fallback, none, optional, candidates, unavailable, pick } =
-      content.Reference;
-    return {
-      kind: "reference",
-      of,
-      label,
-      value: names,
-      fallback,
-      none: none === null ? undefined : fieldLabel(none),
-      options: candidates.map((candidate) => candidate.subject),
-      refusalOf: (subject) =>
-        reason(candidates.find((candidate) => same(candidate.subject, subject))?.refusal ?? null),
-      optional,
-      unavailable: unavailable === null ? undefined : fieldLabel(unavailable),
-      pick: pick?.pick,
-      pickLabel: pick?.label ? fieldLabel(pick.label) : undefined,
-      pickHint: pick?.hint ? fieldLabel(pick.hint) : undefined,
-      set: (subject) => answer({ Name: subject }),
-    };
-  }
-  if ("Shown" in content) {
-    const { of, names, none } = content.Shown;
-    return {
-      kind: "reference",
-      of,
-      label,
-      value: names,
-      none: none === null ? undefined : fieldLabel(none),
-      options: [],
-      optional: false,
-      set: () => null,
-    };
-  }
-  if ("Group" in content) {
-    return {
-      kind: "group",
-      label,
-      fields: content.Group.fields.map((field) => fieldOfCore(field, interaction)),
-    };
-  }
-  // What a row or the list offers to do, with the command it comes to.
-  const offered = (address: FieldAddress, actions: RowAction[]) =>
-    actions.flatMap((action): RowAddition[] => {
-      const command = interaction.fieldCommand(address, { Run: action });
-      const label = t(`row_action.${action}`);
-      return command ? [{ kind: "command", label, command }] : [];
-    });
-  // What adds a row is a reference that takes its answer as a row to add,
-  // or something the list offers that needs no answer.
-  const add = content.List.add && fieldOfCore(content.List.add, interaction);
-  if (add?.kind === "reference") {
-    add.set = (subject) => (subject === null ? null : answer({ AddRow: subject }));
-  }
-  return {
-    kind: "list",
-    label,
-    rows: content.List.rows.map((row) => ({
-      key: JSON.stringify(row.address),
-      title: row.title === null ? undefined : labelText(row.title),
-      fields: row.fields.map((field) => fieldOfCore(field, interaction)),
-      remove: row.removable ? interaction.fieldCommand(row.address, "RemoveRow") : null,
-      up: row.movable_up ? interaction.fieldCommand(row.address, "MoveRowUp") : undefined,
-      down: row.movable_down ? interaction.fieldCommand(row.address, "MoveRowDown") : undefined,
-      actions: offered(row.address, row.actions),
-    })),
-    without: (subject) => answer({ LetGoOf: subject }),
-    add: add ?? offered(view.address, content.List.actions)[0] ?? null,
-  };
-}
 
 const HUB_STATE: Record<HubState, Text> = {
   Disconnected: t("hub.state.disconnected"),
@@ -568,10 +283,7 @@ function hubStatus(hub: HubID, session: Session): StatusSlot[] {
   ];
 }
 
-/**
- * The name of a hub as a choice among the hubs discovery has heard. There is
- * nothing to choose from before a discovery.
- */
+/** What a hub's row says of how far it is toward being ready. */
 function hubMarks(hub: HubID, session: Session): Text[] {
   const { state, failure } = session.hubStatus(hub);
   const mark = failure === null ? HUB_MARK[state] : t("hub.mark.failed");
@@ -603,12 +315,10 @@ export const descriptions: Record<SubjectKind, Description> = {
         },
       ];
     },
-    named: naming<BlockData>((subject, session) => {
-      if (!("Block" in subject)) return null;
-      const block = subject.Block;
-      const data = session.definitions().blocks[block];
-      return data ? [data, (data) => ({ SetBlock: { block, data } })] : null;
-    }),
+    named: {
+      of: (subject, session) =>
+        "Block" in subject ? session.definitions().blocks[subject.Block]?.name : undefined,
+    },
     create: "BlockAdd",
     listed: (session) => session.view().blocks.map(({ id }) => ({ Block: id })),
   },
@@ -653,12 +363,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   Train: {
     name: t("kind.train"),
     plural: t("kind.trains"),
-    named: naming<TrainData>((subject, session) => {
-      if (!("Train" in subject)) return null;
-      const id = subject.Train;
-      const data = session.trains().get(id);
-      return data ? [data, (data) => setTrain(id, data)] : null;
-    }),
+    named: {
+      of: (subject, session) =>
+        "Train" in subject ? session.trains().get(subject.Train)?.name : undefined,
+    },
     status: (subject, session) =>
       "Train" in subject ? trainStatus(subject.Train, session) : [],
     marks: (subject, session) =>
@@ -671,12 +379,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   Destination: {
     name: t("kind.destination"),
     plural: t("kind.destinations"),
-    named: naming<Destination>((subject, session) => {
-      if (!("Destination" in subject)) return null;
-      const id = subject.Destination;
-      const data = session.definitions().destinations[id];
-      return data ? [data, (data) => setDestination(id, data)] : null;
-    }),
+    named: {
+      of: (subject, session) =>
+        "Destination" in subject ? session.definitions().destinations[subject.Destination]?.name : undefined,
+    },
     listed: (session) =>
       Object.keys(session.definitions().destinations).map((id) => ({
         Destination: Number(id),
@@ -686,12 +392,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   Strategy: {
     name: t("kind.strategy"),
     plural: t("kind.strategies"),
-    named: naming<Strategy>((subject, session) => {
-      if (!("Strategy" in subject)) return null;
-      const id = subject.Strategy;
-      const data = session.definitions().strategies[id];
-      return data ? [data, (data) => setStrategy(id, data)] : null;
-    }),
+    named: {
+      of: (subject, session) =>
+        "Strategy" in subject ? session.definitions().strategies[subject.Strategy]?.name : undefined,
+    },
     marks: (subject, session) =>
       "Strategy" in subject &&
       session.definitions().default_strategy === subject.Strategy
@@ -706,12 +410,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   Hub: {
     name: t("kind.hub"),
     plural: t("kind.hubs"),
-    named: naming<HubData>((subject, session) => {
-      if (!("Hub" in subject)) return null;
-      const id = subject.Hub;
-      const data = session.definitions().hubs[id];
-      return data ? [data, (data) => setHub(id, data)] : null;
-    }),
+    named: {
+      of: (subject, session) =>
+        "Hub" in subject ? session.definitions().hubs[subject.Hub]?.name : undefined,
+    },
     status: (subject, session) => ("Hub" in subject ? hubStatus(subject.Hub, session) : []),
     marks: (subject, session) => ("Hub" in subject ? hubMarks(subject.Hub, session) : []),
     listed: hubsOf,
@@ -720,12 +422,10 @@ export const descriptions: Record<SubjectKind, Description> = {
   PulseMotor: {
     name: t("kind.pulse_motor"),
     plural: t("kind.pulse_motors"),
-    named: naming<PulseMotorData>((subject, session) => {
-      if (!("PulseMotor" in subject)) return null;
-      const id = subject.PulseMotor;
-      const data = session.definitions().pulse_motors[id];
-      return data ? [data, (data) => setPulseMotor(id, data)] : null;
-    }),
+    named: {
+      of: (subject, session) =>
+        "PulseMotor" in subject ? session.definitions().pulse_motors[subject.PulseMotor]?.name : undefined,
+    },
     listed: (session) =>
       Object.keys(session.definitions().pulse_motors).map((id) => ({
         PulseMotor: Number(id),
