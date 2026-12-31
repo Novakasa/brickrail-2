@@ -40,7 +40,7 @@ other_mode_only: boolean, };
  * Why an action that applies cannot be had just now. The UI has the words
  * for each under its name.
  */
-export type ActionUnavailableReason = "control_runs" | "connecting" | "control_only" | "no_transport" | "no_strategies" | "all_strategies_run" | "no_strategy_runs" | "nothing_to_stop" | "nothing_to_undo" | "nothing_to_redo" | "nothing_to_revert" | "train_drives" | "switch_held" | { "refused": LayoutCommandRefusal };
+export type ActionUnavailableReason = "control_runs" | "connecting" | "control_only" | "no_transport" | "no_strategies" | "all_strategies_run" | "no_strategy_runs" | "nothing_to_stop" | "nothing_to_undo" | "nothing_to_redo" | "nothing_to_revert" | "train_drives" | "pulse_motor_held" | { "refused": LayoutCommandRefusal };
 
 /**
  * What an action is called as it is offered.
@@ -807,7 +807,7 @@ guides?: StrokeGuides | null,
 box?: [[number, number], [number, number]] | null, link?: CarryLink | null, };
 
 /**
- * Where each train stands, how each switch is set, the notices about the
+ * Where each train stands, the state of each pulse motor, the notices about the
  * table that stand and whether the layout is virtual only. A cache: a
  * record that no longer fits the layout is ignored when control begins.
  */
@@ -1093,7 +1093,7 @@ export type ShapePart = { "Band": { layer: number, line: Array<[number, number]>
 
 /**
  * Control state: the positions and leg queues of the placed trains, the
- * lock table, the switch positions, where each train is going, how its
+ * lock table, the pulse motor states, where each train is going, how its
  * strategy runs and the notices that stand. Which
  * trains exist, and which strategy each is assigned, is the layout's
  * business.
@@ -1162,7 +1162,7 @@ needs_attention: boolean, parts: Array<StatusPart>, };
  * A state as a status slot says it. The UI has the words for each under
  * its name.
  */
-export type StatusWord = "block_free" | "block_held" | "train_standing" | "train_driving" | "train_bound" | "train_unbound" | "train_strategy_none" | "strategy_running" | "strategy_paused" | "strategy_failed" | "strategy_dwelling";
+export type StatusWord = "block_free" | "block_held" | "switch_no_position" | "train_standing" | "train_driving" | "train_bound" | "train_unbound" | "train_strategy_none" | "strategy_running" | "strategy_paused" | "strategy_failed" | "strategy_dwelling";
 
 /**
  * Why a store request was not carried out.
@@ -1278,15 +1278,17 @@ export type SubjectKind = "Block" | "Track" | "Connection" | "Switch" | "OpenEnd
 export type SubjectTitle = { "Named": string } | { "Unnamed": { kind: SubjectKind, id: string, } };
 
 /**
- * A switch in control mode: its branches and the one it is set to.
+ * A switch in control mode: its branches and the one it is set to, if it
+ * has a position.
  */
-export type SwitchControl = { id: SwitchID, branches: Array<TrackConnectionID>, position: TrackConnectionID, 
+export type SwitchControl = { id: SwitchID, branches: Array<TrackConnectionID>, position: TrackConnectionID | null, 
 /**
  * Where the branch it is set to leads.
  */
-turn: Turn, 
+turn: Turn | null, 
 /**
- * The train holding the switch's track, which keeps it as it is set.
+ * The train a committed leg of which holds a pulse motor of the
+ * switch, which keeps it as it is set.
  */
 held_by: TrainID | null, };
 
@@ -1294,8 +1296,8 @@ held_by: TrainID | null, };
  * A switch's configuration in the layout: the slots for the pulse motors
  * that move it and the states they are in for each branch. A switch is
  * identified by the track end its branches leave from and exists exactly
- * while that end has several connections; which branch it is set to is
- * control state.
+ * while that end has several connections; which branch it is set to
+ * follows from the states of its pulse motors, which are control state.
  *
  * A switch with two branches needs one slot and one with three needs two,
  * but the entry may fall short of its switch: a branch without a mapping

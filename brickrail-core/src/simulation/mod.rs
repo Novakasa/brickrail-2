@@ -26,7 +26,11 @@ use crate::layout::fouling::Fouling;
 use crate::layout::{Layout, LayoutChange, SetEntry};
 use crate::leg_graph::LegGraph;
 use crate::persistent::PersistentState;
-use crate::primitives::{BlockID, LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID};
+use crate::primitives::{
+    BlockID, LogicalBlockID, PulseMotorID, PulseState, SwitchID, TrackConnectionID, TrackID,
+    TrainID,
+};
+use crate::route::RouteLeg;
 use crate::time::Time;
 
 /// What one input produced: the state events to apply and broadcast, the
@@ -59,7 +63,7 @@ pub enum ControlCommand {
     },
     /// Drop a train's plan. Legs already committed are still driven.
     ClearDestination { train: TrainID },
-    /// Set a switch to one of its branches. A switch on a track a train
+    /// Set a switch to one of its branches. A pulse motor a committed leg
     /// holds stays as it is.
     SetSwitch {
         switch: SwitchID,
@@ -100,9 +104,16 @@ pub enum ControlCommandError {
         switch: SwitchID,
         position: TrackConnectionID,
     },
-    /// The switch's track is held by a train.
-    SwitchHeld {
+    /// The branch has no mapping, or a pulse motor slot of the switch is
+    /// empty.
+    BranchCannotBeSet {
         switch: SwitchID,
+        position: TrackConnectionID,
+    },
+    /// A leg the train has committed holds the pulse motor in its other
+    /// state.
+    PulseMotorHeld {
+        pulse_motor: PulseMotorID,
         held_by: TrainID,
     },
     /// The train follows no strategy: none is assigned to it and the layout
@@ -152,8 +163,8 @@ impl Simulation {
     /// every placed train standing where `persistent_state`, the state
     /// kept from an earlier run, has it, or else in its home block. A record
     /// counts only for a placed train and an existing block no earlier
-    /// record holds. Every switch is set as recorded, or else to its default
-    /// branch; a record counts only for a branch of an existing switch.
+    /// record holds. Every pulse motor of the layout has the state recorded
+    /// for it, and is unknown with none recorded.
     ///
     /// A train with nothing recorded whose home block a recorded train
     /// stands in is displaced: it takes the home block of the train in its
@@ -176,13 +187,9 @@ impl Simulation {
     fn seed_from_persistent_state(&mut self, persistent_state: &PersistentState) {
         // Nobody holds a mirror yet: the seeded state is the snapshot.
         let mut output = SimulationOutput::default();
-        for (&switch, &position) in &persistent_state.switches {
-            let branches = self.layout.branches(switch);
-            if self.layout.switches.contains_key(&switch)
-                && branches.contains(&position)
-                && branches.first() != Some(&position)
-            {
-                self.emit_state_event(&mut output, StateEvent::SetSwitch { switch, position });
+        for (&pulse_motor, &state) in &persistent_state.pulse_motors {
+            if self.layout.pulse_motors.contains_key(&pulse_motor) {
+                self.set_pulse_motor_state(pulse_motor, Some(state), &mut output);
             }
         }
         let recorded_positions = &persistent_state.trains;
@@ -258,14 +265,46 @@ impl Simulation {
         &self.state
     }
 
-    /// The branch a switch is set to; `None` for no switch of the layout.
+    /// The branch a switch is set to, if it has a position.
     pub fn switch_position(&self, switch: SwitchID) -> Option<TrackConnectionID> {
-        self.layout.switches.get(&switch)?;
-        Layout::switch_position(
-            switch,
-            &self.layout.branches(switch),
-            &self.state.switch_positions,
-        )
+        self.layout
+            .switch_position(switch, &self.state.pulse_motor_states)
+    }
+
+    /// Whether `legs` can be committed as far as pulse motors go: no two of
+    /// their switches need one pulse motor in both its states, and none
+    /// needs a held pulse motor in its other state.
+    pub(super) fn pulse_motors_are_free_for(&self, legs: &[RouteLeg]) -> bool {
+        let mut needed: BTreeMap<PulseMotorID, PulseState> = self
+            .state
+            .held_pulse_motor_states(&self.layout)
+            .into_iter()
+            .map(|(pulse_motor, (state, _))| (pulse_motor, state))
+            .collect();
+        legs.iter()
+            .flat_map(|leg| self.layout.pulse_motor_states_needed_along(&leg.path()))
+            .all(|(pulse_motor, state)| *needed.entry(pulse_motor).or_insert(state) == state)
+    }
+
+    /// Sets every switch a leg needs set to the branch the leg takes.
+    pub(super) fn set_switches_along(&mut self, leg: &RouteLeg, output: &mut SimulationOutput) {
+        for (pulse_motor, state) in self.layout.pulse_motor_states_needed_along(&leg.path()) {
+            self.set_pulse_motor_state(pulse_motor, Some(state), output);
+        }
+    }
+
+    /// Puts a pulse motor in a state, or makes it unknown, unless that is
+    /// how it is known to be already.
+    fn set_pulse_motor_state(
+        &mut self,
+        pulse_motor: PulseMotorID,
+        state: Option<PulseState>,
+        output: &mut SimulationOutput,
+    ) {
+        if self.state.pulse_motor_states.get(&pulse_motor).copied() != state {
+            let event = StateEvent::SetPulseMotorState { pulse_motor, state };
+            self.emit_state_event(output, event);
+        }
     }
 
     /// Where a placed train is going, if it has a destination.
@@ -355,11 +394,23 @@ impl Simulation {
                 if !self.layout.branches(switch).contains(&position) {
                     return Err(ControlCommandError::NotABranch { switch, position });
                 }
-                if let Some(&held_by) = self.state.track_locks.get(&switch.0.track) {
-                    return Err(ControlCommandError::SwitchHeld { switch, held_by });
+                let states = self
+                    .layout
+                    .pulse_motor_states_for_branch(switch, position)
+                    .ok_or(ControlCommandError::BranchCannotBeSet { switch, position })?;
+                let held = self.state.held_pulse_motor_states(&self.layout);
+                for &(pulse_motor, state) in &states {
+                    if let Some(&(held_state, held_by)) = held.get(&pulse_motor)
+                        && held_state != state
+                    {
+                        return Err(ControlCommandError::PulseMotorHeld {
+                            pulse_motor,
+                            held_by,
+                        });
+                    }
                 }
-                if self.switch_position(switch) != Some(position) {
-                    self.emit_state_event(&mut output, StateEvent::SetSwitch { switch, position });
+                for (pulse_motor, state) in states {
+                    self.set_pulse_motor_state(pulse_motor, Some(state), &mut output);
                 }
             }
             ControlCommand::StartStrategy { train } => {
@@ -502,7 +553,7 @@ impl Simulation {
     /// the track; a new home block for a placed train moves nothing. A train
     /// that comes to follow another strategy, by its assignment or by the
     /// default, or whose strategy was edited, gets a fresh strategy; a plan whose destination was edited is rebuilt against it,
-    /// and dropped when the destination is gone. A change `can_take_layout_changes` refuses
+    /// and dropped when the destination is gone. A pulse motor that is removed is unknown. A change `can_take_layout_changes` refuses
     /// is a host bug.
     pub fn handle_layout_changes(
         &mut self,
@@ -562,6 +613,11 @@ impl Simulation {
                         self.reset_strategy(train, &mut output);
                     }
                 }
+                LayoutChange::SetPulseMotor(SetEntry {
+                    id: pulse_motor,
+                    to: None,
+                    ..
+                }) => self.set_pulse_motor_state(*pulse_motor, None, &mut output),
                 LayoutChange::SetDestination(SetEntry {
                     id: destination,
                     to,

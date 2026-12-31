@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::primitives::{PulseMotorID, PulseState, SwitchID, TrackConnectionID};
+use crate::primitives::{PulseMotorID, PulseState, TrackConnectionID};
 
 /// A switch's configuration in the layout: the slots for the pulse motors
 /// that move it and the states they are in for each branch. A switch is
 /// identified by the track end its branches leave from and exists exactly
-/// while that end has several connections; which branch it is set to is
-/// control state.
+/// while that end has several connections; which branch it is set to
+/// follows from the states of its pulse motors, which are control state.
 ///
 /// A switch with two branches needs one slot and one with three needs two,
 /// but the entry may fall short of its switch: a branch without a mapping
@@ -89,6 +89,7 @@ impl SwitchData {
     }
 }
 
-/// The branch each switch is set to. A switch with no entry, or with one
-/// that is none of its branches, is at its default branch.
-pub type SwitchPositions = BTreeMap<SwitchID, TrackConnectionID>;
+/// The state each pulse motor is known to be in. A pulse motor with no
+/// entry is unknown: pulse motors give no feedback, so only a state that was
+/// set is known.
+pub type PulseMotorStates = BTreeMap<PulseMotorID, PulseState>;

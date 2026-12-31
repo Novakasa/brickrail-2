@@ -31,7 +31,9 @@ through [passthrough-only](train-simulation.md#passthrough-only-and-non-reversib
 blocks across as many legs as it takes to end in a block the train may wait
 in. A move is offered only when no block holds another train whose section a
 footprint of its legs touches, or a track the move acquires
-[fouls](layout.md#fouling). The search goes from state to state one
+[fouls](layout.md#fouling). A move whose legs need one
+[pulse motor](train-simulation.md#switch-positions) in both its states
+cannot be driven and is never offered. The search goes from state to state one
 move at a time, so a train that has moved always stands where it may wait.
 
 A train with a plan moves in the search. A train without one stands where it
@@ -57,8 +59,9 @@ Each train has a **running cost**: the travel cost of its moves so far. A
 train that stands starts at zero; a train with legs in its queue starts at the
 travel cost of what it has left to drive.
 
-Two legs **conflict** when their footprints share a track, or a track of one
-fouls a track of the other. The **release
+Two legs **conflict** when their footprints share a track, a track of one
+fouls a track of the other, or they need one pulse motor in different
+states. The **release
 cost** of a leg driven in the search is its train's running cost at the leg's
 end. A move begins at the larger of its train's running cost and the release
 cost of every leg driven before it that conflicts with one of its own, and
@@ -101,9 +104,11 @@ The moves that lead to the state a pass takes are its **solution**.
 
 The planner commits from a solution and from nothing else. It goes through
 the solution in order and commits a train's first move when the train is
-ready for its [next leg](train-simulation.md#leg-queue) and no earlier move
-that conflicts with it is still to be driven. A move that waits is left for a
-later pass, which searches again from where the trains then are.
+ready for its [next leg](train-simulation.md#leg-queue), no earlier move
+that conflicts with it is still to be driven and no pulse motor it needs is
+[held](train-simulation.md#switch-positions) in its other state. A move that
+waits is left for a later pass, which searches again from where the trains
+then are.
 
 Every committed leg begins a solution, so a commit never closes off an
 arrival the pass had found. A pass without a solution commits nothing, and

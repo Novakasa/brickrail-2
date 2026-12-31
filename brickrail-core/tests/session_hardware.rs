@@ -16,7 +16,10 @@ use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
 use brickrail_core::layout::train::TrainMotor;
 use brickrail_core::persistent::PersistentState;
-use brickrail_core::primitives::{HubID, LogicalBlockID, Port, PulseMotorID, TrainID};
+use brickrail_core::primitives::{
+    Cardinal, HubID, LogicalBlockID, Orientation, Port, PulseMotorID, PulseState, SwitchID,
+    TrackConnectionID, TrainID,
+};
 use brickrail_core::session::{
     RunKind, Session, SessionInput, SessionMode, SessionRejection, SessionReply, SessionUpdate,
 };
@@ -102,12 +105,17 @@ struct Table {
 impl Table {
     /// The layout open in edit mode, with each of its hubs on the air.
     fn new(layout: Layout) -> Table {
+        Table::with_persistent_state(layout, PersistentState::default())
+    }
+
+    /// The layout open in edit mode with what an earlier run left, and
+    /// each of its hubs on the air.
+    fn with_persistent_state(layout: Layout, persistent_state: PersistentState) -> Table {
         let mut air = FakeAir::default();
         for data in layout.hubs.values() {
             air.add_hub(&data.name, FakeHub::default());
         }
-        let session =
-            Session::new(layout, PersistentState::default()).with_transport(BTreeSet::new());
+        let session = Session::new(layout, persistent_state).with_transport(BTreeSet::new());
         Table {
             session,
             air,
@@ -817,4 +825,95 @@ fn a_virtual_run_that_is_stopped_leaves_no_notice() {
     t.send(SessionInput::EmergencyStop).unwrap();
     assert_eq!(t.session.mode(), SessionMode::Edit);
     assert!(t.session.persistent_state().notices.is_empty());
+}
+
+/// The oval with siding, no train on it, with a pulse motor for each of
+/// its switches, the one of the switch at the siding's west end on port A
+/// of the switch hub. With it that switch and its branches, which its
+/// pulse motor's states A and B set.
+fn layout_with_a_switch() -> (Layout, SwitchID, [TrackConnectionID; 2]) {
+    let mut layout = oval_with_siding().layout;
+    pulse_motor_for_each_switch(&mut layout);
+    let name = SWITCH_HUB_NAME.to_string();
+    layout.hubs.insert(SWITCH_HUB, HubData { name });
+    let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let pulse_motor = layout.switches[&switch].pulse_motor_slots[0].unwrap();
+    layout.pulse_motors.get_mut(&pulse_motor).unwrap().binding = Some(binding(SWITCH_HUB, 'A'));
+    layout.validate().expect("a valid layout");
+    let branches = layout.branches(switch);
+    (layout, switch, [branches[0], branches[1]])
+}
+
+fn set_switch(switch: SwitchID, position: TrackConnectionID) -> SessionInput {
+    SessionInput::ControlCommand(ControlCommand::SetSwitch { switch, position })
+}
+
+/// The strength of a pulse of the test pulse motors, toward state A.
+const PULSE: i8 = 80;
+
+#[test]
+fn a_switch_set_in_a_real_run_pulses_its_bound_pulse_motor() {
+    let (layout, switch, [at_a, at_b]) = layout_with_a_switch();
+    let mut t = Table::in_real_run(layout);
+    // Nothing is known of the pulse motor, so the hub is told nothing.
+    assert!(t.air.hub(SWITCH_HUB_NAME).pulses.is_empty());
+
+    t.send(set_switch(switch, at_b)).unwrap();
+    t.run_for(secs(1));
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses, [(0, -PULSE)]);
+    t.send(set_switch(switch, at_a)).unwrap();
+    t.run_for(secs(1));
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses, [(0, -PULSE), (0, PULSE)]);
+
+    // Control ends and begins again with the pulse motor as it was.
+    t.send(SessionInput::EndControl).unwrap();
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(1));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses.len(), 2);
+}
+
+#[test]
+fn a_real_run_begins_by_putting_each_pulse_motor_in_its_recorded_state() {
+    let (layout, switch, [_, at_b]) = layout_with_a_switch();
+    let pulse_motor = layout.switches[&switch].pulse_motor_slots[0].unwrap();
+    let recorded = PersistentState {
+        pulse_motors: [(pulse_motor, PulseState::B)].into(),
+        ..PersistentState::default()
+    };
+    let mut t = Table::with_persistent_state(layout, recorded);
+    t.run_for(secs(15));
+    assert!(t.air.requests.is_empty(), "edit mode tells a hub nothing");
+
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(15));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses, [(0, -PULSE)]);
+    let simulation = t.session.simulation().unwrap();
+    assert_eq!(simulation.switch_position(switch), Some(at_b));
+}
+
+#[test]
+fn a_switch_set_in_a_virtual_run_pulses_nothing_until_a_real_run_begins() {
+    let (layout, switch, [_, at_b]) = layout_with_a_switch();
+    let mut t = Table::new(layout);
+    t.send(SessionInput::HubCommand(HubCommand::Connect {
+        hub: SWITCH_HUB,
+    }))
+    .unwrap();
+    t.run_for(secs(15));
+    assert_eq!(t.hub_status(SWITCH_HUB), READY);
+    t.send(SessionInput::SetLayoutVirtualOnly(true)).unwrap();
+    t.send(BEGIN).unwrap();
+    t.send(set_switch(switch, at_b)).unwrap();
+    t.run_for(secs(1));
+    assert!(t.air.hub(SWITCH_HUB_NAME).pulses.is_empty());
+
+    // The hardware follows the simulation once a run drives it.
+    t.send(SessionInput::EndControl).unwrap();
+    t.send(SessionInput::SetLayoutVirtualOnly(false)).unwrap();
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(1));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses, [(0, -PULSE)]);
 }

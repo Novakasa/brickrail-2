@@ -4,8 +4,11 @@
 use std::collections::BTreeSet;
 
 use brickrail_core::editing::LayoutCommand;
+use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
+use brickrail_core::layout::hub::PulseMotorData;
 use brickrail_core::layout::strategy::{Strategy, StrategyPolicy};
+use brickrail_core::layout::switch::{BranchMapping, SwitchData};
 use brickrail_core::layout::train::TrainData;
 use brickrail_core::primitives::*;
 use brickrail_core::simulation::{
@@ -1463,25 +1466,28 @@ fn a_new_default_starts_afresh_for_the_trains_that_follow_it() {
 // ---- switches ------------------------------------------------------------
 
 #[test]
-fn a_switch_is_set_by_command_unless_a_train_holds_its_track() {
-    let f = oval_with_siding();
+fn a_switch_is_set_by_command_unless_a_committed_leg_holds_its_pulse_motor() {
+    let mut f = oval_with_siding();
+    pulse_motor_for_each_switch(&mut f.layout);
     let (top, siding, train) = (f.top, f.siding, f.train_1);
     // Eastbound at (0,0) the oval goes on along the bottom or into the
     // siding.
     let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let pulse_motor = f.layout.switches[&switch].pulse_motor_slots[0].unwrap();
     let mut h = Harness::new(f.layout);
     let branches = h.simulation().layout().branches(switch);
     assert_eq!(branches.len(), 2);
-    assert_eq!(h.simulation().switch_position(switch), Some(branches[0]));
+    // Its pulse motor is unknown until something sets it.
+    assert_eq!(h.simulation().switch_position(switch), None);
 
     let set = |h: &mut Harness, position| h.command(ControlCommand::SetSwitch { switch, position });
     set(&mut h, branches[1]).unwrap();
     assert_eq!(h.simulation().switch_position(switch), Some(branches[1]));
     assert_eq!(
         h.events.last(),
-        Some(&StateEvent::SetSwitch {
-            switch,
-            position: branches[1]
+        Some(&StateEvent::SetPulseMotorState {
+            pulse_motor,
+            state: Some(PulseState::B)
         })
     );
     // Setting it to where it is changes nothing.
@@ -1508,19 +1514,215 @@ fn a_switch_is_set_by_command_unless_a_train_holds_its_track() {
         Err(ControlCommandError::UnknownSwitch(plain))
     );
 
-    // A train on its way over the switch holds it where it is.
+    // The leg of a train on its way over the switch holds its pulse motor:
+    // the switch stays at the leg's branch, and is set to it again freely.
     place(&mut h, train, against(top));
     go_to(&mut h, train, Destination::for_block(siding));
     assert!(!h.train(train).is_standing());
+    let taken = h.simulation().switch_position(switch).unwrap();
+    let other = if taken == branches[0] {
+        branches[1]
+    } else {
+        branches[0]
+    };
     assert_eq!(
-        set(&mut h, branches[0]),
-        Err(ControlCommandError::SwitchHeld {
-            switch,
+        set(&mut h, other),
+        Err(ControlCommandError::PulseMotorHeld {
+            pulse_motor,
             held_by: train
         })
     );
+    set(&mut h, taken).unwrap();
     assert!(run_until_standing(&mut h, train));
-    set(&mut h, branches[0]).unwrap();
+    set(&mut h, other).unwrap();
+    h.check_invariants();
+}
+
+#[test]
+fn a_switch_without_a_pulse_motor_has_no_position_and_is_passed_all_the_same() {
+    let mut f = oval_with_siding();
+    home(&mut f.layout, f.train_1, against(f.top));
+    let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let mut h = Harness::new(f.layout);
+    let position = h.simulation().layout().branches(switch)[1];
+    assert_eq!(h.simulation().switch_position(switch), None);
+    assert_eq!(
+        h.command(ControlCommand::SetSwitch { switch, position }),
+        Err(ControlCommandError::BranchCannotBeSet { switch, position })
+    );
+
+    // Nothing moves it: the user sets it by hand, and the train drives.
+    go_to(&mut h, f.train_1, Destination::for_block(f.siding));
+    assert!(run_until_standing(&mut h, f.train_1));
+    assert_eq!(h.standing_in(f.train_1), Some(aligned_forward(f.siding)));
+    assert_eq!(h.simulation().switch_position(switch), None);
+    assert!(h.simulation().state().pulse_motor_states.is_empty());
+    h.check_invariants();
+}
+
+/// Two lines far apart, each a block `a` whose east end leads over a switch
+/// straight on into a block `b` or off into a block `c`, with a train at
+/// home in each `a`. One pulse motor moves both switches, and has the first
+/// switch straight in the state that has the second one off.
+struct TwoLinesOnOnePulseMotor {
+    layout: Layout,
+    pulse_motor: PulseMotorID,
+    /// For each line its train, its blocks `b` and `c`, its switch and the
+    /// branches of that switch, straight on and off.
+    lines: [Line; 2],
+}
+
+#[derive(Clone, Copy)]
+struct Line {
+    train: TrainID,
+    b: BlockID,
+    c: BlockID,
+    switch: SwitchID,
+    straight: TrackConnectionID,
+    off: TrackConnectionID,
+}
+
+fn two_lines_on_one_pulse_motor() -> TwoLinesOnOnePulseMotor {
+    let mut layout = Layout::default();
+    let pulse_motor = PulseMotorID(1);
+    let data = PulseMotorData::unbound("points".to_string());
+    layout.pulse_motors.insert(pulse_motor, data);
+    let lines =
+        [(0, 1, PulseState::A), (5, 2, PulseState::B)].map(|(y, number, straight_state)| {
+            let stem = ew(2, y);
+            let off_track = track(3, y, Orientation::NW);
+            add_chain(&mut layout, &[ew(0, y), ew(1, y), stem, ew(3, y)]);
+            add_chain(&mut layout, &[ew(3, y), ew(4, y), ew(5, y)]);
+            let siding = [off_track, track(3, y + 1, Orientation::SE)];
+            add_chain(&mut layout, &siding);
+            add_chain(&mut layout, &[siding[1], ew(4, y + 1), ew(5, y + 1)]);
+            let straight = stem.get_connection_to(ew(3, y)).unwrap();
+            let off = stem.get_connection_to(off_track).unwrap();
+            layout.add_connection(off).unwrap();
+            let eastbound =
+                |xs: [i32; 2], y: i32| xs.map(|x| toward(ew(x, y), Cardinal::E)).to_vec();
+            let a = block(&mut layout, &format!("a{number}"), eastbound([0, 1], y));
+            let b = block(&mut layout, &format!("b{number}"), eastbound([4, 5], y));
+            let c = block(&mut layout, &format!("c{number}"), eastbound([4, 5], y + 1));
+            let train = train(&mut layout, number, &format!("train {number}"));
+            home(&mut layout, train, aligned(a));
+            let switch = SwitchID(toward(stem, Cardinal::E));
+            let mapping = |branch, state| BranchMapping {
+                branch,
+                slot_states: vec![state],
+            };
+            let entry = SwitchData {
+                pulse_motor_slots: vec![Some(pulse_motor)],
+                branch_mappings: vec![
+                    mapping(straight, straight_state),
+                    mapping(off, straight_state.opposite()),
+                ],
+            };
+            layout
+                .switches
+                .insert(switch, entry.with_mappings_in_branch_order());
+            Line {
+                train,
+                b,
+                c,
+                switch,
+                straight,
+                off,
+            }
+        });
+    layout.validate().expect("a valid layout");
+    TwoLinesOnOnePulseMotor {
+        layout,
+        pulse_motor,
+        lines,
+    }
+}
+
+#[test]
+fn switches_on_one_pulse_motor_move_as_one() {
+    let f = two_lines_on_one_pulse_motor();
+    let [first, second] = f.lines;
+    let mut h = Harness::new(f.layout);
+    let set = |h: &mut Harness, switch, position| {
+        h.command(ControlCommand::SetSwitch { switch, position })
+    };
+    set(&mut h, first.switch, first.off).unwrap();
+    assert_eq!(
+        h.simulation().switch_position(first.switch),
+        Some(first.off)
+    );
+    assert_eq!(
+        h.simulation().switch_position(second.switch),
+        Some(second.straight)
+    );
+    set(&mut h, second.switch, second.off).unwrap();
+    assert_eq!(
+        h.simulation().switch_position(first.switch),
+        Some(first.straight)
+    );
+    h.check_invariants();
+}
+
+#[test]
+fn a_leg_waits_while_a_committed_leg_holds_a_pulse_motor_it_needs_the_other_way() {
+    let f = two_lines_on_one_pulse_motor();
+    let [first, second] = f.lines;
+    let mut h = Harness::new(f.layout);
+
+    // The first train's leg holds the pulse motor in the state that has
+    // its own switch off, and with it the second switch straight.
+    go_to(&mut h, first.train, Destination::for_block(first.c));
+    assert!(!h.train(first.train).is_standing());
+    assert_eq!(
+        h.simulation()
+            .state()
+            .held_pulse_motor_states(h.simulation().layout()),
+        [(f.pulse_motor, (PulseState::B, first.train))].into()
+    );
+
+    // No train holds the second switch's track, and still it stays.
+    assert_eq!(
+        h.command(ControlCommand::SetSwitch {
+            switch: second.switch,
+            position: second.off
+        }),
+        Err(ControlCommandError::PulseMotorHeld {
+            pulse_motor: f.pulse_motor,
+            held_by: first.train
+        })
+    );
+    go_to(&mut h, second.train, Destination::for_block(second.c));
+    assert!(h.train(second.train).is_standing());
+    assert_eq!(
+        h.simulation().switch_position(first.switch),
+        Some(first.off)
+    );
+
+    // Once the first leg is driven the second is committed, and throws
+    // the first switch along with its own.
+    assert!(run_until_standing(&mut h, first.train));
+    assert!(run_until_standing(&mut h, second.train));
+    assert_eq!(h.standing_in(second.train), Some(aligned_forward(second.c)));
+    assert_eq!(
+        h.simulation().switch_position(second.switch),
+        Some(second.off)
+    );
+    assert_eq!(
+        h.simulation().switch_position(first.switch),
+        Some(first.straight)
+    );
+    h.check_invariants();
+}
+
+#[test]
+fn legs_that_need_a_pulse_motor_in_one_state_are_driven_together() {
+    let f = two_lines_on_one_pulse_motor();
+    let [first, second] = f.lines;
+    let mut h = Harness::new(f.layout);
+    go_to(&mut h, first.train, Destination::for_block(first.c));
+    go_to(&mut h, second.train, Destination::for_block(second.b));
+    assert!(!h.train(first.train).is_standing());
+    assert!(!h.train(second.train).is_standing());
     h.check_invariants();
 }
 
@@ -1716,5 +1918,83 @@ fn a_train_is_not_placed_in_a_block_another_train_fouls() {
     );
     assert!(run_until_standing(&mut h, f.train_1));
     place(&mut h, f.train_2, aligned(across));
+    h.check_invariants();
+}
+
+#[test]
+fn a_move_that_needs_one_pulse_motor_in_both_states_is_never_driven() {
+    // Block a leads east over two switches in a row. The first goes
+    // straight on or off north into d, the second straight on into b or
+    // off south into c. One pulse motor moves both, and has the first
+    // switch straight in the state that has the second one off.
+    let y = 2;
+    let mut layout = Layout::default();
+    let (first_stem, second_stem) = (ew(2, y), ew(4, y));
+    add_chain(&mut layout, &[ew(0, y), ew(1, y), first_stem, ew(3, y)]);
+    add_chain(&mut layout, &[ew(3, y), second_stem, ew(5, y), ew(6, y)]);
+    add_chain(&mut layout, &[ew(6, y), ew(7, y)]);
+    let north = [
+        track(3, y, Orientation::NW),
+        track(3, y + 1, Orientation::SE),
+        ew(4, y + 1),
+        ew(5, y + 1),
+    ];
+    let south = [
+        track(5, y, Orientation::SW),
+        track(5, y - 1, Orientation::NE),
+        ew(6, y - 1),
+        ew(7, y - 1),
+    ];
+    add_chain(&mut layout, &north);
+    add_chain(&mut layout, &south);
+    let first_straight = first_stem.get_connection_to(ew(3, y)).unwrap();
+    let first_off = first_stem.get_connection_to(north[0]).unwrap();
+    let second_straight = second_stem.get_connection_to(ew(5, y)).unwrap();
+    let second_off = second_stem.get_connection_to(south[0]).unwrap();
+    layout.add_connection(first_off).unwrap();
+    layout.add_connection(second_off).unwrap();
+    let eastbound = |xs: [i32; 2], y: i32| xs.map(|x| toward(ew(x, y), Cardinal::E)).to_vec();
+    let a = block(&mut layout, "a", eastbound([0, 1], y));
+    let b = block(&mut layout, "b", eastbound([6, 7], y));
+    let c = block(&mut layout, "c", eastbound([6, 7], y - 1));
+    block(&mut layout, "d", eastbound([4, 5], y + 1));
+    let train = train(&mut layout, 1, "red");
+    home(&mut layout, train, aligned(a));
+    let pulse_motor = PulseMotorID(1);
+    let data = PulseMotorData::unbound("points".to_string());
+    layout.pulse_motors.insert(pulse_motor, data);
+    let mapping = |branch, state| BranchMapping {
+        branch,
+        slot_states: vec![state],
+    };
+    let entries = [
+        (first_stem, first_straight, first_off),
+        (second_stem, second_off, second_straight),
+    ];
+    for (stem, at_a, at_b) in entries {
+        let entry = SwitchData {
+            pulse_motor_slots: vec![Some(pulse_motor)],
+            branch_mappings: vec![mapping(at_a, PulseState::A), mapping(at_b, PulseState::B)],
+        };
+        let switch = SwitchID(toward(stem, Cardinal::E));
+        layout
+            .switches
+            .insert(switch, entry.with_mappings_in_branch_order());
+    }
+    layout.validate().expect("a valid layout");
+    let mut h = Harness::new(layout);
+
+    // Straight on over both switches takes the pulse motor in both its
+    // states at once: the train stays where it is, with nothing set.
+    go_to(&mut h, train, Destination::for_block(b));
+    assert!(!h.run_until(DT, 100, |h| !h.train(train).is_standing()));
+    assert!(h.simulation().state().pulse_motor_states.is_empty());
+
+    // Off at the second switch takes it in one state for both. With either
+    // block for a destination the planner takes that way, though it is the
+    // longer one.
+    go_to(&mut h, train, Destination::for_blocks([b, c]));
+    assert!(run_until_standing(&mut h, train));
+    assert_eq!(h.standing_in(train), Some(aligned_forward(c)));
     h.check_invariants();
 }

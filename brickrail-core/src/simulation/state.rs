@@ -8,10 +8,13 @@ use serde::{Deserialize, Serialize};
 
 use super::event::StateEvent;
 use crate::driver::DriverFault;
+use crate::layout::Layout;
 use crate::layout::destination::Destination;
-use crate::layout::switch::SwitchPositions;
+use crate::layout::switch::PulseMotorStates;
 use crate::leg_progress::{LegProgress, Milestone};
-use crate::primitives::{DestinationID, LogicalBlockID, TrackID, TrainID};
+use crate::primitives::{
+    DestinationID, LogicalBlockID, PulseMotorID, PulseState, TrackID, TrainID,
+};
 use crate::route::RouteLeg;
 use crate::time::Time;
 
@@ -209,7 +212,7 @@ impl Notice {
 }
 
 /// Control state: the positions and leg queues of the placed trains, the
-/// lock table, the switch positions, where each train is going, how its
+/// lock table, the pulse motor states, where each train is going, how its
 /// strategy runs and the notices that stand. Which
 /// trains exist, and which strategy each is assigned, is the layout's
 /// business.
@@ -219,9 +222,9 @@ pub struct SimulationState {
     pub train_states: BTreeMap<TrainID, TrainState>,
     /// The lock table: which train holds which track.
     pub track_locks: BTreeMap<TrackID, TrainID>,
-    /// The branch each switch that has been set is set to. A switch with no
-    /// entry is at its default branch.
-    pub switch_positions: SwitchPositions,
+    /// The state of each pulse motor that is known. The switch positions
+    /// follow from these.
+    pub pulse_motor_states: PulseMotorStates,
     /// Where each placed train that has a destination is going.
     pub plans: BTreeMap<TrainID, Plan>,
     /// The strategy runtime of each train whose strategy has been started
@@ -270,6 +273,23 @@ impl SimulationState {
             .filter(|(_, holder)| **holder == train)
             .map(|(track, _)| *track)
             .collect()
+    }
+
+    /// The pulse motors that are held: the state a committed leg needs each
+    /// in, and the train whose leg that is.
+    pub fn held_pulse_motor_states(
+        &self,
+        layout: &Layout,
+    ) -> BTreeMap<PulseMotorID, (PulseState, TrainID)> {
+        let mut held = BTreeMap::new();
+        for (&train, train_state) in &self.train_states {
+            for leg in train_state.committed_legs() {
+                for (pulse_motor, state) in layout.pulse_motor_states_needed_along(&leg.path()) {
+                    held.insert(pulse_motor, (state, train));
+                }
+            }
+        }
+        held
     }
 
     /// The one mutation path: a mechanical update that needs no knowledge of
@@ -370,9 +390,14 @@ impl SimulationState {
                     .remove(track)
                     .ok_or(StateEventError::TrackNotHeld(*track))?;
             }
-            StateEvent::SetSwitch { switch, position } => {
-                self.switch_positions.insert(*switch, *position);
-            }
+            StateEvent::SetPulseMotorState { pulse_motor, state } => match state {
+                Some(state) => {
+                    self.pulse_motor_states.insert(*pulse_motor, *state);
+                }
+                None => {
+                    self.pulse_motor_states.remove(pulse_motor);
+                }
+            },
             StateEvent::SetPlan { train, plan } => match plan {
                 Some(plan) => {
                     self.train_mut(*train)?;

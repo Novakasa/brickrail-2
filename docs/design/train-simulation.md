@@ -424,14 +424,23 @@ that state. A switch with an empty slot cannot be set.
 Committing a leg sets each switch the leg reaches from its branching side to
 the branch the leg uses. A switch the leg reaches through one of its branches
 is not set: switches are sprung, so a train passes whatever the position. A
-switch is also set directly, on request, to any branch. A switch on a track
-that a train holds keeps its position, so the switches of a committed leg
-stay as the commit set them.
+switch is also set directly, on request, to any branch.
 
 What is actually set is a pulse motor, so switches that share a pulse motor
 move together: setting one switch may change another's position, or leave it
 without one. This coupling does not depend on hardware bindings. It is a
 property of the physical layout.
+
+A committed leg **holds** the pulse motors of the switches it sets, each in
+the state the leg needs, until the leg completes. A leg that needs a held
+pulse motor in its other state cannot be committed, and a direct request
+that would change one is refused, so the switches of a committed leg stay as
+the commit set them. A switch that a leg reaches through one of its branches
+holds nothing: another leg or a direct request may move it while the train
+passes, which a sprung switch allows. A train that stands holds no pulse
+motor either. It stands within its block, and
+[no switch lies inside a block's section](layout.md#blocks-on-the-grid), so
+no switch moves under it.
 
 ## Notices
 

@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, DirectedTrackID, Facing, HubID,
-    LogicalBlockID, LogicalTrackID, PulseMotorID, StrategyID, SwitchID, TrackConnectionID, TrackID,
-    TrainID,
+    LogicalBlockID, LogicalTrackID, PulseMotorID, PulseState, StrategyID, SwitchID,
+    TrackConnectionID, TrackID, TrainID,
 };
 pub use change::{LayoutChange, LayoutChangeError, LayoutEntry, SetEntry};
 
@@ -34,7 +34,7 @@ use hub::{Binding, HubData, PulseMotorData};
 use logical_graph::{LogicalGraph, build_logical_graph};
 use marker::MarkerData;
 use strategy::Strategy;
-use switch::{SwitchData, SwitchPositions};
+use switch::{PulseMotorStates, SwitchData};
 use train::TrainData;
 
 /// Everything the user authors: the model of the physical track, tracks,
@@ -355,18 +355,80 @@ impl Layout {
         by_end
     }
 
-    /// The branch a switch is set to under `positions`: its entry there if
-    /// that is one of `branches`, and the default, the first branch, if not.
+    /// The branch a switch is set to with the pulse motors in
+    /// `pulse_motor_states`: the one whose mapping equals the states of the
+    /// pulse motors in the switch's slots. A switch has no position while a
+    /// slot of it is empty or holds a pulse motor that is unknown, while no
+    /// branch maps the states its pulse motors are in, and while it has no
+    /// slot at all.
     pub fn switch_position(
+        &self,
         switch: SwitchID,
-        branches: &[TrackConnectionID],
-        positions: &SwitchPositions,
+        pulse_motor_states: &PulseMotorStates,
     ) -> Option<TrackConnectionID> {
-        positions
-            .get(&switch)
-            .filter(|position| branches.contains(position))
-            .or(branches.first())
+        let entry = self.switches.get(&switch)?;
+        if entry.pulse_motor_slots.is_empty() {
+            return None;
+        }
+        let slot_states: Vec<PulseState> = entry
+            .pulse_motor_slots
+            .iter()
+            .map(|slot| pulse_motor_states.get(&(*slot)?).copied())
+            .collect::<Option<_>>()?;
+        entry
+            .branch_mappings
+            .iter()
+            .find(|mapping| mapping.slot_states == slot_states)
+            .map(|mapping| mapping.branch)
+    }
+
+    /// The state each pulse motor of a switch is in while the switch is set
+    /// to `branch`, or `None` where the branch cannot be set: it has no
+    /// mapping, or a slot of the switch is empty.
+    pub fn pulse_motor_states_for_branch(
+        &self,
+        switch: SwitchID,
+        branch: TrackConnectionID,
+    ) -> Option<Vec<(PulseMotorID, PulseState)>> {
+        let entry = self.switches.get(&switch)?;
+        let mapping = entry
+            .branch_mappings
+            .iter()
+            .find(|mapping| mapping.branch == branch)?;
+        let pulse_motors: Vec<PulseMotorID> = entry
+            .pulse_motor_slots
+            .iter()
             .copied()
+            .collect::<Option<_>>()?;
+        let slot_states = mapping.slot_states.iter().copied();
+        Some(pulse_motors.into_iter().zip(slot_states).collect())
+    }
+
+    /// The pulse motor states a train needs to travel along `path`: for
+    /// each switch it comes to from the branching side and whose branch
+    /// there can be set, the state of each of the switch's pulse motors for
+    /// that branch. A switch it comes to by a branch needs none: a switch is
+    /// sprung, and a train passes it that way however it is set.
+    pub fn pulse_motor_states_needed_along(
+        &self,
+        path: &[DirectedTrackID],
+    ) -> Vec<(PulseMotorID, PulseState)> {
+        path.windows(2)
+            .filter_map(|pair| {
+                // The track end the train leaves by is the one that branches.
+                let switch = SwitchID(pair[0]);
+                let branch = TrackConnectionID::new(pair[0], pair[1].opposite());
+                self.pulse_motor_states_for_branch(switch, branch)
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// The branches of a switch that can be set, in the switch's order.
+    pub fn settable_branches(&self, switch: SwitchID) -> Vec<TrackConnectionID> {
+        let mut branches = self.branches(switch);
+        branches.retain(|&branch| self.pulse_motor_states_for_branch(switch, branch).is_some());
+        branches
     }
 
     /// Adds a track and connects it to the given neighbour; both must sit

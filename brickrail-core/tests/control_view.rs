@@ -370,27 +370,26 @@ fn a_train_rounding_a_reversal_loop_is_between_the_marker_it_left_by_and_that_ma
 fn a_committed_leg_sets_the_switches_it_comes_to_from_their_branching_side() {
     let mut f = oval_with_siding();
     home(&mut f.layout, f.train_1, against(f.top));
+    pulse_motor_for_each_switch(&mut f.layout);
     // Eastbound at (0,0) the oval goes on along the bottom or into the
     // siding; both come together again westbound at (7,0).
     let diverge = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
     let converge = SwitchID(toward(track(7, 0, Orientation::NW), Cardinal::W));
     let mut h = Harness::new(f.layout);
     let leads_to = |h: &Harness, switch: SwitchID| {
-        let position = h.simulation().switch_position(switch).unwrap();
-        position.other(switch.0.track).unwrap().track
+        let position = h.simulation().switch_position(switch)?;
+        Some(position.other(switch.0.track).unwrap().track)
     };
 
     go_to(&mut h, f.train_1, f.siding);
-    assert_eq!(leads_to(&h, diverge), track(1, 0, Orientation::NW));
+    assert_eq!(leads_to(&h, diverge), Some(track(1, 0, Orientation::NW)));
     let view = h.simulation().layout().control_view(h.simulation().state());
     let shown = view.switches.iter().find(|s| s.id == diverge).unwrap();
     assert_eq!(shown.branches.len(), 2);
-    assert_eq!(
-        shown.position,
-        h.simulation().switch_position(diverge).unwrap()
-    );
+    assert!(shown.position.is_some());
+    assert_eq!(shown.position, h.simulation().switch_position(diverge));
     // Eastbound, the siding's first track bends north: to the left.
-    assert_eq!(shown.turn, Turn::Left);
+    assert_eq!(shown.turn, Some(Turn::Left));
     assert_eq!(shown.held_by, Some(f.train_1));
     // The train holds the block it is bound for, and no other train any.
     let holder = |block| view.blocks.iter().find(|b| b.id == block).unwrap().held_by;
@@ -399,17 +398,21 @@ fn a_committed_leg_sets_the_switches_it_comes_to_from_their_branching_side() {
     arrive(&mut h, f.train_1);
 
     // Leaving the siding the train comes to the other switch by a branch:
-    // the switch is sprung and stays as it was, whichever branch that is.
-    let as_it_was = leads_to(&h, converge);
+    // the switch is sprung and stays as it was, without a position, and
+    // shows so.
+    assert_eq!(leads_to(&h, converge), None);
     go_to(&mut h, f.train_1, f.top);
-    assert_eq!(leads_to(&h, converge), as_it_was);
+    assert_eq!(leads_to(&h, converge), None);
+    let view = h.simulation().layout().control_view(h.simulation().state());
+    let shown = view.switches.iter().find(|s| s.id == converge).unwrap();
+    assert_eq!((shown.position, shown.turn), (None, None));
     arrive(&mut h, f.train_1);
 
     go_to(&mut h, f.train_1, f.bottom);
-    assert_eq!(leads_to(&h, diverge), ew(1, 0));
+    assert_eq!(leads_to(&h, diverge), Some(ew(1, 0)));
     arrive(&mut h, f.train_1);
     go_to(&mut h, f.train_1, f.top);
-    assert_eq!(leads_to(&h, converge), as_it_was);
+    assert_eq!(leads_to(&h, converge), None);
 }
 
 #[test]

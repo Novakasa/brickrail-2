@@ -213,3 +213,11 @@ fn a_document_from_before_switch_slots_is_read_with_a_slot_for_each_pulse_motor(
 
     assert_eq!(decode_layout(&document.to_string()), Ok(layout));
 }
+
+#[test]
+fn a_state_document_from_before_pulse_motor_states_is_read_with_none() {
+    let text = r#"{"version": 0, "state": {"trains": {}, "switches": {}}}"#
+        .replace("0", &VERSION.to_string());
+    let state = decode_state(&text).unwrap();
+    assert!(state.pulse_motors.is_empty());
+}

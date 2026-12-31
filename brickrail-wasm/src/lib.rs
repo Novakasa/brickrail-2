@@ -12,7 +12,7 @@ use brickrail_core::interaction::descriptions::{hint_wording, request_prompt, su
 use brickrail_core::interaction::request::Request;
 use brickrail_core::interaction::world::{self, ClientWorld, InteractionEnvironment};
 use brickrail_core::interaction::{SubjectKind, state};
-use brickrail_core::layout::switch::SwitchPositions;
+use brickrail_core::layout::switch::PulseMotorStates;
 use brickrail_core::layout::{Layout, LayoutChange};
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::{HubID, SwitchID};
@@ -211,7 +211,7 @@ impl LayoutMirror {
     /// The layout as a renderer draws it: a `LayoutView`, with every switch
     /// at its default branch.
     pub fn view(&self) -> String {
-        json(&self.layout.layout_view(&SwitchPositions::new()))
+        json(&self.layout.layout_view(&PulseMotorStates::new()))
     }
 
     /// The layout as a renderer draws it given control state, that of

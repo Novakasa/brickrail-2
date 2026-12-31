@@ -22,7 +22,7 @@ use crate::layout::strategy::{Strategy, StrategyPolicy};
 use crate::layout::train::TrainData;
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, HubID, MarkerColor, PulseMotorID,
-    StrategyID, SwitchID, TrackID, TrainID,
+    PulseState, StrategyID, SwitchID, TrackConnectionID, TrackID, TrainID,
 };
 use crate::session::{RunKind, SessionMode};
 use crate::simulation::{ControlCommand, StrategyStatus};
@@ -317,8 +317,9 @@ pub enum ActionUnavailableReason {
     /// The layout is as its saved copy.
     NothingToRevert,
     TrainDrives,
-    /// A train holds the switch's track.
-    SwitchHeld,
+    /// A leg a train has committed holds a pulse motor of the switch in the
+    /// state it is in.
+    PulseMotorHeld,
     Refused(LayoutCommandRefusal),
 }
 
@@ -548,19 +549,35 @@ impl ActionContext<'_> {
                 drives.then_some(ActionUnavailableReason::TrainDrives)
             }
             Action::SwitchThrow => {
-                let held = |switch: SwitchID| {
-                    self.environment
-                        .world
-                        .control_state
-                        .track_locks
-                        .contains_key(&switch.0.track)
+                let world = &self.environment.world;
+                let switch = self.switch()?;
+                let next = self.next_switch_position(switch)?;
+                let held = world.control_state.held_pulse_motor_states(world.layout);
+                let needed = world.layout.pulse_motor_states_for_branch(switch, next);
+                let held_otherwise = |(pulse_motor, state): &(PulseMotorID, PulseState)| {
+                    held.get(pulse_motor)
+                        .is_some_and(|(held_state, _)| held_state != state)
                 };
-                self.switch()
-                    .is_some_and(held)
-                    .then_some(ActionUnavailableReason::SwitchHeld)
+                needed
+                    .is_some_and(|needed| needed.iter().any(held_otherwise))
+                    .then_some(ActionUnavailableReason::PulseMotorHeld)
             }
             _ => None,
         }
+    }
+
+    /// The branch throwing a switch sets it to: of the branches that can be
+    /// set, the one after the branch it is set to, and the first for a
+    /// switch without a position.
+    fn next_switch_position(&self, switch: SwitchID) -> Option<TrackConnectionID> {
+        let world = &self.environment.world;
+        let settable = world.layout.settable_branches(switch);
+        let position = world
+            .layout
+            .switch_position(switch, &world.control_state.pulse_motor_states);
+        let set_to = settable.iter().position(|&branch| Some(branch) == position);
+        let next = set_to.map_or(0, |set_to| (set_to + 1) % settable.len());
+        settable.get(next).copied()
     }
 
     /// The command that removes what the selection covers of a kind.
@@ -768,17 +785,8 @@ impl ActionContext<'_> {
             }),
             Action::SwitchThrow => {
                 let switch = self.switch().filter(|_| world.control_runs())?;
-                let branches = layout.branches(switch);
-                let now = Layout::switch_position(
-                    switch,
-                    &branches,
-                    &world.control_state.switch_positions,
-                )?;
-                let at = branches.iter().position(|&branch| branch == now)?;
-                control(ControlCommand::SetSwitch {
-                    switch,
-                    position: branches[(at + 1) % branches.len()],
-                })
+                let position = self.next_switch_position(switch)?;
+                control(ControlCommand::SetSwitch { switch, position })
             }
             Action::StrategyDefaultSet | Action::StrategyDefaultUnset => {
                 let strategy = self.strategy()?;

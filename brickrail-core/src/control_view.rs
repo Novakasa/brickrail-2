@@ -139,16 +139,18 @@ pub struct TrainControl {
     pub dwells_until: Option<Time>,
 }
 
-/// A switch in control mode: its branches and the one it is set to.
+/// A switch in control mode: its branches and the one it is set to, if it
+/// has a position.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SwitchControl {
     pub id: SwitchID,
     pub branches: Vec<TrackConnectionID>,
-    pub position: TrackConnectionID,
+    pub position: Option<TrackConnectionID>,
     /// Where the branch it is set to leads.
-    pub turn: Turn,
-    /// The train holding the switch's track, which keeps it as it is set.
+    pub turn: Option<Turn>,
+    /// The train a committed leg of which holds a pulse motor of the
+    /// switch, which keeps it as it is set.
     pub held_by: Option<TrainID>,
 }
 
@@ -411,8 +413,8 @@ impl Layout {
 
     /// The control state control would begin with on this layout, given
     /// what `recorded` has: every placed train standing where it is recorded
-    /// or else in its home block, and every switch as it is recorded or else
-    /// at its default branch. It is what there is to show of control state
+    /// or else in its home block, and every pulse motor in the state
+    /// recorded for it. It is what there is to show of control state
     /// in edit mode, and the same queries show it.
     pub fn resting_state(&self, persistent_state: &PersistentState) -> SimulationState {
         Simulation::new(self.clone(), persistent_state)
@@ -429,7 +431,7 @@ impl Layout {
         let mut handles = self.handles();
         for one in &mut handles {
             if let Handle::Switch(switch) = one.handle {
-                one.shape = self.switch_shape(switch, &state.switch_positions);
+                one.shape = self.switch_shape(switch, &state.pulse_motor_states);
             }
         }
         for (&id, train) in &state.train_states {
@@ -467,7 +469,7 @@ impl Layout {
     pub fn layout_view_in_state(&self, state: &SimulationState) -> LayoutView {
         LayoutView {
             handles: self.control_handles(state),
-            ..self.layout_view(&state.switch_positions)
+            ..self.layout_view(&state.pulse_motor_states)
         }
     }
 
@@ -497,19 +499,23 @@ impl Layout {
                 ..self.train_control(id, train, state)
             })
             .collect();
+        let held_pulse_motors = state.held_pulse_motor_states(self);
         let switches = self
             .branches_by_track_end()
             .into_iter()
             .filter(|(switch, _)| self.switches.contains_key(switch))
-            .filter_map(|(id, branches)| {
-                let position = Layout::switch_position(id, &branches, &state.switch_positions)?;
-                Some(SwitchControl {
+            .map(|(id, branches)| {
+                let position = self.switch_position(id, &state.pulse_motor_states);
+                SwitchControl {
                     id,
-                    turn: position.turn_from(id.0.track)?,
-                    held_by: state.track_locks.get(&id.0.track).copied(),
+                    turn: position.and_then(|position| position.turn_from(id.0.track)),
+                    held_by: self.switches[&id]
+                        .pulse_motors()
+                        .find_map(|pulse_motor| held_pulse_motors.get(&pulse_motor))
+                        .map(|&(_, train)| train),
                     branches,
                     position,
-                })
+                }
             })
             .collect();
         let blocks = self

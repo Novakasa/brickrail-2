@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::driver::{DriverLeg, MarkerHit};
 use crate::layout::Layout;
 use crate::layout::hub::Binding;
-use crate::primitives::{HubID, TrainID};
+use crate::layout::switch::PulseMotorStates;
+use crate::primitives::{HubID, PulseMotorID, TrainID};
 use crate::time::{Duration, Time};
 
 pub mod hub_driver;
@@ -112,8 +113,14 @@ pub struct Hardware {
     /// It lasts while that binding does, so its epoch goes on from one run
     /// to the next.
     hub_drivers: BTreeMap<TrainID, HubDriver>,
-    /// The puppet hubs whose desired state the hub drivers last set.
-    puppet_hubs_with_driven_motors: BTreeSet<HubID>,
+    /// Where each pulse motor the layout binds is plugged in.
+    pulse_motor_bindings: BTreeMap<PulseMotorID, Binding>,
+    /// The state the session last asked for of each pulse motor it asked
+    /// one of.
+    pulse_motor_states: PulseMotorStates,
+    /// The puppet hubs whose desired state was last set from the hub
+    /// drivers and the pulse motor states.
+    puppet_hubs_with_desired_state: BTreeSet<HubID>,
     /// The Bluetooth names of the hubs a program was downloaded to: a
     /// program is started only on these.
     download_record: BTreeSet<String>,
@@ -173,6 +180,13 @@ impl Hardware {
             );
         }
         self.set_hub_drivers_of_layout(layout);
+        self.pulse_motor_bindings = layout
+            .pulse_motors
+            .iter()
+            .filter_map(|(&pulse_motor, data)| Some((pulse_motor, data.binding?)))
+            .collect();
+        self.pulse_motor_states
+            .retain(|pulse_motor, _| layout.pulse_motors.contains_key(pulse_motor));
         // A hub that left ready is lost if it had a binding until now.
         let outcome = self.run_links_and_report_changes(now, before, outputs, Ok(()));
         self.hubs_with_binding = hubs_with_binding;
@@ -223,6 +237,20 @@ impl Hardware {
         if let Some(hub_driver) = self.hub_drivers.get_mut(&train) {
             hub_driver.append_leg(leg);
         }
+        self.run_links_and_report_changes(now, before, vec![], Ok(()))
+    }
+
+    /// Takes the state the session asks of each pulse motor. The hub of a
+    /// bound one is told it, and pulses the motor where that is not the
+    /// state it last pulsed it to. A pulse motor without a state here is
+    /// left alone.
+    pub fn set_pulse_motor_states(
+        &mut self,
+        now: Time,
+        pulse_motor_states: PulseMotorStates,
+    ) -> HardwareOutcome {
+        let before = self.mirror();
+        self.pulse_motor_states = pulse_motor_states;
         self.run_links_and_report_changes(now, before, vec![], Ok(()))
     }
 
@@ -455,16 +483,25 @@ impl Hardware {
         }
     }
 
-    /// Sets the desired state of every hub a hub driver has a part on: the
-    /// leg window of each pilot hub, and the speed of each train motor on a
-    /// puppet hub.
-    fn set_desired_states_of_hub_drivers(&mut self) {
+    /// Sets the desired state of every hub a hub driver has a part on or a
+    /// pulse motor with a state is bound to: the leg window of each pilot
+    /// hub, and on a puppet hub the speed of each train motor and the state
+    /// of each pulse motor.
+    fn set_desired_states_of_hubs(&mut self) {
         let mut puppet_desired_states: BTreeMap<HubID, PuppetDesiredState> = self
-            .puppet_hubs_with_driven_motors
+            .puppet_hubs_with_desired_state
             .iter()
             .map(|&hub| (hub, PuppetDesiredState::default()))
             .collect();
-        self.puppet_hubs_with_driven_motors.clear();
+        self.puppet_hubs_with_desired_state.clear();
+        for (pulse_motor, &state) in &self.pulse_motor_states {
+            let Some(binding) = self.pulse_motor_bindings.get(pulse_motor) else {
+                continue;
+            };
+            let desired_state = puppet_desired_states.entry(binding.hub).or_default();
+            desired_state.ports[binding.port.index()] = PortDesiredState::Pulse(state);
+            self.puppet_hubs_with_desired_state.insert(binding.hub);
+        }
         for hub_driver in self.hub_drivers.values() {
             if let Some(link) = self.links.get_mut(&hub_driver.pilot_hub()) {
                 link.set_desired_state(hub_driver.pilot_desired_state());
@@ -473,7 +510,7 @@ impl Hardware {
             for binding in hub_driver.puppet_motor_bindings() {
                 let desired_state = puppet_desired_states.entry(binding.hub).or_default();
                 desired_state.ports[binding.port.index()] = PortDesiredState::Speed(duty);
-                self.puppet_hubs_with_driven_motors.insert(binding.hub);
+                self.puppet_hubs_with_desired_state.insert(binding.hub);
             }
         }
         for (hub, desired_state) in puppet_desired_states {
@@ -497,7 +534,7 @@ impl Hardware {
         reply: Result<(), HardwareRejection>,
     ) -> HardwareOutcome {
         self.take_pilot_reports(&mut outputs);
-        self.set_desired_states_of_hub_drivers();
+        self.set_desired_states_of_hubs();
         for link in self.links.values_mut() {
             link.run_timeouts_and_writes(now, &mut outputs);
         }

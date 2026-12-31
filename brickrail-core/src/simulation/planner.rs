@@ -14,7 +14,7 @@ use crate::layout::destination::Destination;
 use crate::leg_graph::LegIndex;
 use crate::leg_progress::Milestone;
 use crate::primitives::{
-    BlockID, DestinationID, LogicalBlockID, SwitchID, TrackConnectionID, TrackID, TrainID,
+    BlockID, DestinationID, LogicalBlockID, PulseMotorID, PulseState, TrackID, TrainID,
 };
 use crate::route::RouteLeg;
 use crate::time::Time;
@@ -44,6 +44,15 @@ fn penalty(leg: &RouteLeg) -> u32 {
     }
 }
 
+/// What a leg has to itself while it is driven, so that a leg which needs
+/// it otherwise begins only once that leg is driven: a track, or a pulse
+/// motor in the state the leg needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum HeldByLeg {
+    Track(TrackID),
+    PulseMotor(PulseMotorID, PulseState),
+}
+
 /// A move as the search sees it.
 struct Move {
     legs: Vec<LegIndex>,
@@ -52,6 +61,9 @@ struct Move {
     /// Each leg's footprint, with the travel cost of the move up to that
     /// leg's end.
     footprints: Vec<(BTreeSet<TrackID>, u32)>,
+    /// The pulse motor states each leg needs, with the travel cost of the
+    /// move up to that leg's end.
+    pulse_motor_states: Vec<(Vec<(PulseMotorID, PulseState)>, u32)>,
     travel_cost: u32,
     penalty: u32,
     /// The tracks another train must not hold for the move to be driven:
@@ -68,9 +80,10 @@ struct Move {
 struct SearchState {
     positions: Vec<LogicalBlockID>,
     running_costs: Vec<u32>,
-    /// The latest release cost of a leg driven over each track. An entry at
-    /// or below `least_running_cost` is left out: it can hold no move up.
-    release_costs: BTreeMap<TrackID, u32>,
+    /// The latest release cost of a leg driven over each track, and of one
+    /// that needed each pulse motor in each state. An entry at or below
+    /// `least_running_cost` is left out: it can hold no move up.
+    release_costs: BTreeMap<HeldByLeg, u32>,
     /// The least running cost of a train that may still move.
     least_running_cost: u32,
     penalties: u32,
@@ -97,11 +110,11 @@ impl SearchState {
                 .iter()
                 .zip(&other.running_costs)
                 .all(|(a, b)| a <= b)
-            && self.release_costs.iter().all(|(track, &release_cost)| {
+            && self.release_costs.iter().all(|(held, &release_cost)| {
                 release_cost
                     <= other
                         .release_costs
-                        .get(track)
+                        .get(held)
                         .copied()
                         .unwrap_or(0)
                         .max(other.least_running_cost)
@@ -129,7 +142,9 @@ impl<'a> Search<'a> {
         })
     }
 
-    /// Looks up the moves out of `from`, so that `self.moves_from_block` has them.
+    /// Looks up the moves out of `from`, so that `self.moves_from_block` has
+    /// them. A move whose legs need one pulse motor in both its states is
+    /// left out: it cannot be driven.
     fn find_moves(&mut self, from: LogicalBlockID) {
         if self.moves_from_block.contains_key(&from) {
             return;
@@ -138,15 +153,25 @@ impl<'a> Search<'a> {
         let moves = graph
             .moves(from)
             .into_iter()
-            .map(|legs| {
+            .filter_map(|legs| {
                 let mut move_travel_cost = 0;
                 let mut move_penalty = 0;
                 let mut footprints = Vec::new();
+                let mut pulse_motor_states = Vec::new();
+                let mut state_needed: BTreeMap<PulseMotorID, PulseState> = BTreeMap::new();
                 for &index in &legs {
                     let leg = graph.leg(index);
                     move_travel_cost += travel_cost(leg);
                     move_penalty += penalty(leg);
                     footprints.push((leg.footprint(), move_travel_cost));
+                    let layout = &self.simulation.layout;
+                    let needed = layout.pulse_motor_states_needed_along(&leg.path());
+                    for &(pulse_motor, state) in &needed {
+                        if *state_needed.entry(pulse_motor).or_insert(state) != state {
+                            return None;
+                        }
+                    }
+                    pulse_motor_states.push((needed, move_travel_cost));
                 }
                 let held: BTreeSet<TrackID> = graph
                     .leg(legs[0])
@@ -170,15 +195,16 @@ impl<'a> Search<'a> {
                     .filter_map(|t| self.block_of_track.get(t))
                     .copied()
                     .collect();
-                Move {
+                Some(Move {
                     end_block: graph.leg(legs[legs.len() - 1]).target_logical_block_id(),
                     legs,
                     footprints,
+                    pulse_motor_states,
                     travel_cost: move_travel_cost,
                     penalty: move_penalty,
                     tracks_needed_clear,
                     blocks_needed_clear,
-                }
+                })
             })
             .collect();
         self.moves_from_block.insert(from, moves);
@@ -233,10 +259,18 @@ impl<'a> Search<'a> {
                 if !free {
                     continue;
                 }
-                let begin_cost = candidate_move
-                    .tracks_needed_clear
-                    .iter()
-                    .filter_map(|track| search_state.release_costs.get(track))
+                // What a leg driven before must have let go of: the tracks,
+                // and each pulse motor the move needs, in its other state.
+                let tracks = candidate_move.tracks_needed_clear.iter();
+                let pulse_motors = candidate_move.pulse_motor_states.iter();
+                let begin_cost = tracks
+                    .map(|&track| HeldByLeg::Track(track))
+                    .chain(pulse_motors.flat_map(|(needed, _)| needed).map(
+                        |&(pulse_motor, state)| {
+                            HeldByLeg::PulseMotor(pulse_motor, state.opposite())
+                        },
+                    ))
+                    .filter_map(|held| search_state.release_costs.get(&held))
                     .fold(
                         search_state.running_costs[train],
                         |begin_cost, &release_cost| begin_cost.max(release_cost),
@@ -246,11 +280,26 @@ impl<'a> Search<'a> {
                 let mut running_costs = search_state.running_costs.clone();
                 running_costs[train] = begin_cost + candidate_move.travel_cost;
                 let mut release_costs = search_state.release_costs.clone();
-                for (footprint, cost_at_leg_end) in &candidate_move.footprints {
-                    for &track in footprint {
-                        let released = release_costs.entry(track).or_insert(0);
-                        *released = (*released).max(begin_cost + cost_at_leg_end);
-                    }
+                let tracks = candidate_move
+                    .footprints
+                    .iter()
+                    .flat_map(|(footprint, cost)| {
+                        footprint
+                            .iter()
+                            .map(move |&track| (HeldByLeg::Track(track), cost))
+                    });
+                let pulse_motors =
+                    candidate_move
+                        .pulse_motor_states
+                        .iter()
+                        .flat_map(|(needed, cost)| {
+                            let held =
+                                |&(pulse_motor, state)| HeldByLeg::PulseMotor(pulse_motor, state);
+                            needed.iter().map(move |one| (held(one), cost))
+                        });
+                for (held, cost_at_leg_end) in tracks.chain(pulse_motors) {
+                    let released = release_costs.entry(held).or_insert(0);
+                    *released = (*released).max(begin_cost + cost_at_leg_end);
                 }
                 let least_running_cost = (0..positions.len())
                     .filter(|&t| {
@@ -364,7 +413,13 @@ impl Simulation {
             for leg in state.committed_legs() {
                 running += travel_cost(leg);
                 for track in leg.footprint() {
-                    first_state.release_costs.insert(track, running);
+                    let held = HeldByLeg::Track(track);
+                    first_state.release_costs.insert(held, running);
+                }
+                for (pulse_motor, state) in self.layout.pulse_motor_states_needed_along(&leg.path())
+                {
+                    let held = HeldByLeg::PulseMotor(pulse_motor, state);
+                    first_state.release_costs.insert(held, running);
                 }
             }
             first_state.positions.push(state.plan_root());
@@ -480,8 +535,9 @@ impl Simulation {
     }
 
     /// Commits from a solution: each train's first move, when the train is
-    /// ready for its next leg and no earlier move that conflicts with it is
-    /// still to be driven. The legs of a move are committed together, so a
+    /// ready for its next leg, no earlier move that conflicts with it is
+    /// still to be driven and no pulse motor it needs is held in its other
+    /// state. The legs of a move are committed together, so a
     /// queue never ends where the train must not wait. Returns whether
     /// anything was committed.
     fn commit_first_moves(
@@ -494,6 +550,9 @@ impl Simulation {
         // The tracks of the moves gone through and left for a later pass,
         // with those they foul.
         let mut tracks_of_waiting_moves: BTreeSet<TrackID> = BTreeSet::new();
+        // The pulse motor states those moves need.
+        let mut pulse_motor_states_of_waiting_moves: BTreeSet<(PulseMotorID, PulseState)> =
+            BTreeSet::new();
         let mut trains_already_moved: BTreeSet<TrainID> = BTreeSet::new();
         for (train, indices) in solution {
             let train = *train;
@@ -502,16 +561,27 @@ impl Simulation {
                 .map(|&index| self.leg_graph.leg(index).clone())
                 .collect();
             let footprint: BTreeSet<TrackID> = legs.iter().flat_map(RouteLeg::footprint).collect();
+            let pulse_motor_states: Vec<(PulseMotorID, PulseState)> = legs
+                .iter()
+                .flat_map(|leg| self.layout.pulse_motor_states_needed_along(&leg.path()))
+                .collect();
+            let a_waiting_move_needs_the_other_state =
+                pulse_motor_states.iter().any(|&(pulse_motor, state)| {
+                    pulse_motor_states_of_waiting_moves.contains(&(pulse_motor, state.opposite()))
+                });
             let ready = trains_already_moved.insert(train)
                 && self
                     .state
                     .train_state(train)
                     .is_some_and(|state| state.ready_for_next_leg(COMMIT_MILESTONE))
                 && footprint.is_disjoint(&tracks_of_waiting_moves)
-                && self.footprint_is_free(train, &footprint);
+                && !a_waiting_move_needs_the_other_state
+                && self.footprint_is_free(train, &footprint)
+                && self.pulse_motors_are_free_for(&legs);
             if !ready {
                 tracks_of_waiting_moves.extend(self.fouling.tracks_fouled_by_any(&footprint));
                 tracks_of_waiting_moves.extend(footprint);
+                pulse_motor_states_of_waiting_moves.extend(pulse_motor_states);
                 continue;
             }
             self.acquire_tracks(train, &footprint, output);
@@ -529,23 +599,6 @@ impl Simulation {
             self.complete_finished_legs(train, now, output);
         }
         committed
-    }
-
-    /// Sets every switch a leg comes to from its branching side to the
-    /// branch the leg takes. One it comes to by a branch is left as it is:
-    /// a switch is sprung, and a train passes it that way however it is
-    /// set. The leg's footprint is held, so the switches stay as set.
-    fn set_switches_along(&mut self, leg: &RouteLeg, output: &mut SimulationOutput) {
-        for pair in leg.path().windows(2) {
-            // The track end the train leaves by is the one that branches.
-            let switch = SwitchID(pair[0]);
-            let position = TrackConnectionID::new(pair[0], pair[1].opposite());
-            if self.layout.switches.contains_key(&switch)
-                && self.switch_position(switch) != Some(position)
-            {
-                self.emit_state_event(output, StateEvent::SetSwitch { switch, position });
-            }
-        }
     }
 
     /// Whether `train` can hold all of `footprint`: every track of it is

@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::layout::switch::SwitchPositions;
+use crate::layout::switch::PulseMotorStates;
 use crate::primitives::{LogicalBlockID, TrainID};
 use crate::simulation::Notice;
 
-/// Where each train stands, how each switch is set, the notices about the
+/// Where each train stands, the state of each pulse motor, the notices about the
 /// table that stand and whether the layout is virtual only. A cache: a
 /// record that no longer fits the layout is ignored when control begins.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -18,8 +18,9 @@ use crate::simulation::Notice;
 pub struct PersistentState {
     /// The position block of each train on the track.
     pub trains: BTreeMap<TrainID, LogicalBlockID>,
-    /// The branch each switch that has been set is set to.
-    pub switches: SwitchPositions,
+    /// The state each pulse motor was last set to.
+    #[serde(default)]
+    pub pulse_motors: PulseMotorStates,
     /// Whether the layout is detached from the hardware on the table: control
     /// then drives no hub.
     #[serde(default)]

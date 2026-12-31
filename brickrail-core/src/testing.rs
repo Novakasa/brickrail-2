@@ -9,7 +9,9 @@ use crate::driver::MarkerHit;
 use crate::editing::{self, EditResponse, LayoutCommand, LayoutEditor};
 use crate::layout::block::BlockData;
 use crate::layout::destination::Destination;
+use crate::layout::hub::PulseMotorData;
 use crate::layout::strategy::Strategy;
+use crate::layout::switch::{BranchMapping, SwitchData};
 use crate::layout::train::TrainData;
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
@@ -38,6 +40,42 @@ pub fn track(x: i32, y: i32, orientation: Orientation) -> TrackID {
 }
 
 /// A track directed toward `cardinal`.
+/// Gives each switch of the layout that has two branches a pulse motor of
+/// its own, bound to nothing, which has the switch at its first branch in
+/// state A and at its second in state B.
+pub fn pulse_motor_for_each_switch(layout: &mut Layout) {
+    let switches: Vec<SwitchID> = layout.switches.keys().copied().collect();
+    let mut next_id = layout
+        .pulse_motors
+        .keys()
+        .map(|id| id.0 + 1)
+        .max()
+        .unwrap_or(1);
+    for switch in switches {
+        let [first, second] = layout.branches(switch)[..] else {
+            continue;
+        };
+        let pulse_motor = PulseMotorID(next_id);
+        next_id += 1;
+        let data = PulseMotorData::unbound(format!("pulse motor {}", pulse_motor.0));
+        layout.pulse_motors.insert(pulse_motor, data);
+        let mapping = |branch, state| BranchMapping {
+            branch,
+            slot_states: vec![state],
+        };
+        let entry = SwitchData {
+            pulse_motor_slots: vec![Some(pulse_motor)],
+            branch_mappings: vec![
+                mapping(first, PulseState::A),
+                mapping(second, PulseState::B),
+            ],
+        };
+        layout
+            .switches
+            .insert(switch, entry.with_mappings_in_branch_order());
+    }
+}
+
 pub fn toward(track: TrackID, cardinal: Cardinal) -> DirectedTrackID {
     track
         .get_directed_to(cardinal)

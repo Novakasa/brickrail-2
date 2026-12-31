@@ -15,6 +15,7 @@ use crate::hardware::{
     Hardware, HardwareInput, HardwareMirror, HardwareOutput, HardwareRejection,
     HardwareStateChange, HubCommand,
 };
+use crate::layout::switch::PulseMotorStates;
 use crate::layout::{Layout, LayoutChange};
 use crate::persistent::PersistentState;
 use crate::primitives::{HubID, LogicalBlockID, TrainID};
@@ -299,6 +300,9 @@ struct PendingOutcome {
     /// Legs the simulation committed for trains that hubs drive, which the
     /// hardware component has yet to take.
     legs_for_hub_drivers: Vec<(TrainID, DriverLeg)>,
+    /// The pulse motor states of a real run after the simulation set one,
+    /// which the hardware component has yet to take.
+    pulse_motor_states_for_hubs: Option<PulseMotorStates>,
     /// Marker hits from hub drivers, which the simulation has yet to take.
     marker_hits_from_hub_drivers: Vec<MarkerHit>,
     /// Why a real run ends in an emergency stop, when it does: the first
@@ -355,7 +359,8 @@ impl PendingOutcome {
 impl ControlRun {
     /// Hands the simulation's output on: instructions to the virtual
     /// drivers or, for the hub drivers, to the pending outcome, events to
-    /// the pending outcome, the deadline kept.
+    /// the pending outcome, the deadline kept. In a real run the pulse
+    /// motor states go to the pending outcome when one was set.
     fn route_simulation_output(
         &mut self,
         output: SimulationOutput,
@@ -376,6 +381,12 @@ impl ControlRun {
             }
         }
         self.simulation_deadline = output.wake_at;
+        let sets_a_pulse_motor =
+            |event: &StateEvent| matches!(event, StateEvent::SetPulseMotorState { .. });
+        if self.run == RunKind::Real && output.state_events.iter().any(sets_a_pulse_motor) {
+            let pulse_motor_states = self.simulation.state().pulse_motor_states.clone();
+            pending_outcome.pulse_motor_states_for_hubs = Some(pulse_motor_states);
+        }
         pending_outcome.push_state_events(output.state_events);
     }
 
@@ -423,7 +434,7 @@ impl ControlRun {
     }
 
     /// Persistent state as control state has it: where each placed train
-    /// stands and how the switches are set.
+    /// stands and the state of each pulse motor.
     fn persistent_state(&self) -> PersistentState {
         let state = self.simulation.state();
         PersistentState {
@@ -432,7 +443,7 @@ impl ControlRun {
                 .iter()
                 .map(|(&train, train_state)| (train, train_state.position_block()))
                 .collect(),
-            switches: state.switch_positions.clone(),
+            pulse_motors: state.pulse_motor_states.clone(),
             layout_is_virtual_only: self.layout_is_virtual_only,
             notices: self.notices_that_outlive_the_run(),
         }
@@ -488,7 +499,7 @@ impl ControlRun {
                     (train, block)
                 })
                 .collect(),
-            switches: state.switch_positions.clone(),
+            pulse_motors: state.pulse_motor_states.clone(),
             layout_is_virtual_only: self.layout_is_virtual_only,
             notices,
         }
@@ -889,19 +900,27 @@ impl Session {
         outcome.reply
     }
 
-    /// Passes on what the simulation and the hub drivers have for each
-    /// other, until neither has more: committed legs to the hardware
-    /// component, marker hits to the simulation.
+    /// Passes on what the simulation and the hardware component have for
+    /// each other, until neither has more: pulse motor states and committed
+    /// legs to the hardware component, marker hits to the simulation. A
+    /// leg follows the pulse motor states it was committed with.
     fn route_between_hub_drivers_and_simulation(
         &mut self,
         now: Time,
         pending_outcome: &mut PendingOutcome,
     ) {
         loop {
+            let pulse_motor_states = pending_outcome.pulse_motor_states_for_hubs.take();
             let legs = std::mem::take(&mut pending_outcome.legs_for_hub_drivers);
             let marker_hits = std::mem::take(&mut pending_outcome.marker_hits_from_hub_drivers);
-            if legs.is_empty() && marker_hits.is_empty() {
+            if pulse_motor_states.is_none() && legs.is_empty() && marker_hits.is_empty() {
                 break;
+            }
+            if let Some(pulse_motor_states) = pulse_motor_states {
+                let outcome = self
+                    .hardware
+                    .set_pulse_motor_states(now, pulse_motor_states);
+                pending_outcome.push_hardware_outputs(outcome.outputs);
             }
             for (train, leg) in legs {
                 let outcome = self.hardware.append_leg(now, train, leg);
@@ -960,7 +979,9 @@ impl Session {
             let outcome = self.hardware.stop_trains(now);
             pending_outcome.push_hardware_outputs(outcome.outputs);
         }
-        // What the hubs said in the run that ended reaches no later one.
+        // What the hubs said in the run that ended reaches no later one,
+        // and what the run had yet to tell them is not told.
+        pending_outcome.pulse_motor_states_for_hubs = None;
         pending_outcome.legs_for_hub_drivers.clear();
         pending_outcome.marker_hits_from_hub_drivers.clear();
         pending_outcome.emergency_stop_cause = None;
@@ -979,6 +1000,13 @@ impl Session {
             // A new epoch: a pilot hub forgets a fault it raised before the
             // run, as when its train was pushed past a marker by hand.
             let outcome = self.hardware.stop_trains(now);
+            pending_outcome.push_hardware_outputs(outcome.outputs);
+            // The hardware follows the simulation: every pulse motor whose
+            // state is known is put in it.
+            let pulse_motor_states = simulation.state().pulse_motor_states.clone();
+            let outcome = self
+                .hardware
+                .set_pulse_motor_states(now, pulse_motor_states);
             pending_outcome.push_hardware_outputs(outcome.outputs);
             hub_driven_trains = simulation
                 .layout()

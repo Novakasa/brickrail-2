@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::interaction::HandleShape;
 use crate::layout::Layout;
-use crate::layout::switch::SwitchPositions;
+use crate::layout::switch::PulseMotorStates;
 use crate::primitives::{
     BlockID, Cardinal, CellID, DirectedBlockID, DirectedTrackID, Facing, LogicalBlockID,
     MarkerColor, Orientation, SwitchID, TrackConnectionID, TrackDirection, TrackID, TrainID,
@@ -655,13 +655,18 @@ impl Layout {
         Some(sensor_past(at))
     }
 
-    /// The branches no train can pass with the switches set as `positions`
-    /// has them: every branch of a switch but the one it is set to.
-    pub(crate) fn unset_branches(&self, positions: &SwitchPositions) -> Vec<TrackConnectionID> {
+    /// The branches no switch is set to with the pulse motors in
+    /// `pulse_motor_states`: every branch of a switch but the one it is set
+    /// to, and every branch of a switch without a position.
+    pub(crate) fn unset_branches(
+        &self,
+        pulse_motor_states: &PulseMotorStates,
+    ) -> Vec<TrackConnectionID> {
         self.branches_by_track_end()
             .iter()
+            .filter(|(switch, _)| self.switches.contains_key(switch))
             .flat_map(|(&switch, branches)| {
-                let position = Layout::switch_position(switch, branches, positions);
+                let position = self.switch_position(switch, pulse_motor_states);
                 branches
                     .iter()
                     .copied()
@@ -670,10 +675,10 @@ impl Layout {
             .collect()
     }
 
-    /// The layout as a renderer draws it, with its switches set as
-    /// `positions` has them.
-    pub fn layout_view(&self, positions: &SwitchPositions) -> LayoutView {
-        let unset = self.unset_branches(positions);
+    /// The layout as a renderer draws it, with its switches set as the
+    /// pulse motors in `pulse_motor_states` set them.
+    pub fn layout_view(&self, pulse_motor_states: &PulseMotorStates) -> LayoutView {
+        let unset = self.unset_branches(pulse_motor_states);
         let connected: Vec<(TrackID, Cardinal)> = self
             .connections
             .iter()
@@ -1137,7 +1142,7 @@ mod tests {
 
         // The two ends that meet are connected; the outer two are not, and
         // each runs a quarter cell from its track's centre toward its slot.
-        let dead_ends = layout.layout_view(&SwitchPositions::new()).dead_ends;
+        let dead_ends = layout.layout_view(&PulseMotorStates::new()).dead_ends;
         assert_eq!(dead_ends.len(), 2);
         assert!(dead_ends.contains(&DeadEnd {
             track: ew(0, 0),
@@ -1205,7 +1210,7 @@ mod tests {
     #[test]
     fn the_view_shows_blocks_along_their_rail_and_markers_at_centres() {
         let fixture = crate::testing::straight_two_blocks();
-        let view = fixture.layout.layout_view(&SwitchPositions::new());
+        let view = fixture.layout.layout_view(&PulseMotorStates::new());
         assert_eq!(view.blocks.len(), 2);
         for block in &view.blocks {
             assert_eq!(block.rail.len(), block.tracks.len() - 1);
@@ -1227,7 +1232,7 @@ mod tests {
         use crate::testing::{against, aligned};
         // Block `a` is tracks 0..=2, stored eastbound.
         let fixture = crate::testing::straight_two_blocks();
-        let view = fixture.layout.layout_view(&SwitchPositions::new());
+        let view = fixture.layout.layout_view(&PulseMotorStates::new());
         assert_eq!(view.trains, vec![]);
         let (west, east, length) = (0.0, 2.0, TRAIN_BODY_LENGTH);
         // The leading end and the trailing end of the body, on y = 0: the
@@ -1240,7 +1245,7 @@ mod tests {
         for (home, leading, trailing) in cases {
             let mut layout = fixture.layout.clone();
             crate::testing::home(&mut layout, fixture.train, home);
-            let view = layout.layout_view(&SwitchPositions::new());
+            let view = layout.layout_view(&PulseMotorStates::new());
             let [train] = &view.trains[..] else {
                 panic!("one train is placed");
             };
@@ -1266,7 +1271,7 @@ mod tests {
         let id = block(&mut layout, "a", section);
         let placed = train(&mut layout, 1, "red");
         home(&mut layout, placed, aligned(id));
-        let body = &layout.layout_view(&SwitchPositions::new()).trains[0].body;
+        let body = &layout.layout_view(&PulseMotorStates::new()).trains[0].body;
         let past = Vec2::from(body[0]) - track_centre(diagonal);
         let along = Vec2::new(1.0, -1.0).normalize();
         assert!((past - SENSOR_PAST_MARKER * along).length() < 1e-4);
@@ -1312,22 +1317,34 @@ mod tests {
         let switch = SwitchID(crate::testing::toward(ew(0, 0), Cardinal::E));
         assert_eq!(layout.switches.keys().collect::<Vec<_>>(), [&switch]);
 
-        let set = |positions: &SwitchPositions| -> Vec<TrackConnectionID> {
-            let view = layout.layout_view(positions);
+        use crate::primitives::PulseState;
+        crate::testing::pulse_motor_for_each_switch(&mut layout);
+        let pulse_motor = layout.switches[&switch].pulse_motor_slots[0].unwrap();
+
+        let set_in = |layout: &Layout, pulse_motor_states: &PulseMotorStates| {
+            let view = layout.layout_view(pulse_motor_states);
             let set = view.connections.iter().filter(|conn| conn.set);
-            set.map(|conn| conn.id).collect()
+            set.map(|conn| conn.id).collect::<Vec<TrackConnectionID>>()
         };
-        // Until it is set a switch is at its first branch.
+        let set = |pulse_motor_states: &PulseMotorStates| set_in(&layout, pulse_motor_states);
+        // While its pulse motor is unknown a switch is set to no branch.
         let first = layout.branches(switch)[0];
         let other = if first == on { off } else { on };
-        let mut positions = SwitchPositions::new();
-        assert!(set(&positions).contains(&first) && !set(&positions).contains(&other));
-        assert!(set(&positions).contains(&plain));
-        positions.insert(switch, other);
-        assert!(set(&positions).contains(&other) && !set(&positions).contains(&first));
-        // A position that is no branch of the switch leaves it at its first.
-        positions.insert(switch, plain);
-        assert!(set(&positions).contains(&first) && !set(&positions).contains(&other));
+        let mut pulse_motor_states = PulseMotorStates::new();
+        assert!(!set(&pulse_motor_states).contains(&first));
+        assert!(!set(&pulse_motor_states).contains(&other));
+        assert!(set(&pulse_motor_states).contains(&plain));
+        pulse_motor_states.insert(pulse_motor, PulseState::A);
+        assert!(set(&pulse_motor_states).contains(&first));
+        assert!(!set(&pulse_motor_states).contains(&other));
+        pulse_motor_states.insert(pulse_motor, PulseState::B);
+        assert!(set(&pulse_motor_states).contains(&other));
+        assert!(!set(&pulse_motor_states).contains(&first));
+        // A switch without a pulse motor slot is set to no branch either.
+        let mut without_slot = layout.clone();
+        without_slot.switches.insert(switch, Default::default());
+        assert!(!set_in(&without_slot, &pulse_motor_states).contains(&first));
+        assert!(!set_in(&without_slot, &pulse_motor_states).contains(&other));
     }
 
     #[test]
@@ -1367,7 +1384,7 @@ mod tests {
         let mut layout = Layout::default();
         layout.add_track(ew(1, 0));
         layout.add_track(diagonal);
-        let view = layout.layout_view(&SwitchPositions::new());
+        let view = layout.layout_view(&PulseMotorStates::new());
         let headings = |id| view.tracks.iter().find(|t| t.id == id).unwrap().headings;
         let toward = |cardinal| {
             let directed = crate::testing::toward(diagonal, cardinal);

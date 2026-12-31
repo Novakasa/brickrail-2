@@ -225,9 +225,11 @@ fn trains_are_found_where_the_last_run_left_them() {
 
 #[test]
 fn switches_are_found_as_the_last_run_left_them() {
-    let f = oval_with_siding();
+    let mut f = oval_with_siding();
+    pulse_motor_for_each_switch(&mut f.layout);
     let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
     let branches = f.layout.branches(switch);
+    let pulse_motor = f.layout.switches[&switch].pulse_motor_slots[0].unwrap();
     let mut session = open(f.layout);
     begin(&mut session, at(0));
     let outcome = session.handle_input(
@@ -238,7 +240,8 @@ fn switches_are_found_as_the_last_run_left_them() {
         }),
     );
     assert!(outcome.persistent_state_changed);
-    assert_eq!(session.persistent_state().switches[&switch], branches[1]);
+    let recorded = session.persistent_state().pulse_motors;
+    assert_eq!(recorded, [(pulse_motor, PulseState::B)].into());
 
     session
         .handle_input(at(1), SessionInput::EndControl)
@@ -250,20 +253,20 @@ fn switches_are_found_as_the_last_run_left_them() {
 }
 
 #[test]
-fn a_recorded_switch_position_that_is_no_branch_is_ignored() {
-    let f = oval_with_siding();
+fn a_recorded_state_of_a_pulse_motor_that_is_gone_is_ignored() {
+    let mut f = oval_with_siding();
+    pulse_motor_for_each_switch(&mut f.layout);
     let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
-    let branches = f.layout.branches(switch);
-    let elsewhere = ew(3, 3).get_connection_to(ew(4, 3)).unwrap();
     let persistent = PersistentState {
-        switches: [(switch, elsewhere)].into(),
+        pulse_motors: [(PulseMotorID(99), PulseState::B)].into(),
         ..PersistentState::default()
     };
     let mut session = Session::new(f.layout, persistent);
     begin(&mut session, at(0));
     let simulation = session.simulation().unwrap();
-    assert_eq!(simulation.switch_position(switch), Some(branches[0]));
-    assert!(session.persistent_state().switches.is_empty());
+    // Nothing is recorded for the switch's own pulse motor: it is unknown.
+    assert_eq!(simulation.switch_position(switch), None);
+    assert!(session.persistent_state().pulse_motors.is_empty());
 }
 
 /// A train circling the oval on a schedule with a dwell at each stop.

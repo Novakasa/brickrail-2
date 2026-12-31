@@ -70,6 +70,8 @@ pub enum StatusWord {
     BlockFree,
     /// A block held by the train that follows.
     BlockHeld,
+    /// A switch without a position.
+    SwitchNoPosition,
     /// A train standing in the block that follows, or driving to it.
     TrainStanding,
     TrainDriving,
@@ -554,7 +556,10 @@ impl InteractionEnvironment<'_> {
         let slot = found.map(|found| StatusSlot {
             label: StatusLabel::SwitchPosition,
             needs_attention: false,
-            parts: vec![StatusPart::Turn(found.turn)],
+            parts: vec![match found.turn {
+                Some(turn) => StatusPart::Turn(turn),
+                None => StatusPart::Word(StatusWord::SwitchNoPosition),
+            }],
         });
         slot.into_iter().collect()
     }

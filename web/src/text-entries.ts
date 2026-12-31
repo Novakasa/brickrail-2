@@ -639,6 +639,11 @@ export const entries = {
     where: "Inspector: a switch's status in control mode, label of the slot for its position",
     text: "Position",
   },
+  "state.switch_no_position": {
+    where: "Inspector: a switch's status in control mode, its position while it has none: it has no pulse motor, one of its pulse motors is unknown, or no branch is mapped to the states they are in",
+    text: "Unknown",
+    placeholder: true,
+  },
   "switch.turn.straight": {
     where: "Inspector: a switch's status in control mode, its position while set to the branch that leads straight on; and in the label of that branch's pulse motor states",
     text: "Straight",
@@ -655,9 +660,10 @@ export const entries = {
     where: "Inspector action on a switch, in control mode",
     text: "Cycle switch position",
   },
-  "reason.switch_held": {
-    where: "Tooltip of Throw switch while it is disabled",
-    text: "Locked by train",
+  "reason.pulse_motor_held": {
+    where: "Tooltip of Throw switch while it is disabled: a leg a train has committed needs a pulse motor of the switch to stay in its state",
+    text: "Pulse motor locked by train",
+    placeholder: true,
   },
   "kind.open_end": {
     where: "What an open end without a name is called, before its id",

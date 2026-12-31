@@ -2200,3 +2200,62 @@ fn an_action_a_request_and_a_hint_are_named_for_the_ui_to_put_in_words() {
     let both = vec![Subject::Block(fixture.a), Subject::Block(fixture.b)];
     assert_eq!(wording(Hint::Subjects(both)), None);
 }
+
+#[test]
+fn a_switch_is_thrown_among_the_branches_that_can_be_set() {
+    let mut layout = oval_with_siding().layout;
+    let switch = SwitchID(toward(track(0, 0, Orientation::NE), Cardinal::E));
+    let subject = Subject::Switch(switch);
+    let throw = InteractionInput::Run(Action::SwitchThrow);
+    let position_status = |part| StatusSlot {
+        label: StatusLabel::SwitchPosition,
+        needs_attention: false,
+        parts: vec![part],
+    };
+
+    // A switch that nothing moves has no position and is not thrown.
+    let mut client = Client::new(layout.clone());
+    client.mode = VIRTUAL_RUN;
+    client.input(InteractionInput::Select(selected(subject)));
+    assert_eq!(client.offer(Action::SwitchThrow), None);
+    assert_eq!(client.input(throw.clone()), []);
+    let no_position = StatusPart::Word(StatusWord::SwitchNoPosition);
+    assert_eq!(
+        client.environment().status(subject),
+        [position_status(no_position)]
+    );
+
+    // One with a pulse motor that is unknown is thrown to its first branch,
+    // and from there to the next.
+    pulse_motor_for_each_switch(&mut layout);
+    let pulse_motor = layout.switches[&switch].pulse_motor_slots[0].unwrap();
+    let branches = layout.branches(switch);
+    let mut client = Client::new(layout);
+    client.mode = VIRTUAL_RUN;
+    client.input(InteractionInput::Select(selected(subject)));
+    assert_eq!(client.offer(Action::SwitchThrow).unwrap().reason, None);
+    assert_eq!(
+        client.environment().status(subject),
+        [position_status(no_position)]
+    );
+    let set_to = |position| {
+        let command = ControlCommand::SetSwitch { switch, position };
+        [InteractionEffect::SendControlCommand(command)]
+    };
+    assert_eq!(client.input(throw.clone()), set_to(branches[0]));
+    client
+        .state
+        .pulse_motor_states
+        .insert(pulse_motor, PulseState::A);
+    assert_eq!(client.input(throw.clone()), set_to(branches[1]));
+    let turn = branches[0].turn_from(switch.0.track).unwrap();
+    assert_eq!(
+        client.environment().status(subject),
+        [position_status(StatusPart::Turn(turn))]
+    );
+    client
+        .state
+        .pulse_motor_states
+        .insert(pulse_motor, PulseState::B);
+    assert_eq!(client.input(throw), set_to(branches[0]));
+}
