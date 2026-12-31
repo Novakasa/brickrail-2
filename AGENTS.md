@@ -12,6 +12,9 @@ all of those concerns and embed the core.
 Tools come from the dev shell: `nix develop -c cargo test`. The docs are
 linted with `nix develop -c markdownlint-cli2`.
 
+The developer writes the root `README.md`. Never edit it, by any means; if it
+looks out of date, say so instead.
+
 <!-- driftless v6 -->
 ## User-facing text
 
