@@ -27,7 +27,8 @@ pub enum PuppetDevice {
     TrainMotor {
         inverted: bool,
         /// How fast the hub lets the duty rise and fall toward the one it is
-        /// given, in percent per second. Zero takes a change at once.
+        /// given, in percent per second. Zero takes a change at once, and
+        /// a motor that is to stand or turn around stands at once always.
         acceleration: u8,
         deceleration: u8,
     },

@@ -19,11 +19,10 @@ use crate::layout::destination::Destination;
 use crate::layout::hub::{HubData, PulseMotorData};
 use crate::layout::marker::MarkerData;
 use crate::layout::strategy::{Strategy, StrategyPolicy};
-use crate::layout::switch::{BranchMapping, SwitchData};
 use crate::layout::train::TrainData;
 use crate::primitives::{
     BlockDirection, BlockID, DestinationID, DirectedBlockID, HubID, MarkerColor, PulseMotorID,
-    PulseState, StrategyID, SwitchID, TrackID, TrainID, Turn,
+    StrategyID, SwitchID, TrackID, TrainID,
 };
 use crate::session::{RunKind, SessionMode};
 use crate::simulation::{ControlCommand, StrategyStatus};
@@ -87,15 +86,6 @@ actions! {
     /// A hub that is disconnected is prepared: brought to ready.
     HubPrepare,
     HubDisconnect,
-    /// The hubs that advertise are discovered, for a selected hub to take
-    /// its name from.
-    HubsDiscover,
-    /// A switch that has fewer pulse motor slots than its branches need
-    /// takes empty ones for the rest, and each of its branches a mapping.
-    SwitchPulseMotorSlotsCreate,
-    /// A switch takes one more pulse motor slot, empty, beside those it
-    /// has.
-    SwitchPulseMotorSlotAdd,
     DeleteTracks,
     DeleteBlocks,
     DeleteMarkers,
@@ -149,9 +139,6 @@ pub enum ActionLabel {
     /// Preparing a hub that failed.
     HubRetry,
     HubDisconnect,
-    HubsDiscover,
-    SwitchPulseMotorSlotsCreate,
-    SwitchPulseMotorSlotAdd,
     BlockAdd,
     MarkerAdd,
     PortalAdd,
@@ -224,9 +211,6 @@ impl Action {
             | Action::DeletePulseMotor => ActionLabel::Delete,
             Action::HubPrepare => ActionLabel::HubPrepare,
             Action::HubDisconnect => ActionLabel::HubDisconnect,
-            Action::HubsDiscover => ActionLabel::HubsDiscover,
-            Action::SwitchPulseMotorSlotsCreate => ActionLabel::SwitchPulseMotorSlotsCreate,
-            Action::SwitchPulseMotorSlotAdd => ActionLabel::SwitchPulseMotorSlotAdd,
             Action::BlockAdd => ActionLabel::BlockAdd,
             Action::MarkerAdd => ActionLabel::MarkerAdd,
             Action::PortalAdd => ActionLabel::PortalAdd,
@@ -283,9 +267,6 @@ impl Action {
             | Action::VirtualOnlyToggle
             | Action::HubPrepare
             | Action::HubDisconnect
-            | Action::HubsDiscover
-            | Action::SwitchPulseMotorSlotsCreate
-            | Action::SwitchPulseMotorSlotAdd
             | Action::DeleteHub
             | Action::DeletePulseMotor
             | Action::HubAdd
@@ -351,7 +332,7 @@ pub struct ActionOffer {
     pub pressed: bool,
     /// Whether what it asks for is under way and not yet there: control
     /// mode while a hub that connecting mode waits for is on its way to
-    /// ready, and a discovery of hubs.
+    /// ready.
     pub under_way: bool,
     /// Why it is offered disabled, or `None`.
     pub reason: Option<ActionUnavailableReason>,
@@ -473,56 +454,6 @@ impl ActionContext<'_> {
         }
     }
 
-    /// The command that gives a switch the pulse motor slots its branches
-    /// need, empty ones beside those it has, and maps its branches to their
-    /// states, or `None` where it has that many already. One pulse motor
-    /// tells two branches apart and two tell three: by the way they turn,
-    /// the first branch has every motor at A, the last has every motor at
-    /// B, and the one between has the first motor alone at B.
-    fn pulse_motor_slots_for_switch(&self, switch: SwitchID) -> Option<LayoutCommand> {
-        let layout = self.layout();
-        let entry = layout.switches.get(&switch)?;
-        let mut branches = layout.branches(switch);
-        branches.sort_by_key(|branch| match branch.turn_from(switch.0.track) {
-            Some(Turn::Left) => 0,
-            Some(Turn::Straight) | None => 1,
-            Some(Turn::Right) => 2,
-        });
-        let needed = match branches.len() {
-            2 => 1,
-            3 => 2,
-            _ => return None,
-        };
-        if entry.pulse_motor_slots.len() >= needed {
-            return None;
-        }
-        let mut pulse_motor_slots = entry.pulse_motor_slots.clone();
-        pulse_motor_slots.resize(needed, None);
-        let last = branches.len() - 1;
-        let state_of = |branch_number: usize, slot_number: usize| {
-            if branch_number == last || (branch_number > 0 && slot_number == 0) {
-                PulseState::B
-            } else {
-                PulseState::A
-            }
-        };
-        let branch_mappings = branches.iter().enumerate().map(|(branch_number, branch)| {
-            let slot_numbers = 0..needed;
-            BranchMapping {
-                branch: *branch,
-                slot_states: slot_numbers
-                    .map(|slot_number| state_of(branch_number, slot_number))
-                    .collect(),
-            }
-        });
-        let data = SwitchData {
-            branch_mappings: branch_mappings.collect(),
-            pulse_motor_slots,
-        }
-        .with_mappings_in_branch_order();
-        Some(LayoutCommand::SetSwitch { switch, data })
-    }
-
     fn controlled_train(&self, id: TrainID) -> Option<ControlledTrain> {
         let ClientWorld {
             layout,
@@ -573,7 +504,7 @@ impl ActionContext<'_> {
                 SessionMode::Connecting => Some(ActionUnavailableReason::Connecting),
                 SessionMode::Control { .. } => Some(ActionUnavailableReason::ControlRuns),
             },
-            Action::HubPrepare | Action::HubDisconnect | Action::HubsDiscover => {
+            Action::HubPrepare | Action::HubDisconnect => {
                 unless(world.has_transport, ActionUnavailableReason::NoTransport)
             }
             Action::StrategiesStart => {
@@ -722,33 +653,6 @@ impl ActionContext<'_> {
                 Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
                     command,
                 )))
-            }
-            Action::HubsDiscover => {
-                self.hub()?;
-                Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
-                    HubCommand::DiscoverHubs,
-                )))
-            }
-            Action::SwitchPulseMotorSlotsCreate => {
-                let switch = self.switch()?;
-                Some(InteractionStep::command(
-                    self.pulse_motor_slots_for_switch(switch)?,
-                    None,
-                ))
-            }
-            Action::SwitchPulseMotorSlotAdd => {
-                let switch = self.switch()?;
-                // The branches mapped already keep their states of the
-                // others, and have the new slot at its first.
-                let mut data = layout.switches.get(&switch)?.clone();
-                data.pulse_motor_slots.push(None);
-                for mapping in &mut data.branch_mappings {
-                    mapping.slot_states.push(PulseState::A);
-                }
-                Some(InteractionStep::command(
-                    LayoutCommand::SetSwitch { switch, data },
-                    None,
-                ))
             }
             Action::StrategiesStart => control(ControlCommand::StartStrategies),
             Action::StrategiesPause => control(ControlCommand::PauseStrategies),
@@ -1065,7 +969,6 @@ impl ActionContext<'_> {
                 view.is_some_and(|view| view.is_hub_being_prepared)
             }
             Action::ModeEdit => self.environment.world.control_ends_once_trains_stand(),
-            Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
             _ => false,
         };
         // A set of tracks may cover several kinds, each taken away on its

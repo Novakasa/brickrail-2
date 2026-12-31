@@ -132,15 +132,14 @@ class PilotHub:
 
     def set_motor_targets(self):
         # Sets the duty the motors are to reach from where the leg queue
-        # is. A train that is to stand ramps down, unless a fault stops it
-        # where it is.
+        # is. A train that is to stand does so at once.
         speed = self.legs.speed()
         duty = 0
         if speed is not None:
             duty = self.speeds[speed[0]]
             if speed[1]:
                 duty = -duty
-        elif self.legs.fault:
+        else:
             self.stop_motors()
         for motor in self.motors:
             if motor is not None:

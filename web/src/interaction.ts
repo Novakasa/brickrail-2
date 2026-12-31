@@ -14,6 +14,7 @@ import type {
   InventorySection,
   Handle,
   HandleKind,
+  HubCommand,
   InteractionEffect,
   InteractionInput,
   InteractionView,
@@ -76,12 +77,14 @@ const NEW_NAMES = {
  */
 const words = {
   newName: (kind: keyof typeof NEW_NAMES, n: number): string => given(NEW_NAMES[kind], n),
-  headed: (block: string, toward: Compass): string =>
-    given(
-      "destination.block_name.heading",
-      block,
-      given(`compass.${toward.toLowerCase() as Lowercase<Compass>}`),
-    ),
+  destinationForBlock: (block: string, toward?: Compass): string =>
+    toward === undefined
+      ? given("destination.block_name", block)
+      : given(
+          "destination.block_name.heading",
+          block,
+          given(`compass.${toward.toLowerCase() as Lowercase<Compass>}`),
+        ),
   pulseMotorForSwitch: (switchId: string, n: number): string =>
     given("pulse_motor.name_for_switch", switchId, n),
   again: (name: string, n: number): string => given("destination.block_name.again", name, n),
@@ -262,6 +265,25 @@ export class Interaction {
   fields(subject: Subject): FieldView[] {
     return this.session.withMirrors((layout, state, status) =>
       JSON.parse(this.core.fields(layout, state, status, this.history(), JSON.stringify(subject))),
+    );
+  }
+
+  /**
+   * The hub command an answer at a field address comes to, or `null` where
+   * the address takes no such answer.
+   */
+  fieldHubCommand(address: FieldAddress, answer: FieldAnswer): HubCommand | null {
+    return this.session.withMirrors((layout, state, status) =>
+      JSON.parse(
+        this.core.fieldHubCommand(
+          layout,
+          state,
+          status,
+          this.history(),
+          JSON.stringify(address),
+          JSON.stringify(answer),
+        ),
+      ),
     );
   }
 

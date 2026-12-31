@@ -204,12 +204,12 @@ values it can be set to and, for an answer, the layout command that sets it.
 An answer whose command the editor would reject is not committed and shows
 the rejection as its reason.
 
-A field has a kind, which decides the control it shows as: a text, a choice,
-a toggle, a reference to another subject, a list whose rows are fields, a
-group of fields that belong together. A choice and a reference offer every
-value there is, each with the rejection of its command where the editor
-would reject it, and such a value is offered disabled. A reference shows as
-a panel handle for the subject it names.
+A field has a kind, which decides the control it shows as: a text, a number
+within bounds, a choice, a toggle, a reference to another subject, a list
+whose rows are fields, a group of fields that belong together. A choice and
+a reference offer every value there is, each with the rejection of its
+command where the editor would reject it, and such a value is offered
+disabled. A reference shows as a panel handle for the subject it names.
 
 A reference may offer a [pick request](#actions) as another way to answer
 it, and the field names that request. The pick need not ask for the kind of
@@ -226,6 +226,10 @@ its fields: an empty pulse motor slot of a switch offers to create its pulse
 motor, and the hub reference of a part plugged in nowhere a hub to plug it
 into. Like an [action](#actions) it gives a layout command, and it applies
 where it is offered as an action applies to the selection.
+
+A field may also be an **operation**: it holds no value and does one thing
+when asked, which need not be a layout command. A hub has the
+[discovery](hubs.md#hardware-state) its name is chosen from as one.
 
 Every field and every row has an **address**, a value that names its place
 in its subject. The UI reads nothing from an address. It hands the address
@@ -283,9 +287,14 @@ never stored.
 
 The **inventory** is the panel that lists subjects by kind. A row is a panel
 handle with the subject's status and the actions offered for it, the same
-ones the inspector shows of that subject when it is selected. The inventory
-is the way to a subject that has no canvas handle, and it holds the actions
-that create one.
+ones the inspector shows of that subject when it is selected. What changes a
+subject within itself, such as giving a switch another pulse motor slot, is
+not an action: it sits at the [field](#fields) it changes, so a row offers
+what reaches beyond its subject. The inventory is the way to a subject that
+has no canvas handle, and it holds the actions that create one.
+
+A piece of status can **need attention**, as a hub's failure does. A row
+whose status needs attention is set apart, and its section unfolds.
 
 A **mark** is a short flag on a row that says something the row's name does
 not, such as that a strategy is the

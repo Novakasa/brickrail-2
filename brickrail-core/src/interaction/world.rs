@@ -31,9 +31,9 @@ pub struct EditorHistoryStatus {
 pub trait NameWording {
     /// The `n`th numbered name of a named kind.
     fn new_name(&self, kind: SubjectKind, n: usize) -> String;
-    /// The name of a destination that is a block reached with the heading
-    /// that points `toward`.
-    fn headed_destination_name(&self, block: &str, toward: Compass) -> String;
+    /// The name of a destination that is a block, reached with the heading
+    /// that points `toward` or, for `None`, any way round.
+    fn destination_name_for_block(&self, block: &str, toward: Option<Compass>) -> String;
     /// The name of the `n`th pulse motor made for a switch.
     fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String;
     /// The `n`th of several that would have the same name.
@@ -154,8 +154,9 @@ impl InteractionEnvironment<'_> {
     }
 
     /// A new destination that names one block, reached with a heading or any
-    /// way round. Its name says which block, and which heading where it has
-    /// one: the user's to change from then on.
+    /// way round. Its name says that it is a destination, of which block,
+    /// and with which heading where it has one: the user's to change from
+    /// then on.
     pub(crate) fn destination_of_block(
         &self,
         block: BlockID,
@@ -174,9 +175,7 @@ impl InteractionEnvironment<'_> {
                 BlockDirection::Aligned => headings.aligned,
                 BlockDirection::Against => headings.against,
             });
-        let base = toward.map_or(of.clone(), |toward| {
-            self.name_wording.headed_destination_name(&of, toward)
-        });
+        let base = self.name_wording.destination_name_for_block(&of, toward);
         let taken: BTreeSet<&str> = self
             .world
             .layout

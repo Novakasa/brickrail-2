@@ -2,16 +2,16 @@
 
 use super::HubProgram;
 
-pub const SOURCES_DIGEST: u64 = 0x55813fd9ff660ff9;
+pub const SOURCES_DIGEST: u64 = 0x544298eef763973f;
 
 pub const PUPPET_HUB: HubProgram = HubProgram {
     name: "puppet_hub",
     blob: include_bytes!("../../../hub-programs/build/puppet_hub.mpy"),
-    build_digest: 0x7b13361f,
+    build_digest: 0x6fd6e244,
 };
 
 pub const PILOT_HUB: HubProgram = HubProgram {
     name: "pilot_hub",
     blob: include_bytes!("../../../hub-programs/build/pilot_hub.mpy"),
-    build_digest: 0x3fef1cf9,
+    build_digest: 0xbf285ebc,
 };

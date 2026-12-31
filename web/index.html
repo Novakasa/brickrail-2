@@ -81,10 +81,11 @@
       #inventory .row > .rest button.icon { padding: 2px 3px; border-color: transparent; background: none; color: var(--muted); }
       #inventory .row > .rest button.icon:hover:not(:disabled) { color: var(--strong); background: var(--wash); }
       #inventory .row > .rest button.icon:disabled { color: var(--faint); }
-      .status.compact { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 0 6px 2px; font-size: 12px; color: var(--muted); }
-      .status.compact > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
-      .status.compact > .problem { color: var(--bad); }
-      .status.compact button.link { padding: 0; font-size: inherit; color: inherit; background: none; border: none; text-decoration: underline; cursor: pointer; }
+      .row > .status { flex: 1 1 100%; padding: 0 6px 4px; font-size: 12px; }
+      /* An inline block takes no underline from the name it follows. */
+      .row.attention > button.link::after { content: "●"; display: inline-block; margin-left: 5px; font-size: 8px; vertical-align: middle; color: var(--bad); }
+      aside h3 button.fold.attention { color: var(--bad); }
+      #inventory label.check { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
       .status .progress { display: inline-block; width: 72px; height: 6px; overflow: hidden; background: var(--wash); border: 1px solid var(--edge); border-radius: 4px; }
       .status .progress > span { display: block; height: 100%; background: var(--ink); }
       aside h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
@@ -117,6 +118,10 @@
       #inspector .field input, #inspector .field select { font: inherit; min-width: 0; box-sizing: border-box; }
       #inspector .field > input, #inspector .field > select { width: 100%; }
       #inspector .field > input[type=checkbox] { width: auto; align-self: flex-start; }
+      /* A number within bounds: its slider takes the room beside the text it is typed into. */
+      #inspector .field > .bounded { display: flex; gap: 6px; align-items: center; }
+      #inspector .bounded input[type=range] { flex: 1 1 auto; }
+      #inspector .bounded input:not([type=range]) { flex: none; width: 4em; }
       #inspector .list { display: flex; flex-direction: column; gap: 4px; }
       /* A row with a title is a group of its own fields, set apart from its neighbours. */
       #inspector .list > .group { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; border: 1px solid var(--edge); border-radius: 4px; }
@@ -124,18 +129,24 @@
       /* A dropdown in a row takes the room that is left. */
       #inspector .rest select { flex: 1 1 auto; width: 8em; }
       #inspector p { margin: 0 0 8px; color: var(--muted); }
-      #inspector .actions, #inspector .related, #inspector .prompt { display: flex; flex-direction: column; gap: 4px; }
+      #inspector .related, #inspector .prompt { display: flex; flex-direction: column; gap: 4px; }
+      /* The actions of the selection, one to a line: its symbol, its label and its keys. */
+      #inspector .actions { display: flex; flex-direction: column; }
+      #inspector .actions button.line { display: flex; gap: 8px; align-items: center; padding: 3px 6px; text-align: left; background: none; border-color: transparent; }
+      #inspector .actions button.line:hover:not(:disabled) { background: var(--wash); }
+      #inspector .actions button.line .glyph { flex: none; display: flex; width: 14px; color: var(--muted); }
+      #inspector .actions button.line .label { flex: 1; min-width: 0; overflow-wrap: anywhere; color: inherit; font-size: inherit; }
+      #inspector .actions button.line:disabled .glyph { color: var(--faint); }
       /* A prompt at the field that asked stands in the row, in place of the control that started it. */
       #inspector .rest > .prompt { flex: 1 1 auto; flex-direction: row; align-items: center; }
       #inspector .rest > .prompt p { flex: 1; margin: 0; }
-      #inspector .status { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0; }
-      #inspector .status > div { display: contents; }
-      #inspector .status dt { font-size: 12px; color: var(--muted); align-self: baseline; }
-      #inspector .status dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
-      #inspector .status dd button.link { padding: 0; }
-      #inspector .common { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
-      #inspector .common:empty, #inspector .actions:empty { display: none; }
-      #inspector .common button { flex: 1; }
+      .status { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0; }
+      .status > div { display: contents; }
+      .status dt { font-size: 12px; color: var(--muted); align-self: baseline; }
+      .status dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+      .status dd button.link { padding: 0; font-size: inherit; color: inherit; background: none; border: none; text-decoration: underline; cursor: pointer; }
+      .status > .problem dd { color: var(--bad); }
+      #inspector .actions:empty { display: none; }
       aside h3 button.fold { flex: 1; width: 100%; padding: 0; display: flex; gap: 4px; align-items: center; font: inherit; text-transform: inherit; color: inherit; text-align: left; background: none; border: none; cursor: pointer; }
       aside h3 button.fold .count { margin-left: 4px; font-weight: 400; color: var(--faint); }
       canvas { grid-area: canvas; display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; touch-action: none; }

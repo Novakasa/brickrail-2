@@ -53,8 +53,11 @@ impl NameWording for Plain {
     fn new_name(&self, kind: SubjectKind, n: usize) -> String {
         format!("{kind:?} {n}")
     }
-    fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
-        format!("{block} {toward:?}")
+    fn destination_name_for_block(&self, block: &str, toward: Option<Compass>) -> String {
+        match toward {
+            Some(toward) => format!("{block} {toward:?} destination"),
+            None => format!("{block} destination"),
+        }
     }
     fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String {
         format!("{switch} motor {n}")
@@ -927,6 +930,7 @@ fn a_subject_has_its_card_whether_or_not_it_is_selected() {
     let cards = client.environment().subject_cards(&[Subject::Hub(hub)]);
     let state = StatusSlot {
         label: StatusLabel::HubState,
+        needs_attention: false,
         parts: vec![
             StatusPart::HubState(HubState::Downloading),
             StatusPart::Progress { done: 3, total: 40 },
@@ -1092,6 +1096,29 @@ fn a_set_of_tracks_makes_a_destination_of_the_blocks_it_covers() {
     assert_eq!(client.selection(), selected(Subject::Destination(made)));
 }
 
+#[test]
+fn a_destination_made_of_one_block_is_named_as_that_blocks_destination() {
+    let fixture = straight_two_blocks();
+    let mut client = Client::new(fixture.layout.clone());
+    let block = fixture.layout.blocks[&fixture.a].name.clone();
+    for name in [
+        format!("{block} destination"),
+        format!("{block} destination (2)"),
+    ] {
+        client.act(InteractionInput::Select(selected(Subject::Block(
+            fixture.a,
+        ))));
+        client.act(InteractionInput::Run(Action::DestinationWrap));
+        assert!(
+            client
+                .layout
+                .destinations
+                .values()
+                .any(|one| one.name == name)
+        );
+    }
+}
+
 /// The pulse motor states a switch's entry maps each branch to, by the way
 /// the branch turns.
 fn mapped_states(layout: &Layout, switch: SwitchID) -> Vec<(Turn, Vec<PulseState>)> {
@@ -1156,7 +1183,10 @@ fn a_switch_with_two_branches_takes_one_slot_and_then_a_pulse_motor_named_after_
     let switch = SwitchID(toward(stem, Cardinal::E));
     let mut client = Client::new(oval_with_siding().layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotsCreate),
+    );
 
     // The slot is empty and the branches are mapped all the same.
     assert!(client.layout.pulse_motors.is_empty());
@@ -1165,7 +1195,11 @@ fn a_switch_with_two_branches_takes_one_slot_and_then_a_pulse_motor_named_after_
     let only_states: Vec<&[PulseState]> = states.iter().map(|(_, states)| &states[..]).collect();
     assert_eq!(only_states, [[PulseState::A], [PulseState::B]]);
     assert_eq!(client.selection(), selected(Subject::Switch(switch)));
-    assert_eq!(client.offer(Action::SwitchPulseMotorSlotsCreate), None);
+    let FieldContent::List { actions, .. } = &client.fields(Subject::Switch(switch))[0].content
+    else {
+        panic!("the slots are a list");
+    };
+    assert_eq!(actions, &[RowAction::SwitchPulseMotorSlotAdd]);
 
     // The row of the empty slot offers to create its pulse motor, and the
     // mappings stay.
@@ -1213,7 +1247,10 @@ fn a_pulse_motor_created_for_a_slot_is_named_by_the_slot_and_told_from_others() 
         data: Some(data),
     });
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotsCreate),
+    );
     assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None; 2]);
     use PulseState::{A, B};
     assert_eq!(
@@ -1251,15 +1288,24 @@ fn a_switch_takes_one_more_slot_that_its_mapped_branches_have_at_a() {
     let switch = SwitchID(toward(stem, Cardinal::E));
     let mut client = Client::new(oval_with_siding().layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotAdd),
+    );
     assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None]);
     assert!(client.layout.switches[&switch].branch_mappings.is_empty());
     assert!(client.layout.pulse_motors.is_empty());
 
     let mut client = Client::new(oval_with_siding().layout);
     client.act(InteractionInput::Select(selected(Subject::Switch(switch))));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotsCreate),
+    );
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotAdd),
+    );
     assert_eq!(client.layout.switches[&switch].pulse_motor_slots, [None; 2]);
     use PulseState::{A, B};
     let states = mapped_states(&client.layout, switch);
@@ -1277,8 +1323,14 @@ fn a_slot_of_a_switch_is_set_to_a_pulse_motor_no_other_slot_of_it_holds() {
     client.act(InteractionInput::Run(Action::PulseMotorAdd));
     let motors: Vec<PulseMotorID> = client.layout.pulse_motors.keys().copied().collect();
     client.act(InteractionInput::Select(selected(subject)));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotsCreate));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotsCreate),
+    );
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotAdd),
+    );
     let mappings = client.layout.switches[&switch].branch_mappings.clone();
 
     // A pulse motor goes into a slot that is mapped already.
@@ -1328,8 +1380,14 @@ fn a_branch_of_a_switch_is_mapped_one_slot_at_a_time() {
     client.act(InteractionInput::Select(selected(subject)));
     // A switch without slots has no branch to map.
     assert_eq!(client.environment().fields(subject).len(), 1);
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
-    client.act(InteractionInput::Run(Action::SwitchPulseMotorSlotAdd));
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotAdd),
+    );
+    client.answer(
+        FieldAddress::SwitchSlots { switch },
+        FieldAnswer::Run(RowAction::SwitchPulseMotorSlotAdd),
+    );
     // The mappings of its branches are one group beside its slots.
     assert_eq!(client.environment().fields(subject).len(), 2);
     let fields = client.fields(subject);
@@ -1444,7 +1502,10 @@ fn a_pulse_motors_pulse_is_typed_and_what_cannot_be_read_comes_to_nothing() {
             &FieldContent::Text {
                 value: "0.2".into()
             },
-            &FieldContent::Text { value: "80".into() },
+            &FieldContent::BoundedNumber {
+                value: 80,
+                most: 100
+            },
         ]
     );
 
@@ -1475,8 +1536,37 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
     client.act(InteractionInput::Run(Action::HubAdd));
     let hub = *client.layout.hubs.keys().next().unwrap();
     let subject = Subject::Hub(hub);
-    // With nothing heard there is nothing to choose from.
+    // With nothing heard there is nothing to choose from: only the
+    // discovery to ask for, at its field.
+    let discovery = FieldAddress::HubDiscovery { hub };
+    let discover = FieldAnswer::Run(RowAction::HubsDiscover);
+    let operation = |is_under_way| FieldContent::Operation {
+        action: RowAction::HubsDiscover,
+        is_under_way,
+    };
+    let fields = client.fields(subject);
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].address, discovery);
+    assert_eq!(fields[0].content, operation(false));
+    assert_eq!(
+        client
+            .environment()
+            .field_hub_command(discovery, discover.clone()),
+        Some(HubCommand::DiscoverHubs)
+    );
+    client
+        .hardware_state
+        .apply_change(&HardwareStateChange::HubDiscoveryBegan);
+    assert_eq!(client.fields(subject)[0].content, operation(true));
+
+    // A host without a transport has no discovery to ask for.
+    client.has_transport = false;
     assert!(client.fields(subject).is_empty());
+    assert_eq!(
+        client.environment().field_hub_command(discovery, discover),
+        None
+    );
+    client.has_transport = true;
 
     for hub_name in ["Crab", "Whale"] {
         let hub_name = hub_name.to_string();
@@ -1486,7 +1576,7 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
     }
     // The hub's name is none of them: the choice is still to make.
     let fields = client.fields(subject);
-    let FieldContent::Choice { chosen, options } = &fields[0].content else {
+    let FieldContent::Choice { chosen, options } = &fields[1].content else {
         panic!("no choice");
     };
     assert_eq!(*chosen, None);
@@ -1499,7 +1589,7 @@ fn a_hub_takes_its_name_from_those_discovery_has_heard() {
     client.answer(address, FieldAnswer::Choose(whale.clone()));
     assert_eq!(client.layout.hubs[&hub].name, "Whale");
     let fields = client.fields(subject);
-    let FieldContent::Choice { chosen, .. } = &fields[0].content else {
+    let FieldContent::Choice { chosen, .. } = &fields[1].content else {
         panic!("no choice");
     };
     assert_eq!(*chosen, Some(whale));
@@ -2013,6 +2103,7 @@ fn control_state_shows_as_status_while_control_runs_and_a_hubs_always() {
     assert_eq!(labels(&client, Subject::Block(fixture.a)), []);
     let disconnected = StatusSlot {
         label: StatusLabel::HubState,
+        needs_attention: false,
         parts: vec![StatusPart::HubState(HubState::Disconnected)],
     };
     assert_eq!(client.environment().status(hub), [disconnected]);
@@ -2042,6 +2133,7 @@ fn control_state_shows_as_status_while_control_runs_and_a_hubs_always() {
     // The block it stands in is held by it.
     let held = StatusSlot {
         label: StatusLabel::BlockOccupancy,
+        needs_attention: false,
         parts: vec![
             StatusPart::Word(StatusWord::BlockHeld),
             StatusPart::Subject(train),

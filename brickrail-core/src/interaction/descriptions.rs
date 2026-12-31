@@ -109,6 +109,9 @@ pub enum StatusPart {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StatusSlot {
     pub label: StatusLabel,
+    /// Whether it is something the user should see now, such as a hub's
+    /// failure.
+    pub needs_attention: bool,
     pub parts: Vec<StatusPart>,
 }
 
@@ -128,6 +131,8 @@ pub struct InventoryRow {
     pub subject: Subject,
     pub title: SubjectTitle,
     pub marks: Vec<Mark>,
+    /// Whether its status has something the user should see now.
+    pub needs_attention: bool,
 }
 
 /// The subjects of one kind as the inventory lists them.
@@ -378,6 +383,7 @@ impl InteractionEnvironment<'_> {
                 subject,
                 title: subject_title(layout, subject),
                 marks: self.marks(subject),
+                needs_attention: self.needs_attention(subject),
             };
             InventorySection {
                 kind,
@@ -387,6 +393,15 @@ impl InteractionEnvironment<'_> {
             }
         };
         LISTED_KINDS.into_iter().map(section).collect()
+    }
+
+    /// Whether a subject's status has something the user should see now,
+    /// which is asked of every subject the inventory lists.
+    pub fn needs_attention(&self, subject: Subject) -> bool {
+        match subject {
+            Subject::Hub(hub) => self.world.hardware_state.hub_status(hub).failure.is_some(),
+            _ => false,
+        }
     }
 
     /// What a panel shows of each of these subjects.
@@ -501,12 +516,14 @@ impl InteractionEnvironment<'_> {
         });
         let connection = StatusSlot {
             label: StatusLabel::HubState,
+            needs_attention: false,
             parts: std::iter::once(StatusPart::HubState(status.state))
                 .chain(progress)
                 .collect(),
         };
         let failure = status.failure.map(|failure| StatusSlot {
             label: StatusLabel::HubFailure,
+            needs_attention: true,
             parts: vec![StatusPart::HubFailure(failure)],
         });
         std::iter::once(connection).chain(failure).collect()
@@ -526,6 +543,7 @@ impl InteractionEnvironment<'_> {
         };
         vec![StatusSlot {
             label: StatusLabel::BlockOccupancy,
+            needs_attention: false,
             parts,
         }]
     }
@@ -535,6 +553,7 @@ impl InteractionEnvironment<'_> {
         let found = view.switches.iter().find(|one| one.id == switch);
         let slot = found.map(|found| StatusSlot {
             label: StatusLabel::SwitchPosition,
+            needs_attention: false,
             parts: vec![StatusPart::Turn(found.turn)],
         });
         slot.into_iter().collect()
@@ -582,7 +601,11 @@ impl InteractionEnvironment<'_> {
             }
             _ => vec![word(StatusWord::TrainStrategyNone)],
         };
-        let slot = |label, parts| StatusSlot { label, parts };
+        let slot = |label, parts| StatusSlot {
+            label,
+            needs_attention: false,
+            parts,
+        };
         vec![
             slot(StatusLabel::TrainLeg, leg_parts.collect()),
             slot(StatusLabel::TrainPlan, plan_parts),

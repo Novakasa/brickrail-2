@@ -154,6 +154,20 @@ class PilotHubTest(unittest.TestCase):
         hub.passed(1)
         self.assertEqual(hub.report(), GOLDEN_REPORT)
 
+    def test_a_train_stops_at_its_last_marker_at_once(self):
+        hub = load("pilot_hub", "PilotHub")
+        slow_to_stop = bytearray(PILOT_CONFIG)
+        slow_to_stop[24 + 4] = 10
+        hub.set_up_devices(bytes(slow_to_stop))
+        hub.on_desired_state(ONE_LEG)
+        hub.on_tick(10)
+        hub.passed(1)
+        hub.on_tick(5000)
+        self.assertEqual(motors["A"].duty, -40)
+
+        hub.passed(4)
+        self.assertEqual(motors["A"].duty, 0, "no ramp down, and no tick to wait for")
+
     def test_a_new_epoch_stops_the_train_at_once_and_begins_again(self):
         hub = load("pilot_hub", "PilotHub")
         slow_to_stop = bytearray(PILOT_CONFIG)

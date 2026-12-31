@@ -334,16 +334,19 @@ export const entries = {
   "connecting.under_way": {
     where: "Connecting dialog: under the heading while a hub the run waits for is being prepared",
     text: "Preparing hubs",
-    placeholder: true,
   },
   "connecting.waits_for_user": {
     where:
       "Connecting dialog: under the heading while none of the hubs the run waits for is being prepared, so nothing goes on until the user prepares one",
-    text: "Blocked",
+    text: "Preparing hubs: needs action",
   },
   "connecting.cancel": {
     where: "Connecting dialog: button that ends connecting mode, back to edit mode",
     text: "Cancel",
+  },
+  "inventory.status_shown": {
+    where: "Inventory, at its top: label of the checkbox that shows each listed subject's status under it, or leaves it out",
+    text: "Details",
   },
   "notices.heading": {
     where: "Inventory, at its foot: the heading over the notices and a rejection, shown while there is one",
@@ -371,7 +374,6 @@ export const entries = {
   "notice.stopped.hardwareLost": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control",
     text: "Emergency stop: A hub dropped out of ready",
-    placeholder: true,
   },
   "notice.stopped.unaccountedMarkerHit": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub reported a marker while the train had none to pass",
@@ -824,10 +826,15 @@ export const entries = {
     where: "The name a new destination is given, with the first number no destination's name has yet",
     text: (n: number) => `Destination ${n}`,
   },
+  "destination.block_name": {
+    where:
+      "The name a destination made from a block reached any way round is given, with the block's name",
+    text: (block: string) => `Dest-${block}`,
+  },
   "destination.block_name.heading": {
     where:
-      "The name a destination made from a block reached with a heading is given, with the block's name and the heading; one reached any way round is given the block's name alone",
-    text: (block: string, heading: string) => `${block} (${heading})`,
+      "The name a destination made from a block reached with a heading is given, with the block's name and the heading",
+    text: (block: string, heading: string) => `Dest-${block}-${heading}`,
   },
   "destination.block_name.again": {
     where:
@@ -1010,16 +1017,14 @@ export const entries = {
   "reason.connecting": {
     where: "Tooltip of an action or a field button that changes the layout, and under a field, in connecting mode",
     text: "Disabled while entering control mode",
-    placeholder: true,
   },
   "reason.no_transport": {
-    where: "Tooltip of the virtual only checkbox and of a hub's Prepare, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
+    where: "Tooltip of the virtual only checkbox and of a hub's Prepare and Disconnect on a host that cannot reach hubs, such as the browser alone",
     text: "This host has no hardware",
   },
   "action.hub_prepare": {
     where: "Action on a hub that is disconnected, brings it to ready: in the inspector, as a symbol's tooltip in the hub's inventory row, and as a button in the connecting dialog",
     text: "Prepare",
-    placeholder: true,
   },
   "action.hub_retry": {
     where: "The same action on a hub that failed, in the same places",
@@ -1056,7 +1061,6 @@ export const entries = {
   "status.hub_state": {
     where: "Inspector: a hub's status, label of the slot for its hub state: disconnected, the preparation step it is at, or ready",
     text: "State",
-    placeholder: true,
   },
   "status.hub_failure": {
     where: "Inspector: a hub's status, label of the slot for why it became disconnected unasked",
@@ -1069,7 +1073,6 @@ export const entries = {
   "hub.state.scanning": {
     where: "A hub's status, state slot: in the inspector, in the hub's inventory row and in the connecting dialog while the hub is looked for by its name",
     text: "Scanning",
-    placeholder: true,
   },
   "hub.state.connecting": {
     where: "A hub's status, state slot: in the inspector, in the hub's inventory row and in the connecting dialog",
@@ -1094,7 +1097,6 @@ export const entries = {
   "hub.failure.state.Scanning": {
     where: "A hub's failure, after its reason: the hub state the hub was in when it failed",
     text: "scanning",
-    placeholder: true,
   },
   "hub.failure.state.Connecting": {
     where: "A hub's failure, after its reason: the hub state the hub was in when it failed",
@@ -1138,8 +1140,7 @@ export const entries = {
   },
   "hub.failure.status_overdue": {
     where: "A hub's status, failure slot: in the inspector, in the hub's inventory row and in the connecting dialog: nothing was heard of the hub for too long",
-    text: "Hub went silent",
-    placeholder: true,
+    text: "Hub not answering",
   },
   "hub.failure.program_ended": {
     where: "A hub's status, failure slot: in the inspector, in the hub's inventory row and in the connecting dialog",
@@ -1151,19 +1152,16 @@ export const entries = {
   },
   "hub.failure.connection_ended": {
     where: "A hub's status, failure slot: in the inspector, in the hub's inventory row and in the connecting dialog: the Bluetooth connection ended after it was made",
-    text: "Connection ended",
-    placeholder: true,
+    text: "Connection dropped",
   },
   "hub.failure.could_not_connect": {
     where: "A hub's status, failure slot: in the inspector, in the hub's inventory row and in the connecting dialog: the hub was found and the Bluetooth connection could not be made",
-    text: "Could not connect",
-    placeholder: true,
+    text: "Connection error",
   },
   "hub.failure.while": {
     where:
       "A hub's status, failure slot: in the inspector, in the hub's inventory row and in the connecting dialog: a failure that can happen in several hub states, with the state the hub was in, as its mark words it",
     text: (reason: string, hubState: string) => `${reason} while ${hubState}`,
-    placeholder: true,
   },
   "field.binding_hub": {
     where: "Inspector: label of the hub a pulse motor or one of a train's motors is plugged into",
@@ -1222,7 +1220,7 @@ export const entries = {
     text: "Acceleration (%/s)",
   },
   "field.train_deceleration": {
-    where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors falls, in percent per second, zero for at once",
+    where: "Inspector: in the group of a train's speeds, label of how fast the duty of its motors falls to that of a slower speed, in percent per second, zero for at once; a train that stops stands at once whatever it is",
     text: "Deceleration (%/s)",
   },
   "field.motor_inverted": {
@@ -1249,12 +1247,12 @@ export const entries = {
     where: "Inspector: a switch's pulse motor slot while no pulse motor is in it, that option of the slot's dropdown, and the slot's name beside its state for a branch",
     text: "No motor",
   },
-  "action.switch_pulse_motor_slots_create": {
-    where: "Inspector action on a switch that has fewer pulse motor slots than its branches need: adds the missing ones, empty, and maps every branch",
+  "row_action.switch_pulse_motor_slots_create": {
+    where: "Inspector: button at a switch's list of pulse motor slots while it has fewer than its branches need: adds the missing ones, empty, and maps every branch",
     text: "Add default slots",
   },
-  "action.switch_pulse_motor_slot_add": {
-    where: "Inspector action on a switch: adds one empty pulse motor slot, beside those it has",
+  "row_action.switch_pulse_motor_slot_add": {
+    where: "Inspector: button at a switch's list of pulse motor slots: adds one empty slot, beside those it has",
     text: "Add motor slot",
   },
   "row_action.pulse_motor_create": {
@@ -1301,8 +1299,8 @@ export const entries = {
     where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that turns off to the right",
     text: "Right",
   },
-  "action.hubs_discover": {
-    where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",
+  "row_action.hubs_discover": {
+    where: "Inspector: button among a hub's fields, above the names discovery has heard: hears which hubs advertise, for about ten seconds, during which it shows as waiting",
     text: "Discover hubs",
   },
   "field.hub_discovered_name": {

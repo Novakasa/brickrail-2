@@ -51,7 +51,6 @@ import type {
   StatusPart,
   StatusSlot,
   Subject,
-  SubjectCard,
 } from "./types";
 
 type Props = { session: Session; interaction: Interaction };
@@ -229,6 +228,31 @@ function ActionButton({ offer, interaction }: { offer: Offered; interaction: Int
   );
 }
 
+/**
+ * An action of the selection as the inspector lists it, one to a line: the
+ * symbol a row of the inventory shows for it, its label, and the keys that
+ * run it.
+ */
+function ActionLine({ offer, interaction }: { offer: Offered; interaction: Interaction }) {
+  const Glyph = offer.glyph ?? offer.icon;
+  return (
+    <button
+      className="line"
+      disabled={offer.reason !== null}
+      {...says(undefined, undefined, offer.reason)}
+      aria-pressed={offer.pressed}
+      aria-busy={offer.underWay}
+      onPointerEnter={() => interaction.pointAtAction(offer.action)}
+      onPointerLeave={() => interaction.pointAtAction(null)}
+      onClick={() => interaction.run(offer.action)}
+    >
+      <span className="glyph">{Glyph && <Glyph size={14} aria-hidden />}</span>
+      <span className="label">{offer.label}</span>
+      {offer.shortcut && <Keys shortcut={offer.shortcut} />}
+    </button>
+  );
+}
+
 /** What the request that stands asks, with the control that ends it. */
 function Prompt({ request, session, interaction }: Props & { request: Request }) {
   return (
@@ -361,6 +385,58 @@ function TextField({ field, held, ...props }: Props & { field: FieldView; held: 
           }
         }}
       />
+      {problem !== null && <span className="problem">{problem}</span>}
+    </>
+  );
+}
+
+/**
+ * A whole number with bounds: a slider beside the text it can also be typed
+ * into, on one line. Sliding shows the number as it goes and commits it
+ * when the slider is let go.
+ */
+function BoundedNumberField({
+  field,
+  held,
+  most,
+  ...props
+}: Props & { field: FieldView; held: string; most: number }) {
+  const [value, setValue] = useState(held);
+  const [problem, setProblem] = useState<Text | null>(null);
+  const commit = (typed: string) => {
+    if (typed === held) return setProblem(null);
+    setProblem(answer(props, field.address, { Text: typed }));
+  };
+  const slid = Number(value);
+  return (
+    <>
+      <div className="bounded">
+        <input
+          type="range"
+          min={0}
+          max={most}
+          value={Number.isFinite(slid) ? slid : 0}
+          aria-label={labelOf(field)}
+          onChange={(event) => setValue(event.target.value)}
+          onPointerUp={(event) => commit(event.currentTarget.value)}
+          onBlur={(event) => commit(event.currentTarget.value)}
+        />
+        <input
+          value={value}
+          inputMode="numeric"
+          aria-label={labelOf(field)}
+          aria-invalid={problem !== null}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={() => commit(value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit(value);
+            if (event.key === "Escape") {
+              setValue(held);
+              setProblem(null);
+            }
+          }}
+        />
+      </div>
       {problem !== null && <span className="problem">{problem}</span>}
     </>
   );
@@ -647,6 +723,11 @@ function FieldControl({ field, ...props }: Props & { field: FieldView }) {
     const held = content.Text.value;
     return <TextField key={held} field={field} held={held} {...props} />;
   }
+  if ("BoundedNumber" in content) {
+    const { value, most } = content.BoundedNumber;
+    const held = String(value);
+    return <BoundedNumberField key={held} field={field} held={held} most={most} {...props} />;
+  }
   if ("Choice" in content) return <ChoiceField field={field} {...content.Choice} {...props} />;
   if ("Toggle" in content) return <ToggleField field={field} on={content.Toggle.on} {...props} />;
   if ("Reference" in content) {
@@ -664,6 +745,22 @@ function FieldControl({ field, ...props }: Props & { field: FieldView }) {
       actions: [],
     };
     return <ReferenceField field={field} reference={reference} {...props} />;
+  }
+  if ("Operation" in content) {
+    // What it asks is no layout command: a hub command, sent as it is.
+    const { action, is_under_way } = content.Operation;
+    const command = props.interaction.fieldHubCommand(field.address, { Run: action });
+    return (
+      <div className="row">
+        <button
+          disabled={command === null}
+          aria-busy={is_under_way}
+          onClick={() => command && void props.session.hubCommand(command)}
+        >
+          {t(`row_action.${action}`)}
+        </button>
+      </div>
+    );
   }
   if ("Group" in content) {
     return (
@@ -753,27 +850,15 @@ function StatusParts({ parts, session, interaction }: Props & { parts: StatusPar
 }
 
 /**
- * A subject's status, the same pieces wherever it shows: each under its
- * label in the inspector, and in a row one after the other, the label a
- * tooltip.
+ * A subject's status, the same wherever it shows: each piece under its
+ * label, and one the user should see now in the colour of a problem.
  */
-function Status({ status, compact, ...props }: Props & { status: StatusSlot[]; compact?: boolean }) {
+function Status({ status, ...props }: Props & { status: StatusSlot[] }) {
   if (status.length === 0) return null;
-  if (compact) {
-    return (
-      <div className="status compact">
-        {status.map(({ label, parts }) => (
-          <span key={label} className={label === "hub_failure" ? "problem" : undefined} {...says(statusLabel(label))}>
-            <StatusParts parts={parts} {...props} />
-          </span>
-        ))}
-      </div>
-    );
-  }
   return (
     <dl className="status">
-      {status.map(({ label, parts }) => (
-        <div key={label}>
+      {status.map(({ label, needs_attention, parts }) => (
+        <div key={label} className={needs_attention ? "problem" : undefined}>
           <dt>{statusLabel(label)}</dt>
           <dd>
             <StatusParts parts={parts} {...props} />
@@ -787,6 +872,7 @@ function Status({ status, compact, ...props }: Props & { status: StatusSlot[]; c
 /** The actions a panel shows of a subject: those that sit in no bar or menu and create nothing the inventory lists. */
 const ofSubject = (offers: Offered[], inInventory: Set<Action | null>) =>
   offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action));
+
 
 /**
  * The actions offered for a subject that is not the selection, each a
@@ -826,30 +912,34 @@ function SubjectActions({
 
 /**
  * A subject as a list shows it: its panel handle and marks, the actions
- * offered for it, and under them its status. The inventory lists every
+ * offered for it, and under them its status as the inspector shows it. The inventory lists every
  * subject so, and connecting mode the hubs it waits for.
  */
 function SubjectRow({
   subject,
   title,
   marks,
-  card,
+  status,
   offers,
   labelled,
   current,
+  attention,
   session,
   interaction,
 }: Props & {
   subject: Subject;
   title: Text;
   marks: Mark[];
-  card: SubjectCard | undefined;
+  /** Its status, where the list shows it. */
+  status: StatusSlot[];
   offers: Offered[];
   labelled?: boolean;
   current?: boolean;
+  /** Whether its status has something the user should see now. */
+  attention?: boolean;
 }) {
   return (
-    <div className="row" aria-current={current}>
+    <div className={attention ? "row attention" : "row"} aria-current={current}>
       <Link subjects={[subject]} label={title} interaction={interaction} />
       <span className="rest">
         <Marks marks={marks} />
@@ -860,7 +950,7 @@ function SubjectRow({
           interaction={interaction}
         />
       </span>
-      {card && <Status status={card.status} compact session={session} interaction={interaction} />}
+      <Status status={status} session={session} interaction={interaction} />
     </div>
   );
 }
@@ -879,7 +969,19 @@ function Inventory({
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
   const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
+  const [statusShown, setStatusShown] = useState(true);
   const sections = interaction.inventory();
+  // A section with a subject the user should see now unfolds when that
+  // comes up. The user can fold it again.
+  const wanting = sections
+    .filter(({ rows }) => rows.some((row) => row.needs_attention))
+    .map(({ kind }) => kind)
+    .join();
+  useEffect(() => {
+    if (wanting === "") return;
+    const unfolded = Object.fromEntries(wanting.split(",").map((kind) => [kind, false]));
+    setFolded((was) => ({ ...was, ...unfolded }));
+  }, [wanting]);
   const isShut = (kind: SubjectKind, startsUnfolded: boolean) => folded[kind] ?? !startsUnfolded;
   const inInventory = new Set(sections.map(({ create }) => create));
   // Only of the rows that show: a folded section asks nothing of the core.
@@ -890,6 +992,14 @@ function Inventory({
   return (
     <aside id="inventory" hidden={hidden}>
       <div className="sections">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={statusShown}
+            onChange={() => setStatusShown(!statusShown)}
+          />
+          {t("inventory.status_shown")}
+        </label>
         {sections.map(({ kind, create, starts_unfolded, rows }) => {
           const { plural } = kindWords[kind];
           const offer = offers.find(({ action }) => action === create);
@@ -898,7 +1008,7 @@ function Inventory({
             <section key={kind}>
               <h3>
                 <button
-                  className="fold"
+                  className={rows.some((row) => row.needs_attention) ? "fold attention" : "fold"}
                   aria-expanded={!shut}
                   onClick={() => setFolded({ ...folded, [kind]: !shut })}
                 >
@@ -917,7 +1027,7 @@ function Inventory({
                 )}
               </h3>
               {!shut &&
-                rows.map(({ subject, title, marks }) => {
+                rows.map(({ subject, title, marks, needs_attention }) => {
                   const card = cards.get(JSON.stringify(subject));
                   return (
                     <SubjectRow
@@ -925,9 +1035,10 @@ function Inventory({
                       subject={subject}
                       title={titleText(title)}
                       marks={marks}
-                      card={card}
+                      status={statusShown && card ? card.status : []}
                       offers={card ? ofSubject(shownAs(card.offers), inInventory) : []}
                       current={selected !== null && same(selected, subject)}
+                      attention={needs_attention}
                       session={session}
                       interaction={interaction}
                     />
@@ -1074,9 +1185,8 @@ function Inspector({
     })
     .filter((line) => line !== null);
   const status = described?.status ?? [];
-  const button = (offer: Offered) => (
-    <ActionButton key={offer.action} offer={offer} interaction={interaction} />
-  );
+  // Those every kind has in its own way come first, as they did apart.
+  const lines = [...shown.filter(({ common }) => common), ...shown.filter(({ common }) => !common)];
   return (
     <aside id="inspector" hidden={hidden}>
       <h2>
@@ -1097,14 +1207,11 @@ function Inspector({
         <Prompt request={prompted} session={session} interaction={interaction} />
       ) : (
         shown.length > 0 && (
-          <>
-            <div className="common">
-              {shown.filter(({ common }) => common).map(button)}
-            </div>
-            <div className="actions">
-              {shown.filter(({ common }) => !common).map(button)}
-            </div>
-          </>
+          <div className="actions">
+            {lines.map((offer) => (
+              <ActionLine key={offer.action} offer={offer} interaction={interaction} />
+            ))}
+          </div>
         )
       )}
       {fields.length > 0 && <h3>{t("inspector.fields")}</h3>}
@@ -1334,7 +1441,7 @@ function ConnectingDialog({ session, interaction }: Props) {
               subject={subject}
               title={titleOf(subject, session)}
               marks={[]}
-              card={card}
+              status={card?.status ?? []}
               offers={ofSubject(usable, new Set())}
               labelled
               session={session}
@@ -1433,7 +1540,9 @@ function Panels({ session, interaction }: Props) {
         : { ...was, [side]: !was[side] },
     );
   // The actions that create a subject the inventory lists sit there.
-  const inInventory = new Set(interaction.inventory().map(({ create }) => create));
+  const sections = interaction.inventory();
+  const inInventory = new Set(sections.map(({ create }) => create));
+  const wantsAttention = sections.some(({ rows }) => rows.some((row) => row.needs_attention));
   return (
     <>
       <div id="toolbar">
@@ -1441,7 +1550,7 @@ function Panels({ session, interaction }: Props) {
           side="inventory"
           open={open.inventory}
           toggle={toggle}
-          urgent={!open.inventory && somethingToNote(session)}
+          urgent={!open.inventory && (somethingToNote(session) || wantsAttention)}
         />
         {BAR_GROUPS.map((group) => {
           const shown = offers.filter(({ bar, otherMode }) => bar === group && !otherMode);

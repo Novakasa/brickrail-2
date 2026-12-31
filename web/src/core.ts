@@ -3,13 +3,13 @@
 /**
  * Every action there is.
  */
-export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "EmergencyStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubPrepare" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
+export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "EmergencyStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubPrepare" | "HubDisconnect" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
  * What an action is called. The UI has the words for each under its name.
  * Actions that every kind of subject has in its own way share one.
  */
-export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "emergency_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hub_prepare" | "hub_retry" | "hub_disconnect" | "hubs_discover" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
+export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "emergency_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hub_prepare" | "hub_retry" | "hub_disconnect" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
 
 /**
  * An action as a context offers it.
@@ -22,7 +22,7 @@ pressed: boolean,
 /**
  * Whether what it asks for is under way and not yet there: control
  * mode while a hub that connecting mode waits for is on its way to
- * ready, and a discovery of hubs.
+ * ready.
  */
 under_way: boolean, 
 /**
@@ -332,7 +332,7 @@ export type Facing = "Forward" | "Backward";
  * Where a field or a row of a subject is. The UI reads nothing from it: it
  * hands it back with an answer.
  */
-export type FieldAddress = { "Name": { subject: Subject, } } | { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "Block": { block: BlockID, field: BlockField, } } | { "Train": { train: TrainID, field: TrainField, } } | { "TrainMotor": { train: TrainID, motor_number: number, field: TrainMotorField, } } | { "DestinationBlocks": { destination: DestinationID, } } | { "DestinationBlock": { destination: DestinationID, block: BlockID, } } | { "Strategy": { strategy: StrategyID, field: StrategyField, } } | { "StrategyStop": { strategy: StrategyID, stop_number: number, } } | { "HubDiscoveredName": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
+export type FieldAddress = { "Name": { subject: Subject, } } | { "TrackTravel": { track: TrackID, } } | { "MarkerColor": { track: TrackID, } } | { "Block": { block: BlockID, field: BlockField, } } | { "Train": { train: TrainID, field: TrainField, } } | { "TrainMotor": { train: TrainID, motor_number: number, field: TrainMotorField, } } | { "DestinationBlocks": { destination: DestinationID, } } | { "DestinationBlock": { destination: DestinationID, block: BlockID, } } | { "Strategy": { strategy: StrategyID, field: StrategyField, } } | { "StrategyStop": { strategy: StrategyID, stop_number: number, } } | { "HubDiscoveredName": { hub: HubID, } } | { "HubDiscovery": { hub: HubID, } } | { "PulseMotor": { pulse_motor: PulseMotorID, field: PulseMotorField, } } | { "SwitchSlots": { switch: SwitchID, } } | { "SwitchSlot": { switch: SwitchID, slot_number: number, } } | { "SwitchBranchMappings": { switch: SwitchID, } } | { "SwitchBranch": { switch: SwitchID, branch: TrackConnectionID, } } | { "SwitchBranchSlot": { switch: SwitchID, branch: TrackConnectionID, slot_number: number, } };
 
 /**
  * What the user gives at a field address.
@@ -347,7 +347,7 @@ export type FieldChoice = { "TrackTravel": TrackTravel } | { "MarkerColor": Mark
 /**
  * What a field holds and can be set to, by its kind.
  */
-export type FieldContent = { "Text": { value: string, } } | { "Toggle": { on: boolean, } } | { "Choice": { chosen: FieldChoice | null, options: Array<ChoiceOption>, } } | { "Reference": { of: SubjectKind, names: Subject | null, 
+export type FieldContent = { "Text": { value: string, } } | { "BoundedNumber": { value: number, most: number, } } | { "Toggle": { on: boolean, } } | { "Choice": { chosen: FieldChoice | null, options: Array<ChoiceOption>, } } | { "Reference": { of: SubjectKind, names: Subject | null, 
 /**
  * The subject that stands in while it names nothing.
  */
@@ -368,7 +368,11 @@ unavailable: FieldLabel | null, pick: PickOffer | null,
  * What the reference offers to do as things stand, answered at its
  * address.
  */
-actions: Array<RowAction>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "List": { rows: Array<RowView>, 
+actions: Array<RowAction>, } } | { "Shown": { of: SubjectKind, names: Subject | null, none: FieldLabel | null, } } | { "Operation": { action: RowAction, 
+/**
+ * Whether what it asks for is under way and not yet there.
+ */
+is_under_way: boolean, } } | { "List": { rows: Array<RowView>, 
 /**
  * The field that adds a row once it is answered: a reference at
  * the list's address, which takes the subject as a row to add.
@@ -595,7 +599,11 @@ refusal: LayoutCommandRefusal | null, hint: Hint | null, };
 /**
  * A subject as the inventory lists it.
  */
-export type InventoryRow = { subject: Subject, title: SubjectTitle, marks: Array<Mark>, };
+export type InventoryRow = { subject: Subject, title: SubjectTitle, marks: Array<Mark>, 
+/**
+ * Whether its status has something the user should see now.
+ */
+needs_attention: boolean, };
 
 /**
  * The subjects of one kind as the inventory lists them.
@@ -919,7 +927,7 @@ export type RequestPrompt = { "Named": PromptLabel } | { "ForTrain": [TrainPromp
  * Something a row, a list or a reference offers to do besides setting its
  * fields. The UI has the words for it under its name.
  */
-export type RowAction = "pulse_motor_create" | "train_motor_add" | "hub_create";
+export type RowAction = "pulse_motor_create" | "train_motor_add" | "hub_create" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "hubs_discover";
 
 /**
  * A row of a list field.
@@ -1107,8 +1115,9 @@ export type SpeedConfiguration = {
  */
 slow: number, cruise: number, fast: number, 
 /**
- * How fast the duty rises and falls, in percent per second. Zero takes
- * a change at once.
+ * How fast the duty rises, and falls to a slower speed, in percent per
+ * second. Zero takes a change at once. A train that is to stand does so
+ * at once whatever these are.
  */
 acceleration: number, deceleration: number, };
 
@@ -1142,7 +1151,12 @@ export type StatusPart = { "Word": StatusWord } | { "Subject": Subject } | { "He
  * One piece of a subject's status: what it is the state of, and that
  * state. Each slot says one thing whatever the others say.
  */
-export type StatusSlot = { label: StatusLabel, parts: Array<StatusPart>, };
+export type StatusSlot = { label: StatusLabel, 
+/**
+ * Whether it is something the user should see now, such as a hub's
+ * failure.
+ */
+needs_attention: boolean, parts: Array<StatusPart>, };
 
 /**
  * A state as a status slot says it. The UI has the words for each under

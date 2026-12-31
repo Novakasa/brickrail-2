@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
 use crate::geometry::{Compass, track_heading};
+use crate::hardware::HubCommand;
 use crate::interaction::descriptions::subject_name;
 use crate::interaction::request::Pick;
 use crate::interaction::world::{InteractionEnvironment, LayoutCommandRefusal, fresh};
@@ -167,6 +168,10 @@ pub enum FieldAddress {
     HubDiscoveredName {
         hub: HubID,
     },
+    /// The discovery a hub takes its name from.
+    HubDiscovery {
+        hub: HubID,
+    },
     PulseMotor {
         pulse_motor: PulseMotorID,
         field: PulseMotorField,
@@ -238,6 +243,15 @@ pub enum RowAction {
     TrainMotorAdd,
     /// A part plugged into no hub takes a new hub, named as any new hub is.
     HubCreate,
+    /// A switch that has fewer pulse motor slots than its branches need
+    /// takes empty ones for the rest, and each of its branches a mapping.
+    SwitchPulseMotorSlotsCreate,
+    /// A switch takes one more pulse motor slot, empty, beside those it
+    /// has.
+    SwitchPulseMotorSlotAdd,
+    /// The hubs that advertise are discovered, for a hub to take its name
+    /// from.
+    HubsDiscover,
 }
 
 /// What the user gives at a field address.
@@ -449,6 +463,13 @@ pub enum FieldContent {
     Text {
         value: String,
     },
+    /// A whole number from nothing to `most`, where the value can by its
+    /// nature go no further: typed, or slid to. It is answered as a text
+    /// is.
+    BoundedNumber {
+        value: u8,
+        most: u8,
+    },
     Toggle {
         on: bool,
     },
@@ -480,6 +501,14 @@ pub enum FieldContent {
         of: SubjectKind,
         names: Option<Subject>,
         none: Option<FieldLabel>,
+    },
+    /// Something the field does when asked, and holds no value of: what a
+    /// subject offers that is no layout command, at the field it serves.
+    /// It is answered at the field's address.
+    Operation {
+        action: RowAction,
+        /// Whether what it asks for is under way and not yet there.
+        is_under_way: bool,
     },
     List {
         rows: Vec<RowView>,
@@ -576,6 +605,22 @@ impl InteractionEnvironment<'_> {
             Subject::Hub(hub) => self.hub_fields(hub),
             Subject::PulseMotor(pulse_motor) => self.pulse_motor_fields(pulse_motor),
             Subject::Connection(_) | Subject::OpenEnd(_) | Subject::Slot(_) => Vec::new(),
+        }
+    }
+
+    /// The hub command an answer at a field address comes to, or `None`
+    /// where the address takes no such answer.
+    pub fn field_hub_command(
+        &self,
+        address: FieldAddress,
+        answer: FieldAnswer,
+    ) -> Option<HubCommand> {
+        match (address, answer) {
+            (FieldAddress::HubDiscovery { hub }, FieldAnswer::Run(RowAction::HubsDiscover)) => {
+                let known = self.world.layout.hubs.contains_key(&hub);
+                (known && self.world.has_transport).then_some(HubCommand::DiscoverHubs)
+            }
+            _ => None,
         }
     }
 
@@ -819,6 +864,7 @@ impl InteractionEnvironment<'_> {
                 }
                 Some(set_strategy(strategy, data, policy))
             }
+            FieldAddress::HubDiscovery { .. } => None,
             FieldAddress::HubDiscoveredName { hub } => {
                 let FieldAnswer::Choose(FieldChoice::DiscoveredHubName(name)) = answer else {
                     return None;
@@ -846,6 +892,19 @@ impl InteractionEnvironment<'_> {
                 Some(set(self.pulse_motor_with_answer(data, field, answer)?))
             }
             FieldAddress::SwitchSlots { switch } => {
+                if answer == FieldAnswer::Run(RowAction::SwitchPulseMotorSlotsCreate) {
+                    return self.pulse_motor_slots_for_switch(switch);
+                }
+                if answer == FieldAnswer::Run(RowAction::SwitchPulseMotorSlotAdd) {
+                    // The branches mapped already keep their states of the
+                    // others, and have the new slot at its first.
+                    let mut data = self.world.layout.switches.get(&switch)?.clone();
+                    data.pulse_motor_slots.push(None);
+                    for mapping in &mut data.branch_mappings {
+                        mapping.slot_states.push(PulseState::A);
+                    }
+                    return Some(set_switch(switch, data));
+                }
                 let FieldAnswer::LetGoOf(Subject::PulseMotor(pulse_motor)) = answer else {
                     return None;
                 };
@@ -889,6 +948,56 @@ impl InteractionEnvironment<'_> {
                 Some(set_switch(switch, data.with_mappings_in_branch_order()))
             }
         }
+    }
+
+    /// The command that gives a switch the pulse motor slots its branches
+    /// need, empty ones beside those it has, and maps its branches to their
+    /// states, or `None` where it has that many already. One pulse motor
+    /// tells two branches apart and two tell three: by the way they turn,
+    /// the first branch has every motor at A, the last has every motor at
+    /// B, and the one between has the first motor alone at B.
+    fn pulse_motor_slots_for_switch(&self, switch: SwitchID) -> Option<LayoutCommand> {
+        let layout = self.world.layout;
+        let entry = layout.switches.get(&switch)?;
+        let mut branches = layout.branches(switch);
+        branches.sort_by_key(|branch| match branch.turn_from(switch.0.track) {
+            Some(Turn::Left) => 0,
+            Some(Turn::Straight) | None => 1,
+            Some(Turn::Right) => 2,
+        });
+        let needed = match branches.len() {
+            2 => 1,
+            3 => 2,
+            _ => return None,
+        };
+        if entry.pulse_motor_slots.len() >= needed {
+            return None;
+        }
+        let mut pulse_motor_slots = entry.pulse_motor_slots.clone();
+        pulse_motor_slots.resize(needed, None);
+        let last = branches.len() - 1;
+        let state_of = |branch_number: usize, slot_number: usize| {
+            if branch_number == last || (branch_number > 0 && slot_number == 0) {
+                PulseState::B
+            } else {
+                PulseState::A
+            }
+        };
+        let branch_mappings = branches.iter().enumerate().map(|(branch_number, branch)| {
+            let slot_numbers = 0..needed;
+            BranchMapping {
+                branch: *branch,
+                slot_states: slot_numbers
+                    .map(|slot_number| state_of(branch_number, slot_number))
+                    .collect(),
+            }
+        });
+        let data = SwitchData {
+            branch_mappings: branch_mappings.collect(),
+            pulse_motor_slots,
+        }
+        .with_mappings_in_branch_order();
+        Some(LayoutCommand::SetSwitch { switch, data })
     }
 
     fn switch_slot_command(
@@ -1241,7 +1350,11 @@ impl InteractionEnvironment<'_> {
             },
         );
         let speeds = hardware.speed_configuration;
-        let speed = |part, label, value: u8| {
+        let duty = |part, label, value: u8| {
+            let content = FieldContent::BoundedNumber { value, most: 100 };
+            field(TrainField::Speed(part), label, content)
+        };
+        let rate = |part, label, value: u8| {
             let value = value.to_string();
             field(TrainField::Speed(part), label, FieldContent::Text { value })
         };
@@ -1250,19 +1363,19 @@ impl InteractionEnvironment<'_> {
             FieldLabel::TrainSpeeds,
             FieldContent::Group {
                 fields: vec![
-                    speed(SpeedPart::Slow, FieldLabel::TrainSpeedSlow, speeds.slow),
-                    speed(
+                    duty(SpeedPart::Slow, FieldLabel::TrainSpeedSlow, speeds.slow),
+                    duty(
                         SpeedPart::Cruise,
                         FieldLabel::TrainSpeedCruise,
                         speeds.cruise,
                     ),
-                    speed(SpeedPart::Fast, FieldLabel::TrainSpeedFast, speeds.fast),
-                    speed(
+                    duty(SpeedPart::Fast, FieldLabel::TrainSpeedFast, speeds.fast),
+                    rate(
                         SpeedPart::Acceleration,
                         FieldLabel::TrainAcceleration,
                         speeds.acceleration,
                     ),
-                    speed(
+                    rate(
                         SpeedPart::Deceleration,
                         FieldLabel::TrainDeceleration,
                         speeds.deceleration,
@@ -1494,15 +1607,25 @@ impl InteractionEnvironment<'_> {
             .collect()
     }
 
-    /// A hub's name as one of those discovery has heard, while it has heard
-    /// any.
+    /// The discovery a hub takes its name from, on a host that can reach
+    /// hubs, and the hub's name as one of those discovery has heard, while
+    /// it has heard any.
     fn hub_fields(&self, hub: HubID) -> Vec<FieldView> {
         let Some(data) = self.world.layout.hubs.get(&hub) else {
             return Vec::new();
         };
-        let discovered = &self.world.hardware_state.discovery.discovered_hub_names;
+        let discovery = &self.world.hardware_state.discovery;
+        let discover = self.world.has_transport.then_some(FieldView {
+            label: None,
+            address: FieldAddress::HubDiscovery { hub },
+            content: FieldContent::Operation {
+                action: RowAction::HubsDiscover,
+                is_under_way: discovery.is_under_way,
+            },
+        });
+        let discovered = &discovery.discovered_hub_names;
         if discovered.is_empty() {
-            return Vec::new();
+            return discover.into_iter().collect();
         }
         let address = FieldAddress::HubDiscoveredName { hub };
         // A name that is none of them leaves the choice still to make.
@@ -1518,14 +1641,15 @@ impl InteractionEnvironment<'_> {
                 Label::Verbatim(name.clone()),
             )
         };
-        vec![FieldView {
+        let name = FieldView {
             label: Some(Label::Named(FieldLabel::HubDiscoveredName)),
             address,
             content: FieldContent::Choice {
                 options: discovered.iter().map(option).collect(),
                 chosen,
             },
-        }]
+        };
+        discover.into_iter().chain([name]).collect()
     }
 
     /// A pulse motor's entry: where it is plugged in, whether it is
@@ -1561,8 +1685,9 @@ impl InteractionEnvironment<'_> {
             field(
                 PulseMotorField::PulseStrength,
                 FieldLabel::PulseMotorPulseStrength,
-                FieldContent::Text {
-                    value: data.pulse_strength.to_string(),
+                FieldContent::BoundedNumber {
+                    value: data.pulse_strength,
+                    most: 100,
                 },
             ),
         ]);
@@ -1755,7 +1880,12 @@ impl InteractionEnvironment<'_> {
             content: FieldContent::List {
                 rows: slots.iter().enumerate().map(slot_row).collect(),
                 add: None,
-                actions: Vec::new(),
+                actions: self
+                    .pulse_motor_slots_for_switch(switch)
+                    .map(|_| RowAction::SwitchPulseMotorSlotsCreate)
+                    .into_iter()
+                    .chain([RowAction::SwitchPulseMotorSlotAdd])
+                    .collect(),
             },
         };
         // A switch without slots has nothing to map its branches to.

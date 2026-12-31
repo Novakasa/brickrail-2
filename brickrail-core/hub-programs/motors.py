@@ -6,7 +6,9 @@ class Ramp:
     """A duty in percent that moves toward its target at a limited rate.
 
     The rates are in percent per second, one for speeding up and one for
-    slowing down. A rate of zero takes the change at once.
+    slowing down to a lower duty. A rate of zero takes the change at once.
+    A duty that is to stand, or to turn around, stands at once whatever the
+    rates: a train stops where its marker is.
     """
 
     def __init__(self):
@@ -28,20 +30,14 @@ class Ramp:
         elapsed = 0 if self.stepped is None else now - self.stepped
         self.stepped = now
         value = self.milli
-        # Twice, since a change of direction slows to a stand first.
-        for _ in range(2):
-            goal = self.target * 1000
-            if value == goal:
-                break
-            turns = value and (value > 0) != (goal > 0)
-            if turns or abs(goal) < abs(value):
-                rate = self.deceleration
-                if turns:
-                    goal = 0
-            else:
-                rate = self.acceleration
+        goal = self.target * 1000
+        if not goal or (value > 0) != (goal > 0):
+            # It stands, or stands first to turn around.
+            value = 0
+        if value != goal:
+            slows = abs(goal) < abs(value)
+            rate = self.deceleration if slows else self.acceleration
             reach = rate * elapsed
-            elapsed = 0
             if not rate or abs(goal - value) <= reach:
                 value = goal
             elif goal > value:

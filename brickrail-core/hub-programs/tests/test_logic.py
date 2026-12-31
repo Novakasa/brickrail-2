@@ -49,17 +49,27 @@ class RampTest(unittest.TestCase):
         self.assertEqual(ramp.step(5250), 40)
         self.assertEqual(ramp.step(6000), 20)
 
-    def test_turns_around_through_a_stand(self):
+    def test_stands_at_once_whatever_its_rates(self):
         ramp = Ramp()
         ramp.acceleration = 40
-        ramp.deceleration = 80
+        ramp.deceleration = 10
+        ramp.target = 40
+        ramp.step(0)
+        ramp.step(1000)
+        ramp.target = 0
+        self.assertEqual(ramp.step(1010), 0)
+        ramp.target = 40
+        self.assertEqual(ramp.step(1510), 20, "and speeds up from the stand")
+
+    def test_turns_around_from_a_stand_at_once(self):
+        ramp = Ramp()
+        ramp.acceleration = 40
+        ramp.deceleration = 10
         ramp.target = 40
         ramp.step(0)
         ramp.step(1000)
         ramp.target = -40
-        self.assertEqual(ramp.step(1250), 20)
-        self.assertEqual(ramp.step(1600), 0)
-        self.assertEqual(ramp.step(2100), -20)
+        self.assertEqual(ramp.step(1500), -20)
         self.assertEqual(ramp.step(9000), -40)
 
     def test_stops_at_once(self):

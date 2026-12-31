@@ -344,7 +344,7 @@ impl SessionStatus {
 #[wasm_bindgen]
 extern "C" {
     /// The words that become the user's data, which the UI has as it has
-    /// every text: an object with `newName(kind, n)`, `headed(block,
+    /// every text: an object with `newName(kind, n)`, `destinationForBlock(block,
     /// toward)`, `pulseMotorForSwitch(switch, n)` and `again(name, n)`, each
     /// answering a string.
     pub type NameWording;
@@ -352,8 +352,8 @@ extern "C" {
     #[wasm_bindgen(method, js_name = newName)]
     fn new_name(this: &NameWording, kind: &str, n: u32) -> String;
 
-    #[wasm_bindgen(method)]
-    fn headed(this: &NameWording, block: &str, toward: &str) -> String;
+    #[wasm_bindgen(method, js_name = destinationForBlock)]
+    fn destination_for_block(this: &NameWording, block: &str, toward: Option<String>) -> String;
 
     #[wasm_bindgen(method, js_name = pulseMotorForSwitch)]
     fn pulse_motor_for_switch(this: &NameWording, switch: &str, n: u32) -> String;
@@ -367,8 +367,9 @@ impl world::NameWording for NameWording {
         NameWording::new_name(self, &format!("{kind:?}"), n as u32)
     }
 
-    fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
-        NameWording::headed(self, block, &format!("{toward:?}"))
+    fn destination_name_for_block(&self, block: &str, toward: Option<Compass>) -> String {
+        let toward = toward.map(|toward| format!("{toward:?}"));
+        NameWording::destination_for_block(self, block, toward)
     }
 
     fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String {
@@ -557,6 +558,28 @@ impl Interaction {
             history,
         )?;
         Ok(json(&environment.fields(parse(subject)?)))
+    }
+
+    /// The `HubCommand` a `FieldAnswer` at a `FieldAddress` comes to, or
+    /// `null` where the address takes no such answer.
+    #[wasm_bindgen(js_name = fieldHubCommand)]
+    pub fn field_hub_command(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+        address: &str,
+        answer: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        Ok(json(
+            &environment.field_hub_command(parse(address)?, parse(answer)?),
+        ))
     }
 
     /// The `LayoutCommand` a `FieldAnswer` at a `FieldAddress` comes to, or
@@ -753,8 +776,11 @@ mod tests {
         fn new_name(&self, kind: SubjectKind, n: usize) -> String {
             format!("{kind:?} {n}")
         }
-        fn headed_destination_name(&self, block: &str, toward: Compass) -> String {
-            format!("{block} {toward:?}")
+        fn destination_name_for_block(&self, block: &str, toward: Option<Compass>) -> String {
+            match toward {
+                Some(toward) => format!("{block} {toward:?} destination"),
+                None => format!("{block} destination"),
+            }
         }
         fn pulse_motor_name_for_switch(&self, switch: &str, n: usize) -> String {
             format!("{switch} motor {n}")

@@ -60,8 +60,9 @@ pub struct SpeedConfiguration {
     pub slow: u8,
     pub cruise: u8,
     pub fast: u8,
-    /// How fast the duty rises and falls, in percent per second. Zero takes
-    /// a change at once.
+    /// How fast the duty rises, and falls to a slower speed, in percent per
+    /// second. Zero takes a change at once. A train that is to stand does so
+    /// at once whatever these are.
     pub acceleration: u8,
     pub deceleration: u8,
 }
