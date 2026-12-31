@@ -14,17 +14,21 @@ This third iterations profits from a clear view of the full set of requirements 
 ### Added features compared to brickrail 1.0
 - Much more flexible train control with a new `Strategies` and `Destinations` concept
 - Smart global planner for trains that avoids deadlocks wherever possible and penalizes individual trains' detours globally
-- Modular architecture with many forms of deployment:
+- Modular architecture with multiple forms of deployment:
   - standalone browser application (web bluetooth might be added later)
-  - daemon with no ui that hosts a web interface
+  - headless daemon that hosts a web interface
   - single tauri app with gui window and daemon in one binary, still hosts the daemon for additional clients
-- Simpler model for defining train speeds during legs with block passthrough speeds. Automatically considers train orientation.
 - Switch motors are individually locked, allowing for shared motors between multiple switches with arbitrary mapping while avoiding train conflicts
 - Highly improved general UX for creating and controlling the layout
+  - reimagined track building UX with more intuitive user feedback
+  - unified control scheme that works well with mouse, touchpad and touch-screen.
   - perfect Undo/Redo
   - layout switcher
   - layout inventory with useful overviews
   - better visualization of detailed train state and intentions
   - simpler block concept that merges direction-dependence for the user
-- Much improved code architecture robustness
+  - reverse entry marker concept gone. Train orientation complexity automatically handled based on the markers that are available.
+  - simpler model for defining train speeds during legs with block passthrough speeds. Automatically considers train orientation.
+- Much improved code architecture robustness using pure components that are testable without side-effects
 - More robust transport protocols to hub programs
+- Robust testing at multiple boundaries
