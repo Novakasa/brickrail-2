@@ -23,17 +23,22 @@ It has two sides. Toward the session it speaks
 of trains and [accessories](layout.md#hubs-and-what-they-drive). In come
 driver instructions and the states that accessories are to be in. Out go
 [marker hits](drivers.md#interface),
-[faults](drivers.md#pilot-hub-protocol) and [lost](#hardware-state) hubs.
+[faults](drivers.md#pilot-hub-protocol) and the hubs that
+[dropped out of ready](#hardware-state).
 Its [hub drivers](drivers.md#hub-driver) turn a train or an accessory into a
 hub and a port, by the
 [bindings](layout.md#hubs-and-what-they-drive) in the layout.
 
 Toward the hubs it uses the **transport**: the interface through which the
-component finds a hub by name, connects to it, exchanges bytes with it and
+component scans for a hub by name, connects to it, exchanges bytes with it and
 disconnects it, and hears which hubs advertise. The host owns the transport,
 and the transport gives the bytes no meaning. A host implements it over
 Bluetooth; tests implement it with a fake. The session passes the
 component's requests out to the host and the transport's events in.
+
+A hub's **connection** is the Bluetooth connection the transport holds to
+it, and nothing the component does over it.
+_Avoid_: connection, for a hub being ready or on its way there.
 
 The transport knows the Pybricks profile only as far as reaching it. On
 connecting it hands the component what the hub says of itself, its firmware
@@ -42,9 +47,10 @@ component's writes to the hub and the hub's notifications to the component.
 The component never calls the transport: it emits requests, and what the
 transport did or heard comes back as events.
 
-Looking for a hub does not fail: it goes on until the hub is found or the
-component stops looking. A write to a hub is answered, as accepted or rejected,
-and the component waits for the answer before it writes to that hub again.
+**Scanning** is the transport looking for a hub by its name. It does not
+fail: it goes on until the hub is found or the component stops it. A write
+to a hub is answered, as accepted or rejected, and the component waits for
+the answer before it writes to that hub again.
 
 Hubs run the Pybricks firmware. The component uses the Pybricks profile to
 download a program to a hub and to start it. Once the program has started,
@@ -54,8 +60,8 @@ component hands to the host as a log.
 
 The component accepts
 [hub commands](architecture.md#commands-events-and-time), which are valid in
-every mode. Connecting and disconnecting a hub is the
-user's action, and a connection can outlast control mode.
+every mode. [Preparing](#hardware-state) a hub and disconnecting it is the
+user's action, and a hub stays ready when control mode ends.
 
 ## Hub programs
 
@@ -104,12 +110,21 @@ program runs on it. A program that has lost its host cannot be reconnected to
 until it ends. Two things follow: a connected hub is always one whose
 program is running, and a program ends itself when its host goes silent.
 
-**Hub state** is held by the component for each hub and is one of
-disconnected, connecting, downloading, starting, configuring and ready. A hub
-is downloading only when a [download is needed](#hub-programs). A hub that
-became disconnected without the user asking for it has a **failure**: the
-reason, such as a firmware that is too old or an overdue status. The failure
-stands until the hub is connected again.
+**Preparing** a hub is bringing it to ready. It passes through the
+**preparation steps**: scanning, connecting, downloading, starting and
+configuring. A hub is downloading only when a
+[download is needed](#hub-programs).
+_Avoid_: connecting, for the whole of it.
+
+**Hub state** is held by the component for each hub: disconnected, the
+preparation step the hub is at, or ready. A disconnected hub has no
+connection and is not being prepared.
+
+A hub that became disconnected without the user asking for it has a
+**failure**: the hub state it was in and the reason. A connection that could
+not be made while connecting, a connection that ended while downloading and
+a status that was overdue at ready are failures. The failure stands until
+the hub is prepared again.
 
 A hub is **ready** when three things hold: it is connected, a
 [status](#the-hub-protocol) has arrived from its running program, and the hub
@@ -125,7 +140,8 @@ the new configuration as a status has before it is overdue. When a status
 otherwise shows a configuration other than the expected one, or none, as it
 does after the program restarted, the hub goes back to configuring.
 
-A hub that leaves ready is **lost**.
+A hub that leaves ready has **dropped out of ready**.
+_Avoid_: lost.
 
 **Discovery** hears which hubs advertise, so that the user can give a hub of
 the layout the name of one. A hub command starts it and it ends by itself
@@ -133,10 +149,10 @@ after a short while. The names it hears are kept for as long as the layout
 is open, and each discovery adds to them.
 
 The bound hardware is ready when every hub with a binding is ready. Asked to
-make it ready, the component connects each of these hubs that is
-disconnected, as the user's connecting does. A hub that fails on the way
-stays disconnected with its failure, and the component does not try it
-again: the user connects it. So
+make it ready, the component prepares each of these hubs that is
+disconnected, as the user's preparing does. A hub that fails on the way
+stays disconnected with its failure, and the component does not prepare it
+again: the user does. So
 [connecting mode](architecture.md#modes-and-runs) lasts until the last hub is
 ready or the user ends it, and the hubs that are not ready are what it waits
 for.
@@ -186,10 +202,10 @@ several times a second. It holds:
 - the reason the program ended the time before;
 - the report.
 
-When a status is overdue or the connection has ended, the hub is lost. That
-is the only failure every hub can show while its program runs. The component
-disconnects a hub whose status is overdue, and a hub is connected again only
-when the user asks.
+When a status is overdue or the connection has ended, the hub has dropped
+out of ready. That is the only failure every hub can show while its program
+runs. The component disconnects a hub whose status is overdue, and a hub is
+prepared again only when the user asks.
 
 ### Puppet hub protocol
 

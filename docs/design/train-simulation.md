@@ -450,8 +450,8 @@ later run until it is dismissed. The notices of an
 
 An **emergency stop** stops all trains at once and ends control mode. It
 happens when a hub reports a [fault](drivers.md#pilot-hub-protocol), such as an
-unexpected marker, or when a hub of a real run is
-[lost](hubs.md#hardware-state). There is no resuming: control next
+unexpected marker, or when a hub of a real run has
+[dropped out of ready](hubs.md#hardware-state). There is no resuming: control next
 begins as it does after any other end.
 
 The user can ask for an emergency stop too, in a virtual run as in a real

@@ -218,3 +218,5 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-30 | A desktop app whose daemon stops serving on a failure now exits; before, its window stayed open on a dead host | Desktop app |
 | 2026-12-30 | While control ends once the trains stand, the Edit button shows as under way and actions that send a train on are still offered and then rejected, as the rejection's JSON; nothing says in words what is waited for | Web UI |
 | 2026-12-30 | Control that ends once the trains stand waits for as long as a train takes to its last committed block, and for ever if the train never arrives; the emergency stop is the way out | Session |
+| 2026-12-31 | The code and the UI text still use the old hub words: hub state has connecting for scanning and connecting together, a failure holds a reason without the hub state it happened in, and a hub that dropped out of ready is `HubLost` | Hubs |
+| 2026-12-31 | Connecting mode and the Connect command keep their names though the design now calls bringing a hub to ready preparing; whether they are renamed is open | Hubs |

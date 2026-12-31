@@ -185,8 +185,8 @@ command](editing.md) edits the layout and is undoable; in control mode it is
 accepted only when the simulation can take its changes. A **control command**
 asks the simulation for something, is valid in control mode, and is answered
 with a response. A **hub command** asks the hardware component for
-something, such as connecting a hub, and is valid in every mode. On a host
-without a transport a hub command is rejected.
+something, such as [preparing](hubs.md#hardware-state) a hub, and is valid
+in every mode. On a host without a transport a hub command is rejected.
 
 A **mirror** is a piece of state together with the one function that applies
 its change stream, and nothing else: any holder that applies the same stream
@@ -236,10 +236,11 @@ simulation in the session, not inside a run. The session asks three things
 of it: that the bound hardware be made ready, the driver instructions of the
 trains that hardware drives, and the state each bound accessory is to be in.
 It learns four from it: whether the bound hardware is ready, marker hits,
-[faults](drivers.md#pilot-hub-protocol) and that hardware was
-[lost](hubs.md#hardware-state). Toward the simulation all of this names
-trains and accessories; a hub, a port or a protocol is never named to it. In
-a real run a fault or lost hardware leads to an
+[faults](drivers.md#pilot-hub-protocol) and that hardware
+[dropped out of ready](hubs.md#hardware-state). Toward the simulation all of
+this names trains and accessories; a hub, a port or a protocol is never named
+to it. In
+a real run a fault or hardware that dropped out of ready leads to an
 [emergency stop](train-simulation.md#emergency-stop).
 
 The session brings what it holds up to the time on an input before handling
