@@ -25,7 +25,9 @@ pub mod transport;
 use hub_driver::HubDriver;
 use link::HubLink;
 pub use link::{HubFailure, HubState};
-pub use mirror::{HardwareMirror, HardwareStateChange, HubDiscovery, HubStatus, HubStatusChange};
+pub use mirror::{
+    DownloadProgress, HardwareMirror, HardwareStateChange, HubDiscovery, HubStatus, HubStatusChange,
+};
 use pilot::PilotFault;
 use programs::{HubProgram, PUPPET_HUB};
 use puppet::{PortDesiredState, PuppetDesiredState};
@@ -386,6 +388,9 @@ impl Hardware {
             let status = status_of_link(link);
             let change = HubStatusChange { hub, status };
             mirror.apply_change(&HardwareStateChange::HubStatusChanged(change));
+            if let Some(progress) = link.download_progress() {
+                mirror.download_progress.insert(hub, progress);
+            }
         }
         mirror
     }
@@ -526,6 +531,11 @@ impl Hardware {
             if status != mirror_before.hub_status(hub) {
                 let change = HardwareStateChange::HubStatusChanged(HubStatusChange { hub, status });
                 mirror_before.apply_change(&change);
+                outputs.push(HardwareOutput::StateChanged(change));
+            }
+            let progress = mirror_after.download_progress.get(&hub).copied();
+            if progress != mirror_before.download_progress.get(&hub).copied() {
+                let change = HardwareStateChange::HubDownloadProgressed { hub, progress };
                 outputs.push(HardwareOutput::StateChanged(change));
             }
         }

@@ -5,14 +5,15 @@
 use brickrail_core::editing::{self, LayoutCommand};
 use brickrail_core::geometry::{Compass, SlotID, track_centre};
 use brickrail_core::hardware::{
-    HardwareMirror, HardwareStateChange, HubCommand, HubState, HubStatus, HubStatusChange,
+    DownloadProgress, HardwareMirror, HardwareStateChange, HubCommand, HubFailure, HubState,
+    HubStatus, HubStatusChange,
 };
 use brickrail_core::interaction::actions::{
     Action, ActionLabel, ActionOffer, ActionUnavailableReason, ActionWording, CountedActionLabel,
 };
 use brickrail_core::interaction::descriptions::{
-    HintLabel, HintWording, Mark, RequestPrompt, StatusLabel, StatusPart, StatusSlot, StatusWord,
-    SubjectTitle, TrainPromptLabel, hint_wording, request_prompt, subject_name,
+    AwaitedHub, HintLabel, HintWording, Mark, RequestPrompt, StatusLabel, StatusPart, StatusSlot,
+    StatusWord, SubjectTitle, TrainPromptLabel, hint_wording, request_prompt, subject_name,
 };
 use brickrail_core::interaction::fields::{
     BlockField, BlockWaiting, ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent,
@@ -31,7 +32,7 @@ use brickrail_core::interaction::{
 };
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
-use brickrail_core::layout::hub::Binding;
+use brickrail_core::layout::hub::{Binding, HubData};
 use brickrail_core::layout::strategy::StrategyPolicy;
 use brickrail_core::persistent::PersistentState;
 use brickrail_core::primitives::*;
@@ -944,8 +945,7 @@ fn connecting_mode_waits_for_control_and_takes_no_edit() {
     client.mode = SessionMode::Connecting;
     let connecting = Some(ActionUnavailableReason::Connecting);
 
-    let control = client.offer(Action::ModeControl).unwrap();
-    assert!(control.under_way && !control.pressed);
+    assert!(!client.offer(Action::ModeControl).unwrap().pressed);
     assert!(!client.offer(Action::ModeEdit).unwrap().pressed);
     assert_eq!(
         client.input(InteractionInput::Run(Action::ModeControl)),
@@ -975,6 +975,76 @@ fn connecting_mode_waits_for_control_and_takes_no_edit() {
         client.input(InteractionInput::Run(Action::ModeEdit)),
         [InteractionEffect::EndControl]
     );
+}
+
+#[test]
+fn connecting_mode_shows_the_hubs_it_waits_for_and_which_of_them_wait_for_the_user() {
+    let fixture = straight_two_blocks();
+    let mut layout = fixture.layout.clone();
+    let (bound, unbound) = (HubID(1), HubID(2));
+    for (hub, name) in [(bound, "train hub"), (unbound, "spare hub")] {
+        let name = name.to_string();
+        layout.hubs.insert(hub, HubData { name });
+    }
+    let hardware = &mut layout.trains.get_mut(&fixture.train).unwrap().hardware;
+    hardware.sensor_binding = Some(Binding {
+        hub: bound,
+        port: Port::from_letter('B').unwrap(),
+    });
+    layout.validate().expect("a valid layout");
+    let mut client = Client::new(layout);
+    assert_eq!(client.environment().connecting_mode_view(), None);
+
+    client.mode = SessionMode::Connecting;
+    let set_status = |client: &mut Client, state, failure| {
+        let status = HubStatus { state, failure };
+        let change = HubStatusChange { hub: bound, status };
+        client
+            .hardware_state
+            .apply_change(&HardwareStateChange::HubStatusChanged(change));
+        status
+    };
+
+    // On its way: nothing for the user to do.
+    let status = set_status(&mut client, HubState::Configuring, None);
+    let view = client.environment().connecting_mode_view().unwrap();
+    let awaited = AwaitedHub {
+        hub: bound,
+        title: SubjectTitle::Named("train hub".to_string()),
+        status,
+        download_progress: None,
+        connect: None,
+    };
+    assert_eq!(
+        view.awaited_hubs,
+        [awaited],
+        "a hub without a binding is not"
+    );
+    assert!(view.is_hub_on_its_way);
+    assert!(client.offer(Action::ModeControl).unwrap().under_way);
+
+    // A download says how far it is.
+    let progress = Some(DownloadProgress {
+        accepted_write_count: 3,
+        write_count: 40,
+    });
+    let progressed = HardwareStateChange::HubDownloadProgressed {
+        hub: bound,
+        progress,
+    };
+    client.hardware_state.apply_change(&progressed);
+    let view = client.environment().connecting_mode_view().unwrap();
+    assert_eq!(view.awaited_hubs[0].download_progress, progress);
+
+    // Failed: it waits for the user, who connects it from there.
+    let failure = Some(HubFailure::ConnectionLost);
+    let status = set_status(&mut client, HubState::Disconnected, failure);
+    let view = client.environment().connecting_mode_view().unwrap();
+    assert_eq!(view.awaited_hubs[0].status, status);
+    let connect = HubCommand::Connect { hub: bound };
+    assert_eq!(view.awaited_hubs[0].connect, Some(connect));
+    assert!(!view.is_hub_on_its_way);
+    assert!(!client.offer(Action::ModeControl).unwrap().under_way);
 }
 
 #[test]

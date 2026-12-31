@@ -6,6 +6,7 @@ import type {
   Action,
   ActionOffer,
   Compass,
+  ConnectingModeView,
   ControlCommand,
   FieldAddress,
   FieldAnswer,
@@ -224,6 +225,13 @@ export class Interaction {
   inventory(): InventorySection[] {
     return this.session.withMirrors((layout, state, status) =>
       JSON.parse(this.core.inventory(layout, state, status, this.history())),
+    );
+  }
+
+  /** What connecting mode waits for, or `null` in another mode. */
+  connectingModeView(): ConnectingModeView | null {
+    return this.session.withMirrors((layout, state, status) =>
+      JSON.parse(this.core.connecting_mode_view(layout, state, status, this.history())),
     );
   }
 

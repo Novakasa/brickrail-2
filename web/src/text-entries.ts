@@ -328,6 +328,37 @@ export const entries = {
       "Inspector: the heading of a selection of tracks, what it covers, the link to many related tracks, and a train's destination tag for several unnamed blocks",
     text: (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`),
   },
+  "connecting.heading": {
+    where: "Connecting panel, over the canvas in connecting mode: its heading",
+    text: "Connecting hardware",
+    placeholder: true,
+  },
+  "connecting.under_way": {
+    where: "Connecting panel: under the heading while a hub is on its way to ready",
+    text: "Control begins once every hub is ready.",
+    placeholder: true,
+  },
+  "connecting.waits_for_user": {
+    where:
+      "Connecting panel: under the heading while no hub is on its way and one is not ready, so nothing goes on until the user connects it",
+    text: "Not every hub is ready. Connect the rest to go on.",
+    placeholder: true,
+  },
+  "connecting.retry": {
+    where: "Connecting panel: button beside a hub that failed, connects it again",
+    text: "Try again",
+    placeholder: true,
+  },
+  "connecting.connect": {
+    where: "Connecting panel: button beside a hub that is disconnected without a failure",
+    text: "Connect",
+    placeholder: true,
+  },
+  "connecting.cancel": {
+    where: "Connecting panel: button that ends connecting mode, back to edit mode",
+    text: "Cancel",
+    placeholder: true,
+  },
   "notices.heading": {
     where: "Inventory, at its foot: the heading over the notices and a rejection, shown while there is one",
     text: "Notices",
@@ -1046,27 +1077,27 @@ export const entries = {
     text: "Failure",
   },
   "hub.state.disconnected": {
-    where: "Inspector: a hub's status, connection slot",
+    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel",
     text: "Disconnected",
   },
   "hub.state.connecting": {
-    where: "Inspector: a hub's status, connection slot",
+    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel",
     text: "Connecting",
   },
   "hub.state.downloading": {
-    where: "Inspector: a hub's status, connection slot while the hub program is sent to it",
+    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel while the hub program is sent to it",
     text: "Downloading program",
   },
   "hub.state.starting": {
-    where: "Inspector: a hub's status, connection slot while the hub program starts",
+    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel while the hub program starts",
     text: "Starting program",
   },
   "hub.state.configuring": {
-    where: "Inspector: a hub's status, connection slot while the hub takes its configuration",
+    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel while the hub takes its configuration",
     text: "Configuring",
   },
   "hub.state.ready": {
-    where: "Inspector: a hub's status, connection slot",
+    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel",
     text: "Ready",
   },
   "mark.hub_connecting": {
@@ -1094,39 +1125,39 @@ export const entries = {
     text: "failed",
   },
   "hub.failure.firmware_too_old": {
-    where: "Inspector: a hub's status, failure slot",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
     text: "Firmware outdated",
   },
   "hub.failure.hub_unfit": {
-    where: "Inspector: a hub's status, failure slot: the hub cannot take the program or what is written to it",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the hub cannot take the program or what is written to it",
     text: "Hub type not supported",
   },
   "hub.failure.download_rejected": {
-    where: "Inspector: a hub's status, failure slot",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
     text: "Program rejected",
   },
   "hub.failure.program_failed": {
-    where: "Inspector: a hub's status, failure slot: the program was started and did not report as expected",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the program was started and did not report as expected",
     text: "Program failed",
   },
   "hub.failure.configuration_not_taken": {
-    where: "Inspector: a hub's status, failure slot",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
     text: "Configuration failure",
   },
   "hub.failure.status_overdue": {
-    where: "Inspector: a hub's status, failure slot: nothing was heard of the hub for too long",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: nothing was heard of the hub for too long",
     text: "Connection lost",
   },
   "hub.failure.program_ended": {
-    where: "Inspector: a hub's status, failure slot",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
     text: "Program stopped",
   },
   "hub.failure.unresponsive": {
-    where: "Inspector: a hub's status, failure slot: the hub left a write unanswered",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the hub left a write unanswered",
     text: "No write response",
   },
   "hub.failure.connection_lost": {
-    where: "Inspector: a hub's status, failure slot: the connection ended or could not be made",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the connection ended or could not be made",
     text: "Connection lost",
   },
   "field.binding_hub": {

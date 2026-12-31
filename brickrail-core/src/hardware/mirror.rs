@@ -32,6 +32,15 @@ pub struct HubStatusChange {
     pub status: HubStatus,
 }
 
+/// How far the download of a program to a hub is: how many of its writes
+/// the hub has accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct DownloadProgress {
+    pub accepted_write_count: u32,
+    pub write_count: u32,
+}
+
 /// The hubs every discovery since the layout was opened heard advertising,
 /// by Bluetooth name, and whether a discovery goes on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +55,12 @@ pub struct HubDiscovery {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HardwareStateChange {
     HubStatusChanged(HubStatusChange),
+    /// The download to the hub is this far, or with `None` there is none
+    /// whose progress is known.
+    HubDownloadProgressed {
+        hub: HubID,
+        progress: Option<DownloadProgress>,
+    },
     /// A discovery began. The hubs discovered before stay known.
     HubDiscoveryBegan,
     HubDiscovered {
@@ -54,12 +69,14 @@ pub enum HardwareStateChange {
     HubDiscoveryEnded,
 }
 
-/// The status of each hub, and what discovery heard. A hub it holds nothing
-/// of is disconnected without a failure.
+/// The status of each hub, how far each download is, and what discovery
+/// heard. A hub it holds nothing of is disconnected without a failure.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct HardwareMirror {
     pub hubs: BTreeMap<HubID, HubStatus>,
+    /// The progress of the download to each hub that writes one.
+    pub download_progress: BTreeMap<HubID, DownloadProgress>,
     pub discovery: HubDiscovery,
 }
 
@@ -73,6 +90,14 @@ impl HardwareMirror {
                     self.hubs.insert(change.hub, change.status);
                 }
             }
+            HardwareStateChange::HubDownloadProgressed { hub, progress } => match progress {
+                Some(progress) => {
+                    self.download_progress.insert(*hub, *progress);
+                }
+                None => {
+                    self.download_progress.remove(hub);
+                }
+            },
             HardwareStateChange::HubDiscoveryBegan => self.discovery.is_under_way = true,
             HardwareStateChange::HubDiscovered { hub_name } => {
                 self.discovery.discovered_hub_names.insert(hub_name.clone());

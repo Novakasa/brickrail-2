@@ -21,8 +21,8 @@ export type ActionOffer = { action: Action, label: ActionWording,
 pressed: boolean, 
 /**
  * Whether what it asks for is under way and not yet there: control
- * mode while the session is in connecting mode, and a discovery of
- * hubs.
+ * mode while a hub that connecting mode waits for is on its way to
+ * ready, and a discovery of hubs.
  */
 under_way: boolean, 
 /**
@@ -46,6 +46,20 @@ export type ActionUnavailableReason = "control_runs" | "connecting" | "control_o
  * What an action is called as it is offered.
  */
 export type ActionWording = { "Named": ActionLabel } | { "Counted": [CountedActionLabel, number] };
+
+/**
+ * A hub that connecting mode waits for.
+ */
+export type AwaitedHub = { hub: HubID, title: SubjectTitle, status: HubStatus, 
+/**
+ * How far the download to it is, while one is written.
+ */
+download_progress: DownloadProgress | null, 
+/**
+ * The hub command that connects it, for a hub that is disconnected:
+ * nothing but the user's asking brings such a hub on.
+ */
+connect: HubCommand | null, };
 
 /**
  * Where a part, a motor or a sensor, is plugged in: one port of one hub.
@@ -191,6 +205,17 @@ export type ClientRequest = { "Session": SessionInput } | { "Store": StoreReques
 export type Compass = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
 
 /**
+ * What connecting mode waits for: every hub with a binding, as hardware
+ * state has it.
+ */
+export type ConnectingModeView = { awaited_hubs: Array<AwaitedHub>, 
+/**
+ * Whether a hub is on its way to ready. With none on its way and one
+ * not ready, connecting mode waits for the user.
+ */
+is_hub_on_its_way: boolean, };
+
+/**
  * The rail of a continuous connection, from one track's centre to the
  * other's: a line from `from` toward `corner`, a circular arc of `radius`
  * tangent to both lines, and a line on to `to`. A radius of zero is a
@@ -271,6 +296,12 @@ export type DirectedBlockID = { block: BlockID, direction: BlockDirection, };
  * the travel is heading toward (First = first cardinal of orientation, Last = second).
  */
 export type DirectedTrackID = { track: TrackID, direction: TrackDirection, };
+
+/**
+ * How far the download of a program to a hub is: how many of its writes
+ * the hub has accepted.
+ */
+export type DownloadProgress = { accepted_write_count: number, write_count: number, };
 
 /**
  * What a train's driver raises when it meets something it should not have.
@@ -392,15 +423,19 @@ export type HandleKind = "Block" | "Track" | "Portal" | "Switch" | "OpenEnd" | "
 export type HandleShape = { handle: Handle, shape: Shape, };
 
 /**
- * The status of each hub, and what discovery heard. A hub it holds nothing
- * of is disconnected without a failure.
+ * The status of each hub, how far each download is, and what discovery
+ * heard. A hub it holds nothing of is disconnected without a failure.
  */
-export type HardwareMirror = { hubs: { [key in HubID]: HubStatus }, discovery: HubDiscovery, };
+export type HardwareMirror = { hubs: { [key in HubID]: HubStatus }, 
+/**
+ * The progress of the download to each hub that writes one.
+ */
+download_progress: { [key in HubID]: DownloadProgress }, discovery: HubDiscovery, };
 
 /**
  * One change of hardware state.
  */
-export type HardwareStateChange = { "HubStatusChanged": HubStatusChange } | "HubDiscoveryBegan" | { "HubDiscovered": { hub_name: string, } } | "HubDiscoveryEnded";
+export type HardwareStateChange = { "HubStatusChanged": HubStatusChange } | { "HubDownloadProgressed": { hub: HubID, progress: DownloadProgress | null, } } | "HubDiscoveryBegan" | { "HubDiscovered": { hub_name: string, } } | "HubDiscoveryEnded";
 
 /**
  * What a field or one of its options is called after a heading. The UI

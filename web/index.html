@@ -66,6 +66,18 @@
         #inventory { justify-self: start; }
         #inspector { justify-self: end; }
       }
+      /* What connecting mode waits for floats over the canvas, at its top. */
+      #connecting { grid-area: canvas; z-index: 1; align-self: start; justify-self: center; box-sizing: border-box; min-width: 300px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); overflow: auto; margin-top: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--edge); border-radius: 6px; }
+      #connecting.waits { border-color: var(--bad); }
+      #connecting h3 { margin: 0; font-size: 12px; text-transform: uppercase; color: var(--muted); }
+      #connecting p { margin: 0; color: var(--muted); }
+      #connecting .row { display: flex; gap: 8px; align-items: center; min-height: 30px; }
+      #connecting .row button.link { padding: 3px 0; text-align: left; background: none; border: none; color: var(--strong); text-decoration: underline; overflow-wrap: anywhere; }
+      #connecting .row .state { flex: 1; text-align: right; color: var(--muted); }
+      #connecting .row .state.problem { color: var(--bad); }
+      #connecting .row .progress { flex: none; width: 90px; height: 8px; overflow: hidden; background: var(--wash); border: 1px solid var(--edge); border-radius: 4px; }
+      #connecting .row .progress > div { height: 100%; background: var(--ink); }
+      #connecting .cancel { align-self: flex-end; }
       aside h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
       aside h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
       aside section:first-child h3 { margin-top: 0; }

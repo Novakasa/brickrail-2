@@ -4,7 +4,9 @@
 use brickrail_core::hardware::link::{BEAT_INTERVAL, STATUS_OVERDUE};
 use brickrail_core::hardware::programs::PUPPET_HUB;
 use brickrail_core::hardware::transport::TransportRequest;
-use brickrail_core::hardware::{HardwareMirror, HardwareOutput, HubFailure, HubState};
+use brickrail_core::hardware::{
+    DownloadProgress, HardwareMirror, HardwareOutput, HardwareStateChange, HubFailure, HubState,
+};
 use brickrail_core::testing::hardware::{
     END_BEAT_SILENT, END_HOST_GONE, FakeHub, HardwareHarness, program_with_build_digest,
 };
@@ -22,6 +24,18 @@ fn secs(secs: u64) -> Duration {
     Duration::from_secs(secs)
 }
 
+/// How far the download to the hub was, each time the component said so.
+fn reported_download_progress(h: &HardwareHarness) -> Vec<Option<DownloadProgress>> {
+    let reported = h.outputs.iter().filter_map(|(_, output)| match output {
+        HardwareOutput::StateChanged(HardwareStateChange::HubDownloadProgressed {
+            progress,
+            ..
+        }) => Some(*progress),
+        _ => None,
+    });
+    reported.collect()
+}
+
 /// A harness whose hub is ready, downloaded to and recorded as such.
 fn ready() -> HardwareHarness {
     let mut h = HardwareHarness::with_hub(HUB, FakeHub::default());
@@ -36,6 +50,24 @@ fn writes(h: &HardwareHarness) -> usize {
         .iter()
         .filter(|(_, request)| matches!(request, TransportRequest::Write { .. }))
         .count()
+}
+
+#[test]
+fn a_download_says_how_far_it_is_with_every_write_the_hub_accepts() {
+    let h = ready();
+    let reported = reported_download_progress(&h);
+    let (ended, written) = reported.split_last().unwrap();
+    assert_eq!(*ended, None, "the download is over");
+    let write_count = written.len() as u32;
+    assert!(write_count > 2);
+    for (accepted_write_count, progress) in (0..).zip(written) {
+        let expected = DownloadProgress {
+            accepted_write_count,
+            write_count,
+        };
+        assert_eq!(*progress, Some(expected));
+    }
+    assert!(h.mirror.download_progress.is_empty());
 }
 
 #[test]

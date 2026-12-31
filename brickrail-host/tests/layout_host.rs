@@ -382,6 +382,9 @@ async fn clients_edit_one_layout_and_a_real_run_begins_once_the_fake_hub_is_read
                     began = true;
                 }
                 SessionUpdate::ConnectingBegan => {}
+                SessionUpdate::HardwareStateChanged(
+                    HardwareStateChange::HubDownloadProgressed { .. },
+                ) => {}
                 other => panic!("{other:?}"),
             }
         }

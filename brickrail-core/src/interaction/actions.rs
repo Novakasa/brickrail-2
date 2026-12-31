@@ -347,8 +347,8 @@ pub struct ActionOffer {
     /// Whether a control for it shows as pressed.
     pub pressed: bool,
     /// Whether what it asks for is under way and not yet there: control
-    /// mode while the session is in connecting mode, and a discovery of
-    /// hubs.
+    /// mode while a hub that connecting mode waits for is on its way to
+    /// ready, and a discovery of hubs.
     pub under_way: bool,
     /// Why it is offered disabled, or `None`.
     pub reason: Option<ActionUnavailableReason>,
@@ -1056,7 +1056,11 @@ impl ActionContext<'_> {
             _ => false,
         };
         let under_way = match action {
-            Action::ModeControl => mode == SessionMode::Connecting,
+            // Not while every hub it waits for waits for the user.
+            Action::ModeControl => self
+                .environment
+                .connecting_mode_view()
+                .is_some_and(|view| view.is_hub_on_its_way),
             Action::ModeEdit => self.environment.world.control_ends_once_trains_stand(),
             Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
             _ => false,

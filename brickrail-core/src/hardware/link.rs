@@ -9,10 +9,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::HardwareOutput;
 use super::programs::{HubProgram, fnv1a32};
 use super::pybricks::{self, HubCapabilities, ProfileVersion, PybricksEvent, command};
 use super::transport::{HubInfo, TransportEvent, TransportRequest};
+use super::{DownloadProgress, HardwareOutput};
 use crate::primitives::HubID;
 use crate::time::{Duration, Time};
 
@@ -257,6 +257,17 @@ impl HubLink {
             LinkPhase::Configuring { .. } => HubState::Configuring,
             LinkPhase::Ready => HubState::Ready,
         }
+    }
+
+    /// How far the download is, while its writes go to the hub.
+    pub fn download_progress(&self) -> Option<DownloadProgress> {
+        let LinkPhase::Downloading { chunks, next_chunk } = &self.phase else {
+            return None;
+        };
+        Some(DownloadProgress {
+            accepted_write_count: *next_chunk as u32,
+            write_count: chunks.len() as u32,
+        })
     }
 
     pub fn failure(&self) -> Option<HubFailure> {

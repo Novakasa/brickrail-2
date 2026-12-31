@@ -506,6 +506,23 @@ impl Interaction {
         Ok(json(&environment.inventory()))
     }
 
+    /// What connecting mode waits for: a `ConnectingModeView`, or `null` in
+    /// another mode.
+    pub fn connecting_mode_view(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        Ok(json(&environment.connecting_mode_view()))
+    }
+
     /// The fields of a `Subject`, each a `FieldView`.
     pub fn fields(
         &self,
@@ -727,7 +744,7 @@ mod tests {
     /// The status of a session in a mode, with no hub connected and a
     /// transport.
     fn status(mode: Value) -> SessionStatus {
-        let no_hubs = json!({ "hubs": {}, "discovery": { "is_under_way": false, "discovered_hub_names": [] } });
+        let no_hubs = json!({ "hubs": {}, "download_progress": {}, "discovery": { "is_under_way": false, "discovered_hub_names": [] } });
         SessionStatus::new(&mode.to_string(), &no_hubs.to_string(), true, false).unwrap()
     }
 

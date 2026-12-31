@@ -1155,6 +1155,58 @@ function Events({ session }: { session: Session }) {
   );
 }
 
+/**
+ * What connecting mode waits for, over the canvas: every hub with a binding
+ * and how far it is toward ready, each one that is disconnected with the
+ * control that connects it, and the way back to edit mode.
+ */
+function Connecting({ session, interaction }: Props) {
+  const view = interaction.connectingModeView();
+  if (view === null) return null;
+  const waitsForUser = !view.is_hub_on_its_way;
+  return (
+    <section id="connecting" className={waitsForUser ? "waits" : undefined} role="status">
+      <h3>{t("connecting.heading")}</h3>
+      <p>{t(waitsForUser ? "connecting.waits_for_user" : "connecting.under_way")}</p>
+      {view.awaited_hubs.map(({ hub, title, status, download_progress, connect }) => (
+        <div key={hub} className="row">
+          <Link subjects={[{ Hub: hub }]} label={titleText(title)} interaction={interaction} />
+          <span className={status.failure ? "state problem" : "state"}>
+            {statusWords(
+              status.failure ? { HubFailure: status.failure } : { HubState: status.state },
+            )}
+          </span>
+          {download_progress && (
+            // Drawn here: the browsers do not agree on how a progress element looks.
+            <div
+              className="progress"
+              role="progressbar"
+              aria-label={statusWords({ HubState: status.state }) ?? undefined}
+              aria-valuemin={0}
+              aria-valuenow={download_progress.accepted_write_count}
+              aria-valuemax={download_progress.write_count}
+            >
+              <div
+                style={{
+                  width: `${(100 * download_progress.accepted_write_count) / download_progress.write_count}%`,
+                }}
+              />
+            </div>
+          )}
+          {connect && (
+            <button onClick={() => void session.hubCommand(connect)}>
+              {t(status.failure ? "connecting.retry" : "connecting.connect")}
+            </button>
+          )}
+        </div>
+      ))}
+      <button className="cancel" onClick={() => interaction.run("ModeEdit")}>
+        {t("connecting.cancel")}
+      </button>
+    </section>
+  );
+}
+
 /** A hint in words, or `null` for one there is nothing to say of. */
 function HintWords({ hint, session, offers }: { hint: Hint; session: Session; offers: Offered[] }) {
   const wording = session.hintWording(hint);
@@ -1281,6 +1333,7 @@ function Panels({ session, interaction }: Props) {
         hidden={!open.inspector}
         shown={offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action))}
       />
+      <Connecting session={session} interaction={interaction} />
       <StatusBar session={session} interaction={interaction} offers={offers} />
       <Tooltip />
     </>

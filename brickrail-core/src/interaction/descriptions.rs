@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::control_view::TrainControl;
 use crate::geometry::Compass;
-use crate::hardware::{HubFailure, HubState};
+use crate::hardware::setup::hub_setups_of_layout;
+use crate::hardware::{DownloadProgress, HubCommand, HubFailure, HubState, HubStatus};
 use crate::interaction::actions::Action;
 use crate::interaction::request::{Pick, Request};
 use crate::interaction::state::Hint;
@@ -18,6 +19,7 @@ use crate::layout::Layout;
 use crate::primitives::{
     BlockDirection, BlockID, Facing, HubID, LogicalBlockID, SwitchID, TrainID, Turn,
 };
+use crate::session::SessionMode;
 use crate::simulation::StrategyStatus;
 
 /// What a subject is called, wherever one is named: its name, or for one of
@@ -143,6 +145,31 @@ pub struct InventorySection {
     /// made of is many.
     pub starts_unfolded: bool,
     pub rows: Vec<InventoryRow>,
+}
+
+/// A hub that connecting mode waits for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AwaitedHub {
+    pub hub: HubID,
+    pub title: SubjectTitle,
+    pub status: HubStatus,
+    /// How far the download to it is, while one is written.
+    pub download_progress: Option<DownloadProgress>,
+    /// The hub command that connects it, for a hub that is disconnected:
+    /// nothing but the user's asking brings such a hub on.
+    pub connect: Option<HubCommand>,
+}
+
+/// What connecting mode waits for: every hub with a binding, as hardware
+/// state has it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ConnectingModeView {
+    pub awaited_hubs: Vec<AwaitedHub>,
+    /// Whether a hub is on its way to ready. With none on its way and one
+    /// not ready, connecting mode waits for the user.
+    pub is_hub_on_its_way: bool,
 }
 
 /// What a request asks. The UI has the words for each under its name.
@@ -365,6 +392,44 @@ impl InteractionEnvironment<'_> {
             }
         };
         LISTED_KINDS.into_iter().map(section).collect()
+    }
+
+    /// What connecting mode waits for, or `None` in another mode.
+    pub fn connecting_mode_view(&self) -> Option<ConnectingModeView> {
+        if self.world.mode != SessionMode::Connecting {
+            return None;
+        }
+        let layout = self.world.layout;
+        let awaited_hubs: Vec<AwaitedHub> = hub_setups_of_layout(layout)
+            .into_iter()
+            .filter(|(_, setup)| setup.has_binding)
+            .map(|(hub, _)| {
+                let status = self.world.hardware_state.hub_status(hub);
+                let disconnected = status.state == HubState::Disconnected;
+                AwaitedHub {
+                    hub,
+                    title: subject_title(layout, Subject::Hub(hub)),
+                    status,
+                    download_progress: self
+                        .world
+                        .hardware_state
+                        .download_progress
+                        .get(&hub)
+                        .copied(),
+                    connect: disconnected.then_some(HubCommand::Connect { hub }),
+                }
+            })
+            .collect();
+        let is_hub_on_its_way = awaited_hubs.iter().any(|awaited| {
+            !matches!(
+                awaited.status.state,
+                HubState::Disconnected | HubState::Ready
+            )
+        });
+        Some(ConnectingModeView {
+            awaited_hubs,
+            is_hub_on_its_way,
+        })
     }
 
     /// The subjects of a kind the layout has, for a kind the inventory
