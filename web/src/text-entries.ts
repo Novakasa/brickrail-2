@@ -249,6 +249,11 @@ export const entries = {
     where: "Toolbar, at its start: tooltip of the button that shows and shuts the inventory",
     text: "Toggle Inventory panel",
   },
+  "panel.hubs": {
+    where: "Toolbar, after the inventory's button: tooltip of the button that shows and shuts the hub panel in the inventory",
+    text: "Toggle Hub panel",
+    placeholder: true,
+  },
   "panel.inspector": {
     where: "Toolbar, at its end: tooltip of the button that shows and shuts the inspector",
     text: "Toggle Inspector panel",
@@ -327,29 +332,45 @@ export const entries = {
       "Inspector: the heading of a selection of tracks, what it covers, the link to many related tracks, and a train's destination tag for several unnamed blocks",
     text: (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`),
   },
+  "hubs.heading": {
+    where: "Hub panel, in the inventory above the notices while the toolbar's hub button has it open: its heading outside connecting mode",
+    text: "Hubs",
+    placeholder: true,
+  },
+  "hubs.empty": {
+    where: "Hub panel: all it lists while the layout has no hub",
+    text: "No hubs",
+    placeholder: true,
+  },
   "connecting.heading": {
-    where: "Connecting panel, over the canvas in connecting mode: its heading",
+    where: "Hub panel, in the inventory above the notices: its heading in connecting mode, where it always shows",
     text: "Entering control mode",
   },
   "connecting.under_way": {
-    where: "Connecting panel: under the heading while a hub is on its way to ready",
-    text: "Connecting hubs",
+    where: "Hub panel in connecting mode: under the heading while a hub the run waits for is being prepared",
+    text: "Preparing hubs",
+    placeholder: true,
   },
   "connecting.waits_for_user": {
     where:
-      "Connecting panel: under the heading while no hub is on its way and one is not ready, so nothing goes on until the user connects it",
+      "Hub panel in connecting mode: under the heading while every hub the run waits for is disconnected, so nothing goes on until the user prepares one",
     text: "Blocked",
   },
-  "connecting.retry": {
-    where: "Connecting panel: button beside a hub that failed, connects it again",
+  "hubs.retry": {
+    where: "Hub panel: button beside a hub that failed, prepares it again",
     text: "Retry",
   },
-  "connecting.connect": {
-    where: "Connecting panel: button beside a hub that is disconnected without a failure",
-    text: "Connect",
+  "hubs.prepare": {
+    where: "Hub panel: button beside a hub that is disconnected without a failure, brings it to ready",
+    text: "Prepare",
+    placeholder: true,
+  },
+  "hubs.disconnect": {
+    where: "Hub panel: button beside a hub that is ready or being prepared",
+    text: "Disconnect",
   },
   "connecting.cancel": {
-    where: "Connecting panel: button that ends connecting mode, back to edit mode",
+    where: "Hub panel in connecting mode: button that ends connecting mode, back to edit mode",
     text: "Cancel",
   },
   "notices.heading": {
@@ -377,7 +398,8 @@ export const entries = {
   },
   "notice.stopped.hardwareLost": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control",
-    text: "Emergency stop: Lost hub connection",
+    text: "Emergency stop: A hub dropped out of ready",
+    placeholder: true,
   },
   "notice.stopped.unaccountedMarkerHit": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub reported a marker while the train had none to pass",
@@ -1015,19 +1037,12 @@ export const entries = {
   },
   "reason.connecting": {
     where: "Tooltip of an action or a field button that changes the layout, and under a field, in connecting mode",
-    text: "Disabled while connecting",
+    text: "Disabled while entering control mode",
+    placeholder: true,
   },
   "reason.no_transport": {
-    where: "Tooltip of the virtual only checkbox and of a hub's Connect, Disconnect and Discover hubs on a host that cannot reach hubs, such as the browser alone",
+    where: "Tooltip of the virtual only checkbox and of Discover hubs on a host that cannot reach hubs, such as the browser alone",
     text: "This host has no hardware",
-  },
-  "action.hub_connect": {
-    where: "Inspector action on a hub that is disconnected",
-    text: "Connect",
-  },
-  "action.hub_disconnect": {
-    where: "Inspector action on a hub that is connected or on its way there",
-    text: "Disconnect",
   },
   "action.hub_add": {
     where: "Inventory: tooltip and name of the plus button in the heading of the hubs",
@@ -1053,56 +1068,67 @@ export const entries = {
     where: "Inventory: heading over the pulse motors; inspector: label over the pulse motors related to a hub or a switch",
     text: "pulse motors",
   },
-  "status.hub_connection": {
-    where: "Inspector: a hub's status, label of the slot for how far it is toward being ready",
-    text: "Connection",
+  "status.hub_state": {
+    where: "Inspector: a hub's status, label of the slot for its hub state: disconnected, the preparation step it is at, or ready",
+    text: "State",
+    placeholder: true,
   },
   "status.hub_failure": {
     where: "Inspector: a hub's status, label of the slot for why it became disconnected unasked",
     text: "Failure",
   },
   "hub.state.disconnected": {
-    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel",
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel",
     text: "Disconnected",
   },
+  "hub.state.scanning": {
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel while the hub is looked for by its name",
+    text: "Scanning",
+    placeholder: true,
+  },
   "hub.state.connecting": {
-    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel",
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel",
     text: "Connecting",
   },
   "hub.state.downloading": {
-    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel while the hub program is sent to it",
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel while the hub program is sent to it",
     text: "Downloading program",
   },
   "hub.state.starting": {
-    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel while the hub program starts",
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel while the hub program starts",
     text: "Starting program",
   },
   "hub.state.configuring": {
-    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel while the hub takes its configuration",
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel while the hub takes its configuration",
     text: "Configuring",
   },
   "hub.state.ready": {
-    where: "Inspector: a hub's status, connection slot, and beside a hub in the connecting panel",
+    where: "Inspector: a hub's status, state slot, and beside a hub in the hub panel",
     text: "Ready",
   },
+  "mark.hub_scanning": {
+    where: "Mark on a hub while it is looked for by its name; the hub state in a failure that says what the hub was doing",
+    text: "scanning",
+    placeholder: true,
+  },
   "mark.hub_connecting": {
-    where: "Mark on a hub",
+    where: "Mark on a hub; the hub state in a failure that says what the hub was doing",
     text: "connecting",
   },
   "mark.hub_downloading": {
-    where: "Mark on a hub while the hub program is sent to it",
+    where: "Mark on a hub while the hub program is sent to it; the hub state in a failure that says what the hub was doing",
     text: "downloading",
   },
   "mark.hub_starting": {
-    where: "Mark on a hub while the hub program starts",
+    where: "Mark on a hub while the hub program starts; the hub state in a failure that says what the hub was doing",
     text: "starting",
   },
   "mark.hub_configuring": {
-    where: "Mark on a hub while it takes its configuration",
+    where: "Mark on a hub while it takes its configuration; the hub state in a failure that says what the hub was doing",
     text: "configuring",
   },
   "mark.hub_ready": {
-    where: "Mark on a hub",
+    where: "Mark on a hub; the hub state in a failure of a hub that dropped out of ready",
     text: "ready",
   },
   "mark.hub_failed": {
@@ -1110,40 +1136,53 @@ export const entries = {
     text: "failed",
   },
   "hub.failure.firmware_too_old": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel",
     text: "Firmware outdated",
   },
   "hub.failure.hub_unfit": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the hub cannot take the program or what is written to it",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: the hub cannot take the program or what is written to it",
     text: "Hub type not supported",
   },
   "hub.failure.download_rejected": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel",
     text: "Program rejected",
   },
   "hub.failure.program_failed": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the program was started and did not report as expected",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: the program was started and did not report as expected",
     text: "Program failed",
   },
   "hub.failure.configuration_not_taken": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel",
     text: "Configuration failure",
   },
   "hub.failure.status_overdue": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: nothing was heard of the hub for too long",
-    text: "Connection lost",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: nothing was heard of the hub for too long",
+    text: "Hub went silent",
+    placeholder: true,
   },
   "hub.failure.program_ended": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel",
     text: "Program stopped",
   },
   "hub.failure.unresponsive": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the hub left a write unanswered",
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: the hub left a write unanswered",
     text: "No write response",
   },
-  "hub.failure.connection_lost": {
-    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the connecting panel: the connection ended or could not be made",
-    text: "Connection lost",
+  "hub.failure.connection_ended": {
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: the Bluetooth connection ended after it was made",
+    text: "Connection ended",
+    placeholder: true,
+  },
+  "hub.failure.could_not_connect": {
+    where: "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: the hub was found and the Bluetooth connection could not be made",
+    text: "Could not connect",
+    placeholder: true,
+  },
+  "hub.failure.while": {
+    where:
+      "Inspector: a hub's status, failure slot, and beside a failed hub in the hub panel: a failure that can happen in several hub states, with the state the hub was in, as its mark words it",
+    text: (reason: string, hubState: string) => `${reason} while ${hubState}`,
+    placeholder: true,
   },
   "field.binding_hub": {
     where: "Inspector: label of the hub a pulse motor or one of a train's motors is plugged into",

@@ -6,6 +6,7 @@ import type {
   FieldLabel,
   FieldView,
   HubFailure,
+  HubFailureReason,
   HubState,
   Label,
   LayoutCommand,
@@ -141,6 +142,7 @@ const TURN: Record<Turn, Text> = {
 
 const HUB_STATE: Record<HubState, Text> = {
   Disconnected: t("hub.state.disconnected"),
+  Scanning: t("hub.state.scanning"),
   Connecting: t("hub.state.connecting"),
   Downloading: t("hub.state.downloading"),
   Starting: t("hub.state.starting"),
@@ -148,7 +150,7 @@ const HUB_STATE: Record<HubState, Text> = {
   Ready: t("hub.state.ready"),
 };
 
-const HUB_FAILURE: Record<HubFailure, Text> = {
+const HUB_FAILURE_REASON: Record<HubFailureReason, Text> = {
   FirmwareTooOld: t("hub.failure.firmware_too_old"),
   HubUnfit: t("hub.failure.hub_unfit"),
   DownloadRejected: t("hub.failure.download_rejected"),
@@ -157,8 +159,28 @@ const HUB_FAILURE: Record<HubFailure, Text> = {
   StatusOverdue: t("hub.failure.status_overdue"),
   ProgramEnded: t("hub.failure.program_ended"),
   Unresponsive: t("hub.failure.unresponsive"),
-  ConnectionLost: t("hub.failure.connection_lost"),
+  ConnectionEnded: t("hub.failure.connection_ended"),
 };
+
+/** The reasons a hub can fail for in several hub states. */
+const IN_SEVERAL_HUB_STATES: HubFailureReason[] = [
+  "StatusOverdue",
+  "ProgramEnded",
+  "Unresponsive",
+  "ConnectionEnded",
+];
+
+/** A hub's failure in words: its reason, with the hub state it failed in where that tells more. */
+export function hubFailureText({ hub_state_when_failed, reason }: HubFailure): Text {
+  if (reason === "ConnectionEnded" && hub_state_when_failed === "Connecting") {
+    return t("hub.failure.could_not_connect");
+  }
+  if (hub_state_when_failed === "Disconnected" || !IN_SEVERAL_HUB_STATES.includes(reason)) {
+    return HUB_FAILURE_REASON[reason];
+  }
+  const hubState = t(`mark.hub_${hub_state_when_failed.toLowerCase() as Lowercase<typeof hub_state_when_failed>}`);
+  return t("hub.failure.while", HUB_FAILURE_REASON[reason], hubState);
+}
 
 /** A mark of the core in words. */
 export const markText = (mark: Mark): Text => t(`mark.${mark}`);
@@ -175,7 +197,7 @@ export function statusWords(part: StatusPart): Text | null {
   if ("Heading" in part) return t("state.heading", COMPASS[part.Heading]);
   if ("Turn" in part) return TURN[part.Turn];
   if ("HubState" in part) return HUB_STATE[part.HubState];
-  if ("HubFailure" in part) return HUB_FAILURE[part.HubFailure];
+  if ("HubFailure" in part) return hubFailureText(part.HubFailure);
   return null;
 }
 

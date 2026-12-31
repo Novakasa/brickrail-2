@@ -395,7 +395,14 @@ async fn clients_edit_one_layout_and_a_real_run_begins_once_the_fake_hub_is_read
     use HubState::*;
     assert_eq!(
         states,
-        [Connecting, Downloading, Starting, Configuring, Ready]
+        [
+            Scanning,
+            Connecting,
+            Downloading,
+            Starting,
+            Configuring,
+            Ready
+        ]
     );
 }
 

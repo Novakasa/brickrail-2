@@ -506,9 +506,8 @@ impl Interaction {
         Ok(json(&environment.inventory()))
     }
 
-    /// What connecting mode waits for: a `ConnectingModeView`, or `null` in
-    /// another mode.
-    pub fn connecting_mode_view(
+    /// The hub panel: a `HubPanelView`.
+    pub fn hub_panel_view(
         &self,
         layout: &LayoutMirror,
         state: &StateMirror,
@@ -520,7 +519,7 @@ impl Interaction {
             world_of(layout, state, status),
             history,
         )?;
-        Ok(json(&environment.connecting_mode_view()))
+        Ok(json(&environment.hub_panel_view()))
     }
 
     /// The fields of a `Subject`, each a `FieldView`.
@@ -703,13 +702,12 @@ mod tests {
         let mut client = Client::new();
         client.act(json!({ "Run": "HubAdd" }));
         assert_eq!(client.shown()["selection"]["Subject"]["Hub"], 0);
-        let offered = |client: &Client, action: &str| {
+        let row = |client: &Client| {
             let (mirror, state, status) = (&client.mirror, &client.state, &client.status);
-            let offers = value(&client.ui.offers(mirror, state, status, NO_HISTORY).unwrap());
-            let mut offers = offers.as_array().unwrap().clone().into_iter();
-            offers.find(|offer| offer["action"] == action)
+            let view = client.ui.hub_panel_view(mirror, state, status, NO_HISTORY);
+            value(&view.unwrap())["hubs"][0].clone()
         };
-        assert!(offered(&client, "HubConnect").is_some());
+        assert!(!row(&client)["prepare"].is_null());
         assert_eq!(value(&client.status.hub_status(0))["state"], "Disconnected");
 
         let ready = json!({ "hub": 0, "status": { "state": "Ready", "failure": null } });
@@ -719,8 +717,8 @@ mod tests {
             .apply_hardware_state_change(&change.to_string())
             .unwrap();
         assert_eq!(value(&client.status.hub_status(0))["state"], "Ready");
-        assert!(offered(&client, "HubConnect").is_none());
-        assert!(offered(&client, "HubDisconnect").is_some());
+        assert!(row(&client)["prepare"].is_null());
+        assert!(!row(&client)["disconnect"].is_null());
     }
 
     /// Names as a test reads them.

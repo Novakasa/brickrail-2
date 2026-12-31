@@ -5,7 +5,8 @@ use brickrail_core::hardware::link::{BEAT_INTERVAL, STATUS_OVERDUE};
 use brickrail_core::hardware::programs::PUPPET_HUB;
 use brickrail_core::hardware::transport::TransportRequest;
 use brickrail_core::hardware::{
-    DownloadProgress, HardwareMirror, HardwareOutput, HardwareStateChange, HubFailure, HubState,
+    DownloadProgress, HardwareMirror, HardwareOutput, HardwareStateChange, HubFailure,
+    HubFailureReason, HubState,
 };
 use brickrail_core::testing::hardware::{
     END_BEAT_SILENT, END_HOST_GONE, FakeHub, HardwareHarness, program_with_build_digest,
@@ -22,6 +23,14 @@ fn ms(millis: u64) -> Duration {
 
 fn secs(secs: u64) -> Duration {
     Duration::from_secs(secs)
+}
+
+/// The failure of a hub that failed in a hub state for a reason.
+fn failed_when(hub_state_when_failed: HubState, reason: HubFailureReason) -> Option<HubFailure> {
+    Some(HubFailure {
+        hub_state_when_failed,
+        reason,
+    })
 }
 
 /// How far the download to the hub was, each time the component said so.
@@ -80,7 +89,14 @@ fn a_new_hub_is_downloaded_to_started_configured_and_ready() {
 
     assert_eq!(
         h.reported_states(HUB),
-        [Connecting, Downloading, Starting, Configuring, Ready]
+        [
+            Scanning,
+            Connecting,
+            Downloading,
+            Starting,
+            Configuring,
+            Ready
+        ]
     );
     assert_eq!(h.hub_failure(HUB), None);
     assert_eq!(
@@ -104,7 +120,7 @@ fn a_hub_downloaded_to_before_is_only_started() {
 
     assert_eq!(
         h.reported_states(HUB),
-        [Connecting, Starting, Configuring, Ready]
+        [Scanning, Connecting, Starting, Configuring, Ready]
     );
     assert_eq!(h.air.hub(HUB).program_start_count, 2);
 }
@@ -119,7 +135,14 @@ fn a_program_is_not_started_on_a_hub_never_downloaded_to() {
 
     assert_eq!(
         h.reported_states(HUB),
-        [Connecting, Downloading, Starting, Configuring, Ready]
+        [
+            Scanning,
+            Connecting,
+            Downloading,
+            Starting,
+            Configuring,
+            Ready
+        ]
     );
     assert_eq!(h.air.hub(HUB).program_start_count, 1);
 }
@@ -137,6 +160,7 @@ fn a_hub_holding_another_build_is_downloaded_to_again() {
     assert_eq!(
         h.reported_states(HUB),
         [
+            Scanning,
             Connecting,
             Starting,
             Downloading,
@@ -164,6 +188,7 @@ fn a_hub_whose_program_reports_nothing_is_downloaded_to_again() {
     assert_eq!(
         h.reported_states(HUB),
         [
+            Scanning,
             Connecting,
             Starting,
             Downloading,
@@ -197,10 +222,13 @@ fn a_program_that_reports_nothing_after_its_download_has_failed() {
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(15));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::ProgramFailed));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Starting, HubFailureReason::ProgramFailed)
+    );
     assert_eq!(
         h.reported_states(HUB),
-        [Connecting, Downloading, Starting, Disconnected]
+        [Scanning, Connecting, Downloading, Starting, Disconnected]
     );
     assert!(!h.air.hub(HUB).is_connected());
 }
@@ -214,7 +242,10 @@ fn a_firmware_without_app_data_is_a_failure() {
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::FirmwareTooOld));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Connecting, HubFailureReason::FirmwareTooOld)
+    );
     assert_eq!(h.air.hub(HUB).stored_program, None);
     assert!(!h.air.hub(HUB).is_connected());
 }
@@ -228,7 +259,10 @@ fn a_hub_with_writes_too_short_for_the_protocol_is_unfit() {
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::HubUnfit));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Connecting, HubFailureReason::HubUnfit)
+    );
 }
 
 #[test]
@@ -240,7 +274,10 @@ fn a_rejected_download_is_a_failure() {
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(5));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::DownloadRejected));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Downloading, HubFailureReason::DownloadRejected)
+    );
     assert!(!h.download_record.contains(HUB));
 }
 
@@ -254,7 +291,10 @@ fn a_download_cut_short_leaves_no_program_and_is_done_over() {
     h.run_for(ms(100));
 
     assert_eq!(h.hub_state(HUB), Disconnected);
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::ConnectionLost));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Downloading, HubFailureReason::ConnectionEnded)
+    );
     assert_eq!(h.air.hub(HUB).stored_program, None);
     assert!(!h.download_record.contains(HUB));
 
@@ -305,7 +345,10 @@ fn a_hub_carried_out_of_range_is_lost_and_its_program_ends() {
 
     h.run_until_state(HUB, Disconnected, secs(3));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::StatusOverdue));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Ready, HubFailureReason::StatusOverdue)
+    );
     let took = h.now.since(gone);
     assert!(
         took >= STATUS_OVERDUE - ms(200) && took <= STATUS_OVERDUE + ms(50),
@@ -331,7 +374,10 @@ fn a_hub_switched_off_is_lost() {
     h.run_for(ms(50));
 
     assert_eq!(h.hub_state(HUB), Disconnected);
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::ConnectionLost));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Ready, HubFailureReason::ConnectionEnded)
+    );
 
     // It stays disconnected: a hub is connected again only when the user
     // asks.
@@ -349,7 +395,10 @@ fn a_program_that_ends_while_connected_is_a_failure() {
     h.air.hub_mut(HUB).rejects_writes = true;
     h.run_until_state(HUB, Disconnected, secs(3));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::ProgramEnded));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Ready, HubFailureReason::ProgramEnded)
+    );
     assert_eq!(h.air.hub(HUB).last_end_reason, END_BEAT_SILENT);
 }
 
@@ -381,11 +430,7 @@ fn giving_up_the_search_stops_it() {
     h.air.power_off(h.now, HUB);
     h.connect(HUB);
     h.run_for(secs(120));
-    assert_eq!(
-        h.hub_state(HUB),
-        Connecting,
-        "looking for a hub does not fail"
-    );
+    assert_eq!(h.hub_state(HUB), Scanning, "scanning does not fail");
 
     h.disconnect(HUB);
     assert_eq!(h.hub_state(HUB), Disconnected);
@@ -417,10 +462,20 @@ fn a_hub_that_never_shows_its_configuration_is_a_failure() {
     h.connect(HUB);
     h.run_until_state(HUB, Disconnected, secs(15));
 
-    assert_eq!(h.hub_failure(HUB), Some(HubFailure::ConfigurationNotTaken));
+    assert_eq!(
+        h.hub_failure(HUB),
+        failed_when(Configuring, HubFailureReason::ConfigurationNotTaken)
+    );
     assert_eq!(
         h.reported_states(HUB),
-        [Connecting, Downloading, Starting, Configuring, Disconnected]
+        [
+            Scanning,
+            Connecting,
+            Downloading,
+            Starting,
+            Configuring,
+            Disconnected
+        ]
     );
 }
 

@@ -5,7 +5,7 @@
 use brickrail_core::hardware::pilot::{PilotConfig, PilotDevice};
 use brickrail_core::hardware::puppet::{PuppetConfig, PuppetDevice};
 use brickrail_core::hardware::setup::{COLORS_TOLD_BY_DEFAULT, HubConfig, hub_setups_of_layout};
-use brickrail_core::hardware::{HubFailure, HubState, HubStatus};
+use brickrail_core::hardware::{HubFailure, HubFailureReason, HubState, HubStatus};
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
 use brickrail_core::layout::train::{MarkerRecognition, TrainData, TrainMotor, assumed_hue};
@@ -211,7 +211,10 @@ fn a_hub_that_fails_while_made_ready_is_not_tried_again() {
     assert_eq!(h.hub_state("train hub"), Ready);
     let failed = HubStatus {
         state: Disconnected,
-        failure: Some(HubFailure::ConfigurationNotTaken),
+        failure: Some(HubFailure {
+            hub_state_when_failed: HubState::Configuring,
+            reason: HubFailureReason::ConfigurationNotTaken,
+        }),
     };
     assert_eq!(h.hub_status("switch hub"), failed);
     assert_eq!(h.mirror.hub_status(SWITCH_HUB), failed);

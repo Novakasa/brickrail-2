@@ -45,6 +45,8 @@ pub const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum HubState {
     Disconnected,
+    /// The transport looks for the hub by its name.
+    Scanning,
     Connecting,
     Downloading,
     Starting,
@@ -52,10 +54,19 @@ pub enum HubState {
     Ready,
 }
 
+/// A hub became disconnected without the user asking for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HubFailure {
+    /// The hub state the hub was in when it failed.
+    pub hub_state_when_failed: HubState,
+    pub reason: HubFailureReason,
+}
+
 /// Why a hub became disconnected without the user asking for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum HubFailure {
+pub enum HubFailureReason {
     /// The hub's firmware has no AppData.
     FirmwareTooOld,
     /// The hub cannot take the program or the protocol's writes.
@@ -73,8 +84,9 @@ pub enum HubFailure {
     ProgramEnded,
     /// The hub left a write unanswered.
     Unresponsive,
-    /// The connection ended, or could not be made.
-    ConnectionLost,
+    /// The connection ended, or while the hub was connecting could not be
+    /// made.
+    ConnectionEnded,
 }
 
 /// What a hub program sends: who it is, what configuration it has, and its
@@ -251,7 +263,8 @@ impl HubLink {
     pub fn hub_state(&self) -> HubState {
         match self.phase {
             LinkPhase::Disconnected => HubState::Disconnected,
-            LinkPhase::LookingForHub { .. } | LinkPhase::Connecting { .. } => HubState::Connecting,
+            LinkPhase::LookingForHub { .. } => HubState::Scanning,
+            LinkPhase::Connecting { .. } => HubState::Connecting,
             LinkPhase::Stopping { .. } | LinkPhase::Downloading { .. } => HubState::Downloading,
             LinkPhase::Starting { .. } => HubState::Starting,
             LinkPhase::Configuring { .. } => HubState::Configuring,
@@ -340,9 +353,17 @@ impl HubLink {
         self.failure = None;
     }
 
-    fn disconnect_with_failure(&mut self, failure: HubFailure, outputs: &mut Vec<HardwareOutput>) {
+    fn disconnect_with_failure(
+        &mut self,
+        reason: HubFailureReason,
+        outputs: &mut Vec<HardwareOutput>,
+    ) {
+        let hub_state_when_failed = self.hub_state();
         self.release_hub(outputs);
-        self.failure = Some(failure);
+        self.failure = Some(HubFailure {
+            hub_state_when_failed,
+            reason,
+        });
     }
 
     fn release_hub(&mut self, outputs: &mut Vec<HardwareOutput>) {
@@ -402,9 +423,12 @@ impl HubLink {
                     self.phase,
                     LinkPhase::Disconnected | LinkPhase::LookingForHub { .. }
                 ) {
+                    self.failure = Some(HubFailure {
+                        hub_state_when_failed: self.hub_state(),
+                        reason: HubFailureReason::ConnectionEnded,
+                    });
                     self.phase = LinkPhase::Disconnected;
                     self.connection.unanswered_write = None;
-                    self.failure = Some(HubFailure::ConnectionLost);
                 }
             }
         }
@@ -418,13 +442,13 @@ impl HubLink {
         outputs: &mut Vec<HardwareOutput>,
     ) {
         if !ProfileVersion::decode(&info.profile).is_ok_and(ProfileVersion::has_app_data) {
-            return self.disconnect_with_failure(HubFailure::FirmwareTooOld, outputs);
+            return self.disconnect_with_failure(HubFailureReason::FirmwareTooOld, outputs);
         }
         let fit = HubCapabilities::decode(&info.capabilities)
             .ok()
             .filter(|c| c.takes_multi_mpy_v6() && c.max_app_data_write() >= DESIRED_SIZE);
         let Some(capabilities) = fit else {
-            return self.disconnect_with_failure(HubFailure::HubUnfit, outputs);
+            return self.disconnect_with_failure(HubFailureReason::HubUnfit, outputs);
         };
         self.connection.capabilities = Some(capabilities);
         if download_recorded {
@@ -446,14 +470,14 @@ impl HubLink {
                     next_chunk: 0,
                 }
             }
-            Err(_) => self.disconnect_with_failure(HubFailure::HubUnfit, outputs),
+            Err(_) => self.disconnect_with_failure(HubFailureReason::HubUnfit, outputs),
         }
     }
 
     /// The started program reported nothing, or another build digest.
     fn handle_unusable_program(&mut self, now: Time, outputs: &mut Vec<HardwareOutput>) {
         if self.connection.downloaded_on_this_connection {
-            self.disconnect_with_failure(HubFailure::ProgramFailed, outputs);
+            self.disconnect_with_failure(HubFailureReason::ProgramFailed, outputs);
         } else {
             self.phase = LinkPhase::Stopping {
                 stop_sent: false,
@@ -502,11 +526,13 @@ impl HubLink {
         };
         match write {
             LinkWrite::Download => {
-                self.disconnect_with_failure(HubFailure::DownloadRejected, outputs)
+                self.disconnect_with_failure(HubFailureReason::DownloadRejected, outputs)
             }
             // There is nothing to start.
             LinkWrite::Start => self.handle_unusable_program(now, outputs),
-            LinkWrite::Stop => self.disconnect_with_failure(HubFailure::Unresponsive, outputs),
+            LinkWrite::Stop => {
+                self.disconnect_with_failure(HubFailureReason::Unresponsive, outputs)
+            }
             LinkWrite::Config => self.connection.config_write.unwritten = true,
             // The beat is written again when it is next due. A hub that is
             // gone shows by its status.
@@ -571,7 +597,7 @@ impl HubLink {
             LinkPhase::Starting { .. } => return self.handle_unusable_program(now, outputs),
             LinkPhase::Configuring { .. } | LinkPhase::Ready if current => {}
             LinkPhase::Configuring { .. } | LinkPhase::Ready => {
-                return self.disconnect_with_failure(HubFailure::ProgramFailed, outputs);
+                return self.disconnect_with_failure(HubFailureReason::ProgramFailed, outputs);
             }
             _ => return,
         }
@@ -602,7 +628,7 @@ impl HubLink {
         if let Some((_, sent)) = self.connection.unanswered_write
             && now >= sent + WRITE_TIMEOUT
         {
-            return self.disconnect_with_failure(HubFailure::Unresponsive, outputs);
+            return self.disconnect_with_failure(HubFailureReason::Unresponsive, outputs);
         }
         match self.phase {
             LinkPhase::Starting {
@@ -622,18 +648,19 @@ impl HubLink {
                 }
             }
             LinkPhase::Configuring { timeout_from } if now >= timeout_from + CONFIGURE_TIMEOUT => {
-                return self.disconnect_with_failure(HubFailure::ConfigurationNotTaken, outputs);
+                return self
+                    .disconnect_with_failure(HubFailureReason::ConfigurationNotTaken, outputs);
             }
             _ => {}
         }
         if matches!(self.phase, LinkPhase::Configuring { .. } | LinkPhase::Ready) {
             if self.connection.program_running == Some(false) {
-                return self.disconnect_with_failure(HubFailure::ProgramEnded, outputs);
+                return self.disconnect_with_failure(HubFailureReason::ProgramEnded, outputs);
             }
             if let Some((last, _)) = self.connection.latest_status
                 && now >= last + STATUS_OVERDUE
             {
-                return self.disconnect_with_failure(HubFailure::StatusOverdue, outputs);
+                return self.disconnect_with_failure(HubFailureReason::StatusOverdue, outputs);
             }
         }
         if matches!(self.phase, LinkPhase::Ready)

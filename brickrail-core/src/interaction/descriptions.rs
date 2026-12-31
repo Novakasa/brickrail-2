@@ -41,6 +41,7 @@ pub enum Mark {
     TrainNotPlaced,
     /// The strategy of every train with none of its own.
     StrategyDefault,
+    HubScanning,
     HubConnecting,
     HubDownloading,
     HubStarting,
@@ -64,7 +65,7 @@ pub enum StatusLabel {
     TrainPlan,
     /// The strategy a train follows.
     TrainStrategy,
-    HubConnection,
+    HubState,
     HubFailure,
 }
 
@@ -147,29 +148,46 @@ pub struct InventorySection {
     pub rows: Vec<InventoryRow>,
 }
 
-/// A hub that connecting mode waits for.
+/// A hub as the hub panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct AwaitedHub {
+pub struct HubPanelRow {
     pub hub: HubID,
     pub title: SubjectTitle,
     pub status: HubStatus,
     /// How far the download to it is, while one is written.
     pub download_progress: Option<DownloadProgress>,
-    /// The hub command that connects it, for a hub that is disconnected:
-    /// nothing but the user's asking brings such a hub on.
-    pub connect: Option<HubCommand>,
+    /// Whether connecting mode waits for it: it has a binding and is not
+    /// ready.
+    pub is_waited_for: bool,
+    /// The hub command that prepares it, for a hub that is disconnected.
+    pub prepare: Option<HubCommand>,
+    /// The hub command that disconnects it, for a hub that is not.
+    pub disconnect: Option<HubCommand>,
 }
 
-/// What connecting mode waits for: every hub with a binding, as hardware
-/// state has it.
+/// What connecting mode waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum HubPanelWaiting {
+    /// A hub it waits for is being prepared.
+    ForHubs,
+    /// Every hub it waits for is disconnected: nothing goes on until the
+    /// user prepares one.
+    ForUser,
+}
+
+/// The hub panel: every hub of the layout as hardware state has it, in
+/// every mode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct ConnectingModeView {
-    pub awaited_hubs: Vec<AwaitedHub>,
-    /// Whether a hub is on its way to ready. With none on its way and one
-    /// not ready, connecting mode waits for the user.
-    pub is_hub_on_its_way: bool,
+pub struct HubPanelView {
+    pub hubs: Vec<HubPanelRow>,
+    /// What connecting mode waits for, or `None` in another mode.
+    pub waiting: Option<HubPanelWaiting>,
+    /// Whether a hub has a failure.
+    pub has_failed_hub: bool,
 }
 
 /// What a request asks. The UI has the words for each under its name.
@@ -394,42 +412,44 @@ impl InteractionEnvironment<'_> {
         LISTED_KINDS.into_iter().map(section).collect()
     }
 
-    /// What connecting mode waits for, or `None` in another mode.
-    pub fn connecting_mode_view(&self) -> Option<ConnectingModeView> {
-        if self.world.mode != SessionMode::Connecting {
-            return None;
-        }
-        let layout = self.world.layout;
-        let awaited_hubs: Vec<AwaitedHub> = hub_setups_of_layout(layout)
+    /// The hub panel as things stand.
+    pub fn hub_panel_view(&self) -> HubPanelView {
+        let world = &self.world;
+        let connecting = world.mode == SessionMode::Connecting;
+        let command = |command: HubCommand| world.has_transport.then_some(command);
+        let hubs: Vec<HubPanelRow> = hub_setups_of_layout(world.layout)
             .into_iter()
-            .filter(|(_, setup)| setup.has_binding)
-            .map(|(hub, _)| {
-                let status = self.world.hardware_state.hub_status(hub);
+            .map(|(hub, setup)| {
+                let status = world.hardware_state.hub_status(hub);
                 let disconnected = status.state == HubState::Disconnected;
-                AwaitedHub {
+                let ready = status.state == HubState::Ready;
+                let prepare = command(HubCommand::Connect { hub });
+                let disconnect = command(HubCommand::Disconnect { hub });
+                HubPanelRow {
                     hub,
-                    title: subject_title(layout, Subject::Hub(hub)),
+                    title: subject_title(world.layout, Subject::Hub(hub)),
                     status,
-                    download_progress: self
-                        .world
-                        .hardware_state
-                        .download_progress
-                        .get(&hub)
-                        .copied(),
-                    connect: disconnected.then_some(HubCommand::Connect { hub }),
+                    download_progress: world.hardware_state.download_progress.get(&hub).copied(),
+                    is_waited_for: connecting && setup.has_binding && !ready,
+                    prepare: prepare.filter(|_| disconnected),
+                    disconnect: disconnect.filter(|_| !disconnected),
                 }
             })
             .collect();
-        let is_hub_on_its_way = awaited_hubs.iter().any(|awaited| {
-            !matches!(
-                awaited.status.state,
-                HubState::Disconnected | HubState::Ready
-            )
+        let waited_for = || hubs.iter().filter(|row| row.is_waited_for);
+        let waiting = connecting.then(|| {
+            if waited_for().any(|row| row.status.state != HubState::Disconnected) {
+                HubPanelWaiting::ForHubs
+            } else {
+                HubPanelWaiting::ForUser
+            }
         });
-        Some(ConnectingModeView {
-            awaited_hubs,
-            is_hub_on_its_way,
-        })
+        let has_failed_hub = hubs.iter().any(|row| row.status.failure.is_some());
+        HubPanelView {
+            hubs,
+            waiting,
+            has_failed_hub,
+        }
     }
 
     /// The subjects of a kind the layout has, for a kind the inventory
@@ -490,6 +510,7 @@ impl InteractionEnvironment<'_> {
                     (Some(_), _) => Some(Mark::HubFailed),
                     // Nothing of one that was never connected.
                     (None, HubState::Disconnected) => None,
+                    (None, HubState::Scanning) => Some(Mark::HubScanning),
                     (None, HubState::Connecting) => Some(Mark::HubConnecting),
                     (None, HubState::Downloading) => Some(Mark::HubDownloading),
                     (None, HubState::Starting) => Some(Mark::HubStarting),
@@ -521,7 +542,7 @@ impl InteractionEnvironment<'_> {
     fn hub_status(&self, hub: HubID) -> Vec<StatusSlot> {
         let status = self.world.hardware_state.hub_status(hub);
         let connection = StatusSlot {
-            label: StatusLabel::HubConnection,
+            label: StatusLabel::HubState,
             parts: vec![StatusPart::HubState(status.state)],
         };
         let failure = status.failure.map(|failure| StatusSlot {

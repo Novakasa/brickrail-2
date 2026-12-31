@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 use brickrail_core::driver::DriverFault;
 use brickrail_core::editing::LayoutCommand;
 use brickrail_core::hardware::transport::TransportRequest;
-use brickrail_core::hardware::{HardwareMirror, HubCommand, HubFailure, HubState, HubStatus};
+use brickrail_core::hardware::{
+    HardwareMirror, HubCommand, HubFailure, HubFailureReason, HubState, HubStatus,
+};
 use brickrail_core::layout::Layout;
 use brickrail_core::layout::destination::Destination;
 use brickrail_core::layout::hub::{Binding, HubData, PulseMotorData};
@@ -217,7 +219,7 @@ fn a_real_run_waits_in_connecting_mode_until_the_bound_hardware_is_ready() {
     assert_eq!(t.session.mode(), SessionMode::Connecting);
     assert_eq!(t.session.snapshot().control_state, None);
     let connecting = HubStatus {
-        state: HubState::Connecting,
+        state: HubState::Scanning,
         failure: None,
     };
     assert_eq!(t.hub_status(TRAIN_HUB), connecting);
@@ -314,7 +316,10 @@ fn a_hub_that_fails_keeps_the_session_connecting_until_the_user_connects_it() {
     assert_eq!(t.hub_status(TRAIN_HUB), READY);
     let failed = HubStatus {
         state: HubState::Disconnected,
-        failure: Some(HubFailure::ConfigurationNotTaken),
+        failure: Some(HubFailure {
+            hub_state_when_failed: HubState::Configuring,
+            reason: HubFailureReason::ConfigurationNotTaken,
+        }),
     };
     assert_eq!(t.hub_status(SWITCH_HUB), failed);
 

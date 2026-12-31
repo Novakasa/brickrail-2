@@ -6,7 +6,6 @@ import type {
   Action,
   ActionOffer,
   Compass,
-  ConnectingModeView,
   ControlCommand,
   FieldAddress,
   FieldAnswer,
@@ -14,6 +13,7 @@ import type {
   InventorySection,
   Handle,
   HandleKind,
+  HubPanelView,
   InteractionEffect,
   InteractionInput,
   InteractionView,
@@ -228,10 +228,10 @@ export class Interaction {
     );
   }
 
-  /** What connecting mode waits for, or `null` in another mode. */
-  connectingModeView(): ConnectingModeView | null {
+  /** The hub panel: every hub as hardware state has it, in every mode. */
+  hubPanelView(): HubPanelView {
     return this.session.withMirrors((layout, state, status) =>
-      JSON.parse(this.core.connecting_mode_view(layout, state, status, this.history())),
+      JSON.parse(this.core.hub_panel_view(layout, state, status, this.history())),
     );
   }
 

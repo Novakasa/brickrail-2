@@ -82,7 +82,7 @@ fn write_the_declarations() {
     found.visit::<brickrail_core::interaction::fields::FieldAnswer>();
     found.visit::<brickrail_core::interaction::descriptions::SubjectDescription>();
     found.visit::<brickrail_core::interaction::descriptions::InventorySection>();
-    found.visit::<brickrail_core::interaction::descriptions::ConnectingModeView>();
+    found.visit::<brickrail_core::interaction::descriptions::HubPanelView>();
     found.visit::<brickrail_core::interaction::descriptions::HintWording>();
 
     let mut text = String::from("// Derived from the core by `npm run types`. Not to be edited.\n");

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Cpu, PanelLeft, PanelRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { BAR_GROUPS, offered, promptOf, promptText, refusalText, type Offered } from "./actions";
@@ -12,6 +12,7 @@ import type { Session } from "./session";
 import {
   asks,
   fieldLabel,
+  hubFailureText,
   kindWords,
   labelText,
   markText,
@@ -29,6 +30,7 @@ import type {
   FieldChoice,
   FieldView,
   Hint,
+  HubPanelView,
   LayoutCommand,
   Listing,
   Mark,
@@ -710,14 +712,15 @@ function Marks({ marks }: { marks: Mark[] }) {
 /**
  * The panel that lists subjects by kind, each kind a section that folds,
  * each row a panel handle with its marks, and holds the actions that create
- * one.
+ * one. Under them it holds the hub panel while that shows, and the notices.
  */
 function Inventory({
   session,
   interaction,
   offers,
   hidden,
-}: Props & { offers: Offered[]; hidden: boolean }) {
+  hubs,
+}: Props & { offers: Offered[]; hidden: boolean; hubs: HubPanelView | null }) {
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
   const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
@@ -767,6 +770,7 @@ function Inventory({
           );
         })}
       </div>
+      {hubs && <HubPanel session={session} interaction={interaction} view={hubs} />}
       <Events session={session} />
     </aside>
   );
@@ -1156,25 +1160,31 @@ function Events({ session }: { session: Session }) {
 }
 
 /**
- * What connecting mode waits for, over the canvas: every hub with a binding
- * and how far it is toward ready, each one that is disconnected with the
- * control that connects it, and the way back to edit mode.
+ * The hub panel, in the inventory above the notices: every hub and how far it is toward ready,
+ * each with the control that prepares or disconnects it. In connecting mode
+ * it also has what the mode waits for and the way back to edit mode, and
+ * the hubs the mode does not wait for stand back.
  */
-function Connecting({ session, interaction }: Props) {
-  const view = interaction.connectingModeView();
-  if (view === null) return null;
-  const waitsForUser = !view.is_hub_on_its_way;
+function HubPanel({ session, interaction, view }: Props & { view: HubPanelView }) {
+  const connecting = view.waiting !== null;
   return (
-    <section id="connecting" className={waitsForUser ? "waits" : undefined} role="status">
-      <h3>{t("connecting.heading")}</h3>
-      <p>{t(waitsForUser ? "connecting.waits_for_user" : "connecting.under_way")}</p>
-      {view.awaited_hubs.map(({ hub, title, status, download_progress, connect }) => (
-        <div key={hub} className="row">
+    <section
+      id="hubs"
+      className={view.waiting === "for_user" ? "waits" : undefined}
+      role={connecting ? "status" : undefined}
+    >
+      <h3>{t(connecting ? "connecting.heading" : "hubs.heading")}</h3>
+      {connecting && (
+        <p>
+          {t(view.waiting === "for_user" ? "connecting.waits_for_user" : "connecting.under_way")}
+        </p>
+      )}
+      {view.hubs.length === 0 && <p>{t("hubs.empty")}</p>}
+      {view.hubs.map(({ hub, title, status, download_progress, is_waited_for, ...commands }) => (
+        <div key={hub} className={connecting && !is_waited_for ? "row aside" : "row"}>
           <Link subjects={[{ Hub: hub }]} label={titleText(title)} interaction={interaction} />
           <span className={status.failure ? "state problem" : "state"}>
-            {statusWords(
-              status.failure ? { HubFailure: status.failure } : { HubState: status.state },
-            )}
+            {status.failure ? hubFailureText(status.failure) : statusWords({ HubState: status.state })}
           </span>
           {download_progress && (
             // Drawn here: the browsers do not agree on how a progress element looks.
@@ -1193,16 +1203,23 @@ function Connecting({ session, interaction }: Props) {
               />
             </div>
           )}
-          {connect && (
-            <button onClick={() => void session.hubCommand(connect)}>
-              {t(status.failure ? "connecting.retry" : "connecting.connect")}
+          {commands.prepare && (
+            <button onClick={() => void session.hubCommand(commands.prepare!)}>
+              {t(status.failure ? "hubs.retry" : "hubs.prepare")}
+            </button>
+          )}
+          {commands.disconnect && (
+            <button onClick={() => void session.hubCommand(commands.disconnect!)}>
+              {t("hubs.disconnect")}
             </button>
           )}
         </div>
       ))}
-      <button className="cancel" onClick={() => interaction.run("ModeEdit")}>
-        {t("connecting.cancel")}
-      </button>
+      {connecting && (
+        <button className="cancel" onClick={() => interaction.run("ModeEdit")}>
+          {t("connecting.cancel")}
+        </button>
+      )}
     </section>
   );
 }
@@ -1289,6 +1306,18 @@ function Panels({ session, interaction }: Props) {
         ? { inventory: false, inspector: false, [side]: !was[side] }
         : { ...was, [side]: !was[side] },
     );
+  // The hub panel sits in the inventory. It shows while the user has it
+  // open, and always in connecting mode, which waits for what it shows and
+  // so opens the inventory too.
+  const [hubsOpen, setHubsOpen] = useState(false);
+  const hubs = interaction.hubPanelView();
+  const connecting = hubs.waiting !== null;
+  const inventoryOpen = open.inventory || connecting;
+  const hubsShown = inventoryOpen && (hubsOpen || connecting);
+  const toggleHubs = () => {
+    setHubsOpen(!hubsShown);
+    if (!hubsShown && !open.inventory) toggle("inventory");
+  };
   // The actions that create a subject the inventory lists sit there.
   const inInventory = new Set(interaction.inventory().map(({ create }) => create));
   return (
@@ -1296,10 +1325,19 @@ function Panels({ session, interaction }: Props) {
       <div id="toolbar">
         <PanelToggle
           side="inventory"
-          open={open.inventory}
+          open={inventoryOpen}
           toggle={toggle}
-          urgent={!open.inventory && somethingToNote(session)}
+          urgent={!inventoryOpen && somethingToNote(session)}
         />
+        <button
+          className={!hubsShown && hubs.has_failed_hub ? "icon urgent" : "icon"}
+          {...says(t("panel.hubs"))}
+          aria-label={t("panel.hubs")}
+          aria-pressed={hubsShown}
+          onClick={toggleHubs}
+        >
+          <Cpu size={ICON} aria-hidden />
+        </button>
         {BAR_GROUPS.map((group) => {
           const shown = offers.filter(({ bar, otherMode }) => bar === group && !otherMode);
           // A group of the other mode's actions alone leaves no gap behind.
@@ -1325,7 +1363,8 @@ function Panels({ session, interaction }: Props) {
         session={session}
         interaction={interaction}
         offers={offers}
-        hidden={!open.inventory}
+        hidden={!inventoryOpen}
+        hubs={hubsShown ? hubs : null}
       />
       <Inspector
         session={session}
@@ -1333,7 +1372,6 @@ function Panels({ session, interaction }: Props) {
         hidden={!open.inspector}
         shown={offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action))}
       />
-      <Connecting session={session} interaction={interaction} />
       <StatusBar session={session} interaction={interaction} offers={offers} />
       <Tooltip />
     </>

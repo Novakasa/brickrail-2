@@ -290,3 +290,12 @@ not, such as that a strategy is the
 [default strategy](train-simulation.md) or that a hub is ready. Marks are
 derived from the layout, control state and hardware state and are never
 stored.
+
+## The hub panel
+
+The **hub panel** is the panel that lists the hubs of the layout, each row a
+panel handle with the hub's [hub state](hubs.md#hardware-state) and its
+failure. It is where the user [prepares](hubs.md#hardware-state) a hub and
+disconnects one, in every mode. In
+[connecting mode](architecture.md#modes-and-runs) it always shows, and it
+tells the hubs the mode waits for from the others.

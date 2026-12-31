@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
-use crate::hardware::{HubCommand, HubState};
+use crate::hardware::HubCommand;
+use crate::interaction::descriptions::HubPanelWaiting;
 use crate::interaction::request::{Pick, Place, Request};
 use crate::interaction::step::{
     InteractionEffect, InteractionStep, LayoutStoreRequest, SelectionAfterCommand,
@@ -84,8 +85,6 @@ actions! {
     /// A strategy becomes the one every train without its own follows.
     StrategyDefaultSet,
     StrategyDefaultUnset,
-    HubConnect,
-    HubDisconnect,
     /// The hubs that advertise are discovered, for a selected hub to take
     /// its name from.
     HubsDiscover,
@@ -144,8 +143,6 @@ pub enum ActionLabel {
     SwitchThrow,
     StrategyDefaultSet,
     StrategyDefaultUnset,
-    HubConnect,
-    HubDisconnect,
     HubsDiscover,
     SwitchPulseMotorSlotsCreate,
     SwitchPulseMotorSlotAdd,
@@ -219,8 +216,6 @@ impl Action {
             | Action::DeleteStrategy
             | Action::DeleteHub
             | Action::DeletePulseMotor => ActionLabel::Delete,
-            Action::HubConnect => ActionLabel::HubConnect,
-            Action::HubDisconnect => ActionLabel::HubDisconnect,
             Action::HubsDiscover => ActionLabel::HubsDiscover,
             Action::SwitchPulseMotorSlotsCreate => ActionLabel::SwitchPulseMotorSlotsCreate,
             Action::SwitchPulseMotorSlotAdd => ActionLabel::SwitchPulseMotorSlotAdd,
@@ -278,8 +273,6 @@ impl Action {
             Action::ModeEdit
             | Action::ModeControl
             | Action::VirtualOnlyToggle
-            | Action::HubConnect
-            | Action::HubDisconnect
             | Action::HubsDiscover
             | Action::SwitchPulseMotorSlotsCreate
             | Action::SwitchPulseMotorSlotAdd
@@ -570,7 +563,7 @@ impl ActionContext<'_> {
                 SessionMode::Connecting => Some(ActionUnavailableReason::Connecting),
                 SessionMode::Control { .. } => Some(ActionUnavailableReason::ControlRuns),
             },
-            Action::HubConnect | Action::HubDisconnect | Action::HubsDiscover => {
+            Action::HubsDiscover => {
                 unless(world.has_transport, ActionUnavailableReason::NoTransport)
             }
             Action::StrategiesStart => {
@@ -733,19 +726,6 @@ impl ActionContext<'_> {
                     LayoutCommand::SetSwitch { switch, data },
                     None,
                 ))
-            }
-            Action::HubConnect | Action::HubDisconnect => {
-                let hub = self.hub().filter(|hub| layout.hubs.contains_key(hub))?;
-                let disconnected =
-                    world.hardware_state.hub_status(hub).state == HubState::Disconnected;
-                let command = match action {
-                    Action::HubConnect if disconnected => HubCommand::Connect { hub },
-                    Action::HubDisconnect if !disconnected => HubCommand::Disconnect { hub },
-                    _ => return None,
-                };
-                Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
-                    command,
-                )))
             }
             Action::StrategiesStart => control(ControlCommand::StartStrategies),
             Action::StrategiesPause => control(ControlCommand::PauseStrategies),
@@ -1057,10 +1037,9 @@ impl ActionContext<'_> {
         };
         let under_way = match action {
             // Not while every hub it waits for waits for the user.
-            Action::ModeControl => self
-                .environment
-                .connecting_mode_view()
-                .is_some_and(|view| view.is_hub_on_its_way),
+            Action::ModeControl => {
+                self.environment.hub_panel_view().waiting == Some(HubPanelWaiting::ForHubs)
+            }
             Action::ModeEdit => self.environment.world.control_ends_once_trains_stand(),
             Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
             _ => false,

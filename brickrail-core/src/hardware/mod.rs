@@ -24,7 +24,7 @@ pub mod transport;
 
 use hub_driver::HubDriver;
 use link::HubLink;
-pub use link::{HubFailure, HubState};
+pub use link::{HubFailure, HubFailureReason, HubState};
 pub use mirror::{
     DownloadProgress, HardwareMirror, HardwareStateChange, HubDiscovery, HubStatus, HubStatusChange,
 };
