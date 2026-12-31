@@ -178,7 +178,7 @@ export function hubFailureText({ hub_state_when_failed, reason }: HubFailure): T
   if (hub_state_when_failed === "Disconnected" || !IN_SEVERAL_HUB_STATES.includes(reason)) {
     return HUB_FAILURE_REASON[reason];
   }
-  const hubState = t(`mark.hub_${hub_state_when_failed.toLowerCase() as Lowercase<typeof hub_state_when_failed>}`);
+  const hubState = t(`hub.failure.state.${hub_state_when_failed}`);
   return t("hub.failure.while", HUB_FAILURE_REASON[reason], hubState);
 }
 

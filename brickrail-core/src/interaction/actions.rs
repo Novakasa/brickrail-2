@@ -6,8 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::editing::LayoutCommand;
-use crate::hardware::HubCommand;
-use crate::interaction::descriptions::HubPanelWaiting;
+use crate::hardware::{HubCommand, HubState};
 use crate::interaction::request::{Pick, Place, Request};
 use crate::interaction::step::{
     InteractionEffect, InteractionStep, LayoutStoreRequest, SelectionAfterCommand,
@@ -85,6 +84,9 @@ actions! {
     /// A strategy becomes the one every train without its own follows.
     StrategyDefaultSet,
     StrategyDefaultUnset,
+    /// A hub that is disconnected is prepared: brought to ready.
+    HubPrepare,
+    HubDisconnect,
     /// The hubs that advertise are discovered, for a selected hub to take
     /// its name from.
     HubsDiscover,
@@ -143,6 +145,10 @@ pub enum ActionLabel {
     SwitchThrow,
     StrategyDefaultSet,
     StrategyDefaultUnset,
+    HubPrepare,
+    /// Preparing a hub that failed.
+    HubRetry,
+    HubDisconnect,
     HubsDiscover,
     SwitchPulseMotorSlotsCreate,
     SwitchPulseMotorSlotAdd,
@@ -216,6 +222,8 @@ impl Action {
             | Action::DeleteStrategy
             | Action::DeleteHub
             | Action::DeletePulseMotor => ActionLabel::Delete,
+            Action::HubPrepare => ActionLabel::HubPrepare,
+            Action::HubDisconnect => ActionLabel::HubDisconnect,
             Action::HubsDiscover => ActionLabel::HubsDiscover,
             Action::SwitchPulseMotorSlotsCreate => ActionLabel::SwitchPulseMotorSlotsCreate,
             Action::SwitchPulseMotorSlotAdd => ActionLabel::SwitchPulseMotorSlotAdd,
@@ -273,6 +281,8 @@ impl Action {
             Action::ModeEdit
             | Action::ModeControl
             | Action::VirtualOnlyToggle
+            | Action::HubPrepare
+            | Action::HubDisconnect
             | Action::HubsDiscover
             | Action::SwitchPulseMotorSlotsCreate
             | Action::SwitchPulseMotorSlotAdd
@@ -563,7 +573,7 @@ impl ActionContext<'_> {
                 SessionMode::Connecting => Some(ActionUnavailableReason::Connecting),
                 SessionMode::Control { .. } => Some(ActionUnavailableReason::ControlRuns),
             },
-            Action::HubsDiscover => {
+            Action::HubPrepare | Action::HubDisconnect | Action::HubsDiscover => {
                 unless(world.has_transport, ActionUnavailableReason::NoTransport)
             }
             Action::StrategiesStart => {
@@ -700,6 +710,19 @@ impl ActionContext<'_> {
             Action::VirtualOnlyToggle => Some(InteractionStep::Do(
                 InteractionEffect::SetLayoutVirtualOnly(!world.layout_is_virtual_only),
             )),
+            Action::HubPrepare | Action::HubDisconnect => {
+                let hub = self.hub().filter(|hub| layout.hubs.contains_key(hub))?;
+                let disconnected =
+                    world.hardware_state.hub_status(hub).state == HubState::Disconnected;
+                let command = match action {
+                    Action::HubPrepare if disconnected => HubCommand::Connect { hub },
+                    Action::HubDisconnect if !disconnected => HubCommand::Disconnect { hub },
+                    _ => return None,
+                };
+                Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
+                    command,
+                )))
+            }
             Action::HubsDiscover => {
                 self.hub()?;
                 Some(InteractionStep::Do(InteractionEffect::SendHubCommand(
@@ -1038,7 +1061,8 @@ impl ActionContext<'_> {
         let under_way = match action {
             // Not while every hub it waits for waits for the user.
             Action::ModeControl => {
-                self.environment.hub_panel_view().waiting == Some(HubPanelWaiting::ForHubs)
+                let view = self.environment.connecting_view();
+                view.is_some_and(|view| view.is_hub_being_prepared)
             }
             Action::ModeEdit => self.environment.world.control_ends_once_trains_stand(),
             Action::HubsDiscover => self.environment.world.hardware_state.discovery.is_under_way,
@@ -1060,8 +1084,15 @@ impl ActionContext<'_> {
             }
             _ => None,
         };
+        let hub_failed = self.hub().is_some_and(|hub| {
+            let status = self.environment.world.hardware_state.hub_status(hub);
+            status.failure.is_some()
+        });
         let label = match counted {
             Some((label, count)) => ActionWording::Counted(label, count),
+            None if action == Action::HubPrepare && hub_failed => {
+                ActionWording::Named(ActionLabel::HubRetry)
+            }
             None => ActionWording::Named(action.label()),
         };
         // The toggle of the run says in control mode what kind of run
@@ -1087,5 +1118,21 @@ impl ActionContext<'_> {
         let all = Action::ALL.iter().copied();
         all.filter_map(|action| Some(self.offer(action)?.0))
             .collect()
+    }
+}
+
+impl InteractionEnvironment<'_> {
+    /// The actions offered for a subject as they would be were it the
+    /// selection.
+    pub fn offers_for_subject(&self, subject: Subject) -> Vec<ActionOffer> {
+        let selection = Selection::Subject(subject);
+        let context = self.world.layout.selection_context(&selection);
+        let covers = !context.covered.is_empty();
+        ActionContext {
+            environment: self,
+            selection: covers.then_some(&selection),
+            context: covers.then_some(&context),
+        }
+        .offers()
     }
 }

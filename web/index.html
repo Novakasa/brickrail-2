@@ -66,17 +66,27 @@
         #inventory { justify-self: start; }
         #inspector { justify-self: end; }
       }
-      /* The hub panel sits in the inventory, above the notices. A row is the hub and its button, and under them its state. */
-      #hubs { flex: none; max-height: 50%; overflow: auto; box-sizing: border-box; padding: 8px 12px 12px; border-top: 1px solid var(--edge); display: flex; flex-direction: column; gap: 6px; }
-      #hubs.waits { box-shadow: inset 3px 0 0 var(--bad); }
-      #inventory #hubs h3 { margin: 0; }
-      #hubs p { margin: 0; color: var(--muted); }
-      #hubs .row .state { order: 1; flex: 1 1 100%; padding: 0 6px; font-size: 12px; color: var(--muted); }
-      #hubs .row .state.problem { color: var(--bad); }
-      #hubs .row .progress { order: 2; flex: 1 1 100%; height: 6px; margin: 0 6px; overflow: hidden; background: var(--wash); border: 1px solid var(--edge); border-radius: 4px; }
-      #hubs .row .progress > div { height: 100%; background: var(--ink); }
-      #hubs .row.aside { opacity: 0.55; }
-      #hubs .cancel { align-self: flex-end; }
+      /* Connecting mode lies over the canvas for as long as it lasts, and holds the canvas back. */
+      #connecting { grid-area: canvas; z-index: 1; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px 16px; background: color-mix(in srgb, var(--ground) 65%, transparent); overflow: auto; }
+      #connecting > section { box-sizing: border-box; width: 340px; max-width: 100%; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
+      #connecting > section.waits { border-color: var(--bad); }
+      #connecting h3 { margin: 0; font-size: 15px; }
+      #connecting p { margin: 0; color: var(--muted); }
+      #connecting .cancel { align-self: flex-end; }
+      /* A subject as a list shows it: its handle with its marks and actions, and under them its status. */
+      .row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+      .row > button.link { flex: 9999 1 auto; padding: 3px 6px; text-align: left; background: none; border: none; color: var(--strong); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+      .row > .rest { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+      .row > .rest button { flex: none; white-space: nowrap; padding: 2px 6px; }
+      #inventory .row > .rest button.icon { padding: 2px 3px; border-color: transparent; background: none; color: var(--muted); }
+      #inventory .row > .rest button.icon:hover:not(:disabled) { color: var(--strong); background: var(--wash); }
+      #inventory .row > .rest button.icon:disabled { color: var(--faint); }
+      .status.compact { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 0 6px 2px; font-size: 12px; color: var(--muted); }
+      .status.compact > span { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+      .status.compact > .problem { color: var(--bad); }
+      .status.compact button.link { padding: 0; font-size: inherit; color: inherit; background: none; border: none; text-decoration: underline; cursor: pointer; }
+      .status .progress { display: inline-block; width: 72px; height: 6px; overflow: hidden; background: var(--wash); border: 1px solid var(--edge); border-radius: 4px; }
+      .status .progress > span { display: block; height: 100%; background: var(--ink); }
       aside h2 { margin: 0 0 4px; font-size: 15px; overflow-wrap: anywhere; }
       aside h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); }
       aside section:first-child h3 { margin-top: 0; }

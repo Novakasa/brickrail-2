@@ -281,21 +281,22 @@ never stored.
 
 ## The inventory
 
-The **inventory** is the panel that lists subjects by kind, each row a panel
-handle. It is the way to a subject that has no canvas handle, and it holds
-the actions that create one.
+The **inventory** is the panel that lists subjects by kind. A row is a panel
+handle with the subject's status and the actions offered for it, the same
+ones the inspector shows of that subject when it is selected. The inventory
+is the way to a subject that has no canvas handle, and it holds the actions
+that create one.
 
 A **mark** is a short flag on a row that says something the row's name does
 not, such as that a strategy is the
-[default strategy](train-simulation.md) or that a hub is ready. Marks are
+[default strategy](train-simulation.md) or that a train has no home. Marks are
 derived from the layout, control state and hardware state and are never
 stored.
 
-## The hub panel
+## Connecting mode
 
-The **hub panel** is the panel that lists the hubs of the layout, each row a
-panel handle with the hub's [hub state](hubs.md#hardware-state) and its
-failure. It is where the user [prepares](hubs.md#hardware-state) a hub and
-disconnects one, in every mode. In
-[connecting mode](architecture.md#modes-and-runs) it always shows, and it
-tells the hubs the mode waits for from the others.
+While the session is in
+[connecting mode](architecture.md#modes-and-runs), what it waits for lies
+over the canvas: the hubs with a binding, each as the inventory lists it, and
+the action that ends the mode. A hub that failed is
+[prepared](hubs.md#hardware-state) again from there.

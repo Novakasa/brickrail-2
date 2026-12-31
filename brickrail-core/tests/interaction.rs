@@ -12,9 +12,8 @@ use brickrail_core::interaction::actions::{
     Action, ActionLabel, ActionOffer, ActionUnavailableReason, ActionWording, CountedActionLabel,
 };
 use brickrail_core::interaction::descriptions::{
-    HintLabel, HintWording, HubPanelWaiting, Mark, RequestPrompt, StatusLabel, StatusPart,
-    StatusSlot, StatusWord, SubjectTitle, TrainPromptLabel, hint_wording, request_prompt,
-    subject_name,
+    HintLabel, HintWording, Mark, RequestPrompt, StatusLabel, StatusPart, StatusSlot, StatusWord,
+    SubjectTitle, TrainPromptLabel, hint_wording, request_prompt, subject_name,
 };
 use brickrail_core::interaction::fields::{
     BlockField, BlockWaiting, ChoiceOption, FieldAddress, FieldAnswer, FieldChoice, FieldContent,
@@ -855,32 +854,88 @@ fn set_hub_status(client: &mut Client, hub: HubID, status: HubStatus) {
 }
 
 #[test]
-fn the_hub_panel_prepares_and_disconnects_a_hub_as_hardware_state_has_it() {
+fn a_hub_is_prepared_and_disconnected_as_hardware_state_has_it() {
     let mut client = Client::new(straight_two_blocks().layout);
     client.act(InteractionInput::Run(Action::HubAdd));
     let hub = *client.layout.hubs.keys().next().unwrap();
-    let (prepare, disconnect) = (HubCommand::Connect { hub }, HubCommand::Disconnect { hub });
-    let view = client.environment().hub_panel_view();
-    assert_eq!(view.hubs.len(), 1, "a hub without a binding is listed too");
-    assert_eq!(view.hubs[0].prepare, Some(prepare));
-    assert_eq!(view.hubs[0].disconnect, None);
-    assert_eq!(view.waiting, None);
-    assert!(!view.has_failed_hub);
+    let prepare = client.offer(Action::HubPrepare).unwrap();
+    assert_eq!(prepare.reason, None);
+    assert_eq!(prepare.label, ActionWording::Named(ActionLabel::HubPrepare));
+    assert_eq!(client.offer(Action::HubDisconnect), None);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::HubPrepare)),
+        [InteractionEffect::SendHubCommand(HubCommand::Connect {
+            hub
+        })]
+    );
 
     let scanning = HubStatus {
         state: HubState::Scanning,
         failure: None,
     };
     set_hub_status(&mut client, hub, scanning);
-    let view = client.environment().hub_panel_view();
-    assert_eq!(view.hubs[0].status, scanning);
-    assert_eq!(view.hubs[0].prepare, None);
-    assert_eq!(view.hubs[0].disconnect, Some(disconnect));
+    assert_eq!(client.offer(Action::HubPrepare), None);
+    assert_eq!(
+        client.input(InteractionInput::Run(Action::HubDisconnect)),
+        [InteractionEffect::SendHubCommand(HubCommand::Disconnect {
+            hub
+        })]
+    );
 
     // In control mode as well: hardware state belongs to no mode.
     client.mode = VIRTUAL_RUN;
-    let view = client.environment().hub_panel_view();
-    assert_eq!(view.hubs[0].disconnect, Some(disconnect));
+    assert_eq!(client.offer(Action::HubDisconnect).unwrap().reason, None);
+
+    // Preparing a hub that failed is trying again.
+    let failed = HubStatus {
+        state: HubState::Disconnected,
+        failure: Some(HubFailure {
+            hub_state_when_failed: HubState::Connecting,
+            reason: HubFailureReason::ConnectionEnded,
+        }),
+    };
+    set_hub_status(&mut client, hub, failed);
+    let retry = client.offer(Action::HubPrepare).unwrap();
+    assert_eq!(retry.label, ActionWording::Named(ActionLabel::HubRetry));
+}
+
+#[test]
+fn a_subject_has_its_card_whether_or_not_it_is_selected() {
+    let mut client = Client::new(straight_two_blocks().layout);
+    client.act(InteractionInput::Run(Action::HubAdd));
+    let hub = *client.layout.hubs.keys().next().unwrap();
+    let selected = client.ui.offers(&client.environment());
+    client.act(InteractionInput::Select(None));
+    assert_eq!(client.offer(Action::HubPrepare), None);
+
+    let progress = Some(DownloadProgress {
+        accepted_write_count: 3,
+        write_count: 40,
+    });
+    let downloading = HubStatus {
+        state: HubState::Downloading,
+        failure: None,
+    };
+    client
+        .hardware_state
+        .apply_change(&HardwareStateChange::HubDownloadProgressed { hub, progress });
+    let cards = client.environment().subject_cards(&[Subject::Hub(hub)]);
+    assert_eq!(cards[0].offers, selected, "as were it the selection");
+
+    // A download shows how far it is.
+    set_hub_status(&mut client, hub, downloading);
+    let cards = client.environment().subject_cards(&[Subject::Hub(hub)]);
+    let state = StatusSlot {
+        label: StatusLabel::HubState,
+        parts: vec![
+            StatusPart::HubState(HubState::Downloading),
+            StatusPart::Progress { done: 3, total: 40 },
+        ],
+    };
+    assert_eq!(cards[0].status, [state]);
+    let offered: Vec<Action> = cards[0].offers.iter().map(|offer| offer.action).collect();
+    assert!(offered.contains(&Action::HubDisconnect));
+    assert!(!offered.contains(&Action::HubPrepare));
 }
 
 #[test]
@@ -889,9 +944,10 @@ fn a_host_without_a_transport_offers_no_hub_command_and_shows_the_layout_as_virt
     client.has_transport = false;
     client.act(InteractionInput::Run(Action::HubAdd));
     let no_transport = Some(ActionUnavailableReason::NoTransport);
-    let view = client.environment().hub_panel_view();
-    assert_eq!(view.hubs[0].prepare, None);
-    assert_eq!(view.hubs[0].disconnect, None);
+    assert_eq!(
+        client.offer(Action::HubPrepare).unwrap().reason,
+        no_transport
+    );
     let toggle = client.offer(Action::VirtualOnlyToggle).unwrap();
     assert!(toggle.pressed);
     assert_eq!(toggle.reason, no_transport);
@@ -992,6 +1048,7 @@ fn connecting_mode_waits_for_the_hubs_with_a_binding_and_for_the_user_once_none_
     });
     layout.validate().expect("a valid layout");
     let mut client = Client::new(layout);
+    assert_eq!(client.environment().connecting_view(), None);
     client.mode = SessionMode::Connecting;
 
     // Being prepared: nothing for the user to do.
@@ -1000,27 +1057,12 @@ fn connecting_mode_waits_for_the_hubs_with_a_binding_and_for_the_user_once_none_
         failure: None,
     };
     set_hub_status(&mut client, bound, configuring);
-    let view = client.environment().hub_panel_view();
-    let waited_for: Vec<bool> = view.hubs.iter().map(|row| row.is_waited_for).collect();
-    assert_eq!(waited_for, [true, false], "not the hub without a binding");
-    assert_eq!(view.hubs[0].title, SubjectTitle::Named("train hub".into()));
-    assert_eq!(view.waiting, Some(HubPanelWaiting::ForHubs));
+    let view = client.environment().connecting_view().unwrap();
+    assert_eq!(view.hubs_with_binding, [bound], "not the hub without one");
+    assert!(view.is_hub_being_prepared);
     assert!(client.offer(Action::ModeControl).unwrap().under_way);
 
-    // A download shows how far it is.
-    let progress = Some(DownloadProgress {
-        accepted_write_count: 3,
-        write_count: 40,
-    });
-    let progressed = HardwareStateChange::HubDownloadProgressed {
-        hub: bound,
-        progress,
-    };
-    client.hardware_state.apply_change(&progressed);
-    let view = client.environment().hub_panel_view();
-    assert_eq!(view.hubs[0].download_progress, progress);
-
-    // Failed: it waits for the user, who prepares the hub from there.
+    // Failed: it waits for the user.
     let failed = HubStatus {
         state: HubState::Disconnected,
         failure: Some(HubFailure {
@@ -1029,24 +1071,9 @@ fn connecting_mode_waits_for_the_hubs_with_a_binding_and_for_the_user_once_none_
         }),
     };
     set_hub_status(&mut client, bound, failed);
-    let view = client.environment().hub_panel_view();
-    assert_eq!(view.hubs[0].status, failed);
-    assert_eq!(
-        view.hubs[0].prepare,
-        Some(HubCommand::Connect { hub: bound })
-    );
-    assert_eq!(view.waiting, Some(HubPanelWaiting::ForUser));
-    assert!(view.has_failed_hub);
+    let view = client.environment().connecting_view().unwrap();
+    assert!(!view.is_hub_being_prepared);
     assert!(!client.offer(Action::ModeControl).unwrap().under_way);
-
-    // Ready: it is waited for no longer.
-    let ready = HubStatus {
-        state: HubState::Ready,
-        failure: None,
-    };
-    set_hub_status(&mut client, bound, ready);
-    let view = client.environment().hub_panel_view();
-    assert!(!view.hubs[0].is_waited_for);
 }
 
 #[test]

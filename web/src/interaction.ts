@@ -6,6 +6,7 @@ import type {
   Action,
   ActionOffer,
   Compass,
+  ConnectingView,
   ControlCommand,
   FieldAddress,
   FieldAnswer,
@@ -13,7 +14,6 @@ import type {
   InventorySection,
   Handle,
   HandleKind,
-  HubPanelView,
   InteractionEffect,
   InteractionInput,
   InteractionView,
@@ -24,6 +24,7 @@ import type {
   Selection,
   SelectionContext,
   Subject,
+  SubjectCard,
   SubjectDescription,
   SubjectKind,
 } from "./types";
@@ -228,11 +229,33 @@ export class Interaction {
     );
   }
 
-  /** The hub panel: every hub as hardware state has it, in every mode. */
-  hubPanelView(): HubPanelView {
+  /** What connecting mode waits for, or `null` in another mode. */
+  connectingView(): ConnectingView | null {
     return this.session.withMirrors((layout, state, status) =>
-      JSON.parse(this.core.hub_panel_view(layout, state, status, this.history())),
+      JSON.parse(this.core.connecting_view(layout, state, status, this.history())),
     );
+  }
+
+  private cachedCards: { key: string; cards: Map<string, SubjectCard> } | null = null;
+
+  /**
+   * What a panel shows of each of these subjects besides its title and
+   * its fields, under the subject as JSON. They change with the world and
+   * not with the selection, so they are asked for again only then.
+   */
+  subjectCards(subjects: Subject[]): Map<string, SubjectCard> {
+    const asked = JSON.stringify(subjects);
+    const key = `${this.session.version}:${this.history()}:${asked}`;
+    if (this.cachedCards?.key !== key) {
+      const cards: SubjectCard[] = this.session.withMirrors((layout, state, status) =>
+        JSON.parse(this.core.subject_cards(layout, state, status, this.history(), asked)),
+      );
+      this.cachedCards = {
+        key,
+        cards: new Map(cards.map((card) => [JSON.stringify(card.subject), card])),
+      };
+    }
+    return this.cachedCards.cards;
   }
 
   /** The fields of a subject, as the core defines them. */

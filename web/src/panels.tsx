@@ -1,7 +1,15 @@
-import { ChevronDown, ChevronRight, Cpu, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronDown, ChevronRight, PanelLeft, PanelRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { BAR_GROUPS, offered, promptOf, promptText, refusalText, type Offered } from "./actions";
+import {
+  BAR_GROUPS,
+  offered,
+  promptOf,
+  promptText,
+  refusalText,
+  shownAs,
+  type Offered,
+} from "./actions";
 import {
   same,
   subjectKind,
@@ -12,7 +20,6 @@ import type { Session } from "./session";
 import {
   asks,
   fieldLabel,
-  hubFailureText,
   kindWords,
   labelText,
   markText,
@@ -24,13 +31,13 @@ import {
 } from "./subjects";
 import { NO_TEXT, t, verbatim, type Text } from "./text";
 import type {
+  Action,
   ChoiceOption,
   FieldAddress,
   FieldAnswer,
   FieldChoice,
   FieldView,
   Hint,
-  HubPanelView,
   LayoutCommand,
   Listing,
   Mark,
@@ -41,7 +48,10 @@ import type {
   Result,
   RowAction,
   RowView,
+  StatusPart,
+  StatusSlot,
   Subject,
+  SubjectCard,
 } from "./types";
 
 type Props = { session: Session; interaction: Interaction };
@@ -709,28 +719,181 @@ function Marks({ marks }: { marks: Mark[] }) {
   ));
 }
 
+/** The parts of one status slot: words, panel handles, and a bar for progress. */
+function StatusParts({ parts, session, interaction }: Props & { parts: StatusPart[] }) {
+  return parts.map((part, at) => {
+    if ("Subject" in part) {
+      return (
+        <Link
+          key={at}
+          subjects={[part.Subject]}
+          label={titleOf(part.Subject, session)}
+          interaction={interaction}
+        />
+      );
+    }
+    if ("Progress" in part) {
+      const { done, total } = part.Progress;
+      return (
+        // Drawn here: the browsers do not agree on how a progress element looks.
+        <span
+          key={at}
+          className="progress"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuenow={done}
+          aria-valuemax={total}
+        >
+          <span style={{ width: `${(100 * done) / total}%` }} />
+        </span>
+      );
+    }
+    return <span key={at}>{statusWords(part)}</span>;
+  });
+}
+
+/**
+ * A subject's status, the same pieces wherever it shows: each under its
+ * label in the inspector, and in a row one after the other, the label a
+ * tooltip.
+ */
+function Status({ status, compact, ...props }: Props & { status: StatusSlot[]; compact?: boolean }) {
+  if (status.length === 0) return null;
+  if (compact) {
+    return (
+      <div className="status compact">
+        {status.map(({ label, parts }) => (
+          <span key={label} className={label === "hub_failure" ? "problem" : undefined} {...says(statusLabel(label))}>
+            <StatusParts parts={parts} {...props} />
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <dl className="status">
+      {status.map(({ label, parts }) => (
+        <div key={label}>
+          <dt>{statusLabel(label)}</dt>
+          <dd>
+            <StatusParts parts={parts} {...props} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** The actions a panel shows of a subject: those that sit in no bar or menu and create nothing the inventory lists. */
+const ofSubject = (offers: Offered[], inInventory: Set<Action | null>) =>
+  offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action));
+
+/**
+ * The actions offered for a subject that is not the selection, each a
+ * control that selects the subject and runs the action on it: as a symbol
+ * where a row has no room, else as its label.
+ */
+function SubjectActions({
+  subject,
+  offers,
+  labelled,
+  interaction,
+}: {
+  subject: Subject;
+  offers: Offered[];
+  labelled?: boolean;
+  interaction: Interaction;
+}) {
+  return offers.map((offer) => {
+    const Glyph = labelled ? undefined : offer.glyph;
+    return (
+      <button
+        key={offer.action}
+        className={Glyph && "icon"}
+        disabled={offer.reason !== null}
+        {...says(Glyph && offer.label, undefined, offer.reason)}
+        aria-label={Glyph && offer.label}
+        onClick={() => {
+          interaction.select({ Subject: subject });
+          interaction.run(offer.action);
+        }}
+      >
+        {Glyph ? <Glyph size={14} aria-hidden /> : offer.label}
+      </button>
+    );
+  });
+}
+
+/**
+ * A subject as a list shows it: its panel handle and marks, the actions
+ * offered for it, and under them its status. The inventory lists every
+ * subject so, and connecting mode the hubs it waits for.
+ */
+function SubjectRow({
+  subject,
+  title,
+  marks,
+  card,
+  offers,
+  labelled,
+  current,
+  session,
+  interaction,
+}: Props & {
+  subject: Subject;
+  title: Text;
+  marks: Mark[];
+  card: SubjectCard | undefined;
+  offers: Offered[];
+  labelled?: boolean;
+  current?: boolean;
+}) {
+  return (
+    <div className="row" aria-current={current}>
+      <Link subjects={[subject]} label={title} interaction={interaction} />
+      <span className="rest">
+        <Marks marks={marks} />
+        <SubjectActions
+          subject={subject}
+          offers={offers}
+          labelled={labelled}
+          interaction={interaction}
+        />
+      </span>
+      {card && <Status status={card.status} compact session={session} interaction={interaction} />}
+    </div>
+  );
+}
+
 /**
  * The panel that lists subjects by kind, each kind a section that folds,
- * each row a panel handle with its marks, and holds the actions that create
- * one. Under them it holds the hub panel while that shows, and the notices.
+ * each row a subject with its marks, actions and status, and holds the
+ * actions that create one. Under them it holds the notices.
  */
 function Inventory({
   session,
   interaction,
   offers,
   hidden,
-  hubs,
-}: Props & { offers: Offered[]; hidden: boolean; hubs: HubPanelView | null }) {
+}: Props & { offers: Offered[]; hidden: boolean }) {
   const selection = interaction.selection();
   const selected = selection && "Subject" in selection ? selection.Subject : null;
   const [folded, setFolded] = useState<Partial<Record<SubjectKind, boolean>>>({});
+  const sections = interaction.inventory();
+  const isShut = (kind: SubjectKind, startsUnfolded: boolean) => folded[kind] ?? !startsUnfolded;
+  const inInventory = new Set(sections.map(({ create }) => create));
+  // Only of the rows that show: a folded section asks nothing of the core.
+  const listed = sections
+    .filter(({ kind, starts_unfolded }) => !hidden && !isShut(kind, starts_unfolded))
+    .flatMap(({ rows }) => rows.map(({ subject }) => subject));
+  const cards = interaction.subjectCards(listed);
   return (
     <aside id="inventory" hidden={hidden}>
       <div className="sections">
-        {interaction.inventory().map(({ kind, create, starts_unfolded, rows }) => {
+        {sections.map(({ kind, create, starts_unfolded, rows }) => {
           const { plural } = kindWords[kind];
           const offer = offers.find(({ action }) => action === create);
-          const shut = folded[kind] ?? !starts_unfolded;
+          const shut = isShut(kind, starts_unfolded);
           return (
             <section key={kind}>
               <h3>
@@ -754,23 +917,26 @@ function Inventory({
                 )}
               </h3>
               {!shut &&
-                rows.map(({ subject, title, marks }) => (
-                  <div
-                    key={JSON.stringify(subject)}
-                    className="row"
-                    aria-current={selected !== null && same(selected, subject)}
-                  >
-                    <Link subjects={[subject]} label={titleText(title)} interaction={interaction} />
-                    <span className="rest">
-                      <Marks marks={marks} />
-                    </span>
-                  </div>
-                ))}
+                rows.map(({ subject, title, marks }) => {
+                  const card = cards.get(JSON.stringify(subject));
+                  return (
+                    <SubjectRow
+                      key={JSON.stringify(subject)}
+                      subject={subject}
+                      title={titleText(title)}
+                      marks={marks}
+                      card={card}
+                      offers={card ? ofSubject(shownAs(card.offers), inInventory) : []}
+                      current={selected !== null && same(selected, subject)}
+                      session={session}
+                      interaction={interaction}
+                    />
+                  );
+                })}
             </section>
           );
         })}
       </div>
-      {hubs && <HubPanel session={session} interaction={interaction} view={hubs} />}
       <Events session={session} />
     </aside>
   );
@@ -920,27 +1086,7 @@ function Inspector({
       {status.length > 0 && (
         <>
           <h3>{t("inspector.status")}</h3>
-          <dl className="status">
-            {status.map(({ label, parts }) => (
-              <div key={label}>
-                <dt>{statusLabel(label)}</dt>
-                <dd>
-                  {parts.map((part, at) =>
-                    "Subject" in part ? (
-                      <Link
-                        key={at}
-                        subjects={[part.Subject]}
-                        label={titleOf(part.Subject, session)}
-                        interaction={interaction}
-                      />
-                    ) : (
-                      <span key={at}>{statusWords(part)}</span>
-                    ),
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <Status status={status} session={session} interaction={interaction} />
         </>
       )}
       {"Tracks" in selection && also.length > 0 && (
@@ -1160,67 +1306,47 @@ function Events({ session }: { session: Session }) {
 }
 
 /**
- * The hub panel, in the inventory above the notices: every hub and how far it is toward ready,
- * each with the control that prepares or disconnects it. In connecting mode
- * it also has what the mode waits for and the way back to edit mode, and
- * the hubs the mode does not wait for stand back.
+ * Connecting mode, over the canvas for as long as it lasts: the hubs it
+ * waits for, each as the inventory lists it with what can be done about it
+ * now, whether it waits for them or for the user, and the way back to edit
+ * mode.
  */
-function HubPanel({ session, interaction, view }: Props & { view: HubPanelView }) {
-  const connecting = view.waiting !== null;
+function ConnectingDialog({ session, interaction }: Props) {
+  const view = interaction.connectingView();
+  if (view === null) return null;
+  const hubs: Subject[] = view.hubs_with_binding.map((hub) => ({ Hub: hub }));
+  const cards = interaction.subjectCards(hubs);
   return (
-    <section
-      id="hubs"
-      className={view.waiting === "for_user" ? "waits" : undefined}
-      role={connecting ? "status" : undefined}
-    >
-      <h3>{t(connecting ? "connecting.heading" : "hubs.heading")}</h3>
-      {connecting && (
-        <p>
-          {t(view.waiting === "for_user" ? "connecting.waits_for_user" : "connecting.under_way")}
-        </p>
-      )}
-      {view.hubs.length === 0 && <p>{t("hubs.empty")}</p>}
-      {view.hubs.map(({ hub, title, status, download_progress, is_waited_for, ...commands }) => (
-        <div key={hub} className={connecting && !is_waited_for ? "row aside" : "row"}>
-          <Link subjects={[{ Hub: hub }]} label={titleText(title)} interaction={interaction} />
-          <span className={status.failure ? "state problem" : "state"}>
-            {status.failure ? hubFailureText(status.failure) : statusWords({ HubState: status.state })}
-          </span>
-          {download_progress && (
-            // Drawn here: the browsers do not agree on how a progress element looks.
-            <div
-              className="progress"
-              role="progressbar"
-              aria-label={statusWords({ HubState: status.state }) ?? undefined}
-              aria-valuemin={0}
-              aria-valuenow={download_progress.accepted_write_count}
-              aria-valuemax={download_progress.write_count}
-            >
-              <div
-                style={{
-                  width: `${(100 * download_progress.accepted_write_count) / download_progress.write_count}%`,
-                }}
-              />
-            </div>
-          )}
-          {commands.prepare && (
-            <button onClick={() => void session.hubCommand(commands.prepare!)}>
-              {t(status.failure ? "hubs.retry" : "hubs.prepare")}
-            </button>
-          )}
-          {commands.disconnect && (
-            <button onClick={() => void session.hubCommand(commands.disconnect!)}>
-              {t("hubs.disconnect")}
-            </button>
-          )}
-        </div>
-      ))}
-      {connecting && (
+    <div id="connecting">
+      <section
+        role="dialog"
+        aria-label={t("connecting.heading")}
+        className={view.is_hub_being_prepared ? undefined : "waits"}
+      >
+        <h3>{t("connecting.heading")}</h3>
+        <p>{t(view.is_hub_being_prepared ? "connecting.under_way" : "connecting.waits_for_user")}</p>
+        {hubs.map((subject) => {
+          const card = cards.get(JSON.stringify(subject));
+          const usable = shownAs(card?.offers ?? []).filter(({ reason }) => reason === null);
+          return (
+            <SubjectRow
+              key={JSON.stringify(subject)}
+              subject={subject}
+              title={titleOf(subject, session)}
+              marks={[]}
+              card={card}
+              offers={ofSubject(usable, new Set())}
+              labelled
+              session={session}
+              interaction={interaction}
+            />
+          );
+        })}
         <button className="cancel" onClick={() => interaction.run("ModeEdit")}>
           {t("connecting.cancel")}
         </button>
-      )}
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -1306,18 +1432,6 @@ function Panels({ session, interaction }: Props) {
         ? { inventory: false, inspector: false, [side]: !was[side] }
         : { ...was, [side]: !was[side] },
     );
-  // The hub panel sits in the inventory. It shows while the user has it
-  // open, and always in connecting mode, which waits for what it shows and
-  // so opens the inventory too.
-  const [hubsOpen, setHubsOpen] = useState(false);
-  const hubs = interaction.hubPanelView();
-  const connecting = hubs.waiting !== null;
-  const inventoryOpen = open.inventory || connecting;
-  const hubsShown = inventoryOpen && (hubsOpen || connecting);
-  const toggleHubs = () => {
-    setHubsOpen(!hubsShown);
-    if (!hubsShown && !open.inventory) toggle("inventory");
-  };
   // The actions that create a subject the inventory lists sit there.
   const inInventory = new Set(interaction.inventory().map(({ create }) => create));
   return (
@@ -1325,19 +1439,10 @@ function Panels({ session, interaction }: Props) {
       <div id="toolbar">
         <PanelToggle
           side="inventory"
-          open={inventoryOpen}
+          open={open.inventory}
           toggle={toggle}
-          urgent={!inventoryOpen && somethingToNote(session)}
+          urgent={!open.inventory && somethingToNote(session)}
         />
-        <button
-          className={!hubsShown && hubs.has_failed_hub ? "icon urgent" : "icon"}
-          {...says(t("panel.hubs"))}
-          aria-label={t("panel.hubs")}
-          aria-pressed={hubsShown}
-          onClick={toggleHubs}
-        >
-          <Cpu size={ICON} aria-hidden />
-        </button>
         {BAR_GROUPS.map((group) => {
           const shown = offers.filter(({ bar, otherMode }) => bar === group && !otherMode);
           // A group of the other mode's actions alone leaves no gap behind.
@@ -1363,15 +1468,15 @@ function Panels({ session, interaction }: Props) {
         session={session}
         interaction={interaction}
         offers={offers}
-        hidden={!inventoryOpen}
-        hubs={hubsShown ? hubs : null}
+        hidden={!open.inventory}
       />
       <Inspector
         session={session}
         interaction={interaction}
         hidden={!open.inspector}
-        shown={offers.filter(({ action, bar, menu }) => !bar && !menu && !inInventory.has(action))}
+        shown={ofSubject(offers, inInventory)}
       />
+      <ConnectingDialog session={session} interaction={interaction} />
       <StatusBar session={session} interaction={interaction} offers={offers} />
       <Tooltip />
     </>

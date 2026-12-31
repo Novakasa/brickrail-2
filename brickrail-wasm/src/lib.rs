@@ -506,8 +506,9 @@ impl Interaction {
         Ok(json(&environment.inventory()))
     }
 
-    /// The hub panel: a `HubPanelView`.
-    pub fn hub_panel_view(
+    /// What connecting mode waits for: a `ConnectingView`, or `null` in
+    /// another mode.
+    pub fn connecting_view(
         &self,
         layout: &LayoutMirror,
         state: &StateMirror,
@@ -519,7 +520,26 @@ impl Interaction {
             world_of(layout, state, status),
             history,
         )?;
-        Ok(json(&environment.hub_panel_view()))
+        Ok(json(&environment.connecting_view()))
+    }
+
+    /// What a panel shows of each of these `Subject`s: a `SubjectCard`
+    /// each.
+    pub fn subject_cards(
+        &self,
+        layout: &LayoutMirror,
+        state: &StateMirror,
+        status: &SessionStatus,
+        history: &str,
+        subjects: &str,
+    ) -> Result<String, String> {
+        let environment = environment(
+            &*self.name_wording,
+            world_of(layout, state, status),
+            history,
+        )?;
+        let subjects: Vec<brickrail_core::interaction::Subject> = parse(subjects)?;
+        Ok(json(&environment.subject_cards(&subjects)))
     }
 
     /// The fields of a `Subject`, each a `FieldView`.
@@ -702,12 +722,17 @@ mod tests {
         let mut client = Client::new();
         client.act(json!({ "Run": "HubAdd" }));
         assert_eq!(client.shown()["selection"]["Subject"]["Hub"], 0);
-        let row = |client: &Client| {
+        let offered = |client: &Client, action: &str| {
             let (mirror, state, status) = (&client.mirror, &client.state, &client.status);
-            let view = client.ui.hub_panel_view(mirror, state, status, NO_HISTORY);
-            value(&view.unwrap())["hubs"][0].clone()
+            let subjects = json!([{ "Hub": 0 }]).to_string();
+            let cards = client
+                .ui
+                .subject_cards(mirror, state, status, NO_HISTORY, &subjects);
+            let offers = value(&cards.unwrap())[0]["offers"].clone();
+            let mut offers = offers.as_array().unwrap().clone().into_iter();
+            offers.any(|offer| offer["action"] == action)
         };
-        assert!(!row(&client)["prepare"].is_null());
+        assert!(offered(&client, "HubPrepare"));
         assert_eq!(value(&client.status.hub_status(0))["state"], "Disconnected");
 
         let ready = json!({ "hub": 0, "status": { "state": "Ready", "failure": null } });
@@ -717,8 +742,8 @@ mod tests {
             .apply_hardware_state_change(&change.to_string())
             .unwrap();
         assert_eq!(value(&client.status.hub_status(0))["state"], "Ready");
-        assert!(row(&client)["prepare"].is_null());
-        assert!(!row(&client)["disconnect"].is_null());
+        assert!(!offered(&client, "HubPrepare"));
+        assert!(offered(&client, "HubDisconnect"));
     }
 
     /// Names as a test reads them.

@@ -1,12 +1,28 @@
 import {
+  Flag,
+  Hand,
+  House,
+  Link2,
+  ListPlus,
+  MapPin,
+  Move,
+  Navigation,
   OctagonAlert,
   Pause,
   Play,
+  Plug,
   Plus,
+  Radar,
   Redo2,
   Save,
+  Shuffle,
   Square,
+  SquarePlus,
+  Star,
+  StarOff,
+  Trash2,
   Undo2,
+  Unplug,
   type LucideIcon,
 } from "lucide-react";
 import type { Interaction } from "./interaction";
@@ -15,6 +31,7 @@ import { titleText } from "./subjects";
 import { t, type Text } from "./text";
 import type {
   Action,
+  ActionOffer,
   ActionUnavailableReason,
   ActionWording,
   LayoutCommandRefusal,
@@ -40,6 +57,11 @@ type Showing = {
    * a symbol says to everyone. The label then names the control.
    */
   icon?: LucideIcon;
+  /**
+   * The symbol its control shows where there is no room for the label: in
+   * a row of the inventory. The label then names the control.
+   */
+  glyph?: LucideIcon;
   /** A key that runs it, as `KeyboardEvent.key`, with `Mod+` and `Shift+`. */
   shortcut?: string;
   /** The group of the toolbar it sits in, where it sits there. */
@@ -58,10 +80,10 @@ type Showing = {
 };
 
 /** Deleting what the selection covers of one kind. The key takes the first. */
-const removes: Showing = { shortcut: "Delete", common: true };
+const removes: Showing = { shortcut: "Delete", common: true, glyph: Trash2 };
 
 /** Moving what is selected. */
-const moves: Showing = { shortcut: "m", common: true };
+const moves: Showing = { shortcut: "m", common: true, glyph: Move };
 
 /** The actions whose control shows as more than its label in the inspector. */
 const showings: Partial<Record<Action, Showing>> = {
@@ -81,8 +103,23 @@ const showings: Partial<Record<Action, Showing>> = {
   TrackMove: moves,
   TrainRelocate: moves,
   TrainPut: moves,
-  TrainSend: { shortcut: "g" },
-  SwitchThrow: { shortcut: "t" },
+  TrainPlace: { glyph: House },
+  DestinationWrap: { glyph: Flag },
+  TrainSend: { shortcut: "g", glyph: Navigation },
+  TrainHalt: { glyph: Hand },
+  TrainStrategyStart: { glyph: Play },
+  TrainStrategyPause: { glyph: Pause },
+  SwitchThrow: { shortcut: "t", glyph: Shuffle },
+  StrategyDefaultSet: { glyph: Star },
+  StrategyDefaultUnset: { glyph: StarOff },
+  HubPrepare: { glyph: Plug },
+  HubDisconnect: { glyph: Unplug },
+  HubsDiscover: { glyph: Radar },
+  SwitchPulseMotorSlotsCreate: { glyph: ListPlus },
+  SwitchPulseMotorSlotAdd: { glyph: Plus },
+  BlockAdd: { glyph: SquarePlus },
+  MarkerAdd: { glyph: MapPin },
+  PortalAdd: { glyph: Link2 },
   DeleteTracks: removes,
   DeleteBlocks: removes,
   DeleteMarkers: removes,
@@ -122,6 +159,7 @@ export type Offered = {
   action: Action;
   label: Text;
   icon?: LucideIcon;
+  glyph?: LucideIcon;
   shortcut?: string;
   bar?: BarGroup;
   checkbox: boolean;
@@ -140,14 +178,16 @@ export type Offered = {
   reason: Text | null;
 };
 
-/** The actions offered as things stand, each with what a control for it shows. */
-export function offered(interaction: Interaction): Offered[] {
-  return interaction.offers().map((offer) => {
-    const { icon, shortcut, bar, checkbox, urgent, menu, common } = showings[offer.action] ?? {};
+/** Offers of the core, each with what a control for it shows. */
+export function shownAs(offers: ActionOffer[]): Offered[] {
+  return offers.map((offer) => {
+    const { icon, glyph, shortcut, bar, checkbox, urgent, menu, common } =
+      showings[offer.action] ?? {};
     return {
       action: offer.action,
       label: actionLabel(offer.label),
       icon,
+      glyph,
       shortcut,
       bar,
       checkbox: checkbox ?? false,
@@ -161,6 +201,9 @@ export function offered(interaction: Interaction): Offered[] {
     };
   });
 }
+
+/** The actions offered as things stand, each with what a control for it shows. */
+export const offered = (interaction: Interaction): Offered[] => shownAs(interaction.offers());
 
 /** A prompt of the core in words. */
 export function promptText(prompt: RequestPrompt): Text {

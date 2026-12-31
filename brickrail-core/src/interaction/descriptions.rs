@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::control_view::TrainControl;
 use crate::geometry::Compass;
 use crate::hardware::setup::hub_setups_of_layout;
-use crate::hardware::{DownloadProgress, HubCommand, HubFailure, HubState, HubStatus};
-use crate::interaction::actions::Action;
+use crate::hardware::{HubFailure, HubState};
+use crate::interaction::actions::{Action, ActionOffer};
 use crate::interaction::request::{Pick, Request};
 use crate::interaction::state::Hint;
 use crate::interaction::world::InteractionEnvironment;
@@ -41,14 +41,6 @@ pub enum Mark {
     TrainNotPlaced,
     /// The strategy of every train with none of its own.
     StrategyDefault,
-    HubScanning,
-    HubConnecting,
-    HubDownloading,
-    HubStarting,
-    HubConfiguring,
-    HubReady,
-    /// A hub that became disconnected unasked.
-    HubFailed,
 }
 
 /// What a slot of a subject's status is the state of. The UI has the words
@@ -104,6 +96,11 @@ pub enum StatusPart {
     Turn(Turn),
     HubState(HubState),
     HubFailure(HubFailure),
+    /// How far something that takes a while is: so much of so much done.
+    Progress {
+        done: u32,
+        total: u32,
+    },
 }
 
 /// One piece of a subject's status: what it is the state of, and that
@@ -148,46 +145,26 @@ pub struct InventorySection {
     pub rows: Vec<InventoryRow>,
 }
 
-/// A hub as the hub panel lists it.
+/// What a panel shows of a subject besides its title and its fields: its
+/// status and the actions offered for it. The inspector shows it of the
+/// selected subject and the inventory of each subject it lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct HubPanelRow {
-    pub hub: HubID,
-    pub title: SubjectTitle,
-    pub status: HubStatus,
-    /// How far the download to it is, while one is written.
-    pub download_progress: Option<DownloadProgress>,
-    /// Whether connecting mode waits for it: it has a binding and is not
-    /// ready.
-    pub is_waited_for: bool,
-    /// The hub command that prepares it, for a hub that is disconnected.
-    pub prepare: Option<HubCommand>,
-    /// The hub command that disconnects it, for a hub that is not.
-    pub disconnect: Option<HubCommand>,
+pub struct SubjectCard {
+    pub subject: Subject,
+    pub status: Vec<StatusSlot>,
+    pub offers: Vec<ActionOffer>,
 }
 
 /// What connecting mode waits for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum HubPanelWaiting {
-    /// A hub it waits for is being prepared.
-    ForHubs,
-    /// Every hub it waits for is disconnected: nothing goes on until the
-    /// user prepares one.
-    ForUser,
-}
-
-/// The hub panel: every hub of the layout as hardware state has it, in
-/// every mode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub struct HubPanelView {
-    pub hubs: Vec<HubPanelRow>,
-    /// What connecting mode waits for, or `None` in another mode.
-    pub waiting: Option<HubPanelWaiting>,
-    /// Whether a hub has a failure.
-    pub has_failed_hub: bool,
+pub struct ConnectingView {
+    /// The hubs with a binding: the mode lasts until each is ready.
+    pub hubs_with_binding: Vec<HubID>,
+    /// Whether one of them is being prepared. With none, the mode waits
+    /// for the user.
+    pub is_hub_being_prepared: bool,
 }
 
 /// What a request asks. The UI has the words for each under its name.
@@ -412,44 +389,34 @@ impl InteractionEnvironment<'_> {
         LISTED_KINDS.into_iter().map(section).collect()
     }
 
-    /// The hub panel as things stand.
-    pub fn hub_panel_view(&self) -> HubPanelView {
-        let world = &self.world;
-        let connecting = world.mode == SessionMode::Connecting;
-        let command = |command: HubCommand| world.has_transport.then_some(command);
-        let hubs: Vec<HubPanelRow> = hub_setups_of_layout(world.layout)
-            .into_iter()
-            .map(|(hub, setup)| {
-                let status = world.hardware_state.hub_status(hub);
-                let disconnected = status.state == HubState::Disconnected;
-                let ready = status.state == HubState::Ready;
-                let prepare = command(HubCommand::Connect { hub });
-                let disconnect = command(HubCommand::Disconnect { hub });
-                HubPanelRow {
-                    hub,
-                    title: subject_title(world.layout, Subject::Hub(hub)),
-                    status,
-                    download_progress: world.hardware_state.download_progress.get(&hub).copied(),
-                    is_waited_for: connecting && setup.has_binding && !ready,
-                    prepare: prepare.filter(|_| disconnected),
-                    disconnect: disconnect.filter(|_| !disconnected),
-                }
-            })
-            .collect();
-        let waited_for = || hubs.iter().filter(|row| row.is_waited_for);
-        let waiting = connecting.then(|| {
-            if waited_for().any(|row| row.status.state != HubState::Disconnected) {
-                HubPanelWaiting::ForHubs
-            } else {
-                HubPanelWaiting::ForUser
-            }
-        });
-        let has_failed_hub = hubs.iter().any(|row| row.status.failure.is_some());
-        HubPanelView {
-            hubs,
-            waiting,
-            has_failed_hub,
+    /// What a panel shows of each of these subjects.
+    pub fn subject_cards(&self, subjects: &[Subject]) -> Vec<SubjectCard> {
+        let card = |&subject: &Subject| SubjectCard {
+            subject,
+            status: self.status(subject),
+            offers: self.offers_for_subject(subject),
+        };
+        subjects.iter().map(card).collect()
+    }
+
+    /// What connecting mode waits for, or `None` in another mode.
+    pub fn connecting_view(&self) -> Option<ConnectingView> {
+        if self.world.mode != SessionMode::Connecting {
+            return None;
         }
+        let hubs_with_binding: Vec<HubID> = hub_setups_of_layout(self.world.layout)
+            .into_iter()
+            .filter(|(_, setup)| setup.has_binding)
+            .map(|(hub, _)| hub)
+            .collect();
+        let is_hub_being_prepared = hubs_with_binding.iter().any(|&hub| {
+            let state = self.world.hardware_state.hub_status(hub).state;
+            !matches!(state, HubState::Disconnected | HubState::Ready)
+        });
+        Some(ConnectingView {
+            hubs_with_binding,
+            is_hub_being_prepared,
+        })
     }
 
     /// The subjects of a kind the layout has, for a kind the inventory
@@ -504,20 +471,6 @@ impl InteractionEnvironment<'_> {
             Subject::Strategy(strategy) => {
                 (layout.default_strategy == Some(strategy)).then_some(Mark::StrategyDefault)
             }
-            Subject::Hub(hub) => {
-                let status = self.world.hardware_state.hub_status(hub);
-                match (status.failure, status.state) {
-                    (Some(_), _) => Some(Mark::HubFailed),
-                    // Nothing of one that was never connected.
-                    (None, HubState::Disconnected) => None,
-                    (None, HubState::Scanning) => Some(Mark::HubScanning),
-                    (None, HubState::Connecting) => Some(Mark::HubConnecting),
-                    (None, HubState::Downloading) => Some(Mark::HubDownloading),
-                    (None, HubState::Starting) => Some(Mark::HubStarting),
-                    (None, HubState::Configuring) => Some(Mark::HubConfiguring),
-                    (None, HubState::Ready) => Some(Mark::HubReady),
-                }
-            }
             _ => None,
         };
         mark.into_iter().collect()
@@ -541,9 +494,16 @@ impl InteractionEnvironment<'_> {
     /// unasked.
     fn hub_status(&self, hub: HubID) -> Vec<StatusSlot> {
         let status = self.world.hardware_state.hub_status(hub);
+        let download = self.world.hardware_state.download_progress.get(&hub);
+        let progress = download.map(|progress| StatusPart::Progress {
+            done: progress.accepted_write_count,
+            total: progress.write_count,
+        });
         let connection = StatusSlot {
             label: StatusLabel::HubState,
-            parts: vec![StatusPart::HubState(status.state)],
+            parts: std::iter::once(StatusPart::HubState(status.state))
+                .chain(progress)
+                .collect(),
         };
         let failure = status.failure.map(|failure| StatusSlot {
             label: StatusLabel::HubFailure,

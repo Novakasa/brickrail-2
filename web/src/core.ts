@@ -3,13 +3,13 @@
 /**
  * Every action there is.
  */
-export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "EmergencyStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
+export type Action = "ModeEdit" | "ModeControl" | "VirtualOnlyToggle" | "StrategiesStart" | "StrategiesPause" | "TrainsStop" | "EmergencyStop" | "Undo" | "Redo" | "LayoutSave" | "LayoutRevert" | "TrackMove" | "TrainPlace" | "DestinationWrap" | "TrainRelocate" | "TrainSend" | "TrainHalt" | "TrainStrategyStart" | "TrainStrategyPause" | "TrainPut" | "SwitchThrow" | "StrategyDefaultSet" | "StrategyDefaultUnset" | "HubPrepare" | "HubDisconnect" | "HubsDiscover" | "SwitchPulseMotorSlotsCreate" | "SwitchPulseMotorSlotAdd" | "DeleteTracks" | "DeleteBlocks" | "DeleteMarkers" | "DeletePortals" | "DeleteTrain" | "DeleteDestination" | "DeleteStrategy" | "DeleteHub" | "DeletePulseMotor" | "BlockAdd" | "MarkerAdd" | "PortalAdd" | "TrainAdd" | "DestinationAdd" | "StrategyAdd" | "HubAdd" | "PulseMotorAdd";
 
 /**
  * What an action is called. The UI has the words for each under its name.
  * Actions that every kind of subject has in its own way share one.
  */
-export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "emergency_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hubs_discover" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
+export type ActionLabel = "mode_edit" | "mode_control" | "run_virtual_only" | "strategies_start" | "strategies_pause" | "trains_stop" | "emergency_stop" | "undo" | "redo" | "layout_save" | "layout_revert" | "move" | "delete" | "train_place" | "destination_wrap" | "train_send" | "train_halt" | "train_strategy_start" | "train_strategy_pause" | "switch_throw" | "strategy_default_set" | "strategy_default_unset" | "hub_prepare" | "hub_retry" | "hub_disconnect" | "hubs_discover" | "switch_pulse_motor_slots_create" | "switch_pulse_motor_slot_add" | "block_add" | "marker_add" | "portal_add" | "train_add" | "destination_add" | "strategy_add" | "hub_add" | "pulse_motor_add";
 
 /**
  * An action as a context offers it.
@@ -189,6 +189,20 @@ export type ClientRequest = { "Session": SessionInput } | { "Store": StoreReques
  * One of the eight ways a chord of a track can point, north as +y.
  */
 export type Compass = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+
+/**
+ * What connecting mode waits for.
+ */
+export type ConnectingView = { 
+/**
+ * The hubs with a binding: the mode lasts until each is ready.
+ */
+hubs_with_binding: Array<HubID>, 
+/**
+ * Whether one of them is being prepared. With none, the mode waits
+ * for the user.
+ */
+is_hub_being_prepared: boolean, };
 
 /**
  * The rail of a continuous connection, from one track's centre to the
@@ -520,47 +534,6 @@ capabilities: Array<number>, };
 export type HubLogLine = { hub: HubID, line: string, };
 
 /**
- * A hub as the hub panel lists it.
- */
-export type HubPanelRow = { hub: HubID, title: SubjectTitle, status: HubStatus, 
-/**
- * How far the download to it is, while one is written.
- */
-download_progress: DownloadProgress | null, 
-/**
- * Whether connecting mode waits for it: it has a binding and is not
- * ready.
- */
-is_waited_for: boolean, 
-/**
- * The hub command that prepares it, for a hub that is disconnected.
- */
-prepare: HubCommand | null, 
-/**
- * The hub command that disconnects it, for a hub that is not.
- */
-disconnect: HubCommand | null, };
-
-/**
- * The hub panel: every hub of the layout as hardware state has it, in
- * every mode.
- */
-export type HubPanelView = { hubs: Array<HubPanelRow>, 
-/**
- * What connecting mode waits for, or `None` in another mode.
- */
-waiting: HubPanelWaiting | null, 
-/**
- * Whether a hub has a failure.
- */
-has_failed_hub: boolean, };
-
-/**
- * What connecting mode waits for.
- */
-export type HubPanelWaiting = "for_hubs" | "for_user";
-
-/**
  * How far a hub is toward being ready to drive.
  */
 export type HubState = "Disconnected" | "Scanning" | "Connecting" | "Downloading" | "Starting" | "Configuring" | "Ready";
@@ -740,7 +713,7 @@ export type LogicalBlockID = { block: BlockID, direction: BlockDirection, facing
  * A short flag that says of a subject what its title does not. Derived,
  * never stored. The UI has the words for each under its name.
  */
-export type Mark = "train_not_placed" | "strategy_default" | "hub_scanning" | "hub_connecting" | "hub_downloading" | "hub_starting" | "hub_configuring" | "hub_ready" | "hub_failed";
+export type Mark = "train_not_placed" | "strategy_default";
 
 /**
  * Color of a physical marker tile. Used by the train's color sensor for
@@ -1163,7 +1136,7 @@ export type StatusLabel = "block_occupancy" | "switch_position" | "train_leg" | 
 /**
  * A part of a status slot.
  */
-export type StatusPart = { "Word": StatusWord } | { "Subject": Subject } | { "Heading": Compass } | { "Turn": Turn } | { "HubState": HubState } | { "HubFailure": HubFailure };
+export type StatusPart = { "Word": StatusWord } | { "Subject": Subject } | { "Heading": Compass } | { "Turn": Turn } | { "HubState": HubState } | { "HubFailure": HubFailure } | { "Progress": { done: number, total: number, } };
 
 /**
  * One piece of a subject's status: what it is the state of, and that
@@ -1266,6 +1239,13 @@ exits: Array<StrokeExit>, };
  * layout ID.
  */
 export type Subject = { "Block": BlockID } | { "Track": TrackID } | { "Connection": TrackConnectionID } | { "Switch": SwitchID } | { "OpenEnd": DirectedTrackID } | { "Marker": TrackID } | { "Train": TrainID } | { "Destination": DestinationID } | { "Strategy": StrategyID } | { "Hub": HubID } | { "PulseMotor": PulseMotorID } | { "Slot": SlotID };
+
+/**
+ * What a panel shows of a subject besides its title and its fields: its
+ * status and the actions offered for it. The inspector shows it of the
+ * selected subject and the inventory of each subject it lists.
+ */
+export type SubjectCard = { subject: Subject, status: Array<StatusSlot>, offers: Array<ActionOffer>, };
 
 /**
  * What a panel says of a subject besides its fields.
