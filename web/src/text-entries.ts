@@ -67,7 +67,7 @@ export const entries = {
     text: "Stop trains",
   },
   "action.emergency_stop": {
-    where: "Toolbar, in control mode, after Stop trains: stops every train at once and ends control mode",
+    where: "Toolbar, in control mode, right after the mode switch: stops every train at once and ends control mode",
     text: "Emergency stop",
   },
   "reason.nothing_to_stop": {
@@ -394,6 +394,11 @@ export const entries = {
   "notice.dismiss": {
     where: "Notices, at the foot of the inventory: tooltip and name of the button with a cross on each notice and on a rejection",
     text: "Dismiss",
+  },
+  "notice.dismiss_all": {
+    where: "Notices, at the foot of the inventory: button beside the heading while there is more than one notice or rejection, which dismisses them all",
+    text: "Dismiss all",
+    placeholder: true,
   },
 
   // Fields.

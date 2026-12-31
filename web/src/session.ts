@@ -303,6 +303,12 @@ export class Session {
     return (await this.send({ DismissNotice: { notice } })) !== null;
   }
 
+  /** Dismisses every notice that stands, and the host's last rejection. */
+  async dismissEverything() {
+    this.dismissRejection();
+    for (const notice of this.notices()) await this.dismissNotice(notice);
+  }
+
   /** Puts the host's last rejection away, once the user has seen it. */
   dismissRejection() {
     this.rejection = null;

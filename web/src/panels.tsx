@@ -1395,7 +1395,14 @@ function Events({ session }: { session: Session }) {
   );
   return (
     <section id="events">
-      <h3>{t("notices.heading")}</h3>
+      <h3>
+        {t("notices.heading")}
+        {notices.length + (session.rejection === null ? 0 : 1) > 1 && (
+          <button className="all" onClick={() => void session.dismissEverything()}>
+            {t("notice.dismiss_all")}
+          </button>
+        )}
+      </h3>
       {session.rejection !== null && (
         <p className="rejection">
           <span>{t("reason.rejected", JSON.stringify(session.rejection))}</span>

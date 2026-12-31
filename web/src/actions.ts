@@ -40,8 +40,9 @@ import type {
 /**
  * The groups of the toolbar, in the order they sit in: what the layout is,
  * then what holds in either mode, then the mode and after it the mode's own.
+ * The emergency stop sits right beside the mode, where it is found at once.
  */
-export const BAR_GROUPS = ["layout", "history", "mode", "run", "control"] as const;
+export const BAR_GROUPS = ["layout", "history", "mode", "emergency", "run", "control"] as const;
 export type BarGroup = (typeof BAR_GROUPS)[number];
 
 /**
@@ -91,7 +92,7 @@ const showings: Partial<Record<Action, Showing>> = {
   StrategiesStart: { icon: Play, bar: "control" },
   StrategiesPause: { icon: Pause, bar: "control" },
   TrainsStop: { icon: Square, bar: "control" },
-  EmergencyStop: { icon: OctagonAlert, bar: "control", urgent: true },
+  EmergencyStop: { icon: OctagonAlert, bar: "emergency", urgent: true },
   Undo: { icon: Undo2, shortcut: "Mod+z", bar: "history" },
   Redo: { icon: Redo2, shortcut: "Mod+Shift+z", bar: "history" },
   // Saving a layout without unsaved changes does nothing, and the key must
