@@ -69,7 +69,6 @@ export const entries = {
   "action.emergency_stop": {
     where: "Toolbar, in control mode, after Stop trains: stops every train at once and ends control mode",
     text: "Emergency stop",
-    placeholder: true,
   },
   "reason.nothing_to_stop": {
     where: "Toolbar, in control mode: why Stop trains is disabled when no train has a destination and no strategy runs",
@@ -330,39 +329,32 @@ export const entries = {
   },
   "connecting.heading": {
     where: "Connecting panel, over the canvas in connecting mode: its heading",
-    text: "Connecting hardware",
-    placeholder: true,
+    text: "Entering control mode",
   },
   "connecting.under_way": {
     where: "Connecting panel: under the heading while a hub is on its way to ready",
-    text: "Control begins once every hub is ready.",
-    placeholder: true,
+    text: "Connecting hubs",
   },
   "connecting.waits_for_user": {
     where:
       "Connecting panel: under the heading while no hub is on its way and one is not ready, so nothing goes on until the user connects it",
-    text: "Not every hub is ready. Connect the rest to go on.",
-    placeholder: true,
+    text: "Blocked",
   },
   "connecting.retry": {
     where: "Connecting panel: button beside a hub that failed, connects it again",
-    text: "Try again",
-    placeholder: true,
+    text: "Retry",
   },
   "connecting.connect": {
     where: "Connecting panel: button beside a hub that is disconnected without a failure",
     text: "Connect",
-    placeholder: true,
   },
   "connecting.cancel": {
     where: "Connecting panel: button that ends connecting mode, back to edit mode",
     text: "Cancel",
-    placeholder: true,
   },
   "notices.heading": {
     where: "Inventory, at its foot: the heading over the notices and a rejection, shown while there is one",
-    text: "Notices",
-    placeholder: true,
+    text: "Messages",
   },
   "notice.displaced": {
     where: "Notices, at the foot of the inventory, in control mode",
@@ -381,33 +373,27 @@ export const entries = {
   },
   "notice.positionUnverified": {
     where: "Notices, at the foot of the inventory, in either mode: an emergency stop ended control while a hub drove the train, or over the train itself",
-    text: (train: string) => `${train}: Position unverified after emergency stop. Check where it stands.`,
-    placeholder: true,
+    text: (train: string) => `${train}: Emergency stop reset train position to its target.`,
   },
   "notice.stopped.hardwareLost": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control",
-    text: "Emergency stop: A hub was lost.",
-    placeholder: true,
+    text: "Emergency stop: Lost hub connection",
   },
   "notice.stopped.unaccountedMarkerHit": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub reported a marker while the train had none to pass",
-    text: (train: string) => `Emergency stop: ${train} passed a marker it had no leg for.`,
-    placeholder: true,
+    text: (train: string) => `Emergency stop: ${train} detected marker despite not moving.`,
   },
   "notice.stopped.fault.UnexpectedMarker": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub saw a marker of another colour than the next, or one with no leg to drive",
-    text: (train: string) => `Emergency stop: ${train} passed an unexpected marker.`,
-    placeholder: true,
+    text: (train: string) => `Emergency stop: ${train} detected an unexpected marker.`,
   },
   "notice.stopped.fault.NoSensor": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub found no sensor on the port it is bound to",
-    text: (train: string) => `Emergency stop: ${train} has no sensor on its port.`,
-    placeholder: true,
+    text: (train: string) => `Emergency stop: ${train} sensor missing.`,
   },
   "notice.stopped.fault.Unnamed": {
     where: "Notices, at the foot of the inventory, in either mode: why an emergency stop ended control; the train's hub reported a fault this build has no name for",
-    text: (train: string) => `Emergency stop: ${train} reported a fault.`,
-    placeholder: true,
+    text: (train: string) => `Emergency stop: ${train} reported Error.`,
   },
   "notice.dismiss": {
     where: "Notices, at the foot of the inventory: tooltip and name of the button with a cross on each notice and on a rejection",
@@ -878,7 +864,6 @@ export const entries = {
     where:
       "Inspector: how a destination's block is reached, by a train standing there that points the given compass direction",
     text: (compass: string) => compass,
-    placeholder: true,
   },
   "field.destination_way_any": {
     where: "Inspector: how a destination's block is reached",
@@ -1191,7 +1176,6 @@ export const entries = {
   "row_action.hub_create": {
     where: "Inspector: button beside the hub of a train's sensor, of one of a train's motors or of a pulse motor while it is plugged into none, which creates a hub and plugs the part into it",
     text: "Create hub",
-    placeholder: true,
   },
   "field.train_motor_title": {
     where: "Inspector: title of one motor in a train's motors, with its number counted from one",
@@ -1244,22 +1228,18 @@ export const entries = {
   "field.switch_slot_empty": {
     where: "Inspector: a switch's pulse motor slot while no pulse motor is in it, that option of the slot's dropdown, and the slot's name beside its state for a branch",
     text: "No motor",
-    placeholder: true,
   },
   "action.switch_pulse_motor_slots_create": {
     where: "Inspector action on a switch that has fewer pulse motor slots than its branches need: adds the missing ones, empty, and maps every branch",
-    text: "Create motor slots",
-    placeholder: true,
+    text: "Add default slots",
   },
   "action.switch_pulse_motor_slot_add": {
     where: "Inspector action on a switch: adds one empty pulse motor slot, beside those it has",
     text: "Add motor slot",
-    placeholder: true,
   },
   "row_action.pulse_motor_create": {
     where: "Inspector: button on a switch's pulse motor slot while it is empty, which creates a pulse motor for the slot, named after the switch and the slot",
     text: "Create motor",
-    placeholder: true,
   },
   "pulse_motor.name_for_switch": {
     where: "The name a pulse motor created for a switch's slot is given: the switch's id, then a letter for the slot's number among those of the switch, a for the first",
@@ -1287,23 +1267,19 @@ export const entries = {
   },
   "field.switch_branch_mappings": {
     where: "Inspector: label of the group on a switch that holds the mapping of each of its branches",
-    text: "Branch mappings",
-    placeholder: true,
+    text: "Switch motor mapping",
   },
   "field.switch_branch_straight": {
     where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that leads straight on",
-    text: "Branch straight",
-    placeholder: true,
+    text: "Straight",
   },
   "field.switch_branch_left": {
     where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that turns off to the left",
-    text: "Branch left",
-    placeholder: true,
+    text: "Left",
   },
   "field.switch_branch_right": {
     where: "Inspector: in the group of a switch's branch mappings, label over the state the pulse motor of each slot is in for the branch that turns off to the right",
-    text: "Branch right",
-    placeholder: true,
+    text: "Right",
   },
   "action.hubs_discover": {
     where: "Inspector action on a hub: hears which hubs advertise, for about ten seconds, during which its button shows as waiting",
