@@ -695,7 +695,7 @@ export const entries = {
   },
   "action.train_place": {
     where: "Inspector action on a block that is no train's home",
-    text: "Place train",
+    text: "Create train",
   },
   "prompt.train_home": {
     where: "Inspector and status bar: prompt while a train's home waits for a pick, from its field or its home ring",
