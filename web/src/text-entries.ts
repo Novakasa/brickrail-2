@@ -396,7 +396,7 @@ export const entries = {
     text: "Dismiss",
   },
   "notice.dismiss_all": {
-    where: "Notices, at the foot of the inventory: button beside the heading while there is more than one notice or rejection, which dismisses them all",
+    where: "Notices, at the foot of the inventory: button beside the heading, which dismisses every notice and rejection",
     text: "Dismiss all",
     placeholder: true,
   },
