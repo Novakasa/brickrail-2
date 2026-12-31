@@ -115,8 +115,8 @@ pub struct Hardware {
     hub_drivers: BTreeMap<TrainID, HubDriver>,
     /// Where each pulse motor the layout binds is plugged in.
     pulse_motor_bindings: BTreeMap<PulseMotorID, Binding>,
-    /// The state the session last asked for of each pulse motor it asked
-    /// one of.
+    /// The state the session asks of each pulse motor it asks one of,
+    /// which it does in a real run only.
     pulse_motor_states: PulseMotorStates,
     /// The puppet hubs whose desired state was last set from the hub
     /// drivers and the pulse motor states.

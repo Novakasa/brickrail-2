@@ -917,3 +917,35 @@ fn a_switch_set_in_a_virtual_run_pulses_nothing_until_a_real_run_begins() {
     assert_eq!(t.session.mode(), REAL_RUN);
     assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses, [(0, -PULSE)]);
 }
+
+#[test]
+fn a_hub_prepared_again_between_runs_pulses_nothing_until_a_real_run_begins() {
+    let (layout, switch, [_, at_b]) = layout_with_a_switch();
+    let mut t = Table::in_real_run(layout);
+    t.send(set_switch(switch, at_b)).unwrap();
+    t.run_for(secs(1));
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses, [(0, -PULSE)]);
+    t.send(SessionInput::EndControl).unwrap();
+
+    // The hub is gone and back: its program starts anew, having pulsed
+    // nothing, and in edit mode is told no state.
+    t.air.power_off(t.now, SWITCH_HUB_NAME);
+    t.run_for(secs(5));
+    t.air.power_on(t.now, SWITCH_HUB_NAME);
+    t.send(SessionInput::HubCommand(HubCommand::Connect {
+        hub: SWITCH_HUB,
+    }))
+    .unwrap();
+    t.run_for(secs(15));
+    assert_eq!(t.hub_status(SWITCH_HUB), READY);
+    assert_eq!(t.air.hub(SWITCH_HUB_NAME).pulses.len(), 1);
+
+    // The run that begins puts the pulse motor in its recorded state.
+    t.send(BEGIN).unwrap();
+    t.run_for(secs(1));
+    assert_eq!(t.session.mode(), REAL_RUN);
+    assert_eq!(
+        t.air.hub(SWITCH_HUB_NAME).pulses,
+        [(0, -PULSE), (0, -PULSE)]
+    );
+}

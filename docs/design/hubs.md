@@ -219,5 +219,7 @@ motor at that speed.
 A pulse motor's state is the one the session asked for. The hub pulses the
 motor whenever that state differs from the one it last pulsed the motor to. A
 program that has just started has pulsed nothing, so it pulses every motor it
-is given a state for. Until the session has asked for a state, the desired
-state holds none for the motor and the hub leaves it alone.
+is given a state for. The session asks for states in a
+[real run](architecture.md#modes-and-runs) only. Outside one, and for a motor
+whose state is unknown, the desired state holds none and the hub leaves the
+motor alone, so a hub that is prepared between runs pulses nothing.

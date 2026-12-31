@@ -978,6 +978,12 @@ impl Session {
         if run == RunKind::Real {
             let outcome = self.hardware.stop_trains(now);
             pending_outcome.push_hardware_outputs(outcome.outputs);
+            // A pulse motor is asked a state of in a real run only. It
+            // stays as it is, and a hub prepared from here on pulses none.
+            let outcome = self
+                .hardware
+                .set_pulse_motor_states(now, PulseMotorStates::new());
+            pending_outcome.push_hardware_outputs(outcome.outputs);
         }
         // What the hubs said in the run that ended reaches no later one,
         // and what the run had yet to tell them is not told.
