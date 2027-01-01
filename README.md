@@ -1,17 +1,44 @@
-# brickrail-2
+# Brickrail 2
 
+## Overview
 Train control software, aimed at LEGO PoweredUp hubs running [pybricks](https://pybricks.com) firmware.
+
+The control model involving dedicated blocks is inspired by [rocrail](https://www.rocrail-wiki.net/)
+
+Colored markers on the tracks delimit blocks and mark other milestones along a train's leg.
+The markers are detected by LEGO color sensors mounted on the trains.
+Brickrail can then safely determine the location of each train and avoid collisions.
+
+Brickrail provides mechanisms to set high-level strategies for trains, like schedules or random destination selection.
+A global planner then smartly avoids collisions and deadlocks, optimizing for each train's travel duration, including time spent waiting for shared tracks to be free.
+
+The layout editor allows user to intuitively mirror their physical layout within Brickrail.
+
+## Minimal hardware requirements
+To operate a minimal layout with motorized switches, you'll need:
+- One system with a bluetooth radio (BLE) capable of running the Brickrail daemon
+- For each train
+  - one LEGO bluetooth hub (e.g. 88009 City hub, comes with motorized train sets)
+  - one PoweredUp-compatible motor (e.g. 88011 Train motor, comes with motorized train sets)
+  - one PoweredUp-compatible color sensor (e.g. 88007 Color & Distance Sensor, or 45605 SPIKE/Education Color sensor)
+- For each motorized switch point
+  - one PoweredUp-compatible motor (e.g. technic large motor 88013)
+- At least one stationary hub to plug the switch motors into (e.g. 88012 Technic hub, or 88009 City hub)
+  - The number of stationary hubs needed depends on the number of switches, the number of ports on your hubs, and the distances between switches (limited cable lengths)
 
 ## History and relationship to previous iterations
 
+### Original project
 The project initially started with [brickrail](https://github.com/Novakasa/brickrail) in March of 2021, based on a godot app that talked to the pybricks hubs through a python ble-server. Version 1.0 releaed in January of 2023.
 
-In August of 2023, a rewrite of brickrail was started at [brickrail-rs](https://github.com/Novakasa/brickrail-rs), completely written in rust with a custom rust implementation of the pybricks protocol. The app was ran in the bevy game engine.
+### Rust rewrite
+In August of 2023, a rewrite of brickrail was started at [brickrail-rs](https://github.com/Novakasa/brickrail-rs), completely written in rust with a custom rust implementation of the pybricks protocol. The app was using the bevy game engine.
 
-This project grew out of brickrail-rs in May 2026 with a new approach for the general architecture of the software, to allow for a client model with remote views/control of the central autoritative daemon. Initially started still using bevy, but dropped relatively quickly in favor of a think react wrapper of a central pure rust core.
+### Brickrail 2
+This iteration grew out of brickrail-rs in May 2026 with a new approach for the general architecture of the software, to allow for a client model with remote views/control of the central autoritative daemon. Initially started still using bevy, but dropped relatively quickly in favor of a think react wrapper of a central pure rust core.
 This third iterations profits from a clear view of the full set of requirements from the beginning, allowing for a quite robust domain model that is built for complex features like shared switch motors between multiple switches, multiple hubs per train, broadcast-based transport and a much smarter planner. The project also aims to be much more user-friendly with much care taken for UX concerns.
 
-### Added features compared to brickrail 1.0
+### Added features compared to Brickrail 1.0
 - Much more flexible train control with a new `Strategies` and `Destinations` concept
 - Smart global planner for trains that avoids deadlocks wherever possible and penalizes individual trains' detours globally
 - Modular architecture with multiple forms of deployment:
