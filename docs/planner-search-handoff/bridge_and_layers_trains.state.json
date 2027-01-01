@@ -1,0 +1,25 @@
+{
+  "version": 0,
+  "state": {
+    "trains": {
+      "0": {
+        "block": "5,4,0|EW..7,4,0|EW",
+        "direction": "Aligned",
+        "facing": "Forward"
+      },
+      "1": {
+        "block": "5,3,0|EW..7,3,0|EW",
+        "direction": "Aligned",
+        "facing": "Forward"
+      },
+      "2": {
+        "block": "5,2,0|EW..7,2,0|EW",
+        "direction": "Aligned",
+        "facing": "Forward"
+      }
+    },
+    "pulse_motors": {},
+    "layout_is_virtual_only": false,
+    "notices": []
+  }
+}

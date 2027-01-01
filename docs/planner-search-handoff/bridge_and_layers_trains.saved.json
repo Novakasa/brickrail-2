@@ -1,0 +1,1939 @@
+{
+  "version": 0,
+  "layout": {
+    "tracks": [
+      "3,2,0|NE",
+      "3,3,0|NS",
+      "3,3,0|NE",
+      "3,4,0|NS",
+      "3,4,0|NE",
+      "3,5,0|NS",
+      "3,6,0|NS",
+      "3,7,0|NS",
+      "3,8,0|NS",
+      "3,9,0|NS",
+      "3,9,0|NE",
+      "3,9,0|SE",
+      "3,10,0|NS",
+      "3,11,0|NS",
+      "3,12,0|SE",
+      "4,2,0|EW",
+      "4,3,0|EW",
+      "4,4,0|EW",
+      "4,7,0|NE",
+      "4,8,0|NS",
+      "4,9,0|NS",
+      "4,9,0|NW",
+      "4,9,0|SW",
+      "4,10,0|NS",
+      "4,11,0|SE",
+      "4,12,0|EW",
+      "5,2,0|EW",
+      "5,3,0|EW",
+      "5,4,0|EW",
+      "5,6,0|NE",
+      "5,7,0|SW",
+      "5,7,0|EW",
+      "5,11,0|EW",
+      "5,12,0|EW",
+      "6,2,0|EW",
+      "6,3,0|EW",
+      "6,4,0|EW",
+      "6,6,0|EW",
+      "6,7,0|NW",
+      "6,7,0|EW",
+      "6,8,0|SE",
+      "6,11,0|EW",
+      "6,12,0|EW",
+      "7,2,0|EW",
+      "7,3,0|EW",
+      "7,4,0|EW",
+      "7,6,0|EW",
+      "7,7,0|EW",
+      "7,8,0|EW",
+      "7,11,0|EW",
+      "7,12,0|EW",
+      "8,2,0|EW",
+      "8,3,0|EW",
+      "8,4,0|EW",
+      "8,6,0|EW",
+      "8,7,0|EW",
+      "8,8,0|EW",
+      "8,11,0|EW",
+      "8,12,0|EW",
+      "9,2,0|NW",
+      "9,3,0|SE",
+      "9,3,0|EW",
+      "9,4,0|EW",
+      "9,6,0|EW",
+      "9,7,0|EW",
+      "9,8,0|EW",
+      "10,3,0|NW",
+      "10,4,0|NS",
+      "10,4,0|NW",
+      "10,5,0|NS",
+      "10,6,0|NS",
+      "10,6,0|SW",
+      "10,7,0|NS",
+      "10,7,0|SW",
+      "10,8,0|SW",
+      "11,4,0|NE",
+      "11,5,0|NS",
+      "11,6,0|NS",
+      "11,6,0|SE",
+      "11,7,0|SE",
+      "12,4,0|EW",
+      "12,6,0|EW",
+      "12,7,0|EW",
+      "13,4,0|EW",
+      "13,6,0|EW",
+      "13,7,0|EW",
+      "14,4,0|EW",
+      "14,6,0|EW",
+      "14,7,0|EW",
+      "15,4,0|EW",
+      "15,6,0|NE",
+      "15,6,0|EW",
+      "15,7,0|SW",
+      "16,4,0|EW",
+      "16,6,0|EW",
+      "16,11,0|EW",
+      "16,12,0|EW",
+      "17,4,0|EW",
+      "17,6,0|NW",
+      "17,7,0|NS",
+      "17,8,0|NS",
+      "17,9,0|NS",
+      "17,10,0|NS",
+      "17,11,0|SW",
+      "17,12,0|EW",
+      "18,4,0|NW",
+      "18,5,0|NS",
+      "18,6,0|NS",
+      "18,7,0|NS",
+      "18,8,0|NS",
+      "18,9,0|NS",
+      "18,10,0|NS",
+      "18,11,0|NS",
+      "18,12,0|SW"
+    ],
+    "connections": [
+      {
+        "track_a": {
+          "track": "3,2,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,3,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,2,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "4,2,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,3,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,4,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,3,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,4,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,3,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "4,3,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,4,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,5,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,4,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,5,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,4,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "4,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,5,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,6,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,6,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,7,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,7,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,8,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,8,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,9,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,8,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,9,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,9,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,10,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,9,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,10,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,9,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "4,9,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,9,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "4,9,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,10,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,11,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,11,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "3,12,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "3,12,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "4,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,2,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "5,2,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,3,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "5,3,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "5,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,7,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "4,8,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,7,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "5,7,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,7,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "5,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,8,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "4,9,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,8,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "4,9,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,9,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "4,10,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,9,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "4,10,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,10,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "4,11,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,11,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "5,11,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "4,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "5,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,2,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,2,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,3,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,3,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,6,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "5,7,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,6,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "6,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,7,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,11,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,11,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "5,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,2,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,2,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,3,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,3,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,7,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "6,8,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,8,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "7,8,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,11,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,11,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "6,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "7,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,2,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,2,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,3,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,3,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,8,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,8,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,11,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,11,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "7,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "8,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,2,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,2,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,3,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,3,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,8,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,8,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,11,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "16,11,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "8,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "16,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,2,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "9,3,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,3,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "10,3,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,3,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,3,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,4,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,6,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,7,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "9,8,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,8,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,3,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,4,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,4,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,5,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,4,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,5,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,5,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,6,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,5,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,6,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,6,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,7,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,6,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,7,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "10,7,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "10,8,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,4,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "11,5,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,4,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "12,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,5,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "11,6,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,5,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "11,6,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,6,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "11,7,0|SE",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,6,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "12,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "11,7,0|SE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "12,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "12,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "13,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "12,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "13,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "12,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "13,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "13,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "14,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "13,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "14,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "13,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "14,7,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "14,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "15,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "14,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "15,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "14,7,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "15,7,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "15,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "16,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "15,6,0|NE",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "15,7,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "15,6,0|NE",
+          "direction": "Last"
+        },
+        "track_b": {
+          "track": "16,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "15,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "16,6,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "16,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,4,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "16,6,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,6,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "16,11,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,11,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "16,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,12,0|EW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,4,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,4,0|NW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,6,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,7,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,7,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,8,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,8,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,9,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,9,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,10,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,10,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "17,11,0|SW",
+          "direction": "First"
+        }
+      },
+      {
+        "track_a": {
+          "track": "17,12,0|EW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,12,0|SW",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,4,0|NW",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,5,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,5,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,6,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,6,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,7,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,7,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,8,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,8,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,9,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,9,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,10,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,10,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,11,0|NS",
+          "direction": "Last"
+        }
+      },
+      {
+        "track_a": {
+          "track": "18,11,0|NS",
+          "direction": "First"
+        },
+        "track_b": {
+          "track": "18,12,0|SW",
+          "direction": "First"
+        }
+      }
+    ],
+    "switches": {
+      "3,4,0|NS>S": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "3,5,0|NS>S": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "3,8,0|NS>N": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "3,10,0|NS>S": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "4,7,0|NE>E": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "4,8,0|NS>N": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "4,10,0|NS>S": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "5,7,0|EW>E": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "10,3,0|NW>W": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "10,5,0|NS>N": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "10,5,0|NS>S": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "10,6,0|NS>N": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "11,5,0|NS>N": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      },
+      "16,6,0|EW>W": {
+        "pulse_motors": [],
+        "branch_mappings": []
+      }
+    },
+    "markers": {
+      "5,2,0|EW": {
+        "color": "None"
+      },
+      "5,3,0|EW": {
+        "color": "None"
+      },
+      "5,4,0|EW": {
+        "color": "None"
+      },
+      "5,11,0|EW": {
+        "color": "None"
+      },
+      "5,12,0|EW": {
+        "color": "None"
+      },
+      "7,2,0|EW": {
+        "color": "None"
+      },
+      "7,3,0|EW": {
+        "color": "None"
+      },
+      "7,4,0|EW": {
+        "color": "None"
+      },
+      "7,6,0|EW": {
+        "color": "None"
+      },
+      "7,7,0|EW": {
+        "color": "None"
+      },
+      "7,8,0|EW": {
+        "color": "None"
+      },
+      "7,11,0|EW": {
+        "color": "None"
+      },
+      "7,12,0|EW": {
+        "color": "None"
+      },
+      "9,6,0|EW": {
+        "color": "None"
+      },
+      "9,7,0|EW": {
+        "color": "None"
+      },
+      "9,8,0|EW": {
+        "color": "None"
+      },
+      "12,6,0|EW": {
+        "color": "None"
+      },
+      "12,7,0|EW": {
+        "color": "None"
+      },
+      "13,4,0|EW": {
+        "color": "None"
+      },
+      "14,6,0|EW": {
+        "color": "None"
+      },
+      "14,7,0|EW": {
+        "color": "None"
+      },
+      "15,4,0|EW": {
+        "color": "None"
+      },
+      "17,8,0|NS": {
+        "color": "None"
+      },
+      "17,10,0|NS": {
+        "color": "None"
+      },
+      "18,8,0|NS": {
+        "color": "None"
+      },
+      "18,10,0|NS": {
+        "color": "None"
+      }
+    },
+    "blocks": {
+      "5,2,0|EW..7,2,0|EW": {
+        "name": "Block 1",
+        "section": [
+          {
+            "track": "5,2,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "6,2,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "7,2,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "5,3,0|EW..7,3,0|EW": {
+        "name": "Block 6",
+        "section": [
+          {
+            "track": "5,3,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "6,3,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "7,3,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "5,4,0|EW..7,4,0|EW": {
+        "name": "Block 5",
+        "section": [
+          {
+            "track": "5,4,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "6,4,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "7,4,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "5,11,0|EW..7,11,0|EW": {
+        "name": "Block 7",
+        "section": [
+          {
+            "track": "5,11,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "6,11,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "7,11,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [
+          "Aligned",
+          "Against"
+        ],
+        "non_reversible": true
+      },
+      "5,12,0|EW..7,12,0|EW": {
+        "name": "Block 8",
+        "section": [
+          {
+            "track": "5,12,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "6,12,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "7,12,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [
+          "Aligned",
+          "Against"
+        ],
+        "non_reversible": true
+      },
+      "7,6,0|EW..9,6,0|EW": {
+        "name": "Block 4",
+        "section": [
+          {
+            "track": "7,6,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "8,6,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "9,6,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "7,7,0|EW..9,7,0|EW": {
+        "name": "Block 3",
+        "section": [
+          {
+            "track": "7,7,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "8,7,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "9,7,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "7,8,0|EW..9,8,0|EW": {
+        "name": "Block 2",
+        "section": [
+          {
+            "track": "7,8,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "8,8,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "9,8,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "12,6,0|EW..14,6,0|EW": {
+        "name": "Block 10",
+        "section": [
+          {
+            "track": "12,6,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "13,6,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "14,6,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "12,7,0|EW..14,7,0|EW": {
+        "name": "Block 9",
+        "section": [
+          {
+            "track": "12,7,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "13,7,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "14,7,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "13,4,0|EW..15,4,0|EW": {
+        "name": "Block 11",
+        "section": [
+          {
+            "track": "13,4,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "14,4,0|EW",
+            "direction": "First"
+          },
+          {
+            "track": "15,4,0|EW",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "17,8,0|NS..17,10,0|NS": {
+        "name": "Block 12",
+        "section": [
+          {
+            "track": "17,8,0|NS",
+            "direction": "First"
+          },
+          {
+            "track": "17,9,0|NS",
+            "direction": "First"
+          },
+          {
+            "track": "17,10,0|NS",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      },
+      "18,8,0|NS..18,10,0|NS": {
+        "name": "Block 13",
+        "section": [
+          {
+            "track": "18,8,0|NS",
+            "direction": "First"
+          },
+          {
+            "track": "18,9,0|NS",
+            "direction": "First"
+          },
+          {
+            "track": "18,10,0|NS",
+            "direction": "First"
+          }
+        ],
+        "aligned": {
+          "passthrough_speed": null
+        },
+        "against": {
+          "passthrough_speed": null
+        },
+        "passthrough_only": [],
+        "non_reversible": false
+      }
+    },
+    "trains": {
+      "0": {
+        "name": "Train 1",
+        "strategy": null,
+        "home": {
+          "block": "5,4,0|EW..7,4,0|EW",
+          "direction": "Aligned"
+        },
+        "hardware": {
+          "motors": [],
+          "speed_configuration": {
+            "slow": 40,
+            "cruise": 70,
+            "fast": 100,
+            "acceleration": 40,
+            "deceleration": 90
+          },
+          "sensor_binding": null,
+          "marker_recognition": {
+            "chroma_threshold": 3500,
+            "hue_window": 30,
+            "colors": []
+          }
+        }
+      },
+      "1": {
+        "name": "Train 2",
+        "strategy": null,
+        "home": {
+          "block": "5,3,0|EW..7,3,0|EW",
+          "direction": "Aligned"
+        },
+        "hardware": {
+          "motors": [],
+          "speed_configuration": {
+            "slow": 40,
+            "cruise": 70,
+            "fast": 100,
+            "acceleration": 40,
+            "deceleration": 90
+          },
+          "sensor_binding": null,
+          "marker_recognition": {
+            "chroma_threshold": 3500,
+            "hue_window": 30,
+            "colors": []
+          }
+        }
+      },
+      "2": {
+        "name": "Train 3",
+        "strategy": null,
+        "home": {
+          "block": "5,2,0|EW..7,2,0|EW",
+          "direction": "Aligned"
+        },
+        "hardware": {
+          "motors": [],
+          "speed_configuration": {
+            "slow": 40,
+            "cruise": 70,
+            "fast": 100,
+            "acceleration": 40,
+            "deceleration": 90
+          },
+          "sensor_binding": null,
+          "marker_recognition": {
+            "chroma_threshold": 3500,
+            "hue_window": 30,
+            "colors": []
+          }
+        }
+      }
+    },
+    "destinations": {
+      "0": {
+        "name": "ramp",
+        "blocks": {
+          "5,11,0|EW..7,11,0|EW": null,
+          "5,12,0|EW..7,12,0|EW": null
+        }
+      },
+      "1": {
+        "name": "bridge",
+        "blocks": {
+          "17,8,0|NS..17,10,0|NS": null,
+          "18,8,0|NS..18,10,0|NS": null
+        }
+      },
+      "2": {
+        "name": "harbour",
+        "blocks": {
+          "7,6,0|EW..9,6,0|EW": null,
+          "7,7,0|EW..9,7,0|EW": null,
+          "7,8,0|EW..9,8,0|EW": null
+        }
+      },
+      "3": {
+        "name": "storage",
+        "blocks": {
+          "5,2,0|EW..7,2,0|EW": null,
+          "5,3,0|EW..7,3,0|EW": null,
+          "5,4,0|EW..7,4,0|EW": null
+        }
+      },
+      "4": {
+        "name": "city",
+        "blocks": {
+          "12,6,0|EW..14,6,0|EW": null,
+          "12,7,0|EW..14,7,0|EW": null
+        }
+      }
+    },
+    "strategies": {
+      "0": {
+        "name": "Strategy 1",
+        "policy": {
+          "Random": {
+            "destinations": [
+              4,
+              2,
+              3
+            ],
+            "dwell": {
+              "secs": 5,
+              "nanos": 0
+            },
+            "seed": 0
+          }
+        }
+      }
+    },
+    "default_strategy": 0,
+    "hubs": {},
+    "pulse_motors": {}
+  }
+}

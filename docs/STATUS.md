@@ -260,3 +260,5 @@ Full rules: the `driftless:conventions` skill.
 | 2027-01-01 | The pilot hub program drove a train past a red and a blue marker on a real hub once, from legs typed into `hubctl drive` | Hubs |
 | 2027-01-01 | The hub driver, with its legs, marker hits, faults, lost hubs, puppet motor speeds and epochs, is untried on a real hub | Hubs |
 | 2027-01-01 | The desktop app ends the daemon as it exits and exits when the daemon has ended; neither is tried in a window | Desktop app |
+| 2027-01-01 | Three trains sent to the two-block city of `bridge_and_layers_trains` freeze the app: the pass has its answer after 181 states and passes a million without exhausting | Locking and planner |
+| 2027-01-01 | Every train on the default random strategy draws from one seed, so they tend to draw the same destination | Plans, destinations, strategies |
