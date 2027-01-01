@@ -2149,7 +2149,8 @@ fn an_action_a_request_and_a_hint_are_named_for_the_ui_to_put_in_words() {
     let train = Subject::Train(fixture.train);
     let red = SubjectTitle::Named("red".into());
 
-    // Every kind of subject is deleted and moved under one name.
+    // Every kind of subject is deleted under one name. A train is not moved
+    // as tracks are: it is teleported.
     client.act(InteractionInput::Select(selected(train)));
     let label = |client: &Client, action| client.offer(action).unwrap().label;
     let named = ActionWording::Named;
@@ -2159,7 +2160,7 @@ fn an_action_a_request_and_a_hint_are_named_for_the_ui_to_put_in_words() {
     );
     assert_eq!(
         label(&client, Action::TrainRelocate),
-        named(ActionLabel::Move)
+        named(ActionLabel::TrainTeleport)
     );
     // What a set of tracks covers is taken away by kind, so many of each.
     let tracks = [ew(1, 0), ew(2, 0)].into_iter().collect();

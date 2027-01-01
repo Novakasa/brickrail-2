@@ -479,7 +479,7 @@ export const entries = {
     text: "Closed",
   },
   "action.move": {
-    where: "Inspector action on tracks, blocks and trains, beside Delete",
+    where: "Inspector action on tracks and blocks, beside Delete",
     text: "Move",
   },
   "action.delete": {
@@ -712,12 +712,18 @@ export const entries = {
     where: "Inspector and status bar: prompt while a train's home waits for a pick, from its field or its home ring",
     text: (_train: string) => `Click to set home`,
   },
+  "action.train_teleport": {
+    where: "Inspector action on a train, in either mode",
+    text: "Teleport",
+    placeholder: true,
+  },
   "prompt.train_relocate": {
-    where: "Inspector and status bar: prompt while Move waits for a pick of where a train stands",
-    text: (_train: string) => `Click to relocate`,
+    where: "Inspector and status bar: prompt while Teleport waits for a pick of where a train stands",
+    text: (_train: string) => `Click to teleport`,
+    placeholder: true,
   },
   "reason.train_drives": {
-    where: "Tooltip of Move on a train while it is disabled, in control mode",
+    where: "Tooltip of Teleport on a train while it is disabled, in control mode",
     text: "Train busy",
   },
   "action.train_send": {

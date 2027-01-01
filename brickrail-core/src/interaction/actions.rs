@@ -128,6 +128,8 @@ pub enum ActionLabel {
     Delete,
     TrainPlace,
     DestinationWrap,
+    /// Saying where a train stands: it is there at once, without driving.
+    TrainTeleport,
     TrainSend,
     TrainHalt,
     TrainStrategyStart,
@@ -190,7 +192,8 @@ impl Action {
             Action::Redo => ActionLabel::Redo,
             Action::LayoutSave => ActionLabel::LayoutSave,
             Action::LayoutRevert => ActionLabel::LayoutRevert,
-            Action::TrackMove | Action::TrainRelocate | Action::TrainPut => ActionLabel::Move,
+            Action::TrackMove => ActionLabel::Move,
+            Action::TrainRelocate | Action::TrainPut => ActionLabel::TrainTeleport,
             Action::TrainPlace => ActionLabel::TrainPlace,
             Action::DestinationWrap => ActionLabel::DestinationWrap,
             Action::TrainSend => ActionLabel::TrainSend,

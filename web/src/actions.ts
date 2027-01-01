@@ -21,6 +21,7 @@ import {
   Trash2,
   Undo2,
   Unplug,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import type { Interaction } from "./interaction";
@@ -81,8 +82,8 @@ type Showing = {
 /** Deleting what the selection covers of one kind. The key takes the first. */
 const removes: Showing = { shortcut: "Delete", common: true, glyph: Trash2 };
 
-/** Moving what is selected. */
-const moves: Showing = { shortcut: "m", common: true, glyph: Move };
+/** Saying where a train stands, in either mode. */
+const teleports: Showing = { shortcut: "m", glyph: Zap };
 
 /** The actions whose control shows as more than its label in the inspector. */
 const showings: Partial<Record<Action, Showing>> = {
@@ -99,9 +100,9 @@ const showings: Partial<Record<Action, Showing>> = {
   // not fall through to the browser's own save.
   LayoutSave: { icon: Save, shortcut: "Mod+s", bar: "layout" },
   LayoutRevert: { menu: true },
-  TrackMove: moves,
-  TrainRelocate: moves,
-  TrainPut: moves,
+  TrackMove: { shortcut: "m", common: true, glyph: Move },
+  TrainRelocate: teleports,
+  TrainPut: teleports,
   TrainPlace: { glyph: TrainFront },
   DestinationWrap: { glyph: Flag },
   TrainSend: { shortcut: "g", glyph: Navigation },
