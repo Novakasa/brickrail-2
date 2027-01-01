@@ -46,6 +46,11 @@ export interface Host {
    * reaches the listener in order.
    */
   connect(listener: Listener): Promise<Opened>;
+  /**
+   * Whether a page loaded anew now would reach the host: asked once the
+   * connection has ended, before loading anew.
+   */
+  isReachable(): Promise<boolean>;
   /** Sends an input and answers its reply. */
   send(input: SessionInput): Promise<Result<SessionReply, SessionRejection>>;
 
@@ -103,6 +108,10 @@ export class BrowserHost implements Host {
   async connect(listener: Listener): Promise<Opened> {
     this.listener = listener;
     return this.openAny();
+  }
+
+  async isReachable(): Promise<boolean> {
+    return true;
   }
 
   async send(input: SessionInput): Promise<Result<SessionReply, SessionRejection>> {

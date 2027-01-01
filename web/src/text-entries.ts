@@ -347,16 +347,18 @@ export const entries = {
   "host_lost.heading": {
     where: "Host lost dialog, over the whole page once the connection to the daemon has ended: its heading",
     text: "Lost connection to host",
-    placeholder: true,
   },
   "host_lost.explanation": {
     where: "Host lost dialog: under the heading, what the loss means for what the page shows",
     text: "To recover, reload the page after ensuring the host process is running.",
-    placeholder: true,
   },
   "host_lost.reload": {
-    where: "Host lost dialog: button that loads the page anew, which connects again",
+    where: "Host lost dialog: button that loads the page anew, which connects again, if the host is reachable",
     text: "Reload",
+  },
+  "host_lost.unreachable": {
+    where: "Host lost dialog: over the button, after it was pressed and the host was not reachable, so the page was not loaded anew",
+    text: "Host not reachable. Please check if host process is running and reachable.",
     placeholder: true,
   },
   "inventory.status_shown": {

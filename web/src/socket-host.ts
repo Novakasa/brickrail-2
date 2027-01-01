@@ -76,6 +76,23 @@ export class SocketHost implements Host {
     return opened;
   }
 
+  isReachable(): Promise<boolean> {
+    return new Promise((resolve) => {
+      let probe: WebSocket;
+      try {
+        probe = new WebSocket(this.socket.url);
+      } catch {
+        resolve(false);
+        return;
+      }
+      probe.onopen = () => {
+        probe.close();
+        resolve(true);
+      };
+      probe.onerror = () => resolve(false);
+    });
+  }
+
   async send(input: SessionInput): Promise<Result<SessionReply, SessionRejection>> {
     const reply = await this.request({ Session: input });
     if (reply !== null && "SessionReply" in reply) return reply.SessionReply.reply;

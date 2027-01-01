@@ -1465,16 +1465,29 @@ function ConnectingDialog({ session, interaction }: Props) {
 /**
  * Over the whole page once the connection to the host has ended: nothing
  * under it is current or can be acted on, and loading the page anew is the
- * way back.
+ * way back. The page is loaded anew only once the host is reachable: one
+ * loaded while it is not would not be the host's.
  */
 function HostLostDialog({ session }: { session: Session }) {
+  const [check, setCheck] = useState<"none" | "under_way" | "unreachable">("none");
   if (!session.hostConnectionEnded) return null;
+  const reload = async () => {
+    setCheck("under_way");
+    if (await session.isHostReachable()) location.reload();
+    else setCheck("unreachable");
+  };
   return (
     <div id="host-lost">
       <section role="alertdialog" aria-label={t("host_lost.heading")}>
         <h3>{t("host_lost.heading")}</h3>
         <p>{t("host_lost.explanation")}</p>
-        <button autoFocus onClick={() => location.reload()}>
+        {check === "unreachable" && <p className="problem">{t("host_lost.unreachable")}</p>}
+        <button
+          autoFocus
+          aria-busy={check === "under_way"}
+          disabled={check === "under_way"}
+          onClick={() => void reload()}
+        >
           {t("host_lost.reload")}
         </button>
       </section>

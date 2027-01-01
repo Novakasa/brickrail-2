@@ -372,6 +372,11 @@ export class Session {
     return "Ok" in result ? result.Ok : null;
   }
 
+  /** Whether a page loaded anew now would reach the host. */
+  isHostReachable(): Promise<boolean> {
+    return this.host.isReachable();
+  }
+
   /** The layouts in the host's store and which of them is open. */
   layouts(): Promise<Listing> {
     return this.host.layouts();
