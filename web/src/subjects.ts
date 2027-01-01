@@ -11,6 +11,7 @@ import type {
   Label,
   LayoutCommand,
   Mark,
+  PulseState,
   Request,
   StatusLabel,
   StatusPart,
@@ -140,6 +141,11 @@ const TURN: Record<Turn, Text> = {
   Right: t("switch.turn.right"),
 };
 
+const PULSE_STATE: Record<PulseState, Text> = {
+  A: t("field.pulse_state_a"),
+  B: t("field.pulse_state_b"),
+};
+
 const HUB_STATE: Record<HubState, Text> = {
   Disconnected: t("hub.state.disconnected"),
   Scanning: t("hub.state.scanning"),
@@ -198,6 +204,7 @@ export function statusWords(part: StatusPart): Text | null {
   if ("Turn" in part) return TURN[part.Turn];
   if ("HubState" in part) return HUB_STATE[part.HubState];
   if ("HubFailure" in part) return hubFailureText(part.HubFailure);
+  if ("PulseState" in part) return PULSE_STATE[part.PulseState];
   return null;
 }
 

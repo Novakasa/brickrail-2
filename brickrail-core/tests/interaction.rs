@@ -2244,10 +2244,33 @@ fn a_switch_is_thrown_among_the_branches_that_can_be_set() {
         [InteractionEffect::SendControlCommand(command)]
     };
     assert_eq!(client.input(throw.clone()), set_to(branches[0]));
+    // The pulse motor shows the state it is in, and that no leg holds it.
+    let motor_status = |client: &Client| -> Vec<(StatusLabel, Vec<StatusPart>)> {
+        let status = client
+            .environment()
+            .status(Subject::PulseMotor(pulse_motor));
+        status
+            .into_iter()
+            .map(|slot| (slot.label, slot.parts))
+            .collect()
+    };
+    let free = StatusPart::Word(StatusWord::PulseMotorFree);
+    let shows = |state| {
+        [
+            (StatusLabel::PulseMotorState, vec![state]),
+            (StatusLabel::PulseMotorHold, vec![free]),
+        ]
+    };
+    let unknown = StatusPart::Word(StatusWord::PulseMotorUnknown);
+    assert_eq!(motor_status(&client), shows(unknown));
     client
         .state
         .pulse_motor_states
         .insert(pulse_motor, PulseState::A);
+    assert_eq!(
+        motor_status(&client),
+        shows(StatusPart::PulseState(PulseState::A))
+    );
     assert_eq!(client.input(throw.clone()), set_to(branches[1]));
     let turn = branches[0].turn_from(switch.0.track).unwrap();
     assert_eq!(

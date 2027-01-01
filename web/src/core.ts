@@ -1140,12 +1140,12 @@ export type StateEvent = unknown;
  * What a slot of a subject's status is the state of. The UI has the words
  * for each under its name.
  */
-export type StatusLabel = "block_occupancy" | "switch_position" | "train_leg" | "train_plan" | "train_strategy" | "hub_state" | "hub_failure";
+export type StatusLabel = "block_occupancy" | "switch_position" | "train_leg" | "train_plan" | "train_strategy" | "hub_state" | "hub_failure" | "pulse_motor_state" | "pulse_motor_hold";
 
 /**
  * A part of a status slot.
  */
-export type StatusPart = { "Word": StatusWord } | { "Subject": Subject } | { "Heading": Compass } | { "Turn": Turn } | { "HubState": HubState } | { "HubFailure": HubFailure } | { "Progress": { done: number, total: number, } };
+export type StatusPart = { "Word": StatusWord } | { "Subject": Subject } | { "Heading": Compass } | { "Turn": Turn } | { "HubState": HubState } | { "HubFailure": HubFailure } | { "PulseState": PulseState } | { "Progress": { done: number, total: number, } };
 
 /**
  * One piece of a subject's status: what it is the state of, and that
@@ -1162,7 +1162,7 @@ needs_attention: boolean, parts: Array<StatusPart>, };
  * A state as a status slot says it. The UI has the words for each under
  * its name.
  */
-export type StatusWord = "block_free" | "block_held" | "switch_no_position" | "train_standing" | "train_driving" | "train_bound" | "train_unbound" | "train_strategy_none" | "strategy_running" | "strategy_paused" | "strategy_failed" | "strategy_dwelling";
+export type StatusWord = "block_free" | "block_held" | "switch_no_position" | "train_standing" | "train_driving" | "train_bound" | "train_unbound" | "train_strategy_none" | "strategy_running" | "strategy_paused" | "strategy_failed" | "strategy_dwelling" | "pulse_motor_unknown" | "pulse_motor_free" | "pulse_motor_held";
 
 /**
  * Why a store request was not carried out.

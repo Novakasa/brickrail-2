@@ -17,7 +17,8 @@ use crate::interaction::world::InteractionEnvironment;
 use crate::interaction::{Handle, Subject, SubjectKind};
 use crate::layout::Layout;
 use crate::primitives::{
-    BlockDirection, BlockID, Facing, HubID, LogicalBlockID, SwitchID, TrainID, Turn,
+    BlockDirection, BlockID, Facing, HubID, LogicalBlockID, PulseMotorID, PulseState, SwitchID,
+    TrainID, Turn,
 };
 use crate::session::SessionMode;
 use crate::simulation::StrategyStatus;
@@ -59,6 +60,9 @@ pub enum StatusLabel {
     TrainStrategy,
     HubState,
     HubFailure,
+    PulseMotorState,
+    /// Whether a committed leg holds a pulse motor.
+    PulseMotorHold,
 }
 
 /// A state as a status slot says it. The UI has the words for each under
@@ -84,6 +88,11 @@ pub enum StatusWord {
     StrategyFailed,
     /// A running strategy whose train dwells where it arrived.
     StrategyDwelling,
+    /// A pulse motor in neither of its states.
+    PulseMotorUnknown,
+    PulseMotorFree,
+    /// A pulse motor held by the train that follows.
+    PulseMotorHeld,
 }
 
 /// A part of a status slot.
@@ -98,6 +107,7 @@ pub enum StatusPart {
     Turn(Turn),
     HubState(HubState),
     HubFailure(HubFailure),
+    PulseState(PulseState),
     /// How far something that takes a while is: so much of so much done.
     Progress {
         done: u32,
@@ -344,16 +354,17 @@ fn id_as_it_reads(subject: Subject) -> String {
     }
 }
 
-/// The kinds the inventory lists, in the order of its sections.
+/// The kinds the inventory lists, in the order of its sections: those
+/// with a status while control runs, then the rest.
 const LISTED_KINDS: [SubjectKind; 10] = [
     SubjectKind::Train,
-    SubjectKind::Destination,
-    SubjectKind::Strategy,
     SubjectKind::Hub,
     SubjectKind::PulseMotor,
     SubjectKind::Block,
-    SubjectKind::Marker,
     SubjectKind::Switch,
+    SubjectKind::Destination,
+    SubjectKind::Strategy,
+    SubjectKind::Marker,
     SubjectKind::Connection,
     SubjectKind::Track,
 ];
@@ -502,6 +513,7 @@ impl InteractionEnvironment<'_> {
             Subject::Block(block) => self.block_status(block),
             Subject::Switch(switch) => self.switch_status(switch),
             Subject::Train(train) => self.train_status(train),
+            Subject::PulseMotor(pulse_motor) => self.pulse_motor_status(pulse_motor),
             _ => Vec::new(),
         }
     }
@@ -562,6 +574,33 @@ impl InteractionEnvironment<'_> {
             }],
         });
         slot.into_iter().collect()
+    }
+
+    /// A pulse motor's status: the state it is in, and the train a
+    /// committed leg of which holds it there.
+    fn pulse_motor_status(&self, pulse_motor: PulseMotorID) -> Vec<StatusSlot> {
+        let control_state = self.world.control_state;
+        let state = match control_state.pulse_motor_states.get(&pulse_motor) {
+            Some(&state) => StatusPart::PulseState(state),
+            None => StatusPart::Word(StatusWord::PulseMotorUnknown),
+        };
+        let held = control_state.held_pulse_motor_states(self.world.layout);
+        let hold = match held.get(&pulse_motor) {
+            Some(&(_, train)) => vec![
+                StatusPart::Word(StatusWord::PulseMotorHeld),
+                StatusPart::Subject(Subject::Train(train)),
+            ],
+            None => vec![StatusPart::Word(StatusWord::PulseMotorFree)],
+        };
+        let slot = |label, parts| StatusSlot {
+            label,
+            needs_attention: false,
+            parts,
+        };
+        vec![
+            slot(StatusLabel::PulseMotorState, vec![state]),
+            slot(StatusLabel::PulseMotorHold, hold),
+        ]
     }
 
     /// A train's status, a slot for each thing that has a state of its

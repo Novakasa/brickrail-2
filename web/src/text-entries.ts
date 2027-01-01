@@ -398,7 +398,6 @@ export const entries = {
   "notice.dismiss_all": {
     where: "Notices, at the foot of the inventory: button beside the heading, which dismisses every notice and rejection",
     text: "Dismiss all",
-    placeholder: true,
   },
 
   // Fields.
@@ -642,7 +641,6 @@ export const entries = {
   "state.switch_no_position": {
     where: "Inspector: a switch's status in control mode, its position while it has none: it has no pulse motor, one of its pulse motors is unknown, or no branch is mapped to the states they are in",
     text: "Unknown",
-    placeholder: true,
   },
   "switch.turn.straight": {
     where: "Inspector: a switch's status in control mode, its position while set to the branch that leads straight on; and in the label of that branch's pulse motor states",
@@ -662,8 +660,7 @@ export const entries = {
   },
   "reason.pulse_motor_held": {
     where: "Tooltip of Throw switch while it is disabled: a leg a train has committed needs a pulse motor of the switch to stay in its state",
-    text: "Pulse motor locked by train",
-    placeholder: true,
+    text: "Locked by train",
   },
   "kind.open_end": {
     where: "What an open end without a name is called, before its id",
@@ -715,12 +712,10 @@ export const entries = {
   "action.train_teleport": {
     where: "Inspector action on a train, in either mode",
     text: "Teleport",
-    placeholder: true,
   },
   "prompt.train_relocate": {
     where: "Inspector and status bar: prompt while Teleport waits for a pick of where a train stands",
     text: (_train: string) => `Click to teleport`,
-    placeholder: true,
   },
   "reason.train_drives": {
     where: "Tooltip of Teleport on a train while it is disabled, in control mode",
@@ -1285,12 +1280,32 @@ export const entries = {
     text: "None",
   },
   "field.pulse_state_a": {
-    where: "Inspector: on a switch, one of the two states of a pulse motor",
+    where: "Inspector: on a switch, one of the two states of a pulse motor; and a pulse motor's status in control mode, state slot while it is in that state",
     text: "L",
   },
   "field.pulse_state_b": {
-    where: "Inspector: on a switch, the other of the two states of a pulse motor",
+    where: "Inspector: on a switch, the other of the two states of a pulse motor; and a pulse motor's status in control mode, state slot while it is in that state",
     text: "R",
+  },
+  "status.pulse_motor_state": {
+    where: "Inspector and inventory row: a pulse motor's status in control mode, label of the slot for the state it is in",
+    text: "Position",
+  },
+  "state.pulse_motor_unknown": {
+    where: "Inspector and inventory row: a pulse motor's status in control mode, state slot while it is in neither of its states as far as is known",
+    text: "Unknown",
+  },
+  "status.pulse_motor_hold": {
+    where: "Inspector and inventory row: a pulse motor's status in control mode, label of the slot for whether a train's committed leg holds it in its state",
+    text: "Lock",
+  },
+  "state.pulse_motor_free": {
+    where: "Inspector and inventory row: a pulse motor's status in control mode, lock slot while no train holds it",
+    text: "Free",
+  },
+  "state.pulse_motor_held": {
+    where: "Inspector and inventory row: a pulse motor's status in control mode, lock slot while a train holds it, before a link to that train",
+    text: "Locked by",
   },
   "hub.new_name": {
     where: "The name a new hub is given, with the first number no hub's name has yet; the user sets it to the hub's Bluetooth name",
