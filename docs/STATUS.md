@@ -223,3 +223,4 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-31 | A switch with an empty slot or a branch without a mapping is passed like one without pulse motors: the leg is committed and nothing is set | Simulation (leg queue, position, state events) |
 | 2026-12-31 | A leg reaches the pilot hub in the same input as the pulse motor states it was committed with; whether a train can reach a switch before it has thrown is untried | Session |
 | 2026-12-31 | A switch without a position has a dot for its mark and Unknown for its status, both stand-ins, and no throw action when nothing moves it | Web UI |
+| 2027-01-01 | Idea: a plan carries metadata the planner can use, such as an expected arrival time, a penalty for being late and whether it may be given up | Plans, destinations, strategies |
