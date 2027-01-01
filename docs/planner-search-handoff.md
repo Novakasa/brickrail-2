@@ -4,8 +4,10 @@ Written 2027-01-01 to carry a design discussion to another machine. It is a
 working note, not part of the design; delete it once the discussion has
 landed in `docs/design/planner.md` and `docs/STATUS.md`.
 
-Nothing in the code has changed. The only edits so far are two inbox rows in
-`docs/STATUS.md` and this note with its folder.
+Both fixes are prototyped; see [Prototype results](#prototype-results). The
+prototype is uncommitted: `brickrail-core/src/simulation/planner.rs`, every
+addition marked `PROTOTYPE`, and the throwaway test
+`brickrail-core/tests/zz_repro.rs`. The design is unchanged.
 
 ## The problem
 
@@ -95,7 +97,8 @@ fn repro() {
 }
 ```
 
-Run it with a limit, since it does not return:
+Run it with a limit, since it does not return. The file now in the working
+tree is the comparison of the variants, not this one:
 
 ```sh
 timeout 120 nix develop -c cargo test --release -p brickrail-core \
@@ -113,7 +116,7 @@ a multiple of ten.
 
 ## Proposed direction
 
-Two fixes for two different costs of shuffling. Neither is prototyped.
+Two fixes for two different costs of shuffling.
 
 ### A positions-only search sets the goal
 
@@ -171,6 +174,116 @@ with the same positions exactly comparable. It redefines the search state in
 the design and multiplies the states by timing offsets. With the two fixes
 above it is probably not needed.
 
+## Prototype results
+
+Measured on 2027-01-01 in a release build, on `bridge_and_layers_trains` run
+for 2,000 simulated seconds with every train on the default strategy. Each
+pass ran every variant on the same control state. Extra trains are copies of
+train 0 placed in free blocks; the layout has 13 blocks.
+
+### The two fixes, three trains
+
+1,208 passes, 35 of them with a train that cannot arrive. The old search and
+the ordering alone were cut off at 50,000 states.
+
+| Variant | States, all passes | Most in a pass | Cut off | Slowest pass |
+|---|---|---|---|---|
+| Old | 2,313,421 | 50,003 | 35 | 1.4 s |
+| Goal from positions | 564,431 | 41,431 | 0 | 0.37 s |
+| Ordered by remaining distance | 1,779,262 | 50,004 | 35 | 1.3 s |
+| Both | 29,611 | 860 | 0 | 0.16 s |
+| Both, with the matching bound | 29,611 | 860 | 0 | 5 ms |
+
+- Each fix covers a different case, as expected. The goal ends the passes
+  that cannot serve every train; the ordering shrinks the passes that can,
+  the worst from 38,661 states to 860.
+- Every variant that ran to its end found the same arrivals and the same
+  cost, in every pass of every run.
+- The existing tests of `brickrail-core` pass with the proposed search in
+  use.
+
+### The positions-only search needs a bound to stop at
+
+Exhausting the positions took up to 63,360 positions and 0.15 s with three
+trains: a logical block has a direction and a facing, so the space is larger
+than blocks to the power of trains.
+
+A **matching bound** removes that. No more trains can arrive than a matching
+seats, each in a block of its own that satisfies its destination and that no
+standing train holds. Three trains drawn to the two-block city give two. The
+positions search stops at the first positions with that many arrived, and
+looks for them nearest first. It then saw at most 37 positions.
+
+In no pass of any run did the matching allow more arrivals than the positions
+search found. Where it does, as with two trains head on with no way past each
+other, the positions search still has to exhaust, and needs its budget. That
+case was not built or measured.
+
+### More trains: the cost search needs a budget too
+
+With both fixes and the matching bound, the search exact:
+
+| Trains | Most states in a pass | Slowest pass |
+|---|---|---|
+| 3 | 860 | 5 ms |
+| 4 | 9,190 | 64 ms |
+| 5 | 15,018 | 0.14 s |
+| 6 | 324,148 | 4.1 s |
+
+The states kept for one set of positions stay few, at most 12. What grows is
+the number of positions: the estimate ignores waiting, and every combination
+of progress that costs less than the solution is expanded. The per-train
+running costs are not what limits the search once it is ordered.
+
+Weighting the estimate trades cost for states. Against the exact search on
+the same passes, with five trains:
+
+| Weight | States, all passes | Costlier solutions | Mean cost | Worst cost |
+|---|---|---|---|---|
+| 1.5 | 1,197,405 | 225 of 2,038 | +0.3 % | +13 % |
+| 2 | 217,690 | 537 | +1.4 % | +24 % |
+| 3 | 74,952 | 765 | +4.0 % | +50 % |
+
+Committing from weighted solutions throughout costs arrivals. Destinations
+given in the 2,000 seconds, three trains: 225 exact, 213 at weight 1.5 and 2,
+197 at weight 3.
+
+An **escalating budget** keeps the exact answer where it is affordable: the
+search runs exact with a state budget, and when it hits the budget it runs
+again at weight 1.5, then 2, 3 and 5. With a budget of 2,000 states:
+
+| Trains | Passes not exact | Slowest pass | Destinations given |
+|---|---|---|---|
+| 3 | 0 of 1,208 | 6 ms | 225 |
+| 5 | 136 of 2,477 | 26 ms | 278 |
+| 6 | 463 of 2,715 | 46 ms | 297 |
+| 7 | 1,080 of 2,669 | 0.23 s | 280 |
+
+No pass hit the budget at its last weight. Exact with six trains gave 285
+destinations, so the escalation cost no arrivals here. A budget of 5,000
+states doubled the slowest pass and changed the arrivals by a few either way.
+With seven trains most of the slowest pass is the positions search, which saw
+up to 35,542 positions.
+
+### What the prototype came to
+
+`SearchOptions::PROPOSED`, which the working tree has in use:
+
+1. The matching bound, from the destinations alone.
+2. The positions-only search, nearest first, until that many have arrived or
+   it has seen every position, within 50,000 positions. Cut short, the goal
+   is the matching bound.
+3. The cost search ordered by cost plus remaining distance, to that goal,
+   within 2,000 states, escalating the weight.
+4. Out of budget at the last weight, the state with the most arrived, the
+   cheapest of those, as today.
+
+Set `SearchOptions::IN_USE` to `OLD` for the search as it was.
+
+A state takes about 9 µs. The search clones a map of release costs per state
+and keys its fronts by a vector of positions, so there is room to make it
+faster; none of that was tried.
+
 ## What this means for the inbox items
 
 - **A price per unserved train.** No longer needed to end the search. What is
@@ -178,12 +291,31 @@ above it is probably not needed.
   among those, and a price would let cost outweigh an arrival. That is the
   plan metadata idea, whether a plan may be given up and what being late
   costs, and it can be decided apart from the search.
-- **A node or cost budget.** Stays, as the backstop for the positions-only
-  search, with a result that tells a proven answer from giving up.
+- **A node or cost budget.** Stays, for both searches. The cost search needs
+  one from six trains on this layout. Its result tells a proven answer from a
+  weighted one and from giving up.
 - **A passive plan.** Fits the same frame as a plan with no destination that
   the planner may still move.
 
 ## Open questions
+
+From the prototype:
+
+- Is a solution that is not the cheapest acceptable when the budget runs
+  out? The design promises the cheapest, and that a later pass costs no more
+  than what was left of the one before. A weighted solution keeps neither,
+  and the second is what keeps trains from being sent back and forth. No
+  shuffling showed in the arrivals counted, but it was not looked for
+  directly.
+- Which budget: a count of states, as prototyped, stays deterministic. The
+  numbers 2,000 and 50,000 are first guesses.
+- Does the positions-only search take the place of the check before the
+  search? The prototype keeps the check, so a train that cannot reach its
+  destination past the standing trains still stands as an obstacle.
+- Does the design name the matching bound, or is it a detail of how the
+  positions-only search stops?
+
+From before:
 
 - Is being unserved a priced property of the plan, or does the strict order
   stay: most arrivals first, then cost?
@@ -194,15 +326,17 @@ above it is probably not needed.
 - What happens when two random strategies draw destinations that no pass can
   serve, and both trains stand for good?
 - Does a pass still rerun on every input while an unserved train stands
-  ready, once a pass is cheap?
+  ready, once a pass is cheap? With five trains the passes took 5 s of the
+  2,000 in all.
 - Settle this in conversation, or open an RFC for it?
 
 ## Next steps
 
-1. Prototype both fixes against the frozen layout and against a goal that is
-   far off but reachable, and compare state counts with the table above.
-2. Decide the open questions the prototype does not answer.
+1. Decide the open questions.
+2. Build a fixture where the matching allows more arrivals than the
+   positions allow, and measure the positions-only search exhausting.
 3. Once confirmed, rewrite "The Search" and "Solutions" in
-   `docs/design/planner.md`, then change `search_solution`.
+   `docs/design/planner.md`, then write the search for keeping: the
+   prototype's switches, records and statistics go.
 4. Turn the repro into a kept test on a small fixture: more trains sent to a
    destination than it has blocks.
