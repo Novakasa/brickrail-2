@@ -1462,6 +1462,26 @@ function ConnectingDialog({ session, interaction }: Props) {
   );
 }
 
+/**
+ * Over the whole page once the connection to the host has ended: nothing
+ * under it is current or can be acted on, and loading the page anew is the
+ * way back.
+ */
+function HostLostDialog({ session }: { session: Session }) {
+  if (!session.hostConnectionEnded) return null;
+  return (
+    <div id="host-lost">
+      <section role="alertdialog" aria-label={t("host_lost.heading")}>
+        <h3>{t("host_lost.heading")}</h3>
+        <p>{t("host_lost.explanation")}</p>
+        <button autoFocus onClick={() => location.reload()}>
+          {t("host_lost.reload")}
+        </button>
+      </section>
+    </div>
+  );
+}
+
 /** A hint in words, or `null` for one there is nothing to say of. */
 function HintWords({ hint, session, offers }: { hint: Hint; session: Session; offers: Offered[] }) {
   const wording = session.hintWording(hint);
@@ -1593,6 +1613,7 @@ function Panels({ session, interaction }: Props) {
       <ConnectingDialog session={session} interaction={interaction} />
       <StatusBar session={session} interaction={interaction} offers={offers} />
       <Tooltip />
+      <HostLostDialog session={session} />
     </>
   );
 }

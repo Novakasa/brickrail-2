@@ -25,6 +25,11 @@ export type Listener = {
    * client held is void and starts again from this.
    */
   opened(opened: Opened): void;
+  /**
+   * The connection to the host has ended and does not come back: nothing
+   * more is heard, and everything sent from now on is answered as lost.
+   */
+  connectionEnded(): void;
 };
 
 /**
@@ -86,7 +91,11 @@ const NAME_LENGTH = 80;
 export class BrowserHost implements Host {
   private session!: CoreSession;
   private name = "";
-  private listener: Listener = { updates: () => {}, opened: () => {} };
+  private listener: Listener = {
+    updates: () => {},
+    opened: () => {},
+    connectionEnded: () => {},
+  };
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private store = new LayoutStore(browserStorage())) {}

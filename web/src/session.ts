@@ -47,6 +47,11 @@ export class Session {
   canRedo = false;
   /** The host's last rejection, for the UI to show. */
   rejection: SessionRejection | null = null;
+  /**
+   * Whether the connection to the host has ended: what the session holds is
+   * the host's state as it last heard of it, and nothing asked is carried out.
+   */
+  hostConnectionEnded = false;
   /** Counts the updates applied: what was asked of the layout or of control state before one may no longer hold. */
   version = 0;
   /** Whether the host has a transport to reach hubs by. */
@@ -96,6 +101,10 @@ export class Session {
         else pending.push(updates);
       },
       opened: (opened) => session.start(opened),
+      connectionEnded: () => {
+        session.hostConnectionEnded = true;
+        session.onChange();
+      },
     });
     session.start(opened);
     pending.forEach((updates) => session.apply(updates));

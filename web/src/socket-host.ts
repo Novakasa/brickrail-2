@@ -31,6 +31,7 @@ export class SocketHost implements Host {
   /** What arrived before a listener was there. */
   private opened: Opened | null = null;
   private updates: SessionUpdate[][] = [];
+  private connectionEnded = false;
   private nextId = 0;
   private waiting = new Map<number, (reply: Reply | null) => void>();
 
@@ -38,8 +39,10 @@ export class SocketHost implements Host {
     socket.onmessage = (event) => this.receive(JSON.parse(event.data));
     socket.onclose = () => {
       console.error("the connection to the host ended");
+      this.connectionEnded = true;
       for (const answer of this.waiting.values()) answer(null);
       this.waiting.clear();
+      this.listener?.connectionEnded();
     };
   }
 
@@ -69,6 +72,7 @@ export class SocketHost implements Host {
     this.updates = [];
     this.opened = null;
     updates.forEach((update) => listener.updates(update));
+    if (this.connectionEnded) listener.connectionEnded();
     return opened;
   }
 

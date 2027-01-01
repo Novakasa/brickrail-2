@@ -344,6 +344,21 @@ export const entries = {
     where: "Connecting dialog: button that ends connecting mode, back to edit mode",
     text: "Cancel",
   },
+  "host_lost.heading": {
+    where: "Host lost dialog, over the whole page once the connection to the daemon has ended: its heading",
+    text: "Lost connection to host",
+    placeholder: true,
+  },
+  "host_lost.explanation": {
+    where: "Host lost dialog: under the heading, what the loss means for what the page shows",
+    text: "To recover, reload the page after ensuring the host process is running.",
+    placeholder: true,
+  },
+  "host_lost.reload": {
+    where: "Host lost dialog: button that loads the page anew, which connects again",
+    text: "Reload",
+    placeholder: true,
+  },
   "inventory.status_shown": {
     where: "Inventory, at its top: label of the checkbox that shows each listed subject's status under it, or leaves it out",
     text: "Details",
