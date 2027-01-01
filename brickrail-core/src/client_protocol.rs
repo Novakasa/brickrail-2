@@ -127,6 +127,8 @@ pub enum HostMessage {
     /// The host opened a layout, another or the same one anew: everything
     /// the client held is void and starts again from this.
     Opened(Box<Opened>),
+    /// The open layout has this name now; nothing else about it changed.
+    Renamed(String),
     /// Everything that changes the layout, control state or hardware
     /// state, in order, whoever caused it.
     Updates(Vec<SessionUpdate>),

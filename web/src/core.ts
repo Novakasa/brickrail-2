@@ -471,7 +471,7 @@ export type HintWording = { "Named": HintLabel } | { "Prompt": RequestPrompt } |
 /**
  * Host → client. A client is sent `Opened` first, when it connects.
  */
-export type HostMessage = { "Opened": Opened } | { "Updates": Array<SessionUpdate> } | { "SessionReply": { id: number, reply: { Ok : SessionReply } | { Err : SessionRejection }, } } | { "StoreReply": { id: number, reply: { Ok : StoreReply } | { Err : StoreRejection }, } };
+export type HostMessage = { "Opened": Opened } | { "Renamed": string } | { "Updates": Array<SessionUpdate> } | { "SessionReply": { id: number, reply: { Ok : SessionReply } | { Err : SessionRejection }, } } | { "StoreReply": { id: number, reply: { Ok : StoreReply } | { Err : StoreRejection }, } };
 
 /**
  * What the user asks of a hub. Valid in every mode.
@@ -1332,12 +1332,12 @@ export type SwitchView = { id: SwitchID,
  * A short line along the branch the switch is set to. `None` while the
  * switch has no position.
  */
-mark: Array<[number, number]> | null, 
+position_line: Array<[number, number]> | null, 
 /**
  * A line along each branch, all from one base: the ways the switch can
  * be set.
  */
-forks: Array<Array<[number, number]>>, };
+branch_lines: Array<Array<[number, number]>>, };
 
 /**
  * An instant in milliseconds since an epoch the host chooses. The core only

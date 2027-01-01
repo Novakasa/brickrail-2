@@ -169,6 +169,10 @@ export class SocketHost implements Host {
         this.opened = message.Opened;
         this.updates = [];
       }
+    } else if ("Renamed" in message) {
+      if (this.listener) this.listener.renamed(message.Renamed);
+      // Before there is a listener, the name is that of the layout held for it.
+      else if (this.opened) this.opened = { ...this.opened, name: message.Renamed };
     } else if ("Updates" in message) {
       if (this.listener) this.listener.updates(message.Updates);
       else this.updates.push(message.Updates);

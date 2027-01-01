@@ -32,6 +32,10 @@ A **fixture** is a small hand-built layout of a known shape with its blocks
 and trains: a straight with a block at each end, an oval, an oval with a
 siding. Tests start from fixtures.
 
+A **drawn layout** is a layout drawn in the editor and kept with the tests
+in its stored form. It brings what no fixture has: many blocks, levels, and
+more trains than a destination has blocks.
+
 A **harness** is an in-memory host. The control harness holds a
 [session](architecture.md) and feeds it commands and elapsed time. The
 editing harness holds an editor and a layout mirror that applies what the
@@ -71,13 +75,15 @@ A **scenario test** is a hand-written sequence of inputs on a fixture that
 asserts one specific outcome. Each behaviour of the simulation and each
 validation, cascade and rejection of a layout command has scenario tests.
 
-A **soak run** puts a fixture's trains under random strategies that draw from
-a destination for every block and runs them for many ticks, checking the
-invariants after every input and the run properties at the end. The soak run
-is where the properties
-that emerge from several trains sharing a layout are tested: locking, commits,
-waiting and reversal. A strategy draws from a seed, so a soak run is named by
-its fixture and its seeds, and a failing one is rerun exactly.
+A **soak run** puts the trains of a fixture or a drawn layout under random
+strategies and runs them for many ticks, checking the invariants after every
+input and the run properties at the end. The strategies draw from a
+destination for every block, or are the ones a drawn layout came with. The
+soak run is where the properties that emerge from several trains sharing a
+layout are tested: locking, commits, waiting and reversal, and that a pass
+ends however the trains crowd the layout. A strategy draws from a seed, so a
+soak run is named by its layout and its seeds, and a failing one is rerun
+exactly.
 
 An **edit walk** is the soak run's counterpart for editing: a seeded random
 walk of layout commands from a fixture, each command generated against the
@@ -100,4 +106,5 @@ arbitrary moments, uneven steps of time, and layout commands during a run. A
 generated input names its targets as picks, such as the nth block, resolved
 against the state as it stands when the input runs.
 
-The layouts under test are the fixtures and what edit walks make of them.
+The layouts under test are the fixtures, the drawn layouts and what edit
+walks make of the fixtures.

@@ -30,12 +30,12 @@ Full rules: the `driftless:conventions` skill.
 | Layout model and layout commands | active | 2027-01-01 | The layout holds tracks, blocks, trains, destinations, strategies, hubs, pulse motors and switch entries, each with commands, cascades and boundary tests. | [editing](design/editing.md), [layout](design/layout.md) |
 | Editor geometry queries | active | 2027-01-01 | The layout view, picking, the selection context, the control view and interaction state exist under boundary tests; interpolated train positions do not. | [architecture](design/architecture.md), [interaction](design/interaction.md) |
 | Simulation (leg queue, position, state events) | active | 2027-01-01 | State events carry all of control state to the mirror, and control begins from recorded train positions or home blocks and recorded pulse motor states. | [train simulation](design/train-simulation.md), [editing](design/editing.md) |
-| Locking and planner | active | 2027-01-01 | A pass runs the planner design's joint search without a bound and commits each ready train's first move, unless it needs a held pulse motor in its other state. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
+| Locking and planner | active | 2027-01-01 | A pass runs the planner design's two searches within their budgets and commits each ready train's first move, unless a pulse motor it needs is held. | [planner](design/planner.md), [train simulation](design/train-simulation.md) |
 | Plans, destinations, strategies | active | 2027-01-01 | Schedule and random strategies run with dwells, skip unreachable destinations and fail with a notice when none is left; other trains follow the default. | [train simulation](design/train-simulation.md) |
 | Session | active | 2027-01-01 | The session runs in the core and through the wasm wrapper, holds the hardware component and runs real runs with emergency stops, under tests on fake hubs only. | [architecture](design/architecture.md) |
 | Virtual driver | active | 2026-12-08 | Advances a continuous position along a leg's markers at profile speeds, slows before a stop and says how long until its next hit. | [drivers](design/drivers.md) |
 | Layout and persistent-state files | active | 2026-12-28 | The stored form is in the core; the browser host keeps the layout store in the browser's storage and the host library keeps it as a folder of documents. | [architecture](design/architecture.md) |
-| Soak runs and generated inputs | deferred | 2027-01-01 | Fixtures, harnesses, scenario tests and the edit walk exist; the soak run is unbuilt and generated inputs wait for a soak failure. | [testing](design/testing.md) |
+| Soak runs and generated inputs | deferred | 2027-01-01 | Soak runs cover the fixtures and one drawn layout with invariants and repeatability; the progress check and generated inputs wait. | [testing](design/testing.md) |
 
 ### Hosts and UI
 
@@ -106,8 +106,6 @@ Full rules: the `driftless:conventions` skill.
 | 2026-12-09 | Tooltips on hover in the rendered layout that say which commands are on offer there | Web UI |
 | 2026-12-09 | A train's home ring is a button in control mode but looks and hovers as the train; it wants a look of its own, perhaps as its own element | Web UI |
 | 2026-12-09 | Edit mode shows the switches as recorded but offers no way to set one there | Web UI |
-| 2026-12-10 | A node or cost budget for the joint search, with a result that tells a proven answer from giving up with or without a solution | Locking and planner |
-| 2026-12-10 | A positions-only viability search as fallback and cost ceiling for the joint search, if exhausting it proves slow | Locking and planner |
 | 2026-12-10 | A fixed price per train for staying unserved, so the joint search stops at a cost bound in place of exhausting | Locking and planner |
 | 2026-12-10 | Whether an unserved train raises a notice, and whether waiting on an occupied destination differs from having no joint solution | Locking and planner |
 | 2026-12-10 | Strategies publishing an upcoming destination into the plan, so the planner sees that an arrived train will leave | Plans, destinations, strategies |
@@ -252,7 +250,6 @@ Full rules: the `driftless:conventions` skill.
 | 2027-01-01 | Idea: a plan carries metadata the planner can use, such as an expected arrival time, a penalty for being late and whether it may be given up | Plans, destinations, strategies |
 | 2027-01-01 | A reversal costs the joint search one track of travel and a penalty of nine | Locking and planner |
 | 2027-01-01 | A real run, from connecting mode to the emergency stop and the pulse motor states told to the hardware component, is untried on a real hub | Session |
-| 2027-01-01 | Build the soak run on random strategies over a destination per block | Soak runs and generated inputs |
 | 2027-01-01 | A host that ends waits up to eight seconds for the radio to let go of every hub, under a test on fake hubs and untried on a radio | Host library and daemon |
 | 2027-01-01 | The daemon is tried with several browsers editing and running one layout, and never yet with a real hub | Host library and daemon |
 | 2027-01-01 | Connecting the bound hubs and discovery through the hardware component are untried on a real radio | Hubs |
@@ -260,5 +257,8 @@ Full rules: the `driftless:conventions` skill.
 | 2027-01-01 | The pilot hub program drove a train past a red and a blue marker on a real hub once, from legs typed into `hubctl drive` | Hubs |
 | 2027-01-01 | The hub driver, with its legs, marker hits, faults, lost hubs, puppet motor speeds and epochs, is untried on a real hub | Hubs |
 | 2027-01-01 | The desktop app ends the daemon as it exits and exits when the daemon has ended; neither is tried in a window | Desktop app |
-| 2027-01-01 | Three trains sent to the two-block city of `bridge_and_layers_trains` freeze the app: the pass has its answer after 181 states and passes a million without exhausting | Locking and planner |
 | 2027-01-01 | Every train on the default random strategy draws from one seed, so they tend to draw the same destination | Plans, destinations, strategies |
+| 2027-01-01 | The budgets of the two planner searches and the weights of the remaining distance are first guesses | Locking and planner |
+| 2027-01-01 | Unmeasured: a search over positions that must come to every position, where trains cannot pass each other | Locking and planner |
+| 2027-01-01 | From seven trains on the 13 blocks of `bridge_and_layers_trains`, a pass takes up to a quarter of a second | Locking and planner |
+| 2027-01-01 | In soak runs two trains on the oval never move, and on the oval with siding most runs end with both standing within a few destinations | Plans, destinations, strategies |

@@ -25,6 +25,8 @@ export type Listener = {
    * client held is void and starts again from this.
    */
   opened(opened: Opened): void;
+  /** The open layout has this name now; nothing else about it changed. */
+  renamed(name: string): void;
   /**
    * The connection to the host has ended and does not come back: nothing
    * more is heard, and everything sent from now on is answered as lost.
@@ -99,6 +101,7 @@ export class BrowserHost implements Host {
   private listener: Listener = {
     updates: () => {},
     opened: () => {},
+    renamed: () => {},
     connectionEnded: () => {},
   };
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -142,7 +145,10 @@ export class BrowserHost implements Host {
     const named = this.newName(to);
     if ("Err" in named) return named;
     this.store.rename(name, named.Ok);
-    if (name === this.name) this.name = named.Ok;
+    if (name === this.name) {
+      this.name = named.Ok;
+      this.listener.renamed(named.Ok);
+    }
     return ok;
   }
 

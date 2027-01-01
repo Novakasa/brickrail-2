@@ -101,6 +101,10 @@ export class Session {
         else pending.push(updates);
       },
       opened: (opened) => session.start(opened),
+      renamed: (name) => {
+        session.name = name;
+        session.onChange();
+      },
       connectionEnded: () => {
         session.hostConnectionEnded = true;
         session.onChange();

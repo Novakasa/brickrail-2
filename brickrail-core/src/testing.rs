@@ -26,6 +26,7 @@ use crate::virtual_driver::VirtualDriver;
 
 pub mod edit_walk;
 pub mod hardware;
+pub mod soak;
 
 pub fn ew(x: i32, y: i32) -> TrackID {
     TrackID::new(CellID::new(x, y, 0), Orientation::EW)

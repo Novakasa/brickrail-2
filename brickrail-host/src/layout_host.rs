@@ -32,6 +32,8 @@ pub struct StoreOutcome {
     pub reply: Result<StoreReply, StoreRejection>,
     /// The layout the host opened, for every client.
     pub opened: Option<Opened>,
+    /// The name the open layout got, for every client.
+    pub renamed: Option<String>,
     /// For the transport: the hubs of a layout that is no longer open are
     /// disconnected.
     pub transport_requests: Vec<TransportRequest>,
@@ -116,6 +118,7 @@ impl LayoutHost {
         let mut outcome = StoreOutcome {
             reply: Ok(StoreReply::Done),
             opened: None,
+            renamed: None,
             transport_requests: vec![],
         };
         outcome.reply = self.carry_out_store_request(now, request, &mut outcome);
@@ -152,7 +155,8 @@ impl LayoutHost {
                 let to = self.new_name(&to)?;
                 self.store.rename(&name, &to).map_err(store_failed)?;
                 if name == self.name {
-                    self.name = to;
+                    self.name = to.clone();
+                    outcome.renamed = Some(to);
                 }
                 Ok(StoreReply::Done)
             }

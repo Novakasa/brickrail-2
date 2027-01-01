@@ -78,12 +78,31 @@ penalties.
 
 ## Solutions
 
-The search looks for the cheapest search state in which every moving train
-has arrived. It takes states cheapest first, so the first such state it
-reaches is the cheapest there is. A state is dropped when another with the
-same positions is no costlier in any running cost, any release cost or the
-penalties, which leaves the search finitely many states: it ends without a
-bound set on it.
+Where the trains stand decides whether a move is offered; costs only say when
+it begins. So how many trains can arrive together is a matter of positions
+alone. Before it looks at costs, a pass searches the positions the moves lead
+to for the most moving trains that stand arrived together. That number is the
+pass's **goal**.
+
+The search then looks for the cheapest search state in which as many moving
+trains have arrived as the goal says. A train's **remaining distance** is the
+least travel cost and penalty that takes it from where it stands to its
+destination with no other train on the layout. The search takes states in the
+order of their cost plus the least remaining distance the arrivals still
+missing come to, so the first state it takes at the goal is the cheapest
+there is. A state is dropped when another with the same positions is no
+costlier in any running cost, any release cost or the penalties.
+
+Each of the two searches has a **budget**: a number of states it may come to,
+so a pass ends whatever the layout and the plans.
+
+- A search over positions that runs out of budget takes the most arrivals it
+  has seen as the goal.
+- A search for the cheapest state that runs out of budget starts again and
+  gives the remaining distance more weight than the cost so far. That reaches
+  the goal in fewer states, and the state it takes may not be the cheapest.
+- When that runs out as well, the pass takes the moves by which the search
+  over positions reached the goal.
 
 A pass **serves** a train when the search brings it to arrive; a train with a
 destination that the pass does not serve is **unserved**. There are two ways
@@ -92,10 +111,9 @@ to be unserved:
 - Before the search, a train whose destination cannot be reached past the
   trains that stand as obstacles is unserved, and stands as an obstacle
   itself.
-- When the search ends without a state in which every moving train has
-  arrived, the pass takes the state in which the most have, the cheapest of
-  those. The trains that have not arrived in it are unserved. Their moves
-  cost like any other, so an unserved train has moved only where that let
+- When the goal is fewer trains than move, the trains that have not arrived
+  in the state the pass takes are unserved. Their moves cost like any other,
+  so in the cheapest state an unserved train has moved only where that let
   another train arrive.
 
 The moves that lead to the state a pass takes are its **solution**.
@@ -114,6 +132,6 @@ Every committed leg begins a solution, so a commit never closes off an
 arrival the pass had found. A pass without a solution commits nothing, and
 the trains stand in their blocks once their queues are driven.
 
-While the plans stay as they are, the solution of a pass costs no more than
-what was left of the solution before it, so trains are not sent back and
-forth.
+While the plans stay as they are and the searches stay within their budgets,
+the solution of a pass costs no more than what was left of the solution
+before it, so trains are not sent back and forth.

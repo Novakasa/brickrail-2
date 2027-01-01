@@ -4,7 +4,7 @@
 //! and "Plans" in `docs/design/train-simulation.md`.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use super::event::StateEvent;
 use super::state::Plan;
@@ -29,6 +29,19 @@ pub const COMMIT_MILESTONE: Milestone = Milestone::Approaching;
 /// tracks, than turn around. Charged on top of the leg's travel cost.
 pub const REVERSAL_PENALTY: u32 = 9;
 
+/// How many positions a search over positions may come to.
+const POSITIONS_BUDGET: usize = 10_000;
+
+/// How many search states a search for the cheapest state may come to at
+/// one weight.
+const COST_BUDGET: usize = 2_000;
+
+/// The weights the remaining distance is given against the cost so far, in
+/// percent: the search for the cheapest state starts again with the next
+/// one each time it runs out of budget. At 100 the state it takes is the
+/// cheapest.
+const REMAINING_DISTANCE_WEIGHTS: [u32; 5] = [100, 150, 200, 300, 500];
+
 /// A leg's travel cost: how long a train takes to drive it. The same for
 /// every train while a train's definition says nothing of its speed.
 fn travel_cost(leg: &RouteLeg) -> u32 {
@@ -42,99 +55,6 @@ fn penalty(leg: &RouteLeg) -> u32 {
     } else {
         0
     }
-}
-
-/// PROTOTYPE (docs/planner-search-handoff.md): how one search runs.
-#[derive(Clone, Copy, Debug)]
-pub struct SearchOptions {
-    /// A positions-only search first finds how many trains can arrive
-    /// together; the cost search stops at the first state with that many.
-    pub goal_from_positions: bool,
-    /// States are taken by cost plus remaining distance, not cost alone.
-    pub ordered_by_remaining_distance: bool,
-    /// The positions-only search stops at as many arrivals as a matching of
-    /// trains to destination blocks allows, and looks for them nearest
-    /// first.
-    pub matching_bound: bool,
-    /// The weight of the estimate in the queue order, in percent. Above 100
-    /// the first state taken at the goal costs at most that much of the
-    /// cheapest.
-    pub estimate_weight_percent: u32,
-    /// A search that hits `cost_state_cap` is run again with the next
-    /// heavier weight of `ESCALATION`.
-    pub escalate: bool,
-    pub cost_state_cap: usize,
-    pub position_state_cap: usize,
-}
-
-impl SearchOptions {
-    pub const OLD: SearchOptions = SearchOptions {
-        goal_from_positions: false,
-        ordered_by_remaining_distance: false,
-        matching_bound: false,
-        estimate_weight_percent: 100,
-        escalate: false,
-        cost_state_cap: usize::MAX,
-        position_state_cap: usize::MAX,
-    };
-    /// What the prototype came to: both fixes, the matching bound, and a
-    /// budget that escalates the weight.
-    pub const PROPOSED: SearchOptions = SearchOptions {
-        goal_from_positions: true,
-        ordered_by_remaining_distance: true,
-        matching_bound: true,
-        estimate_weight_percent: 100,
-        escalate: true,
-        cost_state_cap: 2_000,
-        position_state_cap: 50_000,
-    };
-    /// What a pass runs outside a comparison.
-    pub const IN_USE: SearchOptions = SearchOptions::PROPOSED;
-}
-
-/// PROTOTYPE: the weights an escalating search goes through.
-pub const ESCALATION: [u32; 5] = [100, 150, 200, 300, 500];
-
-/// PROTOTYPE: what one search did.
-#[derive(Clone, Debug, Default)]
-pub struct SearchStats {
-    pub moving: usize,
-    /// The arrivals the cost search aimed for.
-    pub goal: usize,
-    /// The weight of the search whose solution was taken, in percent.
-    pub weight: u32,
-    /// The most arrivals a matching of trains to destination blocks allows.
-    pub matching: usize,
-    pub arrived: usize,
-    pub cost: u32,
-    pub moves: usize,
-    pub position_states: usize,
-    pub position_capped: bool,
-    pub cost_states: usize,
-    /// The distinct positions among the cost search's states, and the most
-    /// states kept for one of them.
-    pub distinct_positions: usize,
-    pub widest_front: usize,
-    /// The first state's cost and its cost plus estimate.
-    pub first_cost: u32,
-    pub first_estimate: u32,
-    pub expanded: usize,
-    pub cost_capped: bool,
-    /// The cost search ran out of states before it reached its goal.
-    pub exhausted: bool,
-    pub micros: u128,
-}
-
-/// PROTOTYPE: switches and records for comparing the variants from a test.
-pub mod prototype {
-    use super::{SearchOptions, SearchStats};
-    use std::sync::Mutex;
-
-    /// The variants every pass runs, by name; the last one's solution is
-    /// committed. Empty: the pass runs the old search alone.
-    pub static VARIANTS: Mutex<Vec<(&'static str, SearchOptions)>> = Mutex::new(Vec::new());
-    /// One entry per pass: each variant's stats, in the order of `VARIANTS`.
-    pub static RECORDS: Mutex<Vec<Vec<SearchStats>>> = Mutex::new(Vec::new());
 }
 
 /// What a leg has to itself while it is driven, so that a leg which needs
@@ -168,8 +88,23 @@ struct Move {
     blocks_needed_clear: BTreeSet<BlockID>,
 }
 
+/// Moves in the order a search made them, each as its train and its legs.
+/// Trains are numbered in id order.
+type Moves = Vec<(usize, Vec<LegIndex>)>;
+
+impl Move {
+    /// Whether `train` is offered the move: no block that must be clear
+    /// holds another train. `holders` says which train stands in each block.
+    fn is_free_for(&self, train: usize, holders: &BTreeMap<BlockID, usize>) -> bool {
+        self.blocks_needed_clear
+            .iter()
+            .all(|block| holders.get(block).is_none_or(|&holder| holder == train))
+    }
+}
+
 /// A search state, with the move that led to it. Trains are numbered in id
 /// order.
+#[derive(Clone)]
 struct SearchState {
     positions: Vec<LogicalBlockID>,
     running_costs: Vec<u32>,
@@ -222,6 +157,9 @@ struct Search<'a> {
     /// The destination of each train that moves in the search; `None` for a
     /// train that stands as an obstacle.
     destinations: Vec<Option<&'a Destination>>,
+    /// Each moving train's remaining distance from every logical block it
+    /// can reach its destination from.
+    remaining_distances: Vec<Option<BTreeMap<LogicalBlockID, u32>>>,
     block_of_track: BTreeMap<TrackID, BlockID>,
     moves_from_block: BTreeMap<LogicalBlockID, Vec<Move>>,
 }
@@ -329,40 +267,158 @@ impl<'a> Search<'a> {
         false
     }
 
-    /// PROTOTYPE: the most moving trains that stand arrived together in any
-    /// positions the moves lead to from `first`, with the number of
-    /// positions seen and whether the cap cut the search short.
-    fn most_arrivals(
-        &mut self,
-        first: &[LogicalBlockID],
-        moving: usize,
-        cap: usize,
-        guide: Option<&[Option<BTreeMap<LogicalBlockID, u32>>]>,
-    ) -> (usize, usize, bool) {
-        // With a guide, the positions nearest to `moving` arrivals first.
-        let key = |search: &Search, positions: &[LogicalBlockID]| {
-            let Some(remaining) = guide else { return 0 };
-            let arrived = (0..positions.len())
-                .filter(|&t| search.has_arrived(t, positions[t]))
-                .count();
-            search
-                .remaining_estimate(remaining, positions, moving - arrived)
-                .unwrap_or(u32::MAX)
-        };
-        let mut seen: HashSet<Vec<LogicalBlockID>> = HashSet::from([first.to_vec()]);
-        let mut open = BinaryHeap::from([Reverse((key(self, first), 0usize, first.to_vec()))]);
-        let mut pushed = 0usize;
-        let mut most = 0;
-        while let Some(Reverse((_, _, positions))) = open.pop() {
-            let arrived = (0..positions.len())
-                .filter(|&t| self.has_arrived(t, positions[t]))
-                .count();
-            most = most.max(arrived);
-            if most == moving {
-                return (most, seen.len(), false);
+    /// Works out `self.remaining_distances` for the trains that move.
+    fn find_remaining_distances(&mut self) {
+        let graph = &self.simulation.leg_graph;
+        let layout = &self.simulation.layout;
+        self.remaining_distances = self
+            .destinations
+            .iter()
+            .map(|destination| {
+                let destination = (*destination)?;
+                let mut distances: BTreeMap<LogicalBlockID, u32> = BTreeMap::new();
+                let mut queue = BinaryHeap::new();
+                for block in graph.logical_blocks() {
+                    if layout.destination_is_satisfied_in(destination, block) {
+                        distances.insert(block, 0);
+                        queue.push(Reverse((0, block)));
+                    }
+                }
+                while let Some(Reverse((distance, block))) = queue.pop() {
+                    if distances.get(&block).is_some_and(|&d| d < distance) {
+                        continue;
+                    }
+                    for &index in graph.legs_into(block) {
+                        let leg = graph.leg(index);
+                        let from = leg.start_logical_block_id();
+                        let candidate = distance + travel_cost(leg) + penalty(leg);
+                        if distances.get(&from).is_none_or(|&d| candidate < d) {
+                            distances.insert(from, candidate);
+                            queue.push(Reverse((candidate, from)));
+                        }
+                    }
+                }
+                Some(distances)
+            })
+            .collect();
+    }
+
+    fn arrived_count(&self, positions: &[LogicalBlockID]) -> usize {
+        (0..positions.len())
+            .filter(|&train| self.has_arrived(train, positions[train]))
+            .count()
+    }
+
+    /// The least remaining distance that `missing` more arrivals come to
+    /// from `positions`: no state with that many more arrived costs less
+    /// beyond a state with these positions. `None` when fewer trains than
+    /// that can still arrive.
+    fn least_remaining_distance(
+        &self,
+        positions: &[LogicalBlockID],
+        missing: usize,
+    ) -> Option<u32> {
+        let mut distances: Vec<u32> = (0..positions.len())
+            .filter(|&train| !self.has_arrived(train, positions[train]))
+            .filter_map(|train| {
+                let distances = self.remaining_distances[train].as_ref()?;
+                distances.get(&positions[train]).copied()
+            })
+            .collect();
+        if distances.len() < missing {
+            return None;
+        }
+        distances.sort_unstable();
+        Some(distances[..missing].iter().sum())
+    }
+
+    /// How many moving trains can be seated at most: each in a block of its
+    /// own that satisfies its destination and that no standing train holds.
+    /// No more trains than that arrive together, wherever the moves lead.
+    fn most_seats(&self, first_positions: &[LogicalBlockID]) -> usize {
+        let standing: BTreeSet<BlockID> = (0..first_positions.len())
+            .filter(|&train| self.destinations[train].is_none())
+            .map(|train| first_positions[train].block)
+            .collect();
+        let seats: Vec<BTreeSet<BlockID>> = self
+            .remaining_distances
+            .iter()
+            .map(|distances| {
+                distances
+                    .iter()
+                    .flatten()
+                    .filter(|&(_, &distance)| distance == 0)
+                    .map(|(block, _)| block.block)
+                    .filter(|block| !standing.contains(block))
+                    .collect()
+            })
+            .collect();
+        // Seats `train`, moving the train that has a seat it needs to
+        // another seat where it must.
+        fn seat(
+            train: usize,
+            seats: &[BTreeSet<BlockID>],
+            tried: &mut BTreeSet<BlockID>,
+            seated: &mut BTreeMap<BlockID, usize>,
+        ) -> bool {
+            for &block in &seats[train] {
+                if !tried.insert(block) {
+                    continue;
+                }
+                let holder = seated.get(&block).copied();
+                if holder.is_none_or(|holder| seat(holder, seats, tried, seated)) {
+                    seated.insert(block, train);
+                    return true;
+                }
             }
-            if seen.len() > cap {
-                return (most, seen.len(), true);
+            false
+        }
+        let mut seated = BTreeMap::new();
+        (0..seats.len())
+            .filter(|&train| seat(train, &seats, &mut BTreeSet::new(), &mut seated))
+            .count()
+    }
+
+    /// The search over positions: the goal, and the moves that reach it
+    /// from `first_positions`. It ends at the first positions in which
+    /// `most_seats` trains have arrived, and failing that when it has come
+    /// to every position the moves lead to or is out of budget.
+    fn search_positions(
+        &mut self,
+        first_positions: &[LogicalBlockID],
+        most_seats: usize,
+    ) -> (usize, Moves) {
+        // The positions nearest to `most_seats` arrivals first, and among
+        // those the ones fewer moves led to: the remaining distance at its
+        // heaviest weight, plus what the moves so far come to.
+        let weight = REMAINING_DISTANCE_WEIGHTS[REMAINING_DISTANCE_WEIGHTS.len() - 1];
+        let place = |search: &Search, positions: &[LogicalBlockID], moved: u32| {
+            let missing = most_seats.saturating_sub(search.arrived_count(positions));
+            match search.least_remaining_distance(positions, missing) {
+                Some(remaining) => moved + remaining * weight / 100,
+                None => u32::MAX,
+            }
+        };
+        // Each positions the search has come to, with the positions it was
+        // reached from, the train that moved and which of the moves out of
+        // its block it took.
+        type Reached = (Vec<LogicalBlockID>, Option<(usize, usize, usize)>);
+        let mut reached: Vec<Reached> = vec![(first_positions.to_vec(), None)];
+        // The travel cost and penalty of the moves that led to each.
+        let mut moved = vec![0];
+        let mut seen = BTreeSet::from([first_positions.to_vec()]);
+        let mut queue = BinaryHeap::from([Reverse((place(self, first_positions, 0), 0))]);
+        let mut goal = 0;
+        let mut goal_index = 0;
+        while let Some(Reverse((_, index))) = queue.pop() {
+            let positions = reached[index].0.clone();
+            let arrived = self.arrived_count(&positions);
+            if arrived > goal {
+                goal = arrived;
+                goal_index = index;
+            }
+            if goal == most_seats || reached.len() > POSITIONS_BUDGET {
+                break;
             }
             let holders: BTreeMap<BlockID, usize> = positions
                 .iter()
@@ -375,139 +431,108 @@ impl<'a> Search<'a> {
                     continue;
                 }
                 self.find_moves(from);
-                for candidate_move in &self.moves_from_block[&from] {
-                    let free = candidate_move
-                        .blocks_needed_clear
-                        .iter()
-                        .all(|block| holders.get(block).is_none_or(|&holder| holder == train));
-                    if !free {
+                for (move_index, candidate_move) in self.moves_from_block[&from].iter().enumerate()
+                {
+                    if !candidate_move.is_free_for(train, &holders) {
                         continue;
                     }
                     let mut next = positions.clone();
                     next[train] = candidate_move.end_block;
                     if seen.insert(next.clone()) {
-                        // Without a guide, the newest first.
-                        pushed += 1;
-                        let order = if guide.is_some() {
-                            pushed
-                        } else {
-                            usize::MAX - pushed
-                        };
-                        open.push(Reverse((key(self, &next), order, next)));
+                        let next_moved =
+                            moved[index] + candidate_move.travel_cost + candidate_move.penalty;
+                        queue.push(Reverse((place(self, &next, next_moved), reached.len())));
+                        reached.push((next, Some((index, train, move_index))));
+                        moved.push(next_moved);
                     }
                 }
             }
         }
-        (most, seen.len(), false)
+
+        let mut moves = Vec::new();
+        let mut current_index = goal_index;
+        while let Some((parent, train, move_index)) = reached[current_index].1 {
+            let from = reached[parent].0[train];
+            moves.push((train, self.moves_from_block[&from][move_index].legs.clone()));
+            current_index = parent;
+        }
+        moves.reverse();
+        (goal, moves)
     }
 
-    /// PROTOTYPE: for each moving train, the least travel cost plus penalty
-    /// from every logical block to its destination, other trains ignored.
-    fn remaining_distances(&self) -> Vec<Option<BTreeMap<LogicalBlockID, u32>>> {
-        let graph = &self.simulation.leg_graph;
-        self.destinations
-            .iter()
-            .map(|destination| {
-                let destination = (*destination)?;
-                let mut distances: BTreeMap<LogicalBlockID, u32> = BTreeMap::new();
-                let mut heap = BinaryHeap::new();
-                for node in graph.logical_blocks() {
-                    if self
-                        .simulation
-                        .layout
-                        .destination_is_satisfied_in(destination, node)
-                    {
-                        distances.insert(node, 0);
-                        heap.push(Reverse((0, node)));
-                    }
-                }
-                while let Some(Reverse((distance, node))) = heap.pop() {
-                    if distances.get(&node).is_some_and(|&d| d < distance) {
-                        continue;
-                    }
-                    for &index in graph.legs_into(node) {
-                        let leg = graph.leg(index);
-                        let source = leg.start_logical_block_id();
-                        let candidate = distance + travel_cost(leg) + penalty(leg);
-                        if distances.get(&source).is_none_or(|&d| candidate < d) {
-                            distances.insert(source, candidate);
-                            heap.push(Reverse((candidate, source)));
-                        }
-                    }
-                }
-                Some(distances)
-            })
-            .collect()
-    }
-
-    /// PROTOTYPE: the most moving trains a matching seats: each in a block
-    /// of its own that satisfies its destination and that no standing train
-    /// holds.
-    fn matching_bound(
-        &self,
-        remaining: &[Option<BTreeMap<LogicalBlockID, u32>>],
-        first: &[LogicalBlockID],
-    ) -> usize {
-        let standing: BTreeSet<BlockID> = (0..first.len())
-            .filter(|&t| self.destinations[t].is_none())
-            .map(|t| first[t].block)
-            .collect();
-        let seats: Vec<Vec<BlockID>> = remaining
-            .iter()
-            .map(|distances| {
-                let Some(distances) = distances else {
-                    return Vec::new();
+    /// The search for the cheapest state in which `goal` trains have
+    /// arrived, with the remaining distance weighted by `weight` percent:
+    /// the moves that lead to the first such state it takes, or `None` when
+    /// it runs out of budget first.
+    fn search_cheapest_state(
+        &mut self,
+        first_state: &SearchState,
+        goal: usize,
+        weight: u32,
+    ) -> Option<Moves> {
+        // A state's place in the queue: its cost plus the weighted least
+        // remaining distance of the arrivals still missing, the state that
+        // has come further first among equals. `None` for a state the goal
+        // cannot be reached from.
+        let place = |search: &Search, state: &SearchState| {
+            let missing = goal - state.arrived_count;
+            let remaining = search.least_remaining_distance(&state.positions, missing)?;
+            Some((
+                state.cost() + remaining * weight / 100,
+                Reverse(state.cost()),
+            ))
+        };
+        let mut search_states = vec![first_state.clone()];
+        let mut pareto_fronts: BTreeMap<Vec<LogicalBlockID>, Vec<usize>> = BTreeMap::new();
+        pareto_fronts.insert(search_states[0].positions.clone(), vec![0]);
+        let mut queue = BinaryHeap::new();
+        queue.push(Reverse((place(self, &search_states[0])?, 0)));
+        let mut taken = None;
+        while let Some(Reverse((_, index))) = queue.pop() {
+            if search_states[index].superseded {
+                continue;
+            }
+            if search_states[index].arrived_count == goal {
+                taken = Some(index);
+                break;
+            }
+            if search_states.len() > COST_BUDGET {
+                break;
+            }
+            let expanded = self.successor_states(index, &search_states[index]);
+            for search_state in expanded {
+                let Some(place) = place(self, &search_state) else {
+                    continue;
                 };
-                let blocks: BTreeSet<BlockID> = distances
+                let pareto_front = pareto_fronts
+                    .entry(search_state.positions.clone())
+                    .or_default();
+                if pareto_front
                     .iter()
-                    .filter(|&(block, &distance)| distance == 0 && !standing.contains(&block.block))
-                    .map(|(block, _)| block.block)
-                    .collect();
-                blocks.into_iter().collect()
-            })
-            .collect();
-        fn seat(
-            train: usize,
-            seats: &[Vec<BlockID>],
-            tried: &mut BTreeSet<BlockID>,
-            taken_by: &mut BTreeMap<BlockID, usize>,
-        ) -> bool {
-            for &block in &seats[train] {
-                if !tried.insert(block) {
+                    .any(|&kept| search_states[kept].no_costlier_than(&search_state))
+                {
                     continue;
                 }
-                let holder = taken_by.get(&block).copied();
-                if holder.is_none_or(|holder| seat(holder, seats, tried, taken_by)) {
-                    taken_by.insert(block, train);
-                    return true;
-                }
+                pareto_front.retain(|&kept| {
+                    let beaten = search_state.no_costlier_than(&search_states[kept]);
+                    search_states[kept].superseded |= beaten;
+                    !beaten
+                });
+                pareto_front.push(search_states.len());
+                queue.push(Reverse((place, search_states.len())));
+                search_states.push(search_state);
             }
-            false
         }
-        let mut taken_by = BTreeMap::new();
-        (0..seats.len())
-            .filter(|&train| seat(train, &seats, &mut BTreeSet::new(), &mut taken_by))
-            .count()
-    }
 
-    /// PROTOTYPE: a lower bound on what `missing` more arrivals cost from
-    /// `positions`: the `missing` smallest remaining distances of the trains
-    /// still to arrive. `None` when fewer than `missing` can arrive at all.
-    fn remaining_estimate(
-        &self,
-        remaining: &[Option<BTreeMap<LogicalBlockID, u32>>],
-        positions: &[LogicalBlockID],
-        missing: usize,
-    ) -> Option<u32> {
-        let mut distances: Vec<u32> = (0..positions.len())
-            .filter(|&t| !self.has_arrived(t, positions[t]))
-            .filter_map(|t| remaining[t].as_ref()?.get(&positions[t]).copied())
-            .collect();
-        if distances.len() < missing {
-            return None;
+        let mut moves = Vec::new();
+        let mut current_index = taken?;
+        while let Some((parent, train, move_index)) = search_states[current_index].reached_by {
+            let from = search_states[parent].positions[train];
+            moves.push((train, self.moves_from_block[&from][move_index].legs.clone()));
+            current_index = parent;
         }
-        distances.sort_unstable();
-        Some(distances[..missing].iter().sum())
+        moves.reverse();
+        Some(moves)
     }
 
     /// The states one move away from `search_state`, which is state `index`.
@@ -526,11 +551,7 @@ impl<'a> Search<'a> {
             }
             self.find_moves(from);
             for (move_index, candidate_move) in self.moves_from_block[&from].iter().enumerate() {
-                let free = candidate_move
-                    .blocks_needed_clear
-                    .iter()
-                    .all(|block| holders.get(block).is_none_or(|&holder| holder == train));
-                if !free {
+                if !candidate_move.is_free_for(train, &holders) {
                     continue;
                 }
                 // What a leg driven before must have let go of: the tracks,
@@ -635,22 +656,7 @@ impl Simulation {
     /// soon as it has this one.
     pub(super) fn run_planner_passes(&mut self, now: Time, output: &mut SimulationOutput) {
         while self.any_train_can_be_committed() {
-            let variants = prototype::VARIANTS.lock().unwrap().clone();
-            let solution = if variants.is_empty() {
-                self.search_solution()
-            } else {
-                let mut record = Vec::new();
-                let mut solution = Vec::new();
-                for (_, options) in &variants {
-                    let started = std::time::Instant::now();
-                    let (found, mut stats) = self.search_solution_with(*options);
-                    stats.micros = started.elapsed().as_micros();
-                    record.push(stats);
-                    solution = found;
-                }
-                prototype::RECORDS.lock().unwrap().push(record);
-                solution
-            };
+            let solution = self.search_solution();
             if !self.commit_first_moves(&solution, now, output) {
                 break;
             }
@@ -673,47 +679,11 @@ impl Simulation {
     /// The search of one pass: the solution, each move as its train and its
     /// legs, in order. Empty when the pass serves no train.
     fn search_solution(&self) -> Vec<(TrainID, Vec<LegIndex>)> {
-        self.search_solution_with(SearchOptions::IN_USE).0
-    }
-
-    /// PROTOTYPE: the search of one pass as `options` say, with what it did.
-    pub fn search_solution_with(
-        &self,
-        options: SearchOptions,
-    ) -> (Vec<(TrainID, Vec<LegIndex>)>, SearchStats) {
-        if !options.escalate {
-            return self.search_once(options);
-        }
-        let mut cost_states = 0;
-        let mut expanded = 0;
-        let mut result = None;
-        for weight in ESCALATION {
-            let (solution, mut stats) = self.search_once(SearchOptions {
-                estimate_weight_percent: weight,
-                ..options
-            });
-            cost_states += stats.cost_states;
-            expanded += stats.expanded;
-            stats.cost_states = cost_states;
-            stats.expanded = expanded;
-            let capped = stats.cost_capped;
-            result = Some((solution, stats));
-            if !capped {
-                break;
-            }
-        }
-        result.expect("there is a weight")
-    }
-
-    fn search_once(&self, options: SearchOptions) -> (Vec<(TrainID, Vec<LegIndex>)>, SearchStats) {
-        let mut stats = SearchStats {
-            weight: options.estimate_weight_percent,
-            ..SearchStats::default()
-        };
         let trains: Vec<TrainID> = self.state.train_states.keys().copied().collect();
         let mut search = Search {
             simulation: self,
             destinations: vec![None; trains.len()],
+            remaining_distances: Vec::new(),
             block_of_track: self
                 .layout
                 .blocks
@@ -786,10 +756,8 @@ impl Simulation {
                 break;
             }
         }
-        let moving = search.destinations.iter().flatten().count();
-        stats.moving = moving;
-        if moving == 0 {
-            return (Vec::new(), stats);
+        if search.destinations.iter().all(Option::is_none) {
+            return Vec::new();
         }
         first_state.least_running_cost = (0..trains.len())
             .filter(|&t| search.destinations[t].is_some())
@@ -800,129 +768,24 @@ impl Simulation {
             .release_costs
             .retain(|_, release_cost| *release_cost > first_state.least_running_cost);
 
-        // PROTOTYPE: the arrivals to aim for.
-        let mut goal = moving;
-        let distances = search.remaining_distances();
-        stats.matching = search.matching_bound(&distances, &first_state.positions);
-        if options.goal_from_positions {
-            let (target, guide) = if options.matching_bound {
-                (stats.matching, Some(&distances[..]))
-            } else {
-                (moving, None)
-            };
-            let (most, seen, capped) = search.most_arrivals(
-                &first_state.positions,
-                target,
-                options.position_state_cap,
-                guide,
-            );
-            stats.position_states = seen;
-            stats.position_capped = capped;
-            // Cut short, the search aims for what the matching allows.
-            goal = if capped { target } else { most };
-            if goal == 0 {
-                return (Vec::new(), stats);
-            }
-        }
-        stats.goal = goal;
-        let remaining = options.ordered_by_remaining_distance.then_some(distances);
-        // A state's place in the queue: its cost plus the estimate of what
-        // is left, the costlier first among equals. `None`: the goal cannot
-        // be reached from it.
-        let priority = |search: &Search, state: &SearchState| {
-            let estimate = match &remaining {
-                None => 0,
-                Some(remaining) => search.remaining_estimate(
-                    remaining,
-                    &state.positions,
-                    goal - state.arrived_count,
-                )?,
-            };
-            let weighted = estimate * options.estimate_weight_percent / 100;
-            Some((state.cost() + weighted, Reverse(state.cost())))
+        // The goal from positions alone, then the cheapest state at the
+        // goal. Out of budget at every weight, the moves the search over
+        // positions made.
+        search.find_remaining_distances();
+        let most_seats = search.most_seats(&first_state.positions);
+        let (goal, moves_to_goal) = search.search_positions(&first_state.positions, most_seats);
+        let moves = if goal == 0 {
+            Vec::new()
+        } else {
+            REMAINING_DISTANCE_WEIGHTS
+                .into_iter()
+                .find_map(|weight| search.search_cheapest_state(&first_state, goal, weight))
+                .unwrap_or(moves_to_goal)
         };
-
-        // Cheapest first, so the first state taken in which as many trains
-        // have arrived as the goal says is the cheapest there is. Failing
-        // that, the state in which the most have, the cheapest of those.
-        let mut search_states = vec![first_state];
-        let mut pareto_fronts: BTreeMap<Vec<LogicalBlockID>, Vec<usize>> = BTreeMap::new();
-        pareto_fronts.insert(search_states[0].positions.clone(), vec![0]);
-        let mut queue = BinaryHeap::new();
-        if let Some(first_priority) = priority(&search, &search_states[0]) {
-            stats.first_cost = search_states[0].cost();
-            stats.first_estimate = first_priority.0;
-            queue.push(Reverse((first_priority, 0)));
-        }
-        let mut best_index = 0;
-        stats.exhausted = true;
-        while let Some(Reverse((_, index))) = queue.pop() {
-            if search_states[index].superseded {
-                continue;
-            }
-            if search_states[index].arrived_count == goal {
-                best_index = index;
-                stats.exhausted = false;
-                break;
-            }
-            if search_states.len() > options.cost_state_cap {
-                stats.cost_capped = true;
-                stats.exhausted = false;
-                break;
-            }
-            stats.expanded += 1;
-            let expanded = search.successor_states(index, &search_states[index]);
-            for search_state in expanded {
-                let Some(state_priority) = priority(&search, &search_state) else {
-                    continue;
-                };
-                let pareto_front = pareto_fronts
-                    .entry(search_state.positions.clone())
-                    .or_default();
-                if pareto_front
-                    .iter()
-                    .any(|&kept| search_states[kept].no_costlier_than(&search_state))
-                {
-                    continue;
-                }
-                pareto_front.retain(|&kept| {
-                    let beaten = search_state.no_costlier_than(&search_states[kept]);
-                    search_states[kept].superseded |= beaten;
-                    !beaten
-                });
-                let added = search_states.len();
-                pareto_front.push(added);
-                let better = (Reverse(search_state.arrived_count), search_state.cost())
-                    < (
-                        Reverse(search_states[best_index].arrived_count),
-                        search_states[best_index].cost(),
-                    );
-                if better {
-                    best_index = added;
-                }
-                queue.push(Reverse((state_priority, added)));
-                search_states.push(search_state);
-            }
-        }
-        stats.cost_states = search_states.len();
-        stats.distinct_positions = pareto_fronts.len();
-        stats.widest_front = pareto_fronts.values().map(Vec::len).max().unwrap_or(0);
-        stats.arrived = search_states[best_index].arrived_count;
-        stats.cost = search_states[best_index].cost();
-
-        let mut solution = Vec::new();
-        let mut current_index = best_index;
-        while let Some((parent, train, move_index)) = search_states[current_index].reached_by {
-            let from = search_states[parent].positions[train];
-            solution.push((
-                trains[train],
-                search.moves_from_block[&from][move_index].legs.clone(),
-            ));
-            current_index = parent;
-        }
-        solution.reverse();
-        stats.moves = solution.len();
-        (solution, stats)
+        moves
+            .into_iter()
+            .map(|(train, legs)| (trains[train], legs))
+            .collect()
     }
 
     /// Commits from a solution: each train's first move, when the train is

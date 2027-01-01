@@ -200,7 +200,9 @@ fn layouts_are_created_renamed_opened_and_removed() {
         name: "Loop".to_string(),
         to: "Oval".to_string(),
     };
-    request(&mut host, rename).unwrap();
+    let outcome = host.handle_store_request(NOW, rename);
+    assert_eq!(outcome.renamed.as_deref(), Some("Oval"));
+    assert!(outcome.opened.is_none(), "it is the same layout");
     assert_eq!(host.opened().name, "Oval");
     drop(host);
     let mut host = dir.host();

@@ -397,6 +397,9 @@ impl HostTask {
                             self.wake_at = None;
                             self.send_to_all(HostMessage::Opened(Box::new(opened)));
                         }
+                        if let Some(name) = outcome.renamed {
+                            self.send_to_all(HostMessage::Renamed(name));
+                        }
                         HostMessage::StoreReply {
                             id,
                             reply: outcome.reply,

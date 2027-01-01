@@ -1,13 +1,14 @@
 # Planner leniency and feedback: notes
 
 Written 2027-01-01. A scratch record of a discussion that followed the
-planner search prototype (`planner-search-handoff.md`). Nothing here is
-decided or part of the design. None of it is prototyped or measured.
+prototype of the planner's two searches and their budgets
+([planner design](design/planner.md)). Nothing here is decided or part of
+the design. None of it is prototyped or measured.
 
 ## Where the discussion stands
 
-Only the prototyped search changes are to be implemented for now. The ideas
-below are set aside.
+The search changes are in the design and the code. The ideas below are set
+aside.
 
 ## Leniency belongs to strategies, in time
 
@@ -74,7 +75,7 @@ change it:
 - A strategy does not draw a destination whose blocks are all held. It can
   check that from where the trains stand, with no feedback.
 - A train the check before the search rules out stays a mover that cannot
-  arrive: left out of the matching bound and the estimate, but moved aside
+  arrive: given no seat and no remaining distance, but moved aside
   where that lets another train arrive. The same shape as a passive plan.
 - Whether a train that has arrived may be moved aside is a separate question
   and changes what arriving means.
