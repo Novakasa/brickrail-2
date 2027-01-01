@@ -361,6 +361,23 @@ export const entries = {
     text: "Host not reachable. Please check if host process is running and reachable.",
     placeholder: true,
   },
+  "daemon_unreachable.heading": {
+    where:
+      "Daemon unreachable dialog, in place of the whole UI when the page was opened with the address of a daemon and did not reach it: its heading",
+    text: "Cannot reach host",
+    placeholder: true,
+  },
+  "daemon_unreachable.explanation": {
+    where: "Daemon unreachable dialog: under the heading, the address that was tried and what to do",
+    text: (address: string) =>
+      `No host answered at ${address}. To connect, retry after ensuring the host process is running.`,
+    placeholder: true,
+  },
+  "daemon_unreachable.retry": {
+    where: "Daemon unreachable dialog: button that loads the page anew, which tries the address again",
+    text: "Retry",
+    placeholder: true,
+  },
   "inventory.status_shown": {
     where: "Inventory, at its top: label of the checkbox that shows each listed subject's status under it, or leaves it out",
     text: "Details",

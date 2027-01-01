@@ -1632,6 +1632,25 @@ function Panels({ session, interaction }: Props) {
 }
 
 /**
+ * Mounts, in place of the panels, the dialog of a page that was given a
+ * daemon by its address and did not reach it. Loading the page anew tries
+ * again.
+ */
+export function mountDaemonUnreachable(root: HTMLElement, address: string) {
+  createRoot(root).render(
+    <div id="host-lost">
+      <section role="alertdialog" aria-label={t("daemon_unreachable.heading")}>
+        <h3>{t("daemon_unreachable.heading")}</h3>
+        <p>{t("daemon_unreachable.explanation", address)}</p>
+        <button autoFocus onClick={() => location.reload()}>
+          {t("daemon_unreachable.retry")}
+        </button>
+      </section>
+    </div>,
+  );
+}
+
+/**
  * Mounts the panels. They show interaction state, which lives outside
  * React: the function this answers tells them it has changed.
  */

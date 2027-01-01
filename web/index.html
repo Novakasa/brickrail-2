@@ -74,7 +74,7 @@
       #connecting h3 { margin: 0; font-size: 15px; }
       #connecting p { margin: 0; color: var(--muted); }
       #connecting .cancel { align-self: flex-end; }
-      /* A lost host lies over the whole page: nothing under it is current or can be acted on. */
+      /* A lost host lies over the whole page: nothing under it is current or can be acted on. A daemon that was named and not reached shows the same way, over an empty page. */
       #host-lost { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: center; padding: 96px 16px 16px; background: color-mix(in srgb, var(--ground) 65%, transparent); }
       #host-lost > section { box-sizing: border-box; width: 340px; max-width: 100%; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--bad); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
       #host-lost h3 { margin: 0; font-size: 15px; color: var(--bad); }

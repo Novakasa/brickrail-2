@@ -3,7 +3,7 @@ import { offered, shortcutOf } from "./actions";
 import { animated, draw, Viewport } from "./canvas";
 import { BrowserHost, type Host } from "./host";
 import { Interaction, type Pointer } from "./interaction";
-import { mountPanels } from "./panels";
+import { mountDaemonUnreachable, mountPanels } from "./panels";
 import { Session } from "./session";
 import { SocketHost } from "./socket-host";
 import { startPerf, type Timed } from "./perf";
@@ -12,13 +12,20 @@ import type { Point } from "./types";
 
 /**
  * The host of this page: the daemon named by `?daemon=host:port`, else the
- * one that served the page, else the browser itself.
+ * one that served the page, else the browser itself. A daemon that was
+ * named and is not reached has nothing stand in for it: the page says so
+ * and this never answers.
  */
 async function findHost(): Promise<Host> {
   const named = new URLSearchParams(location.search).get("daemon");
+  if (named !== null) {
+    const daemon = await SocketHost.open(named);
+    if (daemon !== null) return daemon;
+    mountDaemonUnreachable(document.getElementById("panels")!, named);
+    return new Promise(() => {});
+  }
   const served = location.protocol.startsWith("http") ? location.host : null;
-  const address = named ?? served;
-  return (address && (await SocketHost.open(address))) || new BrowserHost();
+  return (served && (await SocketHost.open(served))) || new BrowserHost();
 }
 
 await init();
