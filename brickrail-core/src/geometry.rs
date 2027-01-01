@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::interaction::HandleShape;
+use crate::interaction::{HandleShape, points};
 use crate::layout::Layout;
 use crate::layout::switch::PulseMotorStates;
 use crate::primitives::{
@@ -464,6 +464,19 @@ pub struct MarkerView {
     pub color: MarkerColor,
 }
 
+/// A switch as a renderer draws it.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SwitchView {
+    pub id: SwitchID,
+    /// A short line along the branch the switch is set to. `None` while the
+    /// switch has no position.
+    pub position_line: Option<Vec<Point>>,
+    /// A line along each branch, all from one base: the ways the switch can
+    /// be set.
+    pub branch_lines: Vec<Vec<Point>>,
+}
+
 /// How long a train's body is drawn, along the rail.
 const TRAIN_BODY_LENGTH: f32 = 0.6;
 
@@ -580,6 +593,7 @@ pub struct LayoutView {
     pub portals: Vec<PortalView>,
     pub blocks: Vec<BlockView>,
     pub markers: Vec<MarkerView>,
+    pub switches: Vec<SwitchView>,
     /// The placed trains.
     pub trains: Vec<TrainView>,
     /// Every canvas handle with its shape, in handle order from the bottom:
@@ -763,8 +777,21 @@ impl Layout {
                 })
             })
             .collect();
+        let switches = self
+            .switches
+            .keys()
+            .map(|&id| {
+                let (position_line, branch_lines) = self.switch_lines(id, pulse_motor_states);
+                SwitchView {
+                    id,
+                    position_line: position_line.map(points),
+                    branch_lines: branch_lines.into_iter().map(points).collect(),
+                }
+            })
+            .collect();
         LayoutView {
             handles: self.handles(),
+            switches,
             dead_ends,
             portals,
             blocks,

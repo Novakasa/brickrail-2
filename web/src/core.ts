@@ -671,7 +671,7 @@ export type LayoutStoreRequest = "Save" | "Revert";
 /**
  * The layout as a renderer draws it.
  */
-export type LayoutView = { tracks: Array<TrackView>, connections: Array<ConnectionView>, dead_ends: Array<DeadEnd>, portals: Array<PortalView>, blocks: Array<BlockView>, markers: Array<MarkerView>, 
+export type LayoutView = { tracks: Array<TrackView>, connections: Array<ConnectionView>, dead_ends: Array<DeadEnd>, portals: Array<PortalView>, blocks: Array<BlockView>, markers: Array<MarkerView>, switches: Array<SwitchView>, 
 /**
  * The placed trains.
  */
@@ -1323,6 +1323,21 @@ branch_mappings: Array<BranchMapping>, };
  * so it can key a map.
  */
 export type SwitchID = string;
+
+/**
+ * A switch as a renderer draws it.
+ */
+export type SwitchView = { id: SwitchID, 
+/**
+ * A short line along the branch the switch is set to. `None` while the
+ * switch has no position.
+ */
+mark: Array<[number, number]> | null, 
+/**
+ * A line along each branch, all from one base: the ways the switch can
+ * be set.
+ */
+forks: Array<Array<[number, number]>>, };
 
 /**
  * An instant in milliseconds since an epoch the host chooses. The core only

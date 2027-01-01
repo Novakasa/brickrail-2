@@ -378,7 +378,7 @@ const BLOCK_WIDTH = 0.4;
  * others.
  *
  * The colour is on every connection of each kind, however the switches are
- * set: how a switch is set shows by its mark, over the colour.
+ * set: how a switch is set shows by its position line, over the colour.
  */
 function drawHeld(
   ctx: CanvasRenderingContext2D,
@@ -440,40 +440,38 @@ function drawDirectionMarks(ctx: CanvasRenderingContext2D, view: LayoutView) {
   ctx.lineJoin = "miter";
 }
 
-/** How wide a switch's mark is: it lies within the inner part of the rail. */
-const SWITCH_MARK_WIDTH = 0.04;
-/** How strong the forks of a switch are, against its mark. */
-const SWITCH_FORK_ALPHA = 0.3;
+/** How wide a switch's lines are: they lie within the inner part of the rail. */
+const SWITCH_LINE_WIDTH = 0.04;
+/** How strong the branch lines of a switch are, against its position line. */
+const SWITCH_BRANCH_LINE_ALPHA = 0.3;
 
 /**
- * The marks of the switches. For each the forks of its branches, faint,
- * which start at one base and part: the ways the switch can be set. Over
- * them its mark, a short line along the middle of the branch it is set to.
- * These are the lines its shape is about, so that it is pointed at where it
- * shows.
+ * The lines of the switches. For each its branch lines, faint, which start
+ * at one base and part: the ways the switch can be set. Over them its
+ * position line, a short line along the middle of the branch it is set to;
+ * a switch without a position has none, and shows its branch lines alone.
  */
-function drawSwitchMarks(ctx: CanvasRenderingContext2D, view: LayoutView) {
-  const forks = new Path2D();
-  const marks = new Path2D();
-  for (const { handle, shape } of view.handles) {
-    if (!("Switch" in handle)) continue;
-    shape.parts.forEach((part, index) => {
-      if (!("Band" in part)) return;
-      const path = index === 0 ? marks : forks;
-      const [first, ...rest] = part.Band.line;
-      path.moveTo(...first);
-      for (const point of rest.length > 0 ? rest : [first]) path.lineTo(...point);
-    });
+function drawSwitchLines(ctx: CanvasRenderingContext2D, view: LayoutView) {
+  const branchLines = new Path2D();
+  const positionLines = new Path2D();
+  const trace = (path: Path2D, [first, ...rest]: [number, number][]) => {
+    if (!first) return;
+    path.moveTo(...first);
+    for (const point of rest.length > 0 ? rest : [first]) path.lineTo(...point);
+  };
+  for (const { position_line, branch_lines } of view.switches) {
+    if (position_line) trace(positionLines, position_line);
+    for (const line of branch_lines) trace(branchLines, line);
   }
   ctx.strokeStyle = tone("ink");
-  ctx.lineWidth = SWITCH_MARK_WIDTH;
+  ctx.lineWidth = SWITCH_LINE_WIDTH;
   ctx.lineCap = ctx.lineJoin = "round";
-  // One stroke for all forks: where they lie on one another, at their
+  // One stroke for all branch lines: where they lie on one another, at their
   // base, they are no stronger.
-  ctx.globalAlpha = SWITCH_FORK_ALPHA;
-  ctx.stroke(forks);
+  ctx.globalAlpha = SWITCH_BRANCH_LINE_ALPHA;
+  ctx.stroke(branchLines);
   ctx.globalAlpha = 1;
-  ctx.stroke(marks);
+  ctx.stroke(positionLines);
   ctx.lineCap = "butt";
   ctx.lineJoin = "miter";
 }
@@ -1114,7 +1112,7 @@ export function draw(
   // outer parts go below all inner ones, so that where connections share a
   // track their inner parts run into one another with no outer edge between
   // them. Every branch of a switch has both: where the switch is set shows
-  // by its mark.
+  // by its position line.
   const rail = new Path2D();
   for (const { shape } of view.connections) {
     if (!shape) continue;
@@ -1162,8 +1160,8 @@ export function draw(
   strokeRail(rail);
   // What each train holds takes the inner part's place, in its colour.
   if (control) drawHeld(ctx, view, control, looks);
-  // The switches' marks, over that.
-  drawSwitchMarks(ctx, view);
+  // The switches' lines, over that.
+  drawSwitchLines(ctx, view);
   drawDirectionMarks(ctx, view);
   ctx.strokeStyle = tone("ink");
   ctx.lineWidth = 0.1;

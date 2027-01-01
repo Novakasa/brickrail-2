@@ -245,12 +245,12 @@ const BLOCK_HALF_WIDTH: f32 = 0.2;
 /// A marker is pointed at a little beyond what a renderer draws of it.
 const MARKER_RADIUS: f32 = 0.1;
 /// A switch is pointed at a little beyond what a renderer draws of it, its
-/// mark, and within the rail.
+/// lines, and within the rail.
 const SWITCH_HALF_WIDTH: f32 = 0.06;
-/// How far from its slot toward its track's centre a switch lies whose
-/// branch has no rail to lie along.
+/// How far from its slot toward its track's centre the dot of a switch lies
+/// that has no line.
 const SWITCH_INSET: f32 = 0.08;
-/// How far to either side of its middle a switch's mark reaches along the
+/// How far to either side of its middle a switch's position line reaches along the
 /// rail.
 const SWITCH_REACH: f32 = 0.11;
 const OPEN_END_RADIUS: f32 = 0.12;
@@ -545,7 +545,7 @@ pub struct HandleDifference {
     pub removed: Vec<HandleShape>,
 }
 
-fn points(line: Vec<Vec2>) -> Vec<Point> {
+pub(crate) fn points(line: Vec<Vec2>) -> Vec<Point> {
     line.into_iter().map(Point::from).collect()
 }
 
@@ -934,23 +934,23 @@ impl Layout {
         }
     }
 
-    /// A switch's shape with the pulse motors in `pulse_motor_states`: a
-    /// band about its mark, and after it one about the fork of each branch
-    /// that has a rail. The mark is a short line along the rail of the
-    /// branch the switch is set to, about the middle of that rail. It
-    /// follows that branch, so it points the way the switch is set, and lies
-    /// clear of what a renderer spreads evenly along the branch to either
-    /// side of its middle. A switch without a position has a dot at its
-    /// place for a mark, which points no way. A fork ends where its branch's mark would and
-    /// starts where the rails of the branches part, at the end of the
-    /// straight they share, so that the forks have one base.
-    pub(crate) fn switch_shape(
+    /// The lines a switch is drawn by with the pulse motors in
+    /// `pulse_motor_states`: its position line, and the branch line of each
+    /// branch that has a rail. The position line is a short line along the
+    /// rail of the branch the switch is set to, about the middle of that
+    /// rail. It follows that branch, so it points the way the switch is set,
+    /// and lies clear of what a renderer spreads evenly along the branch to
+    /// either side of its middle. A switch without a position has no
+    /// position line, and neither has one set to a branch without a rail, a
+    /// portal. A branch line ends where the position line of its branch
+    /// would and starts where the rails of the branches part, at the end of
+    /// the straight they share, so that the branch lines have one base.
+    pub(crate) fn switch_lines(
         &self,
         switch: SwitchID,
         pulse_motor_states: &PulseMotorStates,
-    ) -> Shape {
+    ) -> (Option<Vec<Vec2>>, Vec<Vec<Vec2>>) {
         let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
-        let layer = switch.0.track.cell.l;
         let branches = self.branches(switch);
         let position = self.switch_position(switch, pulse_motor_states);
         // The rail of each branch from the switch's track on, and how far
@@ -977,19 +977,39 @@ impl Layout {
         // Where the rail of a branch that bends leaves the straight: up to
         // there all the rails run as one.
         let base = (centre.distance(slot) - ARC_TANGENT).max(0.0);
-        let mark = rails
+        let position_line = rails
             .iter()
             .find(|(branch, ..)| Some(*branch) == position)
-            .map(|(_, rail, middle)| stretch(rail, middle - SWITCH_REACH, middle + SWITCH_REACH))
-            // A switch without a position, or one whose branch has no rail,
-            // a portal: a dot at its place.
-            .unwrap_or_else(|| vec![slot + SWITCH_INSET * (centre - slot).normalize_or_zero()]);
-        let forks = rails
+            .map(|(_, rail, middle)| stretch(rail, middle - SWITCH_REACH, middle + SWITCH_REACH));
+        let branch_lines = rails
             .iter()
-            .map(|(_, rail, middle)| stretch(rail, base, middle + SWITCH_REACH));
+            .map(|(_, rail, middle)| stretch(rail, base, middle + SWITCH_REACH))
+            .collect();
+        (position_line, branch_lines)
+    }
+
+    /// A switch's shape with the pulse motors in `pulse_motor_states`: a
+    /// band about its position line, where it has one, and about each of its
+    /// branch lines.
+    /// A switch that has neither, all its branches portals, has a dot at its
+    /// place.
+    pub(crate) fn switch_shape(
+        &self,
+        switch: SwitchID,
+        pulse_motor_states: &PulseMotorStates,
+    ) -> Shape {
+        let (slot, centre) = (end_position(switch.0), track_centre(switch.0.track));
+        let layer = switch.0.track.cell.l;
+        let (position_line, branch_lines) = self.switch_lines(switch, pulse_motor_states);
+        let mut lines: Vec<Vec<Vec2>> = position_line.into_iter().chain(branch_lines).collect();
+        if lines.is_empty() {
+            lines.push(vec![
+                slot + SWITCH_INSET * (centre - slot).normalize_or_zero(),
+            ]);
+        }
         Shape {
-            parts: core::iter::once(mark)
-                .chain(forks)
+            parts: lines
+                .into_iter()
                 .map(|line| ShapePart::Band {
                     layer,
                     line: line.into_iter().map(Point::from).collect(),
@@ -1389,30 +1409,23 @@ mod tests {
         let siding = oval_with_siding();
         let stem = toward(track(0, 0, Orientation::NE), Cardinal::E);
         assert!(siding.layout.switches.contains_key(&SwitchID(stem)));
-        // It is pointed at on its mark, which lies along the rail of the
-        // branch it is set to: here a bend that cuts the corner at the slot.
+        // Nothing moves it, so it has no position and no position line: it
+        // is pointed at on its branch lines. Each branch has one, and they
+        // start at one place.
         let shape = siding
             .layout
             .switch_shape(SwitchID(stem), &PulseMotorStates::new());
-        let [ShapePart::Band { line, .. }, forks @ ..] = &shape.parts[..] else {
-            panic!("a band first: {shape:?}");
-        };
-        let stack = siding
+        let (position_line, branch_lines) = siding
             .layout
-            .pick_handles_at(Vec2::from(line[line.len() / 2]), 0, 0.0);
-        assert_eq!(stack[0], Handle::Switch(SwitchID(stem)));
-        // Each branch has a fork, and the forks start at one place, before
-        // the mark does.
-        let starts: Vec<Vec2> = forks
-            .iter()
-            .map(|part| match part {
-                ShapePart::Band { line, .. } => Vec2::from(line[0]),
-                ShapePart::Disc { .. } => panic!("a band: {part:?}"),
-            })
-            .collect();
-        assert_eq!(starts.len(), 2);
-        assert!(starts[0].distance(starts[1]) < 1e-4);
-        assert!(starts[0].distance(Vec2::from(line[0])) > 0.05);
+            .switch_lines(SwitchID(stem), &PulseMotorStates::new());
+        assert_eq!(position_line, None);
+        assert_eq!(branch_lines.len(), 2);
+        assert_eq!(shape.parts.len(), 2);
+        assert!(branch_lines[0][0].distance(branch_lines[1][0]) < 1e-4);
+        for line in &branch_lines {
+            let stack = siding.layout.pick_handles_at(line[line.len() - 1], 0, 0.0);
+            assert_eq!(stack[0], Handle::Switch(SwitchID(stem)));
+        }
 
         // A train's ring lies in the panel of its home block, at the end its
         // sensor stops at, and nowhere before the train has a home.
